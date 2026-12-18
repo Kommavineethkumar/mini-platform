@@ -45,6 +45,20 @@ export function linksOf(s: Pick<TabsState, "tabs">, scope: LinkScope): string[] 
   return out;
 }
 
+/** The tabs whose pages may be saved or listed, in strip order, each address once (its first place wins). No character cap: that is the copy's own limit. */
+export function shareableTabs(s: Pick<TabsState, "tabs">, scope: LinkScope): Array<{ tab: Tab; url: string }> {
+  const out: Array<{ tab: Tab; url: string }> = [];
+  const seen = new Set<string>();
+  for (const tab of s.tabs) {
+    if (scope !== "window" && tab.group !== scope.group) continue;
+    const url = shareable(tab);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    out.push({ tab, url });
+  }
+  return out;
+}
+
 /** The text that goes on the clipboard. */
 export const linksText = (links: readonly string[]): string => links.join("\n");
 

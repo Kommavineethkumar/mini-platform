@@ -23,7 +23,7 @@ import "./frame/frames/tint/tint.css";
 import "./motion.css";
 import "./frame/unfold.css";
 import "./frame/fledge.css";
-import { isLabKey, isShellKey } from "@mini/types/shellKeys";
+import { isLabKey, isRecentAct, isRunKey, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
 import { previewPackId } from "./state/packPreview";
@@ -63,6 +63,8 @@ function bootShell() {
       command(name: string): boolean;
       nativePageFocus(instance: string): void;
       shellKey(combo: unknown): boolean;
+      recentTabs(act: unknown): boolean;
+      shellRun(key: unknown): boolean;
       windowResult(r: unknown): boolean;
       windows(l: unknown, meta?: unknown): boolean;
       popBack(v: unknown): boolean;
@@ -96,6 +98,18 @@ function bootShell() {
     shellKey(combo: unknown) {
       if (!windowModule.peek() || (!isShellKey(combo) && !isLabKey(combo))) return false;
       void import("./frame/Frame").then((m) => { m.runNativePageShellKey(combo); }, () => {});
+      return true;
+    },
+    // Ctrl+Tab, Control coming up and Escape pressed in a native page, on every platform: a step of the Browser's recent-tabs list.
+    recentTabs(act: unknown) {
+      if (!windowModule.peek() || !isRecentAct(act)) return false;
+      void import("./frame/recentTabsKeys").then((m) => { m.recentsStep(act); }, () => {});
+      return true;
+    },
+    // A run key (a workspace jump, Make a stack, F11) pressed in a native page, by name, as an app frame's would arrive.
+    shellRun(key: unknown) {
+      if (!windowModule.peek() || !isRunKey(key)) return false;
+      void import("./frame/runKeys").then((m) => { m.runRunKey(key); }, () => {});
       return true;
     },
     // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.

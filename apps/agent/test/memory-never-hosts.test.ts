@@ -6,7 +6,7 @@ import { DEFAULT_MEMORY_CONFIG, MemoryEngine, WEB_HOSTS_SEEN, hostIsNever, parse
 const T0 = 1_700_000_000_000;
 const ctx: MemoryContext = { workspace: "w1", project: "p1", chatId: "c1" };
 const person: Who = { author: "person" };
-const BANK = "You asked Mini never to remember anything from bank.example.com, so nothing was saved.";
+const SHOP = "You asked Mini never to remember anything from shop.example.com, so nothing was saved.";
 
 function kvStore() {
   const data = new Map<string, string>();
@@ -33,8 +33,8 @@ const note = (text: string) => ({ text, type: "fact" as const, scope: "workspace
 
 describe("parseNeverHosts", () => {
   it("splits lines and commas, lowercases, strips scheme, path, port, www. and *., dedupes and drops junk", () => {
-    const raw = "Bank.Example.com\nhttps://www.news.test/path?q=1, *.shop.test:8080\n\n  bank.example.com  \n-bad-.test\nbad_name.test\n[::1]";
-    expect(parseNeverHosts(raw)).toEqual(["bank.example.com", "news.test", "shop.test"]);
+    const raw = "Shop.Example.com\nhttps://www.news.test/path?q=1, *.shop.test:8080\n\n  shop.example.com  \n-bad-.test\nbad_name.test\n[::1]";
+    expect(parseNeverHosts(raw)).toEqual(["shop.example.com", "news.test", "shop.test"]);
   });
   it("keeps a Unicode name as the punycode a run reports, so it can match", () => {
     const list = parseNeverHosts("bücher.example\nhttps://Bücher.Beispiel/seite");
@@ -64,18 +64,18 @@ describe("readMemoryConfig", () => {
   it("is empty when the setting is unset and parsed when set", () => {
     expect(readMemoryConfig({}).neverRememberHosts).toEqual([]);
     expect(DEFAULT_MEMORY_CONFIG.neverRememberHosts).toEqual([]);
-    expect(readMemoryConfig({ memoryNeverHosts: "bank.example.com, www.news.test" }).neverRememberHosts).toEqual(["bank.example.com", "news.test"]);
+    expect(readMemoryConfig({ memoryNeverHosts: "shop.example.com, www.news.test" }).neverRememberHosts).toEqual(["shop.example.com", "news.test"]);
   });
 });
 
 describe("hostIsNever", () => {
   it("matches a host exactly, with www., and as a parent domain, but not a lookalike", () => {
-    expect(hostIsNever("bank.example.com", ["bank.example.com"])).toBe(true);
-    expect(hostIsNever("www.bank.example.com", ["bank.example.com"])).toBe(true);
-    expect(hostIsNever("app.bank.example.com", ["bank.example.com"])).toBe(true);
-    expect(hostIsNever("BANK.example.com", ["bank.example.com"])).toBe(true);
-    expect(hostIsNever("notbank.example.com", ["bank.example.com"])).toBe(false);
-    expect(hostIsNever("example.com", ["bank.example.com"])).toBe(false);
+    expect(hostIsNever("shop.example.com", ["shop.example.com"])).toBe(true);
+    expect(hostIsNever("www.shop.example.com", ["shop.example.com"])).toBe(true);
+    expect(hostIsNever("app.shop.example.com", ["shop.example.com"])).toBe(true);
+    expect(hostIsNever("SHOP.example.com", ["shop.example.com"])).toBe(true);
+    expect(hostIsNever("notshop.example.com", ["shop.example.com"])).toBe(false);
+    expect(hostIsNever("example.com", ["shop.example.com"])).toBe(false);
     expect(hostIsNever("notexample.com", ["example.com"])).toBe(false);
     expect(hostIsNever("example.com", [])).toBe(false);
   });
@@ -95,15 +95,15 @@ describe("webHostsSeen", () => {
 
 describe("save", () => {
   it("refuses an agent save from a listed site with a plain sentence and writes nothing", async () => {
-    const e = make(listed("bank.example.com"));
-    const r = await e.save(note("The account manager is Sam"), ctx, agent(["bank.example.com"]));
-    expect(r).toMatchObject({ status: "refused", code: "declined", reason: BANK });
+    const e = make(listed("shop.example.com"));
+    const r = await e.save(note("The account manager is Sam"), ctx, agent(["shop.example.com"]));
+    expect(r).toMatchObject({ status: "refused", code: "declined", reason: SHOP });
     expect(await e.items(ctx)).toEqual([]);
   });
 
   it("refuses Dream and external saves the same way, and a subdomain or www. form", async () => {
-    const e = make(listed("bank.example.com"));
-    for (const [author, host] of [["dream", "bank.example.com"], ["external", "www.bank.example.com"], ["agent", "app.bank.example.com"]] as const) {
+    const e = make(listed("shop.example.com"));
+    for (const [author, host] of [["dream", "shop.example.com"], ["external", "www.shop.example.com"], ["agent", "app.shop.example.com"]] as const) {
       const r = await e.save(note(`Note from ${author}`), ctx, { author, web: [host] });
       expect(r.status).toBe("refused");
       expect(r.code).toBe("declined");
@@ -113,51 +113,51 @@ describe("save", () => {
   });
 
   it("still saves what the person types, whatever the list says", async () => {
-    const e = make(listed("bank.example.com"));
-    const r = await e.save(note("The account manager is Sam"), ctx, { ...person, web: ["bank.example.com"] });
+    const e = make(listed("shop.example.com"));
+    const r = await e.save(note("The account manager is Sam"), ctx, { ...person, web: ["shop.example.com"] });
     expect(r.status).toBe("saved");
     expect((await e.items(ctx)).map((i) => i.text)).toEqual(["The account manager is Sam"]);
   });
 
   it("saves as before from an unlisted site, with no site, or with a lookalike host", async () => {
-    const e = make(listed("bank.example.com"));
+    const e = make(listed("shop.example.com"));
     expect((await e.save(note("The office is in Chennai"), ctx, agent(["docs.test"]))).status).toBe("saved");
     expect((await e.save(note("The printer is on floor two"), ctx, agent())).status).toBe("saved");
-    expect((await e.save(note("The canteen opens at noon"), ctx, agent(["notbank.example.com"]))).status).toBe("saved");
+    expect((await e.save(note("The canteen opens at noon"), ctx, agent(["shop-example.com"]))).status).toBe("saved");
   });
 
   it("sees a listed site among several, including the fourth or later", async () => {
-    const e = make(listed("bank.example.com"));
-    const r = await e.save(note("The vault code rotates monthly"), ctx, agent(["a.test", "b.test", "c.test", "d.test", "bank.example.com"]));
-    expect(r).toMatchObject({ status: "refused", code: "declined", reason: BANK });
+    const e = make(listed("shop.example.com"));
+    const r = await e.save(note("The vault code rotates monthly"), ctx, agent(["a.test", "b.test", "c.test", "d.test", "shop.example.com"]));
+    expect(r).toMatchObject({ status: "refused", code: "declined", reason: SHOP });
     const ok = await e.save(note("The vault tour is on Friday"), ctx, agent(["a.test", "b.test", "c.test", "d.test", "e.test"]));
     expect(ok.status).toBe("saved");
     expect(ok.item?.source.web).toEqual(["a.test", "b.test", "c.test"]);
   });
 
   it("refuses when the list is built from a run's sites and the listed one is read last", async () => {
-    const e = make(listed("bank.example.com"));
-    const read = ["a.test", "", "b.test", "a.test", "c.test", "d.test", "e.test", "bank.example.com"];
+    const e = make(listed("shop.example.com"));
+    const read = ["a.test", "", "b.test", "a.test", "c.test", "d.test", "e.test", "shop.example.com"];
     const r = await e.save(note("The vault code rotates monthly"), ctx, agent(webHostsSeen(read)));
-    expect(r).toMatchObject({ status: "refused", code: "declined", reason: BANK });
+    expect(r).toMatchObject({ status: "refused", code: "declined", reason: SHOP });
     expect(await e.items(ctx)).toEqual([]);
   });
 
   it("takes a changed config on the next save", async () => {
     let cfg = DEFAULT_MEMORY_CONFIG;
     const e = make(() => cfg);
-    expect((await e.save(note("First note about the bank"), ctx, agent(["bank.example.com"]))).status).toBe("saved");
-    cfg = listed("bank.example.com");
-    expect((await e.save(note("Second note about the bank"), ctx, agent(["bank.example.com"]))).status).toBe("refused");
+    expect((await e.save(note("First note about the shop"), ctx, agent(["shop.example.com"]))).status).toBe("saved");
+    cfg = listed("shop.example.com");
+    expect((await e.save(note("Second note about the shop"), ctx, agent(["shop.example.com"]))).status).toBe("refused");
     cfg = DEFAULT_MEMORY_CONFIG;
-    expect((await e.save(note("Third note about the bank"), ctx, agent(["bank.example.com"]))).status).toBe("saved");
+    expect((await e.save(note("Third note about the shop"), ctx, agent(["shop.example.com"]))).status).toBe("saved");
   });
 });
 
 describe("recordTask", () => {
   it("stores no episode for a run that read a listed site", async () => {
-    const e = make(listed("bank.example.com"));
-    const r = await e.recordTask({ prompt: "Check my balance", outcome: "It is fine", runId: "r1", web: ["a.test", "b.test", "c.test", "bank.example.com"] }, ctx);
+    const e = make(listed("shop.example.com"));
+    const r = await e.recordTask({ prompt: "Check my balance", outcome: "It is fine", runId: "r1", web: ["a.test", "b.test", "c.test", "shop.example.com"] }, ctx);
     expect(r.status).toBe("refused");
     expect(await e.items(ctx)).toEqual([]);
     const ok = await e.recordTask({ prompt: "Find a recipe", outcome: "Found one", runId: "r2", web: ["food.test"] }, ctx);
@@ -167,8 +167,8 @@ describe("recordTask", () => {
 
 describe("the agent.memory.save action", () => {
   it("comes back as a plain-sentence error", async () => {
-    const e = make(listed("bank.example.com"));
-    await expect(remember(e, { text: "The account manager is Sam" }, { who: agent(["bank.example.com"]), ctx })).rejects.toThrow(BANK);
+    const e = make(listed("shop.example.com"));
+    await expect(remember(e, { text: "The account manager is Sam" }, { who: agent(["shop.example.com"]), ctx })).rejects.toThrow(SHOP);
     expect(await e.items(ctx)).toEqual([]);
   });
 });
@@ -183,12 +183,12 @@ describe("the Dream pass", () => {
       if (r.status !== "saved" || !r.item) throw new Error(`Expected the note to be saved, got ${r.status}.`);
       return r.item;
     };
-    const a = await save("The account manager is Sam Rao", ["bank.example.com"]);
-    const b = await save("The account manager is called Sam", ["bank.example.com"]);
+    const a = await save("The account manager is Sam Rao", ["shop.example.com"]);
+    const b = await save("The account manager is called Sam", ["shop.example.com"]);
     const c = await save("The cafeteria opens at noon", ["docs.test"]);
     const d = await save("The cafeteria opens at twelve", ["docs.test"]);
     const list = () => {
-      cfg = listed("bank.example.com");
+      cfg = listed("shop.example.com");
     };
     return { e, a, b, c, d, list };
   }
@@ -202,7 +202,7 @@ describe("the Dream pass", () => {
       plan(
         { op: "merge", ids: [a.id, b.id], text: "The account manager is Sam Rao" },
         { op: "rewrite", id: a.id, text: "Account manager: Sam Rao" },
-        { op: "generalise", from: [a.id, b.id], text: "The bank has a named account manager", type: "fact" },
+        { op: "generalise", from: [a.id, b.id], text: "The shop has a named account manager", type: "fact" },
       ),
       ctx,
       { run: "d1" },

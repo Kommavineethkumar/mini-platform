@@ -18,7 +18,8 @@ import { getTextSize, onTextSize, textScaleOf, type TextSize } from "@mini/kit";
 import { accentFor, accentPref, choose, contrastPref, densityPref, isAccent, isContrast, onAppearanceSync, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "./appearance";
 import { allFrames, onFrameReady, post, type FrameCtx } from "../frame/bridge";
 import { effectiveLook as glassLook } from "./glass";
-import { packAccent, packById, packLook, packTokens, themePackPref, type ThemePack } from "./themePack";
+import { packAccent, packLook, packTokens, themePackPref, type ThemePack } from "./themePack";
+import { drawnPack, packStrength } from "./packStrength";
 
 export interface AppLook { accent?: Accent; contrast?: Contrast }
 export type AppLooks = Record<string, AppLook>;
@@ -146,7 +147,7 @@ const BASELINE = { accent: JSON.stringify({ accent: null }), contrast: JSON.stri
  */
 export function lookMessages(
   appId: string, theme: "light" | "dark", looks: AppLooks = appLooks.peek(), accent: Accent = accentPref.peek(),
-  contrast: Contrast = contrastPref.peek(), pack: ThemePack | null = packById(themePackPref.peek()), liquid: boolean = glassLook.peek() === "liquid",
+  contrast: Contrast = contrastPref.peek(), pack: ThemePack | null = drawnPack(themePackPref.peek()), liquid: boolean = glassLook.peek() === "liquid",
 ) {
   const l = effectiveLook(appId, looks, accent, contrast);
   const more = l.contrast === "more";
@@ -205,7 +206,7 @@ export function startAppLookBridge(theme: ReadonlySignal<"light" | "dark">): voi
   };
   effect(() => {
     // Subscribe to every input; the posts read them with peek.
-    void accentPref.value; void contrastPref.value; void appLooks.value; void themePackPref.value; void glassLook.value;
+    void accentPref.value; void contrastPref.value; void appLooks.value; void themePackPref.value; void packStrength.value; void glassLook.value;
     void appTextSize.value; void densityPref.value; void transparencyPref.value;
     const t = theme.value;
     for (const ctx of allFrames()) if (ctx.ready) sendTo(ctx, t);

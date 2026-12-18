@@ -15,7 +15,7 @@ describe("file commands", () => {
     expect(parseFileCommand(md("ok", "unknown: value\n"), warnings).body).toBe("ok");
     expect(warnings).toHaveLength(1);
     expect(() => parseFileCommand(md("界".repeat(11000)))).toThrow("32 KiB");
-    for (const name of ["goal", "compact", "schedule", "review-changes"]) expect(() => parseFileCommand(md().replace("greet", name))).toThrow("cannot be overridden");
+    for (const name of ["goal", "compact", "schedule", "review-changes", "fill"]) expect(() => parseFileCommand(md().replace("greet", name))).toThrow("cannot be overridden");
   });
   it("loads project over user with scoped bounded reads", async () => {
     const p = Object.assign(new FakePlatform({ actions: [action("files.list.v1"), action("files.read.v1")], invoke: id => ({ status: "ok", output: id === "files.list.v1" ? { entries: [{ name: "greet.md", kind: "file" }] } : { content: md("project") } }) }), { fileCommandSettings: async () => [{ filename: "greet.md", content: md("user") }] });

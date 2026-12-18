@@ -79,7 +79,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     },
     // No askBudget: nobody is there to answer, so a headless run that reaches its budget stops.
     async listTools() {
-      return asActions(await ctx.cap("actions.invoke", "list", {}));
+      return asActions(await ctx.cap("actions.invoke", "list", { connect: true }));
     },
     async invoke(action, input, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.

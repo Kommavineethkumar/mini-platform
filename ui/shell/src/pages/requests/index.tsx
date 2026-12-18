@@ -327,7 +327,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
           <div class="cap">{r.status === "pending" ? "What happens if you allow" : "What was asked"}</div>
           {ask ? <InstallAskLines ask={ask} /> : dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
           {!ask && dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>])} />}
-          {!ask && !dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.action ? `It wants to run ${r.action}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
+          {!ask && !dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.summary ? `It wants to: ${r.summary.replace(/[.\s]+$/, "")}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
         </div>
 

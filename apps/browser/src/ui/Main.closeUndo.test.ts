@@ -91,7 +91,8 @@ it.each([
     expect(tabs.peek().activeId).toBe(first);
     await press();
     await replacedWith(next);
-    expect(tabIds()).not.toContain(first);
+    // The next tab is shown first; the close itself finishes right after.
+    await act(async () => { await vi.waitFor(() => expect(tabIds()).not.toContain(first)); });
 
     await press(true); await press(true);
     expect(close).toHaveBeenCalledExactlyOnceWith(first);
@@ -100,8 +101,8 @@ it.each([
 
     await press();
     await replacedWith(sentinel);
+    await act(async () => { await vi.waitFor(() => expect(tabIds()).not.toContain(next)); });
     expect(close.mock.calls).toEqual([[first], [next]]);
-    expect(tabIds()).not.toContain(next);
     expect(toastButton(root, "Undo")).toBeUndefined();
   } finally {
     act(() => render(null, root));

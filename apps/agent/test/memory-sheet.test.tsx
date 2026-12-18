@@ -80,7 +80,8 @@ describe("the Memory sheet's Files and History tabs", () => {
       await act(() => { retry.click(); retry.click(); });
       expect(reads).toHaveBeenCalledTimes(2);
       expect(button("Retry memory")?.disabled).toBe(true);
-      await act(async () => { finish({ items: [], others: [], files, commits: [] }); });
+      // The sheet also reads the remember-here switches with the notes, which takes a few more turns than the notes alone.
+      await act(async () => { finish({ items: [], others: [], files, commits: [] }); await new Promise((r) => setTimeout(r, 0)); });
       expect(tab("Files")?.getAttribute("aria-selected")).toBe("true");
       expect(root.textContent).toContain("knowledge/staging.md");
       expect(root.textContent).not.toContain("Could not load memory.");

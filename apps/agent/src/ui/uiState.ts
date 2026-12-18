@@ -84,7 +84,11 @@ export interface AttachSource {
   label: string;
   icon: string;
   action: string;
+  /** The plain line shown under the row's name: what it will take, never an action id. */
+  hint: string;
   needsPath?: boolean;
+  /** Reads the PDF the Reader has open, with no path to give. */
+  openPdf?: boolean;
 }
 
 /**
@@ -180,6 +184,14 @@ export interface MemorySheetState {
   tidying?: boolean;
   /** The note the sheet was opened at (a row from Notes' shelf): shown on its tab and brought into view. */
   focus?: string;
+  /** Whether the agent remembers in this workspace and in the open chat's project, as last read. Unset until read. */
+  here?: { workspace: boolean; project: boolean };
+  /** The switches could not be read. Memory counts as off until they can. */
+  hereFailed?: boolean;
+  /** The "Import" form (paste notes from another assistant) is showing in the sheet. */
+  importing?: boolean;
+  /** An import is running; the form is held and a second press does nothing. */
+  importBusy?: boolean;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */
@@ -266,6 +278,34 @@ export type InspectorTab = "run" | "agents" | "plan" | "files" | "tree" | "timel
 /** A sub-agent picked out for the Agents tab: the run that started the family, and the piece opened in it. */
 export interface AgentFocus { runId: string; id?: string }
 /** Bot Studio's tabs. */
+/** The Skills sheet: `page` is the tab being viewed (set only when the Browser can list it), `trying` the skill being started. */
+export interface SkillsSheetState {
+  open: boolean;
+  loading: boolean;
+  page?: { id: string; title: string };
+  usePage: boolean;
+  trying?: string;
+  error?: string;
+  /** Whether the host would take a saved change (`skills.write` granted, a personal workspace); Edit shows only then. */
+  canEdit?: boolean;
+  /** The skill being changed: `origin` says where its Save writes (see `editOrigin`). */
+  edit?: SkillEditState;
+  /** A starter skill's copy being put back: asked first, then `working`. */
+  reset?: { name: string; phase: "confirm" | "working" };
+  /** What the last Save or Reset did, in a line. */
+  notice?: string;
+}
+
+/** The editor of one skill in the Skills sheet: `loading` while its steps are read, `saving` while the host writes. */
+export interface SkillEditState {
+  name: string;
+  origin: import("../core/skills").EditOrigin;
+  phase: "loading" | "editing" | "saving";
+  description: string;
+  steps: string;
+  error?: string;
+}
+
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
 /** The composer's context review (Prompt 35, `controllerContextReview.ts`): what a run of the typed message would read. */
@@ -360,6 +400,8 @@ export interface UiState {
   research: boolean;
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
+  /** When the person asked, from the palette or the key, to start or stop dictating (the message box acts on a fresh one only). */
+  dictateAsk?: number;
   prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string };
   /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
    *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
@@ -388,6 +430,9 @@ export interface UiState {
   imageLoss?: number;
   recoveredDraftModel?: { original: string; chosen?: string };
   attaching?: string;
+  /** Tabs that could not be read for the message and are worth another try, with the error line that told it: "Try again"
+   *  shows only while `error` still holds that line, so a later, different error never offers a retry that is not its own. */
+  attachRetry?: { tabs: { id: string; title: string }[]; error: string };
   error?: string;
   /** A short result line ("Summarized 12 earlier messages."), cleared by the next send. */
   info?: string;
@@ -402,6 +447,8 @@ export interface UiState {
   /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
   skillOffer?: SkillOfferUi;
   memory: MemorySheetState;
+  /** The Skills sheet (command bar "Browse skills", the Agent's ⌘K): the skills to try, and the page a Try would hand over. */
+  skillsSheet: SkillsSheetState;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop
@@ -483,6 +530,8 @@ export interface UiState {
   boardChoice?: import("./boardModel").BoardChoice;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
+  /** How many workspaces the host lists, and how many projects the current workspace has, before the picker's filtering. Unset until loaded. */
+  contextCounts?: { workspaces: number; projects: number };
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
   ensemble: boolean;
   /** The open bot's lock and deletion claims, as last checked (the recovery banner reads them). */

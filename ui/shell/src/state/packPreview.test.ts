@@ -4,7 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import pearl from "../themes/pearl/theme.json";
 import { BUILTIN_PACKS, PACK_STYLE_ID, parseThemePack, type ThemePack } from "./themePack";
-import { NO_PACK_PREVIEW, PREVIEW_STYLE_ID, applyPreview, previewPackId, watchPreviewMode } from "./packPreview";
+import { NO_PACK_PREVIEW, PREVIEW_STYLE_ID, applyPreview, previewPackId, previewStrength, watchPreviewMode, watchPreviewStrength } from "./packPreview";
+import { PACK_STRENGTH_LS, strengthenPack } from "./packStrength";
 
 const pick = (id: string): ThemePack => {
   const found = BUILTIN_PACKS.find((p) => p.id === id);
@@ -117,6 +118,60 @@ describe("watchPreviewMode", () => {
     stop();
     post(window, { data: { type: "mini-preview-mode", mode: "light" }, origin: window.location.origin, source: parent });
     expect(modes).toEqual(["dark"]);
+  });
+});
+
+describe("previewStrength", () => {
+  it("reads low or high from ?strength= and anything else is medium", () => {
+    expect(previewStrength("?preview=tint&strength=low")).toBe("low");
+    expect(previewStrength("?strength=high&mode=dark")).toBe("high");
+    for (const bad of ["", "?strength=", "?strength=medium", "?strength=HIGH", "?strength=1.4", "?strength=low%20x", "?other=high"]) {
+      expect(previewStrength(bad), bad).toBe("medium");
+    }
+  });
+  it("never reads the person's saved strength", () => {
+    const get = vi.spyOn(Storage.prototype, "getItem");
+    previewStrength("?strength=low");
+    expect(get).not.toHaveBeenCalledWith(PACK_STRENGTH_LS);
+    vi.restoreAllMocks();
+  });
+});
+
+describe("watchPreviewStrength", () => {
+  const post = (win: Window, init: MessageEventInit) => win.dispatchEvent(new MessageEvent("message", init));
+  it("applies a strength sent by the parent from the same origin, and ignores a foreign origin, a foreign source or a wrong shape", () => {
+    const got: string[] = [];
+    const stop = watchPreviewStrength(window, (v) => got.push(v));
+    const parent = window.parent;
+    post(window, { data: { type: "mini-preview-strength", strength: "high" }, origin: "https://evil.example", source: parent });
+    post(window, { data: { type: "mini-preview-strength", strength: "high" }, origin: window.location.origin, source: null });
+    post(window, { data: { type: "mini-preview-strength", strength: "1.4" }, origin: window.location.origin, source: parent });
+    post(window, { data: { type: "mini-preview-strength", strength: "#fff" }, origin: window.location.origin, source: parent });
+    post(window, { data: { type: "mini-preview-mode", strength: "low" }, origin: window.location.origin, source: parent });
+    post(window, { data: null, origin: window.location.origin, source: parent });
+    expect(got).toEqual([]);
+    post(window, { data: { type: "mini-preview-strength", strength: "low" }, origin: window.location.origin, source: parent });
+    post(window, { data: { type: "mini-preview-strength", strength: "medium" }, origin: window.location.origin, source: parent });
+    expect(got).toEqual(["low", "medium"]);
+    stop();
+    post(window, { data: { type: "mini-preview-strength", strength: "high" }, origin: window.location.origin, source: parent });
+    expect(got).toEqual(["low", "medium"]);
+  });
+});
+
+describe("a strengthened pack in a preview", () => {
+  afterEach(() => { for (const n of document.head.querySelectorAll(`#${PREVIEW_STYLE_ID}`)) n.remove(); });
+  it("draws the rescaled surfaces and writes no storage", () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const root = document.createElement("html");
+    applyPreview(strengthenPack(tint, "low"), "light", root);
+    const low = document.getElementById(PREVIEW_STYLE_ID)?.textContent ?? "";
+    applyPreview(tint, "light", root);
+    const medium = document.getElementById(PREVIEW_STYLE_ID)?.textContent ?? "";
+    expect(low).toContain(`--ink:${tint.light.ink}`);
+    expect(low).not.toBe(medium);
+    expect(setItem).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });
 

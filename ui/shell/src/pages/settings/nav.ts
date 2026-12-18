@@ -2,7 +2,7 @@
 // Pure data and lookups, so the page, its search and the command palette all read the same names and cannot drift apart.
 // Every section keeps its id: old links, aliases and search results still land where the setting lives.
 
-export type Section = "appearance" | "general" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
+export type Section = "appearance" | "general" | "tabs" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
 
 export interface NavTab {
   section: Section;
@@ -26,6 +26,7 @@ export interface NavItem {
 export const SETTINGS_NAV: readonly NavItem[] = [
   { id: "general", label: "General", icon: "gear", tabs: [
     { section: "general", label: "General", keywords: ["start page", "layout", "login", "background", "tips", "quicklinks", "import"] },
+    { section: "tabs", label: "Tabs", keywords: ["tab layout", "sleep", "tidy", "tab groups", "memory"] },
     // Its own side-list item until round 2; a tab here keeps the list within ten, and its id and address are unchanged.
     { section: "shortcuts", label: "Shortcuts", keywords: ["keyboard", "keys", "hotkeys", "hyper key"] },
   ] },

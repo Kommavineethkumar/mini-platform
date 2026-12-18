@@ -148,6 +148,8 @@ body { background: var(--ground); overflow: hidden; }
 .chips { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 a.chip { text-decoration: none; }
 a.chip:hover { background: var(--sel); color: var(--ink); }
+.answer-link-icon { width: 14px; height: 14px; border-radius: var(--r-xs); vertical-align: -2px; margin-inline-end: var(--sp-1); }
+a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; margin-inline-end: 0; }
 
 .caret { display: inline-block; width: 8px; height: 15px; background: var(--agent); vertical-align: -2px; margin-left: 1px; border-radius: 1px; animation: ag-blink 1s steps(2, start) infinite; }
 @keyframes ag-blink { to { visibility: hidden; } }
@@ -928,7 +930,14 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-shortcuts-grid > * { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-25); min-height: 28px; }
 
 /* ---------------------------------------------------------------- stream: markdown, diffs, plans, reviews, tool views */
-.md-table-wrap { max-width: 100%; overflow-x: auto; margin: var(--sp-2) 0; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+.md-table-box { position: relative; margin: var(--sp-2) 0; }
+.md-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+.md-table-copy.mk-swap-ib { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 28px; height: 28px; background: var(--raised); color: var(--ink2); box-shadow: 0 0 0 1px var(--hair); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.md-table-box:hover .md-table-copy.mk-swap-ib, .md-table-box:focus-within .md-table-copy.mk-swap-ib, .md-table-copy[data-state="active"] { opacity: 1; }
+.md-cell-list { margin: 0; padding-left: var(--sp-4); }
+.md-cell-list li { margin: 0; }
+@media (hover: none), (pointer: coarse) { .md-table-copy.mk-swap-ib { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .md-table-copy.mk-swap-ib { transition: none; } }
 .md-table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
 .md-table th, .md-table td { padding: 5px var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
 .md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); white-space: nowrap; }
@@ -1009,6 +1018,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-option { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .ask-rec { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); }
 .req-preview { max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: min(var(--c-card-r, var(--r-md)), 10px); background: var(--wash); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
+/* The steps box of a skill being saved or changed: the same text as the SKILL.md, in the same reading size as the preview it replaces. */
+.skill-steps { display: block; width: 100%; box-sizing: border-box; min-height: 96px; max-height: 240px; resize: vertical; font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; } /* style-ok: the box limits are px literals like .req-preview */
+.skill-steps[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- Bot Studio v2: master-detail */
 .bs-studio { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-4); min-height: 0; align-items: start; container-type: inline-size; container-name: bs-studio; }
@@ -1168,6 +1180,7 @@ button.bot-working-open:hover { background: var(--wash); }
   .bs-sidebar, .bs-card, .bs-stat, .bs-trigger-card, .bs-handoff-row, .bs-dlq-row, .bs-preview-card, .bs-circuit, .bs-badge, .bs-table-wrap,
   .ag-inspector, .ag-inspector-sheet, .ag-palette, .ag-plus-menu, .ag-mention-menu, .ag-queue-chip, .ag-fork-badge, .ag-ctx-bar,
   .diff-card, .plan-card, .review-card, .review-finding, .ag-wt-done, .term-view, .read-view, .subagent-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
+  .md-table-copy.mk-swap-ib { opacity: 1; border: 1px solid CanvasText; box-shadow: none; }
   .bs-bot[aria-current="true"], .bs-tpl[aria-pressed="true"], .bs-day[aria-pressed="true"], .ag-palette-item[aria-selected="true"], .ag-filter-bar button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .bs-dot, .ag-status-dot { border: 1px solid CanvasText; }
   .diff-add { border-left: 3px solid Highlight; }
@@ -1753,6 +1766,9 @@ button.todo-strip:hover { background: var(--hover); }
 @keyframes ag-shade-pulse { 50% { opacity: .35; } }
 @keyframes ag-shade-wave { to { height: 100%; } }
 @media (prefers-reduced-motion: reduce) { .ag-shade-now, .ag-shade-pulse, .ag-shade-wave i { animation: none; } }
+.ag-shade-quiet i { animation: none; opacity: .4; }
+.ag-shade-say { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.ag-dict-note { font-size: var(--fs-sm); }
 
 /* Labs: Live board (labsLiveBoard): the strip that says which board a task is drawn on, where it stands, and its controls. */
 .bd-strip { display: flex; flex-direction: column; gap: var(--sp-1); background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }

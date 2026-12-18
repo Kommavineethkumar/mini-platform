@@ -11,7 +11,7 @@ import type { ActionInfo } from "@mini/types";
 import { needsComputer } from "@mini/types/needsComputer";
 import { loadUsage, usageInfo } from "../state/usage";
 import { activeChordHints, shortcutOs } from "../state/shortcuts";
-import { formatChord } from "../state/shortcutsModel";
+import { DEFAULT_KEYS, formatChord, platformKeys } from "../state/shortcutsModel";
 import { api } from "../api/client";
 import { framesOf, post } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
@@ -47,10 +47,13 @@ import { galleryList } from "../pages/themes/themesModel";
 import { wipeToTarget } from "../state/themeWipe";
 import { shellThemeHooks } from "../state/themeWipeShell";
 import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, themePackPref, userPacks } from "../state/themePack";
+import { drawnPack } from "../state/packStrength";
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown, undoPanePreviewAsk } from "./palette/panePreview";
 import { BAR_DETAIL_MIN_W, applyPaneFill, askPaneFill, endPaneFill, filledFromPane, paneFillAsk, paneFillLine, paneFillShown } from "./palette/paneFill";
+import { refreshWeek, theWeekStep } from "../state/firstWeek";
+import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, SUGGESTED_GROUP_KEY } from "./firstWeekCommands";
 import { PINNED_GROUP_KEY, PIN_KEY, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
 import { WORDS_GROUP_KEY, isWordsRow, seededValues, wordsItems, wordsLine, wordsSeed } from "./palette/barWords";
@@ -79,7 +82,7 @@ import { readSetting, paletteScoped, peerWindows } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
 import { RECALL_SCOPE_GROUP_KEY, groupByApp, isScopeGroup, scopeGroupLabel, scopedEmpty, scopedLabel, withScopedRecall } from "./palette/scope";
 import { scopedRecallLabel, scopedRecallTitle } from "../state/recallWorkspace";
-import { SKILLS_GROUP_KEY, isSkillRow, loadPaneSkills, placeSkills, skillRows, startPaneSkill, type PaneSkill } from "./palette/agentSkills";
+import { BROWSE_ROW_ID, SKILLS_GROUP_KEY, browsePaneSkills, browseRow, isSkillRow, loadPaneSkills, pickAgentFrame, placeSkills, skillRows, startPaneSkill, type PaneSkill } from "./palette/agentSkills";
 import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, latestClipboard, readSnippets, saveSnippets, snippetFields, symbolMatches, type Snippet, type SymbolEntry } from "./palette/content";
@@ -199,10 +202,17 @@ export const symbolItem = (s: SymbolEntry): PaletteItem => ({
   keywords: symbolWords(s).slice(1), data: { symbol: s.value },
 });
 
-/** The chord that runs a command row on its own, as the person has it now; null for rows that are not shell commands or have no key. */
+/** The key a command carries that no binding does (`shortcut`: F11 for Full screen); a bound command follows its binding, so a rebind shows. */
+const carriedKey = (c: { name: string; shortcut?: string }): string | undefined => (c.name in DEFAULT_KEYS || c.name in platformKeys(shortcutOs) ? undefined : c.shortcut);
+
+/**
+ * The chord that runs a command row on its own, as the person has it now; null for rows that are not shell commands or have no key.
+ * A key the command itself carries (`data.key`, its `shortcut`: F11 for Full screen, which is no binding) stands in when the
+ * bindings have none.
+ */
 export function rowKeyHint(it: PaletteItem, hints: ReadonlyMap<string, string>): string | null {
-  const cmd = it.kind === "view" && it.id.startsWith("command:") ? (it.data as { command?: string } | undefined)?.command : undefined;
-  const chord = cmd ? hints.get(cmd) : undefined;
+  const data = it.kind === "view" && it.id.startsWith("command:") ? (it.data as { command?: string; key?: string } | undefined) : undefined;
+  const chord = data?.command ? hints.get(data.command) ?? data.key : undefined;
   return chord ? formatChord(chord, shortcutOs) : null;
 }
 
@@ -242,7 +252,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
       out.push({ id: `view:${a.id}/${v.id}`, kind: "view", title: `${a.manifest.name} · ${v.title}`, sub: `${a.id}/${v.id}`, data: { appId: a.id, viewId: v.id } });
     }
   }
-  for (const c of paletteCommands()) if (c.available()) out.push({ id: `command:${c.name}`, kind: "view", title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, data: { command: c.name } });
+  for (const c of paletteCommands()) if (c.available()) out.push({ id: `command:${c.name}`, kind: "view", title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, data: { command: c.name, key: carriedKey(c) } });
   const pages = getPages().filter((p) => p.palette);
   const have = new Set(pages.map((p) => p.id));
   for (const p of pages) {
@@ -505,6 +515,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const source: ReelSource = reelOn && stops.some((st) => st.id === reel) ? reel : "everywhere";
   const reelFocus = source !== "everywhere";
   useEffect(() => { void loadUsage(); }, []);
+  // First week: which step, if any, to suggest. Not in a window of its own, which never shows the group.
+  useEffect(() => { if (!standalone) void refreshWeek(); }, [standalone]);
   const usage = useMemo(() => usageCounts(usageInfo.value), [usageInfo.value]);
   useEffect(() => {
     const query = q.trim();
@@ -536,8 +548,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // floating palette (the global hotkey) is never anchored.
   const pane = standalone ? null : focused.value;
   const paneApp = pane ? itemTitle(pane).app : "";
-  // The Agent's skills as rows (SRC-21): asked of the focused pane when it is the Agent, once per pane while open.
-  const skillPane = !locked && pane && agentApp.value && pane.appId === agentApp.value.id ? pane.id : null;
+  // The Agent's skills as rows (SRC-21): asked of the focused pane when it is the Agent, else of the first Agent view that
+  // is open, once per pane while open. With no Agent view open there are no skill rows (the Browse skills row still works).
+  const agentId = agentApp.value?.id;
+  const focusedAgent = !!pane && !!agentId && pane.appId === agentId;
+  const skillPane = locked || !agentId ? null : focusedAgent && pane ? pane.id : pickAgentFrame(framesOf(agentId), null);
   const [paneSkills, setPaneSkills] = useState<{ itemId: string; skills: PaneSkill[] } | null>(null);
   useEffect(() => {
     if (!skillPane) { setPaneSkills(null); return; }
@@ -670,7 +685,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Round two hundred and eighty-five: and when another window opens, closes or changes its views, so a "Show the window with …"
   // row comes and goes with it. Only with Kin on: with it off the other windows are not read here.
   const peersNow = labKin.value ? peerWindows.value : null;
-  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow]);
+  // First week: built again once the bar has worked out which step to suggest.
+  const weekStep = theWeekStep.value;
+  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);
@@ -731,6 +748,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       pinned = pinnedLead(pool.filter((i) => !kinds || kinds.includes(i.kind)), pinIds, query);
       const ids = new Set(pinned.map((i) => i.id));
       pool = pool.filter((i) => !ids.has(i.id));
+    }
+    // First week (state/firstWeek.ts): with nothing typed, its one step and "Not now" lead under "Suggested". Typed, they are
+    // ordinary rows that "first steps" or the step's own words find.
+    let suggested: PaletteItem[] = [];
+    if (!query && scope === "all" && !locked && !standalone && !reelFocus) {
+      suggested = [FIRST_WEEK_DO, FIRST_WEEK_SKIP].flatMap((n) => pool.filter((i) => i.id === `command:${n}`));
+      if (suggested.length) { const ids = new Set(suggested.map((i) => i.id)); pool = pool.filter((i) => !ids.has(i.id)); }
     }
     // The selection's rows lead with nothing typed; while typing they sit with the other quick rows and the ask.
     // With nothing typed, the rows of what the selection can become follow (the pane's own actions that take it, its
@@ -807,6 +831,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (query) r.push(...selRows);
     // The focused Agent's skills (SRC-21), in their own group (placed below). A skill that matches is a match.
     const skills = scope === "all" && !locked && paneSkills && paneSkills.itemId === skillPane ? skillRows(paneSkills.skills, query, paneSkills.itemId) : [];
+    // One row that opens the Agent's Skills sheet: found by typing skills, browse or try, and last in the idle skills list.
+    if (scope === "all" && !locked && agent) {
+      const browse = browseRow(skills.length && !query ? "skills" : query, true);
+      if (browse) { if (query) skills.unshift(browse); else skills.push(browse); }
+    }
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
     // Plain words for the pane's verbs (lab on, over a pane): "search ring" fills Search notes with "ring" (barWords.ts).
     const words = barApp && scope === "all" && !locked && query ? wordsItems(query, actions, barApp) : [];
@@ -818,7 +847,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing typed (lab on), the bar's one undo, while its app still lists the action that takes the change back.
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
-    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers, undo, skills, words };
+    return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : selRows, noMatch, answers, undo, skills, words };
   }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane]);
 
   const groups = useMemo(() => {
@@ -844,12 +873,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const at = after >= 0 ? after + 1 : gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
       gs = at < 0 ? [...gs, und] : [...gs.slice(0, at), und, ...gs.slice(at)];
     }
-    if ("skills" in ranked && ranked.skills?.length) gs = placeSkills(gs, { kind: "agent", key: SKILLS_GROUP_KEY, title: `Skills in ${paneApp || "Agent"}`, items: ranked.skills }, q);
+    if ("skills" in ranked && ranked.skills?.length) gs = placeSkills(gs, { kind: "agent", key: SKILLS_GROUP_KEY, title: focusedAgent ? `Skills in ${paneApp || "Agent"}` : skillPane ? "Skills in Agent" : "Skills", items: ranked.skills }, q);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = [];
     // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on.
     if ("words" in ranked && ranked.words?.length) lead.push({ kind: "action", key: WORDS_GROUP_KEY, title: `In ${paneApp}, with your words`, items: ranked.words });
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
+    const suggestedFirst = "suggested" in ranked ? ranked.suggested?.[0] : undefined;
+    if (suggestedFirst && "suggested" in ranked && ranked.suggested) lead.push({ kind: suggestedFirst.kind, key: SUGGESTED_GROUP_KEY, title: "Suggested", items: ranked.suggested });
     if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0]!.kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
     // A pasted call line leads everything: the field holds a command, not a search.
     // So does a Mini link: the field holds a place to go.
@@ -1081,11 +1112,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const triedPainted = useRef(false);
   useEffect(() => {
     if (triedKey === null) {
-      if (triedPainted.current) { triedPainted.current = false; applyThemePack(packById(themePackPref.value)); }
+      if (triedPainted.current) { triedPainted.current = false; applyThemePack(drawnPack(themePackPref.value)); }
       return;
     }
-    const active = packById(themePackPref.value);
-    const want = triedKey === "" ? null : packById(triedKey);
+    // Both are drawn at the chosen strength, so a card tries itself on the way it would look once kept, and the theme in use
+    // keeps its strength when the person rolls over its own card.
+    const active = drawnPack(themePackPref.value);
+    const want = triedKey === "" ? null : drawnPack(triedKey);
     if (triedKey !== "" && !want) return;
     const t = tryOn(want, active);
     setSkipped(t.kind === "skip");
@@ -1095,7 +1128,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   }, [triedKey]);
   useEffect(() => {
     if (source !== "themes") return;
-    return () => applyThemePack(packById(themePackPref.value));
+    return () => applyThemePack(drawnPack(themePackPref.value));
   }, [source]);
   // Return keeps the card's theme by the same path as the Themes gallery. With the Theme wipe lab on, the window first
   // goes back to the theme in use, then the line sweeps the kept one in whole (frame and layout too, not only the
@@ -1104,7 +1137,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     close();
     if (row.inUse) return;
     if (row.id !== null && !packById(row.id)) { toast(`Mini could not use ${row.name}.`, { icon: "warn" }); return; }
-    applyThemePack(packById(themePackPref.value));
+    applyThemePack(drawnPack(themePackPref.value));
     const done = (ok: boolean) => { if (ok) toast(`Using ${row.name}.`, { icon: "check" }); };
     const w = wipeToTarget({ kind: "pack", id: row.id }, shellThemeHooks, { label: true });
     if (w) void w.done.then((end) => done(end === "kept"));
@@ -1313,13 +1346,28 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       input.current?.focus();
       return;
     }
-    // One of the focused Agent's skills (SRC-21): the Agent puts `/name ` in its message box, as "/" does; nothing is sent.
+    // One of the Agent's skills (SRC-21): the Agent puts `/name ` in its message box, as "/" does; nothing is sent. A name
+    // typed in full (`run`) starts it at once; the Agent says why in a note when it only filled the box instead.
     if (isSkillRow(item)) {
-      const { skill, itemId } = item.data;
+      const { skill, itemId, run } = item.data;
       close();
       focusView(itemId);
       focusFrontView();
-      void startPaneSkill(itemId, skill.name).then((r) => { if (!r.ok) toast(r.message, { icon: "warn" }); });
+      void startPaneSkill(itemId, skill.name, run).then((r) => {
+        if (!r.ok) toast(r.message, { icon: "warn" });
+        else if (r.note) toast(r.note);
+      });
+      return;
+    }
+    // Browse skills: the Agent's Skills sheet, in the Agent view that is open, or in a new one beside the current view.
+    if (item.id === BROWSE_ROW_ID) {
+      close();
+      const itemId = agentId ? pickAgentFrame(framesOf(agentId), focused.value?.id ?? null) : null;
+      if (itemId) {
+        focusView(itemId);
+        focusFrontView();
+        void browsePaneSkills(itemId).then((r) => { if (!r.ok) toast(r.message, { icon: "warn" }); });
+      } else if (agentId) openView({ appId: agentId, params: { skills: true }, placement: "beside" });
       return;
     }
     // A pasted line Mini cannot use: nothing runs.
@@ -1731,8 +1779,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </fieldset>
       )}
       {cur.id === PASTED_MISS_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{pasted?.error ? "Nothing runs. Copy a single mini call line and paste it again." : "Nothing runs. Check the action's name, or add the app that offers it."}</div>}
-      {isSkillRow(cur) && <div class="muted" style={{ fontSize: textPx(12.5) }}>Puts /{cur.data.skill.name} at the start of the Agent's message box, as typing / does. Nothing is sent until you press Return there.</div>}
-      {cur.kind === "agent" && !isSkillRow(cur) && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
+      {isSkillRow(cur) && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.data.run ? `Runs /${cur.data.skill.name} in the Agent now. Nothing else is sent.` : `Puts /${cur.data.skill.name} at the start of the Agent's message box, as typing / does. Nothing is sent until you press Return there.`}</div>}
+      {cur.id === BROWSE_ROW_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens the Agent's skills so you can try one.</div>}
+      {cur.kind === "agent" && !isSkillRow(cur) && cur.id !== BROWSE_ROW_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
       {cur.kind === "web" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === SEL_OPEN_ID ? "Opens this address in the Browser. Nothing opens until you press Return." : cur.id.startsWith("sel:") ? "Opens a web search for the selected text in the Browser. Nothing is searched until you press Return." : "Opens a web search for what you typed in the Browser. Nothing is searched until you press Return."}</div>}
       {cur.id === SEL_FIND_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>Puts the selected text in the field and searches your tabs, notes, files and more for it, as if you had typed it. Nothing runs.</div>}
       {cur.kind === "calc" && <div class="pal-calc"><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: textPx(12.5) }}>Press Return to copy {(cur.data as CalcResult).copy}.</div></div>}

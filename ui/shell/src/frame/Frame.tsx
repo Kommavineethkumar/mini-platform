@@ -14,6 +14,8 @@ import { labZoomOut, wireLabs, labCommons, labCueSheet } from "../state/labs";
 import { isCommonsKey } from "./commonsCommands";
 import { CUE_GO } from "./cueSheetCommands";
 import { runLabKey, wireLabKeys } from "./labKeys";
+import { wireRunKeys } from "./runKeys";
+import { recentsBlur, recentsKeyDown, recentsKeyUp, recentsOpen } from "./recentTabsKeys";
 import { wireFrameSwipes } from "./frameSwipes";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
 import { wireCairn } from "../state/cairnStore";
@@ -105,6 +107,7 @@ import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { WhatsNewMount } from "./WhatsNew";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
+import { fullScreen, fullScreenAvailable, isFullScreenKey } from "../state/fullScreen";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
 import { desktopAppearance, sidebarResizing, layout as layoutState, wireKindFixes } from "../state/store";
 import { wireLedgerLinks } from "./PaneTouch";
@@ -131,6 +134,10 @@ import { RemoteHandMount } from "./RemoteHand";
 import { windowBarKey } from "./palette/barPanes";
 import { FirstHintMount } from "./FirstHint";
 import { fastUse, wireFirstHints } from "../state/firstHints";
+import { wireFirstWeek } from "../state/firstWeek";
+import { labMoving } from "../state/labSignals";
+import { currentReaders } from "../state/movingStore";
+import "../state/besideViews"; // answers `beside.list` and keeps each Notes view's open note (`beside.note`)
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -148,6 +155,8 @@ function runShellKey(k: ShellKey) {
   else if (k === "Mod+;") runCommandSoon("toggleToolsPanel");
   else if (k === "Mod+Shift+;") runCommandSoon("toggleSidePanels");
 }
+/** First-week steps: the import page leads somewhere only with Moving day on and a Browser app that can import. */
+const importIsReady = (): boolean => labMoving.peek() && currentReaders().bookmarksFile;
 /** A reserved combo pressed outside the shell's own document is the shell's to run: not while the layout editor is on (its keys
  *  come first in the shell too), and not when the person moved its action to another key (Settings › Shortcuts). */
 const forwardedShellKeyTaken = (combo: ShellKey): boolean => layoutEditPhase.peek() === "off" && shellKeyStillBound(combo);
@@ -241,6 +250,7 @@ function arrangeKey(e: KeyboardEvent): boolean {
 }
 
 
+const recentsBlurNow = (): void => { recentsBlur(); };
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -260,6 +270,9 @@ function useGlobalKeys() {
         const skip = combo !== "Mod+Shift+E" && (overlay || (combo !== "Escape" && (field || ((combo === "Enter" || combo === "Delete") && control))));
         if (!skip && handleLayoutEditKey(combo)) { e.preventDefault(); e.stopPropagation(); return; }
       }
+      // F11 toggles full screen on Windows and Linux (a Mac keeps F11 for the system; frame/fullScreenCommands.ts). It is also the way
+      // out, so it is never refused for the launcher strip while the window is full screen.
+      if (isFullScreenKey(e) && (fullScreen.peek() || fullScreenAvailable(shellStageMode.peek() === "launcher-strip"))) { e.preventDefault(); e.stopPropagation(); runCommandSoon("toggleFullScreen"); return; }
       // The Look panel (⌘⇧L / Ctrl+Shift+L), before the Browser's ⌘L: it does nothing while the layout editor is on or Mini is locked.
       if (!e.repeat && !e.isComposing && !e.defaultPrevented && isQuickStyleKey(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleQuickStyle(); return; }
       // Fallback for Mac hosts without the native Cmd+S menu item. Keep their existing Save precedence.
@@ -268,7 +281,8 @@ function useGlobalKeys() {
         if (!editableSaveTarget(e) && !topbarShortcut(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); fastUse("sidebar"); return; }
       }
       // Focus mode (⌘⇧\\) and peeking at the hidden sidebar (⌘⌥\\): by code, as Shift and Alt change what `\\` types.
-      if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented) {
+      // Not AltGr (Ctrl+Alt on Windows): a German keyboard types a backslash with it.
+      if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented && !e.getModifierState?.("AltGraph")) {
         e.preventDefault(); e.stopPropagation();
         if (e.shiftKey) runCommandSoon("focusMode"); else { runCommandSoon("peekSidebar"); fastUse("sidebar"); }
         return;
@@ -300,6 +314,8 @@ function useGlobalKeys() {
       if (e.code === "KeyG" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && labCueSheet.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon(CUE_GO); return; }
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
       if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
+        // Ctrl+Tab: the Browser's recent-tabs list, driven from here while the keyboard is not in the Browser's own window.
+        if (recentsKeyDown(e)) { stop(); return; }
         const cmd = browserShortcutCommand(e, mod);
         if (cmd) {
           stop();
@@ -320,13 +336,17 @@ function useGlobalKeys() {
       else if (k === "w" || k === "W") { stop(); runCommandSoon("closeView"); }
     };
     window.addEventListener("keydown", onKey);
+    // The recent-tabs list lands when Control comes up and closes when the window loses the keyboard.
+    const onKeyUp = (e: KeyboardEvent) => { if (recentsOpen()) recentsKeyUp(e); };
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", recentsBlurNow);
     // Clicking into an app iframe moves focus there: the window blurs and the iframe becomes the active element.
     const onBlur = () => setTimeout(() => {
       const a = document.activeElement;
       if (a instanceof HTMLIFrameElement && a.dataset.item) focusView(a.dataset.item);
     }, 0);
     window.addEventListener("blur", onBlur);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("blur", onBlur); };
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKeyUp); window.removeEventListener("blur", recentsBlurNow); window.removeEventListener("blur", onBlur); };
   }, []);
 }
 
@@ -352,7 +372,7 @@ export function Frame() {
   useEffect(() => { if (focusAgent) { firstRunFocusAgent.value = false; focusFrontView(FIRST_RUN_FOCUS_MS); } }, [focusAgent]);
   // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
   useEffect(() => wireNarrowSheet(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireTouchPortal(); wireKinNotes(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireClipKeep(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireTouchPortal(); wireKinNotes(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady); wireClipKeep(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

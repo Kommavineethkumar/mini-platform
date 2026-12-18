@@ -505,12 +505,13 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
-| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, asks, badge. |
+| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, sharing (the page shares its screen), agent, unread, asks, badge. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
+| `accent?` | `string` | Pinned tabs: the site's colour as `#` and six hex digits. The shell shows a soft tint and a thin ring on the selected tile. Anything else is dropped; private rows do not carry it. |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Publish a stable order on tab rows to keep them in app order as focus moves. When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar with a Workspace toggle. An explicit lens choice takes precedence. |
 | `private?` | `boolean` | `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). |
-| `actions?` | `{ id: string; label: string; destructive?: boolean; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. |
+| `actions?` | `{ id: string; label: string; destructive?: boolean; hint?: string; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. `hint` is the key you already bind to the row, as text (up to 24 characters, for example "⌘D"); the menu draws it beside the label and never acts on it. |
 <!-- sdk:end -->
 
 ## mini.island

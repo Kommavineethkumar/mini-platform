@@ -1,7 +1,8 @@
 // Engine per site (ENG-07) and the old-engine warning (ENG-08): the pure parts.
 import { describe, expect, it, vi } from "vitest";
 import type { EngineInfo } from "../../api/client";
-import { staleAdvice, stalePill, stalenessOf, type Staleness } from "./engineLogic";
+import type { UpdateOffer } from "../../state/updatesModel";
+import { engineOffer, engineUpdateState, staleAdvice, stalePill, stalenessOf, type Staleness } from "./engineLogic";
 import {
   EMPTY_SITE_RULES, SITE_RULES_KEY, browserRulesIo, loadSiteRules, readSiteRules, removeSiteRule, siteRuleRows, siteRuleText, withoutSiteRule, type SiteRuleRow, type SiteRulesIo,
 } from "./engineSites";
@@ -158,5 +159,38 @@ describe("an engine pack that is behind upstream (ENG-08)", () => {
     expect(stalenessOf(pack({ stale: "warn", staleDays: 23 }))).toBeUndefined();
     expect(stalenessOf(pack({ stale: "warn", staleDays: 23, warning: "  " }))).toBeUndefined();
     expect(stalenessOf({ ...system, stale: "warn", staleDays: 30, warning: warnText })).toBeUndefined();
+  });
+});
+
+describe("updating an engine pack from Settings (engine-pack-updates)", () => {
+  const warn: Staleness = { level: "warn", days: 23, text: "x" };
+  const refused: Staleness = { level: "refused", days: 44, text: "x" };
+  const offer = (o: Partial<UpdateOffer> = {}): UpdateOffer => ({ appId: chromium.id, name: "Chromium", from: "157.0.8103.38", to: "158.0.1.0", added: [], policy: "click", locked: false, ...o });
+
+  it("points at the button on the page, not at Library", () => {
+    expect(staleAdvice(warn, "Chromium", true, "update")).toBe("Chromium still starts for now; Mini stops starting an engine more than 42 days behind. Update it now.");
+    expect(staleAdvice(refused, "Chromium", true, "update")).toBe("Make Built-in the default, or update Chromium now.");
+    expect(staleAdvice(refused, "Chromium", false, "update")).toBe("Update Chromium now to use it again.");
+    expect(staleAdvice(warn, "Chromium", false, "check")).toBe("Chromium still starts for now; Mini stops starting an engine more than 42 days behind. Check for updates.");
+    expect(staleAdvice(refused, "Chromium", true, "check")).toBe("Make Built-in the default, or check for an update to Chromium.");
+    expect(staleAdvice(refused, "Chromium", false, "check")).toBe("Check for an update to Chromium to use it again.");
+  });
+
+  it("finds the offer only for an installed engine pack", () => {
+    const offers = { [chromium.id]: offer(), other: offer({ appId: "other" }) };
+    expect(engineOffer(chromium, offers)?.to).toBe("158.0.1.0");
+    expect(engineOffer({ ...chromium, installed: false }, offers)).toBeUndefined();
+    expect(engineOffer(system, { system: offer({ appId: "system" }) })).toBeUndefined();
+    expect(engineOffer({ ...chromium, id: "dev.mini.engine.cef" }, offers)).toBeUndefined();
+  });
+
+  it("names the state of the update", () => {
+    expect(engineUpdateState(undefined, false)).toBe("none");
+    expect(engineUpdateState(offer(), false)).toBe("available");
+    expect(engineUpdateState(offer({ policy: "auto-safe" }), false)).toBe("available");
+    expect(engineUpdateState(offer(), true)).toBe("working");
+    expect(engineUpdateState(undefined, true)).toBe("working");
+    expect(engineUpdateState(offer({ policy: "off", locked: true }), false)).toBe("locked");
+    expect(engineUpdateState(offer({ policy: "off", locked: false }), false)).toBe("off");
   });
 });

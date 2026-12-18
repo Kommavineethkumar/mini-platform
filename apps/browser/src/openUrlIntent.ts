@@ -1,0 +1,34 @@
+import { linkOfIntent, type Identity, type LinkPlan, type LinkRequest } from "./core/identity";
+import { openedByOf, type OpenedBy } from "./core/kinOpened";
+import { openUrlOf } from "./core/share";
+
+/** What the profile question needs, as the view's dialog state holds it. */
+export interface AskDialog { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"]; openedBy?: OpenedBy }
+
+export interface OpenUrlDeps {
+  /** This app's own id: a link from the Browser itself carries no Kin. */
+  appId: string;
+  planFor: (req: LinkRequest) => LinkPlan;
+  openIn: (url: string, id: Identity, opts?: { openedBy?: OpenedBy }) => Promise<unknown>;
+  peekFromIntent: (url: string, openedBy?: OpenedBy) => Promise<boolean>;
+  ask: (dialog: AskDialog) => void;
+}
+
+/**
+ * `open.url` (CONTRACT § 3.8): a link another app sends. It opens a tab in front in the profile the link names (or asks which,
+ * for a project this computer has no profile for). With `peek: true` (strictly `true`, the Agent's Shift-click) and a personal
+ * profile, it first tries a temporary preview over the page in front; when that cannot be shown it opens the tab as usual.
+ */
+export async function handleOpenUrlIntent(i: { intent: string; data: unknown }, deps: OpenUrlDeps): Promise<void> {
+  const url = openUrlOf(i); if (!url) return;
+  const data = i.data;
+  const plan = deps.planFor(linkOfIntent(data, url));
+  // Kin: the row in the sending app the link was followed from (host-stamped sender), kept on the new tab.
+  const openedBy = openedByOf(i, deps.appId);
+  if ("open" in plan) {
+    const peek = (data as { peek?: unknown } | null)?.peek === true;
+    // A preview that fails for any reason is not a reason to lose the link: fall through to a normal tab.
+    if (peek && plan.open.kind === "personal" && await deps.peekFromIntent(url, openedBy).catch(() => false)) return;
+    await (openedBy ? deps.openIn(url, plan.open, { openedBy }) : deps.openIn(url, plan.open));
+  } else deps.ask({ kind: "ask", url, ask: plan.ask, ...(openedBy ? { openedBy } : {}) });
+}

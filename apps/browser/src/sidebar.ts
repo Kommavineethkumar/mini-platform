@@ -8,29 +8,36 @@ import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { buildEntries, closedEntries, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
+import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
+import { shareableTabs } from "./core/tabLinks";
 import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
 import { markdownLink } from "./core/tabsMarkdown";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
-import { audible, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
+import { mediaPaused } from "./pageAudio";
+import { controlTabMedia, mediaStates } from "./media";
+import { audible, sharing, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
 import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
-import { activeTab, dispatch, noteSnoozed, refreshTabs, settings, tabs, uid } from "./state";
+import { activeTab, dispatch, mutateBookmarks, noteSnoozed, refreshTabs, settings, tabs, uid } from "./state";
 import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
+import { accentHex } from "./core/pinAccent";
 import { pauseAgent, resume, takeOver } from "./agent";
 import { placeSpots } from "./placeSpot";
 import { noteAtPlace, returnToPlace } from "./lookAgainPlace";
 import { askingLines } from "./askPulse";
 import { prompts } from "./live";
+import { startAutoTidy } from "./autoTidy";
+import { startBlankClear } from "./blankClear";
 import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
@@ -78,18 +85,37 @@ const pagesShape = computed(() => {
 });
 
 /**
+ * Pinned tabs' page colours (tab id -> #rrggbb) for the tiles. Returns the same object while the (id, colour) pairs are unchanged, so a
+ * colour arriving late (a theme-color read after the load) republishes one entry and nothing else. `pagesShape` leaves colour out on
+ * purpose: it also reruns on every loading change.
+ */
+let lastAccents: Readonly<Record<string, string>> = {};
+const pinAccents = computed((): Readonly<Record<string, string>> => {
+  const out: Record<string, string> = {};
+  for (const t of tabs.value.tabs) {
+    if (!t.pinned || t.private || t.agent) continue;
+    const hex = accentHex(pages.value[t.id]?.color);
+    if (hex) out[t.id] = hex;
+  }
+  const keys = Object.keys(out);
+  if (keys.length === Object.keys(lastAccents).length && keys.every((k) => lastAccents[k] === out[k])) return lastAccents;
+  lastAccents = out;
+  return out;
+});
+
+/**
  * What the sidebar is told about each tab's holder. A page held here reports its own live state; a holder that stopped
  * refreshing (closed, crashed) is not a source of live loading, audio or agent prompts.
  */
 function entryOwners(now: number) {
   const me = viewInstance();
-  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }> = {};
-  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, asking: undefined };
+  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string }> = {};
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, sharing: false, asking: undefined };
   for (const [id, p] of Object.entries(pages.value)) {
     if (!p.wvId) continue;
     const o = owners.value[id];
     if (o && o.instance !== me && now - o.at < OWNER_TTL) continue;
-    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id), asking: askingLines.value[id] };
+    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id), sharing: sharing.value.has(id), asking: askingLines.value[id] };
   }
   return out;
 }
@@ -133,7 +159,7 @@ const tidyKeep = (now: number): ReadonlySet<string> => {
   const held = owners.value, me = viewInstance();
   const waiting = new Set(prompts.value.map((p) => p.tabId));
   for (const t of tabs.value.tabs) {
-    if (!canPlace(held, t.id, me, now) || audible.value.has(t.id) || waiting.has(t.id)) keep.add(t.id);
+    if (!canPlace(held, t.id, me, now) || audible.value.has(t.id) || sharing.value.has(t.id) || waiting.has(t.id)) keep.add(t.id);
   }
   return keep;
 };
@@ -162,8 +188,11 @@ const liveEntries = (now: number): SidebarEntry[] => {
     owners: entryOwners(now),
     loading,
     audible: audible.value,
+    media: mediaStates(pageMap, tabs.value.tabs, audible.value, mediaPaused.value),
+    sharing: sharing.value,
     icons: siteIcons.value,
     thumbs: thumbs.value,
+    accents: pinAccents.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
     inspect: (id) => !!pageMap[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
     mute: tabMuteStatus.value,
@@ -229,14 +258,18 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
   const offCtx = mini.on("context", () => { resetPublished(); schedulePublish(0); });
   // The mute-by-site watcher starts here (not in ui/Main.tsx) so it runs wherever the sidebar is published; it stops with it.
   const stopSiteMute = startSiteMute();
-  return () => { stop(); offCtx(); stopSiteMute(); if (timer) { clearTimeout(timer); timer = null; } };
+  // The daily automatic tidy starts here for the same reason: it runs wherever the sidebar is published, and stops with it.
+  const stopAutoTidy = startAutoTidy({ runTidy });
+  // So does clearing the blank New Tab page you just left.
+  const stopBlankClear = startBlankClear();
+  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopBlankClear(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
 /** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */
@@ -264,6 +297,101 @@ let lastTidy: string[] = [];
 /** True while a tidy is running: a second press (double click) is ignored rather than answered with a false "nothing closed". */
 let tidying = false;
 
+/** How a tidy ended: tabs closed, none idle, nothing could be closed, or another tidy was already running. */
+export type TidyOutcome = "closed" | "none" | "failed" | "busy";
+
+/**
+ * Close the idle tabs now (Tidy inactive tabs): the menu press and the daily automatic tidy (autoTidy.ts) share this one path, so
+ * the never-touch rules, the one batch in the closed ring and the one "Bring back" are the same for both. `quiet` (the automatic
+ * run) says nothing when no tab is idle or the close failed, and words the success as the tidy of inactive tabs it was.
+ */
+export async function runTidy({ quiet }: { quiet: boolean }): Promise<TidyOutcome> {
+  if (tidying) return "busy";
+  const { ids, left } = tidyCandidates(Date.now());
+  if (!ids.length) {
+    if (!quiet) mini.ui.toast("Nothing to tidy.");
+    return "none";
+  }
+  tidying = true;
+  let result: Awaited<ReturnType<typeof tidyTabs>>;
+  try { result = await tidyTabs(ids); } finally { tidying = false; }
+  const { closed, evicted } = result;
+  if (!closed.length) {
+    if (!quiet) mini.ui.toastError("Couldn't tidy your tabs just now. Nothing was closed.");
+    return "failed";
+  }
+  lastTidy = closed;
+  const tabsWord = closed.length === 1 ? "tab" : "tabs";
+  let words = quiet ? `Tidied ${closed.length} inactive ${tabsWord}.` : `Tidied ${closed.length} ${tabsWord}.`;
+  if (!quiet && left > 0) words += ` ${left} more ${left === 1 ? "is" : "are"} still idle.`;
+  if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
+  mini.ui.toast(words, TIDY_UNDO);
+  return "closed";
+}
+
+/** The label of the toast button after "Bookmark all tabs" or "Bookmark this group". Not "Undo" or "Bring back": the page-place and tidy toasts listen for those. */
+const BOOKMARK_UNDO = "Remove folder";
+/** What the last bookmark press saved, for "Remove folder"; cleared by the first press of that button. */
+let lastBookmarkSave: { workspace: string | undefined; folderId: string; ids: string[] } | null = null;
+/** True while a press is saving: a second press (double click) is ignored. */
+let bookmarking = false;
+
+const pagesWord = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
+
+/**
+ * Save the open tabs (the group's, or all of them) into one new folder: worked out now from the live tabs, written once.
+ * A page that is already bookmarked stays where it is. One toast says what happened; "Remove folder" takes it back.
+ */
+export async function bookmarkOpenTabs(groupId?: string): Promise<void> {
+  if (bookmarking) return;
+  bookmarking = true;
+  try {
+    const state = tabs.peek();
+    const groupName = groupId ? state.groups.find((g) => g.id === groupId)?.name : undefined;
+    const pages = shareableTabs(state, groupId ? { group: groupId } : "window").map(({ tab, url }) => ({ url, title: pageTitle(tab) }));
+    if (!pages.length) { mini.ui.toast(groupId ? "There are no pages to bookmark in this group." : "There are no pages to bookmark."); return; }
+    const folderId = uid("f");
+    const workspace = mini.context?.workspace;
+    let plan: TabBookmarkPlan | undefined;
+    let name = "";
+    try {
+      // The list is read fresh and compared on write, so the pages already saved are the ones on disk right now (a retry plans again).
+      await mutateBookmarks((cur) => {
+        plan = planTabBookmarks(cur, pages, { folderName: defaultFolderName(groupName, new Date()), folderId, newId: () => uid("b"), at: Date.now() });
+        name = plan.state.folders.find((f) => f.id === folderId)?.name ?? "";
+        return plan.state;
+      });
+    } catch {
+      mini.ui.toastError("Couldn't save the bookmarks. Nothing was saved.");
+      return;
+    }
+    if (!plan || plan.added === 0) { mini.ui.toast("Those pages are already bookmarked."); return; }
+    lastBookmarkSave = { workspace, folderId, ids: plan.ids };
+    let words = `Saved ${pagesWord(plan.added)} to “${groupNameLine(name, 24)}”.`;
+    if (plan.alreadyHad > 0) words += ` ${plan.alreadyHad} ${plan.alreadyHad === 1 ? "was" : "were"} already bookmarked and stayed where ${plan.alreadyHad === 1 ? "it was" : "they were"}.`;
+    if (plan.left > 0) words += ` ${pagesWord(plan.left)} ${plan.left === 1 ? "was" : "were"} left out: a folder holds up to 200.`;
+    mini.ui.toast(words, BOOKMARK_UNDO);
+  } finally {
+    bookmarking = false;
+  }
+}
+
+/** "Remove folder": takes back the last press's pages, and the folder if nothing else is in it. */
+async function removeSavedFolder(): Promise<void> {
+  // Taken before any await: a second press finds nothing to remove.
+  const save = lastBookmarkSave;
+  lastBookmarkSave = null;
+  if (!save) return;
+  if (save.workspace !== mini.context?.workspace) { mini.ui.toast("Those bookmarks were saved in another workspace, so nothing was removed."); return; }
+  try {
+    let changed = false;
+    await mutateBookmarks((cur) => { const next = undoTabBookmarks(cur, save); changed = next !== cur; return next; });
+    mini.ui.toast(changed ? "Removed the folder." : "Those bookmarks are already gone.");
+  } catch {
+    mini.ui.toastError("Couldn't remove the folder just now. Nothing was changed.");
+  }
+}
+
 /** Run one effect of a planned command. A close the person can undo answers `undo` for the command's result (flow TAB-03). */
 async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
   const tab = tabs.value.tabs.find((t) => t.id === e.id);
@@ -272,6 +400,9 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     case "close": if (await closeTab(e.id)) return { undo: UNDO_CLOSE_ACTION }; break;
     case "mute": await setTabMuted(e.id, e.muted); break;
     case "retryMute": await retryTabMute(e.id); break;
+    case "media":
+      try { await controlTabMedia(e.id, e.play ? "play" : "pause"); } catch (err) { mini.ui.toastError((err as Error).message); }
+      break;
     case "muteSite": {
       try {
         const done = await setSiteMute(e.id, e.on);
@@ -313,25 +444,13 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
         const name = groupNameLine(back[0]?.entry.group?.name ?? "");
         mini.ui.toast(`Reopened group${name ? ` “${name}”` : ""} (${back.length} ${back.length === 1 ? "tab" : "tabs"}).`);
       } catch {
-        mini.ui.toastError("Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.");
+        mini.ui.toastError("Could not confirm which closed tabs this group has. Check your open tabs before trying again.");
       }
       break;
     }
     case "tidyInactive": {
       // The idle tabs are worked out now, not when the menu was drawn, so a stale menu never closes a tab that was used since.
-      if (tidying) break;
-      const { ids, left } = tidyCandidates(Date.now());
-      if (!ids.length) { mini.ui.toast("Nothing to tidy."); break; }
-      tidying = true;
-      let result: Awaited<ReturnType<typeof tidyTabs>>;
-      try { result = await tidyTabs(ids); } finally { tidying = false; }
-      const { closed, evicted } = result;
-      if (!closed.length) { mini.ui.toastError("Couldn't tidy your tabs just now. Nothing was closed."); break; }
-      lastTidy = closed;
-      let words = `Tidied ${closed.length} ${closed.length === 1 ? "tab" : "tabs"}.`;
-      if (left > 0) words += ` ${left} more ${left === 1 ? "is" : "are"} still idle.`;
-      if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
-      mini.ui.toast(words, TIDY_UNDO);
+      await runTidy({ quiet: false });
       break;
     }
     case "closeGroup": {
@@ -355,6 +474,12 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       mini.ui.toast(words, TIDY_UNDO);
       break;
     }
+    case "ungrouped": {
+      const label = groupNameLine(e.name, 24);
+      mini.ui.toast(`Ungrouped${label ? ` “${label}”` : ""} (${e.count} ${e.count === 1 ? "tab" : "tabs"}).`);
+      break;
+    }
+    case "bookmarkTabs": await bookmarkOpenTabs(e.groupId); break;
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "pause": await pauseAgent(e.id); break;
@@ -488,8 +613,12 @@ function stopSidebarCommands() {
 export function registerSidebarCommands() {
   for (const name of SIDEBAR_COMMANDS) mini.handle(name, (args: unknown) => handleSidebarCommand(name, args));
   stopSidebarCommands();
+  // One listener for both toast buttons ("Bring back" after a tidy or a close, "Remove folder" after a bookmark press).
   stopTidyUndo = mini.on("command", (cmd: { name: string; args?: unknown }) => {
-    if (cmd?.name !== "toast.action" || (cmd.args as { action?: unknown } | undefined)?.action !== TIDY_UNDO) return;
+    if (cmd?.name !== "toast.action") return;
+    const action = (cmd.args as { action?: unknown } | undefined)?.action;
+    if (action === BOOKMARK_UNDO) { void removeSavedFolder(); return; }
+    if (action !== TIDY_UNDO) return;
     // Taken before any await: a second press finds nothing to bring back.
     const ids = lastTidy;
     lastTidy = [];

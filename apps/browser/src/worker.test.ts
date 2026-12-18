@@ -18,7 +18,7 @@ function ctx(initial: Record<string, unknown> = {}) {
         kv.set(args.key, structuredClone(args.replacement.value));
         return { swapped: true };
       }
-      throw new Error("unexpected op " + op);
+      throw new Error(`unexpected op ${op}`);
     },
   };
 }
@@ -411,4 +411,246 @@ it("keeps both bookmarks when two worker reads see the same saved state", async 
   const stored = await worker["browser.bookmarks.list.v1"]({}, c);
   expect(stored.bookmarks.map(x => x.url).sort()).toEqual(["https://fixture.test/first", "https://fixture.test/second"]);
   expect(stored.bookmarks.map(x => x.id).sort()).toEqual(results.map(x => x.id).sort());
+});
+
+describe("browser.tabs.group.v1 edit and dissolve", () => {
+  const tab = (id: string, over: Partial<TabsState["tabs"][number]> = {}): TabsState["tabs"][number] =>
+    ({ id, url: `https://${id}.example/secret?token=1`, title: id.toUpperCase(), group: null, pinned: false, private: false, agent: false, lastActive: 1, ...over });
+  const world = (): TabsState => ({
+    rev: 1, activeId: "a",
+    groups: [
+      { id: "g1", name: "Research", color: "#2f6fe4", collapsed: false },
+      { id: "g2", name: "Reading", color: "#178542", collapsed: false },
+    ],
+    tabs: [tab("a", { group: "g1" }), tab("b", { group: "g1" }), tab("c", { group: "g2" }), tab("p", { private: true }), tab("z", { group: "g2", snoozedUntil: 4_000_000_000_000 })],
+  });
+  const call = (input: unknown, c = ctx({ [KV.tabs]: world() })) => worker["browser.tabs.group.v1"](input as Parameters<(typeof worker)["browser.tabs.group.v1"]>[0], c);
+  const saved = (c: ReturnType<typeof ctx>) => c.kv.get(KV.tabs) as TabsState;
+
+  it("renames, recolours and dissolves by group name in one write and reports what changed", async () => {
+    const c = ctx({ [KV.tabs]: world() });
+    let writes = 0;
+    const cap = c.cap;
+    const counting = { ...c, cap: async (a: string, op: string, args: Record<string, unknown>) => { if (op === "compareExchange" || op === "set") writes++; return cap(a, op, args); } };
+    const out = await call({ edit: [{ group: "research", name: "Trip planning", color: "Green" }], dissolve: ["READING"] }, counting);
+    expect(writes).toBe(1);
+    expect(out.applied).toMatchObject({
+      grouped: 0, ungrouped: 0, skipped: [],
+      edited: {
+        renamed: [{ from: "Research", to: "Trip planning" }],
+        recoloured: [{ group: "Trip planning", color: "green" }],
+        dissolved: [{ group: "Reading", tabs: 2 }],
+      },
+      skippedGroups: [],
+    });
+    expect(out.groups).toEqual([{ name: "Trip planning", count: 2 }]);
+    expect(out.tabs.find((t) => t.id === "a")?.group).toBe("Trip planning");
+    expect(out.tabs.find((t) => t.id === "c")?.group).toBeNull();
+    const after = saved(c);
+    expect(after.groups).toEqual([{ id: "g1", name: "Trip planning", color: "#178542", collapsed: false }]);
+    expect(after.tabs.map((t) => t.id)).toEqual(["a", "b", "c", "p", "z"]);
+    expect(after.tabs.find((t) => t.id === "z")).toMatchObject({ group: null });
+    expect(after.tabs.find((t) => t.id === "z")?.snoozedUntil).toBeGreaterThan(Date.now());
+  });
+
+  it("reports a skipped group with its reason and still applies the rest", async () => {
+    const out = await call({ edit: [{ group: "Nope", name: "X" }, { group: "Reading", name: "Research" }, { group: "Reading", color: "teal" }] });
+    expect(out.applied.skippedGroups).toEqual([
+      { group: "Nope", reason: "no_such_group" },
+      { group: "Reading", reason: "name_taken" },
+      { group: "Reading", reason: "bad_color" },
+    ]);
+    expect(out.applied.edited).toEqual({ renamed: [], recoloured: [], dissolved: [] });
+  });
+
+  it("can edit a group the same call just filled", async () => {
+    const out = await call({ groups: [{ name: "Fresh", tabIds: ["a"] }], edit: [{ group: "fresh", name: "Brand new", color: "orange" }] });
+    expect(out.groups.map((g) => g.name)).toContain("Brand new");
+    expect(out.applied.edited?.renamed).toEqual([{ from: "Fresh", to: "Brand new" }]);
+    expect(out.applied.edited?.recoloured).toEqual([{ group: "Brand new", color: "orange" }]);
+  });
+
+  it("leaves applied exactly as before when edit and dissolve are not sent", async () => {
+    const c = ctx({ [KV.tabs]: world() });
+    const out = await call({}, c);
+    expect(out.applied).toEqual({ grouped: 0, ungrouped: 0, skipped: [] });
+    const withEmpty = await call({ edit: [], dissolve: [] }, c);
+    expect(withEmpty.applied).toMatchObject({ edited: { renamed: [], recoloured: [], dissolved: [] }, skippedGroups: [] });
+    expect(c.kv.get(KV.tabs)).toEqual(world());
+  });
+
+  it("rejects more than 20 edits, more than 20 dissolves, an edit with nothing to change", async () => {
+    const c = ctx({ [KV.tabs]: world() });
+    const edit = (n: number) => Array.from({ length: n }, () => ({ group: "Research", name: "X" }));
+    const bad: unknown[] = [
+      { edit: edit(21) }, { dissolve: Array.from({ length: 21 }, () => "Research") },
+      { edit: [{ group: "Research" }] }, { edit: [{ name: "X" }] }, { edit: [{ group: "", name: "X" }] },
+      { edit: [{ group: "Research", name: 5 }] }, { edit: [{ group: "Research", color: 5 }] },
+      { edit: "Research" }, { edit: [null] }, { dissolve: "Research" }, { dissolve: [7] }, { dissolve: [""] },
+      { groups: [{ name: "Research", tabIds: ["a"] }], dissolve: ["research"] },
+      { edit: [{ group: "Reading", name: "R" }], dissolve: ["Reading"] },
+    ];
+    for (const input of bad) await expect(call(input, c)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(c.kv.get(KV.tabs)).toEqual(world());
+  });
+
+  it("never lists a private tab and keeps ids and addresses out of the output after an edit", async () => {
+    const out = await call({ edit: [{ group: "Research", name: "Plans" }], dissolve: ["Reading"] });
+    const text = JSON.stringify(out);
+    expect(text).not.toContain("secret");
+    expect(text).not.toContain("token=1");
+    expect(text).not.toContain("g1");
+    expect(out.tabs.map((t) => t.id)).not.toContain("p");
+    expect(out.tabs.map((t) => t.id)).not.toContain("z");
+  });
+
+  it("keeps tidy calls (groups and ungroup) working with the old input", async () => {
+    const c = ctx({ [KV.tabs]: world() });
+    const out = await call({ groups: [{ name: "Loose", tabIds: ["c"] }], ungroup: ["a"] }, c);
+    expect(out.applied).toEqual({ grouped: 1, ungrouped: 1, skipped: [] });
+  });
+});
+
+describe("browser.tabs.list.v1 and export with project profiles", () => {
+  const acme = { key: "acme-1", projectId: "prj_acme", name: "Acme launch", createdAt: 1 };
+  const t = (id: string, over: Partial<TabsState["tabs"][number]> = {}): TabsState["tabs"][number] =>
+    ({ id, url: `https://${id}.example/`, title: id.toUpperCase(), group: null, pinned: false, private: false, agent: false, lastActive: 1, ...over });
+  const state = (): TabsState => ({
+    rev: 1, activeId: "a", groups: [],
+    tabs: [
+      t("a", { profile: "project-acme-1" }), t("b"), t("gone", { profile: "project-old-9" }),
+      t("priv", { private: true, profile: "project-acme-1" }), t("ag", { agent: true, profile: "project-acme-1" }),
+    ],
+  });
+  /** A ctx that counts reads of the profile list. */
+  const counted = (initial: Record<string, unknown>) => {
+    const c = ctx(initial);
+    const reads = { profiles: 0 };
+    const cap = c.cap;
+    return { ...c, reads, cap: async (a: string, op: string, args: Record<string, unknown>) => { if (op === "get" && args.key === KV.profiles) reads.profiles++; return cap(a, op, args); } };
+  };
+
+  it("browser.tabs.list.v1 adds profile only for a project tab, never for personal, private or agent tabs", async () => {
+    const out = await worker["browser.tabs.list.v1"]({}, ctx({ [KV.tabs]: state(), [KV.profiles]: [acme] }));
+    const by = Object.fromEntries(out.tabs.map((x) => [x.id, x]));
+    expect(by.a).toMatchObject({ profile: "Acme launch" });
+    expect(by.gone).toMatchObject({ profile: "Missing project profile" });
+    expect("profile" in (by.b ?? {})).toBe(false);
+    expect("profile" in (by.ag ?? {})).toBe(false);
+    expect(out.tabs.map((x) => x.id)).not.toContain("priv");
+    expect(JSON.stringify(out)).not.toContain("project-acme-1");
+  });
+
+  it("browser.tabs.list.v1 omits profile for every tab when the profile list cannot be read", async () => {
+    for (const bad of [undefined, "oops", { not: "a list" }]) {
+      const out = await worker["browser.tabs.list.v1"]({}, ctx({ [KV.tabs]: state(), ...(bad === undefined ? {} : { [KV.profiles]: bad }) }));
+      expect(out.tabs.some((x) => "profile" in x)).toBe(false);
+    }
+    const c = ctx({ [KV.tabs]: state(), [KV.profiles]: [acme] });
+    const real = c.cap;
+    const failing = { ...c, cap: async (a: string, op: string, args: Record<string, unknown>) => { if (args?.key === KV.profiles) throw new Error("storage down"); return real(a, op, args); } };
+    const out = await worker["browser.tabs.list.v1"]({}, failing);
+    expect(out.tabs.map((x) => x.id)).toEqual(["a", "b", "gone", "ag"]);
+    expect(out.tabs.some((x) => "profile" in x)).toBe(false);
+  });
+
+  it("browser.tabs.list.v1 does not read the profile list when no tab has a profile", async () => {
+    const c = counted({ [KV.tabs]: { ...state(), tabs: [t("b"), t("priv", { private: true, profile: "project-acme-1" })] }, [KV.profiles]: [acme] });
+    await worker["browser.tabs.list.v1"]({}, c);
+    expect(c.reads.profiles).toBe(0);
+  });
+
+  it("browser.tabs.export.v1 lists project tabs under the project name", async () => {
+    const out = await worker["browser.tabs.export.v1"]({}, ctx({ [KV.tabs]: state(), [KV.profiles]: [acme] }));
+    expect(out.markdown).toContain("## Acme launch\n\n- [A](https://a.example/)");
+    expect(out.markdown).toContain("## Missing project profile\n\n- [GONE](https://gone.example/)");
+    expect(out.markdown).toContain("## Other tabs\n\n- [B](https://b.example/)");
+  });
+
+  it("browser.tabs.export.v1 lists project tabs as before when the profile list cannot be read", async () => {
+    const out = await worker["browser.tabs.export.v1"]({}, ctx({ [KV.tabs]: state() }));
+    expect(out.markdown).not.toContain("Acme launch");
+    expect(out.markdown).not.toContain("Missing project profile");
+    expect(out.markdown).toContain("[A](https://a.example/)");
+    expect(out.tabs).toBe(3);
+  });
+});
+
+describe("browser.icons.v1", () => {
+  const PNG = "data:image/png;base64,AAAA";
+  const icons = { "example.com": PNG, "private-only.test": "https://not-an-image.test/x.png" };
+  const asAgentApp = { actor: { kind: "app", appId: "dev.mini.agent" } };
+  const run = (input: unknown, c: unknown = { ...ctx({ [KV.icons]: icons }), ...asAgentApp }) => (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<unknown>>)["browser.icons.v1"](input, c);
+  const as = (actor: unknown, extra: object = {}) => ({ ...ctx({ [KV.icons]: icons }), actor, ...extra });
+
+  it("answers the icons for the listed addresses", async () => {
+    const out = await run({ urls: ["https://www.example.com/a?b=1", "https://nothing.test/", "mailto:a@example.com", "https://private-only.test/"] });
+    expect(out).toEqual({ icons: { "https://www.example.com/a?b=1": PNG } });
+  });
+
+  it("answers nothing to an agent run (ctx.task)", async () => {
+    const out = await run({ urls: ["https://example.com/"] }, { ...ctx({ [KV.icons]: icons }), ...asAgentApp, task: "run-1" } as never);
+    expect(out).toEqual({ icons: {} });
+  });
+
+  // Which sites have an icon is which sites the person visited, the same as the history the person has to approve for any
+  // caller but their own screens. So only the person and the screens that show icons are answered.
+  it.each([
+    ["the person", { kind: "user" }],
+    ["the Browser itself", { kind: "app", appId: "dev.mini.browser" }],
+    ["the Agent's own screen", { kind: "app", appId: "dev.mini.agent" }],
+  ])("answers %s", async (_who, actor) => {
+    expect(await run({ urls: ["https://example.com/"] }, as(actor))).toEqual({ icons: { "https://example.com/": PNG } });
+  });
+
+  it.each([
+    ["an agent running a task", { kind: "agent", appId: "dev.mini.agent" }, {}],
+    ["an agent that passes no task", { kind: "agent" }, {}],
+    ["an external agent", { kind: "external" }, {}],
+    ["another app", { kind: "app", appId: "dev.example.other" }, {}],
+    ["a caller the host did not name", undefined, {}],
+    ["the system", { kind: "system" }, {}],
+    ["the Agent's screen inside a run", { kind: "app", appId: "dev.mini.agent" }, { task: "run-1" }],
+  ])("does not say which sites were visited to %s", async (_who, actor, extra) => {
+    expect(await run({ urls: ["https://example.com/", "https://www.example.com/x"] }, as(actor, extra))).toEqual({ icons: {} });
+  });
+
+  it("reads nothing from storage for a caller it will not answer", async () => {
+    const base = ctx({ [KV.icons]: icons });
+    const read: string[] = [];
+    const spy = { ...base, actor: { kind: "external" }, cap: async (cap: string, op: string, args: { key?: string }) => { read.push(`${op}:${args?.key}`); return base.cap(cap, op, args); } };
+    await run({ urls: ["https://example.com/"] }, spy as never);
+    expect(read).toEqual([]);
+  });
+
+  it("rejects an empty list, more than 20 addresses and a non-string", async () => {
+    await expect(run({ urls: [] })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run({})).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run(undefined)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run({ urls: Array.from({ length: 21 }, (_, i) => `https://s${i}.test/`) })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run({ urls: ["https://example.com/", 7] })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run({ urls: [`https://example.com/${"a".repeat(2048)}`] })).rejects.toMatchObject({ code: "invalid_input" });
+    expect(await run({ urls: Array.from({ length: 20 }, (_, i) => `https://s${i}.test/`) })).toEqual({ icons: {} });
+  });
+
+  it("answers an empty set when the stored icons cannot be read", async () => {
+    const broken = { ...asAgentApp, cap: async () => { throw new Error("storage is down"); } };
+    expect(await run({ urls: ["https://example.com/"] }, broken as never)).toEqual({ icons: {} });
+  });
+
+  it("never reads anything but the icon store", async () => {
+    const base = ctx({ [KV.icons]: icons, [KV.history]: [{ url: "https://example.com/", title: "T", visitedAt: 1 }], [KV.tabs]: tabsState });
+    const read: string[] = [];
+    const spy = { ...base, ...asAgentApp, cap: async (cap: string, op: string, args: { key?: string }) => { read.push(`${op}:${args?.key}`); return base.cap(cap, op, args); } };
+    await run({ urls: ["https://example.com/"] }, spy as never);
+    expect(read).toEqual([`get:${KV.icons}`]);
+  });
+
+  it("is declared in the manifest as a read-only worker action", async () => {
+    const { default: manifest } = await import("../manifest.json");
+    const action = manifest.actions.find((a: { id: string }) => a.id === "browser.icons.v1") as unknown as { sideEffect: string; handler: string; input: { properties: { urls: unknown } }; title: string };
+    expect(action).toMatchObject({ sideEffect: "none", handler: "worker" });
+    expect(action.input.properties.urls).toMatchObject({ type: "array", minItems: 1, maxItems: 20 });
+    expect(action.title).toBe("Site icons");
+  });
 });

@@ -15,7 +15,7 @@ const base: SkillOfferUi = { convId: "a", hintId: "h", title: "Give me a before 
 const draft = { name: "before-after", description: "Show a before and after of design changes", body: "1. Read the changed files.\n2. Show them side by side." };
 
 function controller() {
-  return { dismissSkillOffer: vi.fn(async () => {}), acceptSkillOffer: vi.fn(async () => {}), saveSkillOffer: vi.fn(async (_n: string) => {}), cancelSkillOffer: vi.fn() };
+  return { dismissSkillOffer: vi.fn(async () => {}), acceptSkillOffer: vi.fn(async () => {}), saveSkillOffer: vi.fn(async (_n: string, _steps?: string) => {}), cancelSkillOffer: vi.fn() };
 }
 const show = async (c: ReturnType<typeof controller>, skillOffer: SkillOfferUi | undefined, convId = "a") => {
   await act(async () => { render(<SkillOfferCard c={c as never} s={{ conv: { id: convId }, skillOffer } as never} />, root); });
@@ -33,6 +33,13 @@ const field = (): HTMLInputElement => {
   if (!i) throw new Error("no input");
   return i;
 };
+
+const steps = (): HTMLTextAreaElement => {
+  const t = root.querySelector("textarea");
+  if (!t) throw new Error("no steps box");
+  return t;
+};
+const type = (box: HTMLTextAreaElement, text: string) => act(() => { box.value = text; box.dispatchEvent(new Event("input", { bubbles: true })); });
 
 describe("skill offer card", () => {
   it("offers with the fixed copy and two real buttons", async () => {
@@ -89,10 +96,10 @@ describe("skill offer card", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await act(async () => { toggle.click(); });
     expect(button("Hide steps")?.getAttribute("aria-expanded")).toBe("true");
-    expect(root.textContent).toContain("Read the changed files");
+    expect(steps().value).toBe(draft.body);
     await act(() => { input.value = "design-diff"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await press("Save");
-    expect(c.saveSkillOffer).toHaveBeenCalledWith("design-diff");
+    expect(c.saveSkillOffer).toHaveBeenCalledWith("design-diff", draft.body);
     await press("Cancel");
     expect(c.cancelSkillOffer).toHaveBeenCalledTimes(1);
   });
@@ -215,5 +222,72 @@ describe("skill offer card", () => {
     expect(c.cancelSkillOffer).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(box);
     box.remove();
+  });
+});
+
+describe("editing the steps before saving", () => {
+  it("shows no steps box until Show steps, then a labelled box with the drafted steps", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "preview", draft });
+    expect(root.querySelector("textarea")).toBeNull();
+    await press("Show steps");
+    expect(steps().getAttribute("aria-label")).toBe("Steps");
+    expect(steps().value).toBe(draft.body);
+    expect(steps().hidden).toBe(false);
+  });
+
+  it("sends the edited steps with Save", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "preview", draft });
+    await press("Show steps");
+    await type(steps(), "1. Look at the changes.\n2. Tell me what moved.");
+    await press("Save");
+    expect(c.saveSkillOffer).toHaveBeenCalledWith("before-after", "1. Look at the changes.\n2. Tell me what moved.");
+  });
+
+  it("sends only the name when the steps were never opened", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "preview", draft });
+    await press("Save");
+    expect(c.saveSkillOffer).toHaveBeenCalledWith("before-after");
+  });
+
+  it("keeps what was typed through Hide steps and shows a refusal under the box", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "preview", draft });
+    await press("Show steps");
+    await type(steps(), "");
+    await press("Hide steps");
+    expect(steps().hidden).toBe(true);
+    await press("Show steps");
+    expect(steps().value).toBe("");
+    await show(c, { ...base, phase: "preview", draft, error: "Add at least one step." });
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Add at least one step.");
+    expect(steps().value).toBe("");
+  });
+
+  it("adds a line on Enter, and Escape in the box is Cancel", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "preview", draft });
+    await press("Show steps");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => { steps().dispatchEvent(enter); });
+    expect(enter.defaultPrevented).toBe(false);
+    expect(c.saveSkillOffer).not.toHaveBeenCalled();
+    await act(async () => { steps().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(c.cancelSkillOffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores Escape while composing, and disables the box while saving", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "preview", draft });
+    await press("Show steps");
+    await act(async () => { steps().dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+    await act(async () => { steps().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(c.cancelSkillOffer).not.toHaveBeenCalled();
+    expect(need("Save").disabled).toBe(true);
+    await act(async () => { steps().dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await show(c, { ...base, phase: "saving", draft });
+    expect(steps().disabled).toBe(true);
   });
 });

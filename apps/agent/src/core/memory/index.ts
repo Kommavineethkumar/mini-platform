@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./config";
+export * from "./sensitiveHosts";
 export * from "./engine";
 export * from "./inject";
 export * from "./onepager";
@@ -13,3 +14,5 @@ export * from "./dream-run";
 export * from "./rooms";
 export * from "./customs";
 export * from "./notebook";
+export { importWords, splitPaste } from "./importText";
+export { IMPORT_MAX_CHARS, IMPORT_MAX_NOTES } from "./limits";

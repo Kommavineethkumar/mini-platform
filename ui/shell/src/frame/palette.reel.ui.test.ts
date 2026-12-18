@@ -10,7 +10,8 @@ import { emptyLayout } from "../state/layout";
 import { labBar, labReel, labWipe } from "../state/labs";
 import { readRecentThemes } from "../state/themeWipeShell";
 import { Palette } from "./Palette";
-import { applyThemePack, setThemePack, themePackPref } from "../state/themePack";
+import { applyThemePack, packById, setThemePack, themePackCss, themePackPref, type ThemePack } from "../state/themePack";
+import { drawnPack, setPackStrength } from "../state/packStrength";
 
 const NOTES = "dev.mini.notes";
 const BROWSER = "dev.mini.browser";
@@ -140,6 +141,21 @@ describe("reel: switch on", () => {
       expect(html.getAttribute("data-theme-pack")).toBeNull();
       expect(themePackPref.value).toBeNull();
     } finally { setThemePack(null); applyThemePack(null); }
+  });
+
+  it("on Themes, the theme in use keeps its strength while its own card is tried, and a card is tried at that strength", async () => {
+    setThemePack("night"); setPackStrength("low"); applyThemePack(drawnPack("night"));
+    const css = () => document.getElementById("mini-theme-pack")?.textContent ?? "";
+    const night = packById("night");
+    try {
+      const lowCss = css();
+      expect(lowCss).not.toBe("");
+      expect(lowCss).not.toBe(themePackCss(night as ThemePack)); // low really differs from the pack as written
+      act(() => render(h(Palette, {}), root)); await flush();
+      await key("ArrowUp");
+      await type("night"); await wait(200);
+      expect(css()).toBe(lowCss);
+    } finally { setPackStrength("medium"); setThemePack(null); applyThemePack(null); }
   });
 
   it("on Themes, moving through the cards tries each theme on, Return keeps it, and closing puts back the one in use", async () => {

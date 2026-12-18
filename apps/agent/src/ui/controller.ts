@@ -1,6 +1,6 @@
 import { addWorkspaceRule, readWorkspaceRules, removeWorkspaceRule, withWorkspaceRules } from "../core/workspace-rules";
 import type { HeldReportReview } from "../core/work-run";
-import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
+import { type Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
 import type * as reviews from "./controllerContextReview";
 import type { ContextDraft } from "../core/context-preview";
@@ -28,7 +28,8 @@ const taskGraphs = () => import("../core/task-graph");
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
-import { indexedSearchKeys, isMiniError, type InitInfo, type Mini } from "@mini/sdk";
+import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mini } from "@mini/sdk";
+import { besideChipId, besideRows, noteChip } from "./besideChips";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
@@ -44,7 +45,8 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { fileMatchesFrom, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, pdfAttachText, pdfSource, tabReadError, tabText, type FileMatch, type OpenTab } from "./composerAdd";
+import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, currentPage, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, videoChipText, videoReadError, PAGE_SUMMARY_PROMPT, VIDEO_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
+import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -57,10 +59,12 @@ import { noteCustomsLab } from "../core/customs-lab";
 import { PASTE_MIN_WORDS, PasteProbe, matchSources, pasteCrossingWithPanes, turnSources, type PaneAnswer, type PasteCrossing, type PasteMatches } from "../core/customs-paste";
 import { notePanes } from "../core/customs-panes";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
+import { readMemorySwitch, setMemorySwitch } from "../core/memory/switch";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText, setStainClipSource } from "./copy";
-import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
+import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
+import { importWords } from "../core/memory/importText";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
 import { boardStatus } from "../core/liveboard/view";
@@ -68,11 +72,12 @@ import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardCho
 import { nightCrewOn } from "../core/nightcrew";
 import { asSkills, parseSlash, skillAttachment, skillContext, usable as usableSkills } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
-import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, readSentence, saveRefusal, sentenceRequest, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
+import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, checkSteps, draftRequest, parseDraft, readSentence, saveRefusal, sentenceRequest, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
-import { BRING_SUB_DEPTH, BRING_SUB_RUNS, BRING_WORDS, bringChat, subRunIds } from "../core/chatBring";
+import { BRING_WORDS, bringChat } from "../core/chatBring";
+import { readChatWithRuns } from "../core/recall";
 import { parseGoalCommand } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
@@ -84,6 +89,7 @@ import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
+import { SkillEditActions } from "./controllerSkillEdit";
 import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
 import { teamScope } from "./workScope";
@@ -359,6 +365,10 @@ function skillSaveError(e: unknown, name: string): string {
 /** A move to a worktree, or a new worktree thread, stopped before its folder was made: another workspace came into view (rounds one hundred and fifty-four and one hundred and fifty-seven). */
 class MovedAway extends Error {}
 
+/** The code of a read that threw, only when it says the page cannot be read in this shell at all. */
+const thrownCode = (e: unknown): { code?: string } =>
+  typeof e === "object" && e !== null && (e as { code?: unknown }).code === "unsupported_role" ? { code: "unsupported_role" } : {};
+
 export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
@@ -476,8 +486,11 @@ export class Controller {
   private workLoading?: Promise<ControllerWork>;
   /** Run health: the Noticed read, the Issue list, the person's choices, Clear and the backfill sweep (`controllerHealth.ts`). */
   private readonly health: HealthActions;
+  /** Changing a skill from the Skills sheet (`controllerSkillEdit.ts`). */
+  private readonly skillEdit: SkillEditActions;
   private disposed = false;
   private memoryRead?: symbol;
+  private switching = false;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
   private wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -646,6 +659,7 @@ export class Controller {
       skills: [],
       compacting: false,
       memory: { open: false, loading: false, items: [], files: [], commits: [], personWide: false, ctx: {} },
+      skillsSheet: { open: false, loading: false, usePage: true },
       contexts: null,
       ensemble: false,
       interactionMode: cfg.interactionMode,
@@ -732,6 +746,13 @@ export class Controller {
       getState: () => this.state, set: (patch) => this.set(patch),
       on: () => readSettings(this.mini.settings).runHealth,
       isDisposed: () => this.disposed,
+    });
+    this.skillEdit = new SkillEditActions({
+      platform,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      isDisposed: () => this.disposed,
+      context: () => this.composerSkillContext(this.state.conv),
+      loadSkills: () => this.loadSkills(),
     });
   }
 
@@ -1481,8 +1502,12 @@ export class Controller {
     return (parsed && checkDraft(parsed, taken)) ?? template();
   }
 
-  /** Save: the host creates the skill. A refusal (name taken, folder full, invalid) keeps the preview open with the reason. */
-  async saveSkillOffer(name: string): Promise<void> {
+  /**
+   * Save: the host creates the skill. A refusal (name taken, folder full, invalid) keeps the preview open with the reason.
+   * `steps` is the text the person left in the steps box (omitted when they never opened it); it goes through the same checks as
+   * a model's draft, and an empty or unsafe text keeps the card open with the reason.
+   */
+  async saveSkillOffer(name: string, steps?: string): Promise<void> {
     const offer = this.state.skillOffer;
     if (offer?.phase !== "preview" || !offer.draft || !this.platform.saveSkill) return;
     const wanted = name.trim();
@@ -1490,7 +1515,16 @@ export class Controller {
       this.set({ skillOffer: { ...offer, error: "Use lowercase letters, digits and hyphens for the name." } });
       return;
     }
-    const draft = { ...offer.draft, name: wanted };
+    let body = offer.draft.body;
+    if (steps !== undefined && steps.replace(/\r\n?/g, "\n").trim() !== body) {
+      const checked = checkSteps(steps);
+      if (!checked.ok) {
+        this.set({ skillOffer: { ...offer, error: checked.message } });
+        return;
+      }
+      body = checked.body;
+    }
+    const draft = { ...offer.draft, name: wanted, body };
     this.set({ skillOffer: { ...offer, phase: "saving", draft, error: undefined } });
     try {
       const saved = await this.platform.saveSkill(draft);
@@ -1518,8 +1552,10 @@ export class Controller {
         list = asActions(await this.mini.actions.list());
       }
       this.set({ actions: list });
+      answerIcons.setSource(this.mini, iconSourceOf(list));
     } catch {
       this.set({ actions: [] });
+      answerIcons.setSource(undefined, undefined);
     }
   }
 
@@ -1528,13 +1564,16 @@ export class Controller {
     const out: AttachSource[] = [];
     const find = (re: RegExp) => this.state.actions.filter((a) => re.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0];
     const page = find(/^browser\.read\.v\d+$/);
-    if (page) out.push({ kind: "page", label: "This page", icon: "doc", action: page.id });
+    if (page) out.push({ kind: "page", label: "This page", icon: "doc", action: page.id, hint: "The page you have open" });
     const term = find(/^terminal\.(output|read|buffer|last)[a-z_]*\.v\d+$/);
-    if (term) out.push({ kind: "terminal", label: "Terminal output", icon: "term", action: term.id });
+    if (term) out.push({ kind: "terminal", label: "Terminal output", icon: "term", action: term.id, hint: "What the terminal last printed" });
     const file = find(/^(files|editor|fs)\.(read|open)[a-z_]*\.v\d+$/);
-    if (file) out.push({ kind: "file", label: "File", icon: "file", action: file.id, needsPath: true });
+    if (file) out.push({ kind: "file", label: "File", icon: "file", action: file.id, needsPath: true, hint: "A file by name or path" });
     const shot = find(/^browser\.screenshot\.v\d+$/);
-    if (shot) out.push({ kind: "image", label: "Browser screenshot", icon: "window", action: shot.id });
+    if (shot) out.push({ kind: "image", label: "Browser screenshot", icon: "window", action: shot.id, hint: "A picture of the page you have open" });
+    // Always offered when the Reader can answer: finding out whether a PDF is open would start the Reader and might ask for approval.
+    const pdf = pdfSource(this.state.actions);
+    if (pdf) out.push({ kind: "file", label: "PDF in Reader", icon: "doc", action: pdf, openPdf: true, hint: "The PDF you have open" });
     return out;
   }
 
@@ -1579,12 +1618,15 @@ export class Controller {
   private readonly attachmentReads = new Set<object>();
   /** What the reads that ran together have said so far; the composer shows all of it, not just the last. */
   private attachmentErrors: string[] = [];
+  /** The tabs among those reads that could not be read, told together on one line (`tabReadErrors`) rather than one each. */
+  private tabFailures: TabFailure[] = [];
 
   private retireAttachmentRead() {
     if (!this.attachmentReads.size) return;
     this.attachmentReads.clear();
     this.attachmentErrors = [];
-    this.set({ attaching: undefined });
+    this.tabFailures = [];
+    this.set({ attaching: undefined, attachRetry: undefined });
   }
 
   /** An attachment is for the composer that asked for it, not whichever chat is open after reading. */
@@ -1595,20 +1637,67 @@ export class Controller {
     const current = () => !this.disposed && this.navSeq === nav && this.openId() === id &&
       this.state.newChatKey === slot && this.goalWorkspaceScope() === scope;
     const alone = !this.attachmentReads.size;
-    if (alone) this.attachmentErrors = [];
+    if (alone) { this.attachmentErrors = []; this.tabFailures = []; }
     this.attachmentReads.add(read);
-    this.set({ attaching: kind, ...(alone ? { error: undefined } : {}) });
+    this.set({ attaching: kind, ...(alone ? { error: undefined, attachRetry: undefined } : {}) });
     return {
       current,
-      finish: (error?: string) => {
+      /** `failure` is a tab that could not be read: it is told with the others on one line, and offered a "Try again" unless it is gone. */
+      finish: (error?: string, failure?: TabFailure) => {
         if (this.disposed || !this.attachmentReads.delete(read)) return;
         if (error && current() && !this.attachmentErrors.includes(error)) this.attachmentErrors.push(error);
-        const said = this.attachmentErrors.length ? { error: this.attachmentErrors.join(" ") } : {};
+        if (failure && current() && !this.tabFailures.some((f) => f.id === failure.id)) this.tabFailures.push(failure);
+        const tabLine = tabReadErrors(this.tabFailures);
+        const lines = tabLine ? [...this.attachmentErrors, tabLine] : this.attachmentErrors;
+        const said = lines.length ? { error: lines.join(" ") } : {};
+        const again = this.tabFailures.filter(tabReadRetryable).map(({ id, title }) => ({ id, title }));
+        const retry = again.length ? { attachRetry: { tabs: again, error: tabLine } } : {};
         // The spinner stays until the last read of the drop is done.
-        this.set(this.attachmentReads.size ? said : { attaching: undefined, ...said });
-        if (!this.attachmentReads.size) this.attachmentErrors = [];
+        this.set(this.attachmentReads.size ? { ...said, ...retry } : { attaching: undefined, ...said, ...retry });
+        if (!this.attachmentReads.size) { this.attachmentErrors = []; this.tabFailures = []; }
       },
     };
+  }
+
+  /**
+   * The pages the person visited or bookmarked that the composer's "@" list can offer for what was typed: two read-only calls,
+   * the Browser's history search (asked for `q`) and its bookmark list (filtered here by the same words), each answering on its
+   * own. Nothing is opened or read. A source that is not installed, throws, is denied or waits for a decision gives no rows, and
+   * never an error: the list is only an offer. Visited pages are private content of another app, so Mini asks the person before
+   * the Agent may read them: they are searched only when the person asked for them (`visited`, from `@history:`), never as a side
+   * effect of typing a word after "@".
+   */
+  async recentPages(q: string, opts: { visited?: boolean } = {}): Promise<PagePick[]> {
+    const find = (re: RegExp) => this.state.actions.filter((a) => re.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0];
+    const history = opts.visited ? find(/^browser\.history\.search\.v\d+$/) : undefined;
+    const bookmarks = find(/^browser\.bookmarks\.list\.v\d+$/);
+    const ask = async (a: { id: string } | undefined, input: Record<string, unknown>, read: (raw: unknown) => PagePick[]): Promise<PagePick[]> => {
+      if (!a) return [];
+      try {
+        const res = await this.mini.invoke(a.id, input);
+        return res.status === "ok" ? read(res.output) : [];
+      } catch {
+        return [];
+      }
+    };
+    const [seen, saved] = await Promise.all([ask(history, { q: q.trim(), limit: 30 }, historyPicksFrom), ask(bookmarks, {}, bookmarkPicksFrom)]);
+    return [...seen, ...saved.filter((p) => pageMatches(p, q))];
+  }
+
+  /**
+   * A page picked from history or bookmarks, as one `page` chip holding only its title and address. The page is not opened or
+   * read: reading takes a tab, and a suggestion must not navigate. The chip says so, and the model reads it as untrusted data
+   * like any page. Picking the same page again replaces its chip; a full message says so and keeps its chips.
+   */
+  attachLink(p: PagePick): void {
+    const refId = `link:${p.key}`;
+    const pages = this.state.attachments.filter((a) => a.kind === "page");
+    if (pages.length >= MAX_ATTACHMENTS && !pages.some((a) => a.refId === refId)) {
+      this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
+      return;
+    }
+    const chip: ContextAttachment = { kind: "page", label: tabText(p.title, 40) || p.host, refId, text: linkChipText(p) };
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "page" && a.refId === refId)), chip] });
   }
 
   /**
@@ -1617,6 +1706,7 @@ export class Controller {
    * person's tab applies. Its failures are told in plain words, never the Browser's message.
    */
   async attach(src: AttachSource, path?: string, tab?: { id: string; title: string }) {
+    if (src.openPdf) return this.attachOpenPdf(src);
     const pages = this.state.attachments.filter((a) => a.kind === "page");
     if (tab && pages.length >= MAX_ATTACHMENTS && !pages.some((a) => a.refId === tab.id)) {
       this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
@@ -1631,12 +1721,13 @@ export class Controller {
     }
     const read = this.startAttachmentRead(src.kind);
     let error: string | undefined;
+    let failure: TabFailure | undefined;
     try {
       // The margin leaves room for the page headings and the closing note: the Reader counts only the page text.
       const res = await this.mini.invoke(pdf ?? src.action, pdf ? { path: pdfPath, maxChars: ATTACH_MAX_CHARS - 4_000 } : src.needsPath ? { path } : tab ? { tabId: tab.id } : {});
       if (!read.current()) return;
       if (res.status !== "ok" && tab) {
-        error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined);
+        failure = { id: tab.id, title: tab.title, status: res.status, ...(res.status === "denied" ? { code: res.error.code } : {}) };
         return;
       }
       if (res.status !== "ok") throw new Error(res.status === "denied" ? res.error.message : "Waiting for approval to read it.");
@@ -1658,26 +1749,227 @@ export class Controller {
         this.set({ attachments: [...this.state.attachments, imageAttachment(uniqueLabel(src.label, this.state.attachments), img)] });
         return;
       }
+      if (tab) {
+        const chip = this.tabChip(res.output, tab);
+        this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "page" && x.refId === tab.id)), chip] });
+        return;
+      }
       const out = res.output as Record<string, unknown> | string;
       const text = typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1));
-      // A page that is not the tab the person picked is never attached in its place.
-      if (tab && typeof out === "object" && typeof out?.tabId === "string" && out.tabId !== tab.id) throw new Error("the page came from another tab");
-      const label = tab
-        ? tabText(typeof out === "object" ? out?.title : undefined, 40) || tabText(tab.title, 40) || "Tab"
-        : src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
-          ? String(out.title ?? out.url).slice(0, 40)
-          : src.kind === "file" && path
-            ? fileNameOf(path) || path
-            : src.label;
-      // A tab's chip names the tab (`refId`) and carries no address, so a page that moved on is still the one picked.
-      const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS), ...(tab ? { refId: tab.id } : {}) };
+      const label = src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
+        ? String(out.title ?? out.url).slice(0, 40)
+        : src.kind === "file" && path
+          ? fileNameOf(path) || path
+          : src.label;
+      const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS) };
       if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
-      this.set({ attachments: [...this.state.attachments.filter((x) => (tab ? !(x.kind === "page" && x.refId === tab.id) : !(x.kind === a.kind && x.label === a.label))), a] });
+      this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === a.kind && x.label === a.label)), a] });
     } catch (e) {
-      error = tab ? tabReadError("failed") : `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}`;
+      if (tab) failure = { id: tab.id, title: tab.title, status: "failed", ...thrownCode(e) };
+      else error = `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}`;
+    } finally {
+      read.finish(error, failure);
+    }
+  }
+
+  /**
+   * The PDF the Reader has open, as a chip named after the file: its text action is called with no path (it answers for
+   * the open document) and a page budget, and the pages are headed and closed like a typed .pdf path. The Reader's
+   * messages are written for the model, so each problem is told in `openPdfError`'s words.
+   */
+  private async attachOpenPdf(src: AttachSource) {
+    const action = pdfSource(this.state.actions) ?? src.action;
+    const read = this.startAttachmentRead(src.kind);
+    let error: string | undefined;
+    try {
+      const res = await this.mini.invoke(action, { maxChars: ATTACH_MAX_CHARS - 4_000 });
+      if (!read.current()) return;
+      if (res.status !== "ok") {
+        error = openPdfError(res.status, res.status === "denied" ? res.error.message : undefined);
+        return;
+      }
+      const body = pdfAttachText(res.output, ATTACH_MAX_CHARS);
+      if (!body) {
+        error = openPdfError("denied", "no selectable text");
+        return;
+      }
+      const name = openPdfName(res.output);
+      this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), { kind: "file", label: name, text: body, untrusted: true }] });
+    } catch (e) {
+      // The host answers an app's own error (no PDF open, no text) as a failed call, which the SDK throws: its words are matched, never shown.
+      error = openPdfError("failed", e instanceof Error ? e.message : undefined);
     } finally {
       read.finish(error);
     }
+  }
+
+  /** What sits beside this view (a Browser page, a Notes note), as the shell tells it. An older shell, or none, gives nothing. */
+  async besideViews(): Promise<BesideView[]> {
+    try { return (await this.mini.ui.besideViews?.()) ?? []; } catch { return []; }
+  }
+
+  /**
+   * One view from beside this chat as a chip. A note is read by its id (`notes.get.v1`) and holds its text and when it last
+   * changed; a page is read by its tab like the "@" pick reads it. Picking the same view again replaces its chip; a message that
+   * is full says so and keeps its chips. A view that cannot be read is told in plain words and leaves the message as it was.
+   */
+  async attachBeside(v: BesideView): Promise<void> {
+    const id = besideChipId(v);
+    if (v.kind === "note") return this.attachBesideNote(v, id);
+    const pages = this.state.attachments.filter((a) => a.kind === "page");
+    if (pages.length >= MAX_ATTACHMENTS && !pages.some((a) => a.refId === id)) {
+      this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
+      return;
+    }
+    const src = this.attachSources().find((x) => x.kind === "page");
+    if (!src) {
+      this.set({ error: tabReadError("failed", undefined, v.title) });
+      return;
+    }
+    const read = this.startAttachmentRead("page");
+    let failure: TabFailure | undefined;
+    try {
+      const res = await this.mini.invoke(src.action, { tabId: v.tabId });
+      if (!read.current()) return;
+      if (res.status !== "ok") {
+        failure = { id: v.tabId, title: v.title, status: res.status, ...(res.status === "denied" ? { code: res.error.code } : {}) };
+      } else {
+        const chip = this.tabChip(res.output, { id: v.tabId, title: v.title });
+        chip.refId = id;
+        this.set({ attachments: [...this.state.attachments.filter((a) => a.refId !== id), chip] });
+      }
+    } catch (e) {
+      failure = { id: v.tabId, title: v.title, status: "failed", ...thrownCode(e) };
+    } finally {
+      read.finish(undefined, failure);
+    }
+  }
+
+  private async attachBesideNote(v: Extract<BesideView, { kind: "note" }>, id: string) {
+    const notes = this.state.attachments.filter((a) => a.refId?.startsWith("beside:note:"));
+    if (notes.length >= MAX_ATTACHMENTS && !notes.some((a) => a.refId === id)) {
+      this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} notes.` });
+      return;
+    }
+    const read = this.startAttachmentRead("doc");
+    let error: string | undefined;
+    try {
+      const res = await this.mini.invoke("notes.get.v1", { id: v.noteId });
+      if (!read.current()) return;
+      const name = tabText(v.title, 40);
+      if (res.status !== "ok") {
+        error = res.status === "pending" ? `Waiting for an answer to read ${name ? `“${name}”` : "that note"}.` : `Could not read ${name ? `“${name}”` : "that note"}: ${res.status === "denied" ? res.error.message : "it could not be read"}`;
+        return;
+      }
+      const chip = noteChip(v, res.output, ATTACH_MAX_CHARS);
+      if (!chip) {
+        error = `Could not read ${name ? `“${name}”` : "that note"}.`;
+        return;
+      }
+      this.set({ attachments: [...this.state.attachments.filter((a) => a.refId !== id), chip] });
+    } catch (e) {
+      error = `Could not read that note: ${errMessage(e)}`;
+    } finally {
+      read.finish(error);
+    }
+  }
+
+  /** Every view beside this chat that is not already a chip, each read as `attachBeside` reads one. */
+  async attachAllBeside(): Promise<void> {
+    const have = new Set(this.state.attachments.map((a) => a.refId));
+    const rows = besideRows(await this.besideViews(), []).filter((r) => !have.has(r.id));
+    await Promise.all(rows.map((r) => this.attachBeside(r.view)));
+  }
+
+  /**
+   * A tab's page as a chip: read by its id, wrapped as untrusted and cut like "This page", named by the page's title (then the
+   * row's) and carrying no address, so a page that moved on is still the one picked. A page that is not the tab asked for is
+   * never taken in its place.
+   */
+  private tabChip(output: unknown, tab: { id: string; title: string }, words?: string): ContextAttachment {
+    const out = output as Record<string, unknown> | string;
+    const text = words ?? (typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1)));
+    if (typeof out === "object" && typeof out?.tabId === "string" && out.tabId !== tab.id) throw new Error("the page came from another tab");
+    const label = tabText(typeof out === "object" ? out?.title : undefined, 40) || tabText(tab.title, 40) || "Tab";
+    const chip: ContextAttachment = { kind: "page", label, text: text.slice(0, ATTACH_MAX_CHARS), refId: tab.id };
+    if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(chip, text.length);
+    return chip;
+  }
+
+  /**
+   * Sends `opts.text` (by default "Summarize this page") with one open tab's page as this message's own attachment: the box, its words and its chips
+   * are left as they are. The page is read as the "@" pick reads it. With `read: "captions"` (a video) the tab's captions are read
+   * instead, when the Browser can; a Browser that cannot, or a tab that holds no video, is read as a page and asked the page request. When it cannot be read nothing is sent, and the line
+   * under the box names the tab and says why (no "Try again": the starter that sent it is the way to try again).
+   */
+  async sendPage(tab: { id: string; title: string }, opts: { how?: FollowUp; text?: string; read?: "captions" } = {}): Promise<boolean | undefined> {
+    const src = this.attachSources().find((x) => x.kind === "page");
+    if (!src) {
+      this.set({ error: tabReadError("failed", undefined, tab.title) });
+      return;
+    }
+    // A video starter reads the captions when the Browser can give them; an older Browser has no such action, and then the page is read.
+    const captions = opts.read === "captions" ? this.state.actions.find((a) => /^browser\.page\.transcript\.v\d+$/.test(a.id) && a.sideEffect === "none") : undefined;
+    const read = this.startAttachmentRead("page");
+    let chip: ContextAttachment | undefined;
+    let error: string | undefined;
+    let ofCaptions = false;
+    try {
+      let res = await this.mini.invoke(captions?.id ?? src.action, { tabId: tab.id });
+      if (!read.current()) return;
+      if (res.status === "ok" && captions) {
+        const out = res.output as { available?: unknown; reason?: unknown; tabId?: unknown } | null;
+        if (out?.available === true) {
+          if (typeof out.tabId === "string" && out.tabId !== tab.id) throw new Error("the captions came from another tab");
+          ofCaptions = true;
+          const fitted = videoChipText(res.output as Record<string, unknown>, ATTACH_MAX_CHARS);
+          chip = this.tabChip(res.output, tab, fitted);
+          const whole = videoChipText(res.output as Record<string, unknown>).length;
+          if (whole > fitted.length) this.cutAttachments.set(chip, whole);
+        } else if (out?.available === false && out.reason === "not_a_video") {
+          // The tab holds no video after all (the page changed since the list was read): it is read as a page.
+          res = await this.mini.invoke(src.action, { tabId: tab.id });
+          if (!read.current()) return;
+        } else if (out?.available === false) {
+          error = videoReadError(typeof out.reason === "string" ? out.reason : undefined, tab.title);
+        } else {
+          error = tabReadError("failed", undefined, tab.title);
+        }
+      }
+      if (!chip && !error) {
+        if (res.status !== "ok") error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined, tab.title);
+        else chip = this.tabChip(res.output, tab);
+      }
+    } catch (e) {
+      error = tabReadError("failed", thrownCode(e).code, tab.title);
+    } finally {
+      read.finish(error);
+    }
+    if (!chip || !read.current()) return;
+    const asked = (opts.text ?? (ofCaptions ? VIDEO_SUMMARY_PROMPT : PAGE_SUMMARY_PROMPT));
+    const text = ofCaptions ? asked : asked.replace(VIDEO_SUMMARY_PROMPT, PAGE_SUMMARY_PROMPT);
+    return this.send(text, { ...(opts.how ? { how: opts.how } : {}), attachments: [chip] });
+  }
+
+  /**
+   * "Try again" for tabs that could not be read: reads the tabs of `attachRetry` that are still open, as the "@" pick does.
+   * A tab that has been closed since is left out; when none is left the line says so.
+   */
+  async retryTabReads(): Promise<void> {
+    const retry = this.state.attachRetry;
+    const src = this.attachSources().find((x) => x.kind === "page");
+    if (!retry || !src || this.attachmentReads.size) return;
+    this.set({ attachRetry: undefined });
+    // The tabs belong to the composer that offered "Try again": if the person moves on while the list is fetched, nothing is read into the next one.
+    const nav = this.navSeq, id = this.openId(), slot = this.state.newChatKey, scope = this.goalWorkspaceScope();
+    const open = new Set((await this.openTabs()).map((t) => t.id));
+    if (this.disposed || this.navSeq !== nav || this.openId() !== id || this.state.newChatKey !== slot || this.goalWorkspaceScope() !== scope || this.attachmentReads.size) return;
+    const tabs = retry.tabs.filter((t) => open.has(t.id));
+    if (!tabs.length) {
+      this.set({ error: tabReadErrors(retry.tabs.map((t) => ({ ...t, status: "denied", code: "not_found" }))) });
+      return;
+    }
+    await this.attachTabGroup(src, tabs);
   }
 
   /**
@@ -1833,6 +2125,81 @@ export class Controller {
     return { ok: true };
   }
 
+  /**
+   * `palette.skill` from the shell's bar. With `run` (the person typed the skill's whole name) the skill is sent as `/name` at
+   * once, so it expands like any typed skill. Whenever that would be a surprise it only fills the message box, as without
+   * `run`, and `note` says why: the box already has words or chips, a task is running here, or no model is ready.
+   * Never awaits the run: a refusal inside `send` shows as the Agent's own error line.
+   */
+  async runSkillFromPalette(name: string, run: boolean): Promise<{ ok: true; ran: boolean; note?: string } | { ok: false; reason: string }> {
+    if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
+    const skill = usableSkills(this.state.skills ?? []).find((s) => s.name === name);
+    if (!skill) return { ok: false, reason: name ? `There is no skill called /${name} in this chat.` : "No skill was named." };
+    if (!run) return { ...this.startSkill(name), ran: false } as { ok: true; ran: false };
+    const draft = (await this.draftOf(this.state.conv?.id).catch(() => "x")).trim();
+    const note = draft || this.state.attachments.length ? `Your message is still in the box, so /${name} was added to it.`
+      : this.state.session.running ? `A task is running, so /${name} is waiting in the message box.`
+      : this.state.modelsLoaded && !this.state.models.length ? `Choose a model first. /${name} is in the message box.` : "";
+    if (note) { this.startSkill(name); return { ok: true, ran: false, note }; }
+    void this.send(`/${skill.name}`);
+    return { ok: true, ran: true };
+  }
+
+  /** Open the Skills sheet: the skills to try, and the page being viewed when the Browser can name it (no page is read here). */
+  async openSkills() {
+    this.set({ skillsSheet: { open: true, loading: true, usePage: true } });
+    if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
+    const [tabs, canEdit] = await Promise.all([this.openTabs().catch(() => []), this.platform.canSaveSkills?.().catch(() => false) ?? false]);
+    if (this.disposed || !this.state.skillsSheet.open) return;
+    this.set({ skillsSheet: { ...this.state.skillsSheet, loading: false, page: currentPage(tabs), canEdit: canEdit === true } });
+  }
+
+  /** The Skills sheet's Edit: open the skill's description and steps (see `SkillEditActions`). */
+  canEditSkill(name: string): boolean { return this.skillEdit.canEdit(name); }
+  openSkillEdit(name: string): Promise<void> { return this.skillEdit.open(name); }
+  cancelSkillEdit(): void { this.skillEdit.cancel(); }
+  saveSkillEdit(description: string, steps: string): Promise<void> { return this.skillEdit.save(description, steps); }
+  askResetSkill(name: string): void { this.skillEdit.askReset(name); }
+  cancelResetSkill(): void { this.skillEdit.cancelReset(); }
+  confirmResetSkill(): Promise<void> { return this.skillEdit.confirmReset(); }
+
+  closeSkills() {
+    this.set({ skillsSheet: { open: false, loading: false, usePage: true } });
+  }
+
+  /** The sheet's "Use the page I'm viewing" box. */
+  setSkillsPage(on: boolean) {
+    this.set({ skillsSheet: { ...this.state.skillsSheet, usePage: on } });
+  }
+
+  /**
+   * Try a skill from the sheet: a new chat (a Try never lands in a chat that has content), then `/name` sent, with the page being
+   * viewed as its attachment when the box is ticked. The page is read as "@" reads it; when it cannot be read nothing is sent and
+   * the sheet stays with the reason. The sheet closes only once the message is sent.
+   */
+  async trySkill(name: string): Promise<void> {
+    const sheet = this.state.skillsSheet;
+    const has = () => usableSkills(this.state.skills ?? []).some((s) => s.name === name);
+    if (!sheet.open || sheet.trying) return;
+    if (!has()) {
+      this.set({ skillsSheet: { ...sheet, error: "That skill is no longer available." } });
+      await this.loadSkills().catch(() => undefined);
+      return;
+    }
+    const page = sheet.usePage ? sheet.page : undefined;
+    this.set({ skillsSheet: { ...sheet, trying: name, error: undefined } });
+    this.newChat();
+    await this.loadSkills().catch(() => undefined);
+    if (this.disposed || !this.state.skillsSheet.open) return;
+    if (!has()) {
+      this.set({ skillsSheet: { ...this.state.skillsSheet, trying: undefined, error: `/${name} is not available in a new chat.` } });
+      return;
+    }
+    const sent = page ? await this.sendPage(page, { text: `/${name}` }) : await this.send(`/${name}`);
+    if (sent === true) this.closeSkills();
+    else if (!this.disposed && this.state.skillsSheet.open) this.set({ skillsSheet: { ...this.state.skillsSheet, trying: undefined, error: this.state.error ?? `Could not start /${name}.` } });
+  }
+
   /** The skills "/" lists here, for the shell's palette (`palette.skills`); read again when none are known yet. */
   async paletteSkills(): Promise<SkillInfo[]> {
     if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
@@ -1917,6 +2284,8 @@ export class Controller {
     return this.mini.on("command", (cmd) => {
       const args = (cmd.args ?? {}) as { text?: unknown; params?: unknown };
       if (cmd.name === "palette.ask") this.applyLaunch(parseLaunch({ prefill: args.text, source: "palette" }));
+      // The palette's "Add what's beside this to Chat": the views beside this chat become chips on the message being written.
+      else if (cmd.name === "beside.add") void this.attachAllBeside();
       else if (cmd.name === "view.params") {
         // Living seams (labs): the seam ledger's "Go to where it came from" names a message; only the view moves to it.
         const back = seamItemOf(args.params);
@@ -2889,9 +3258,10 @@ export class Controller {
       const list: ProjectChoice[] = (r?.workspaces ?? [])
         .filter((w) => Array.isArray(w.projects) && w.projects.length > 0)
         .map((w) => ({ workspace: w.id, workspaceName: w.name, org: w.org, projects: w.projects! }));
-      this.set({ contexts: list });
+      const here = (r?.workspaces ?? []).find((w) => w.id === this.mini.context?.workspace);
+      this.set({ contexts: list, contextCounts: { workspaces: r?.workspaces?.length ?? 0, projects: here?.projects?.length ?? 0 } });
     } catch {
-      this.set({ contexts: null });
+      this.set({ contexts: null, contextCounts: undefined });
     }
   }
 
@@ -4191,6 +4561,8 @@ export class Controller {
   async openMemory(focus?: string) {
     const id = keptMemoryParam({ memory: focus });
     this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id } });
+    // The "remember here" rows show only where there is a choice, so the sheet needs to know how many workspaces and projects there are.
+    if (!this.state.contextCounts) void this.loadContexts();
     await this.loadMemory();
   }
 
@@ -4204,12 +4576,67 @@ export class Controller {
 
   closeMemory() {
     this.memoryRead = undefined;
-    this.set({ memory: { ...this.state.memory, open: false, focus: undefined } });
+    this.set({ memory: { ...this.state.memory, open: false, focus: undefined, importing: false, importBusy: false } });
+  }
+
+  /** Memory > Import: opens the sheet (if it is not open) with the paste form showing. */
+  async openMemoryImport() {
+    if (!this.state.memory.open) await this.openMemory();
+    const m = this.state.memory;
+    // Where memory is off or could not be read, the sheet shows that instead of a form that cannot work.
+    const blocked = m.readFailed || m.hereFailed || (!!m.here && !(m.here.workspace && m.here.project));
+    if (blocked) return;
+    this.set({ memory: { ...this.state.memory, importing: true, error: undefined, notice: undefined, undo: undefined } });
+  }
+
+  /** Leave the paste form. Ignored while an import is running. */
+  closeMemoryImport() {
+    if (this.state.memory.importBusy) return;
+    this.set({ memory: { ...this.state.memory, importing: false } });
+  }
+
+  /**
+   * Notes pasted from another assistant: split here, screened by the engine like any agent note, and added as suggestions
+   * for the person to keep or decline. Returns whether the paste was read (false: nothing happened or it failed).
+   */
+  async importMemories(text: string): Promise<ImportSummary | undefined> {
+    if (this.state.memory.importBusy) return undefined;
+    this.set({ memory: { ...this.state.memory, importBusy: true, error: undefined, notice: undefined } });
+    try {
+      const summary = await this.memory.importNotes(text, this.memoryContext());
+      await this.loadMemory();
+      const kept = summary.stopped === "too_long" || summary.stopped === "empty";
+      this.set({ memory: { ...this.state.memory, importBusy: false, importing: kept, error: undefined, notice: importWords(summary), undo: undefined } });
+      return summary;
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, importBusy: false, error: errMessage(e) } });
+      return undefined;
+    }
+  }
+
+  /**
+   * Turn "remember here" on or off for this workspace or for the open chat's project. The row flips at once; if the host
+   * does not take the change the row goes back and the sheet says so. Notes already kept are never touched.
+   */
+  async setMemoryHere(scope: "workspace" | "project", on: boolean) {
+    const before = this.state.memory.here;
+    const ctx = this.memoryContext();
+    if (!before || this.switching || (scope === "project" && !ctx.project)) return;
+    this.switching = true;
+    this.set({ memory: { ...this.state.memory, here: { ...before, [scope]: on }, error: undefined, notice: undefined } });
+    try {
+      await setMemorySwitch(this.platform.store, scope, on, ctx);
+      await this.loadMemory();
+    } catch {
+      this.set({ memory: { ...this.state.memory, here: before, error: "Could not change this. Try again." } });
+    } finally {
+      this.switching = false;
+    }
   }
 
   async retryMemoryRead() {
     const memory = this.state.memory;
-    if (!memory.open || !memory.readFailed || memory.loading) return;
+    if (!memory.open || !(memory.readFailed || memory.hereFailed) || memory.loading) return;
     this.set({ memory: { ...memory, loading: true } });
     await this.loadMemory();
   }
@@ -4234,9 +4661,13 @@ export class Controller {
       ]),
     };
     try {
-      const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
+      // Both reads start together. A switch that cannot be read is not a failed sheet: it counts as off.
+      const sheetRead = this.memory.sheet(ctx, { names });
+      sheetRead.catch(() => undefined);
+      const here = await (async () => readMemorySwitch(this.platform.store, ctx))().catch(() => undefined);
+      const { items: mine, others, files, commits } = await sheetRead;
       if (!isCurrent()) return;
-      this.set({ memory: { ...this.state.memory, loading: false, readFailed: undefined, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
+      this.set({ memory: { ...this.state.memory, loading: false, readFailed: undefined, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, here, hereFailed: here ? undefined : true, error: undefined } });
     } catch (e) {
       if (!isCurrent()) return;
       const memory = this.state.memory;
@@ -4277,6 +4708,7 @@ export class Controller {
     const cfg = readSettings(this.mini.settings);
     const say = (error: string | undefined, notice?: string) => this.set({ memory: { ...this.state.memory, tidying: false, error, notice, undo: undefined } });
     if (!cfg.memory) return say("Memory is off in the Agent's settings.");
+    if (this.state.memory.here ? !(this.state.memory.here.workspace && this.state.memory.here.project) : this.state.memory.hereFailed) return say("Memory is off here, so nothing is tidied.");
     if (cfg.memoryConfig.dream === "off") return say("Tidying is off in the Agent's settings.");
     if (this.state.modelsError || !this.state.model) return say(this.unavailableModelMessage());
     // The chat's provider; `memoryDreamModel`, when set, replaces the model inside the pass.
@@ -4287,6 +4719,7 @@ export class Controller {
     await this.loadMemory();
     if (out.error) return say(`The tidy pass did not finish: ${out.error}`);
     if (out.skipped === "busy") return say(undefined, "A tidy pass is already running.");
+    if (out.skipped === "off") return say("Memory is off here, so nothing is tidied.");
     if (out.skipped || !out.result) return say(undefined, "Nothing to tidy yet.");
     const { applied, proposed, pages } = out.result;
     const parts = [
@@ -8039,20 +8472,9 @@ export class Controller {
    * Untrusted, like any page: the model reads it as data.
    */
   async attachChat(chatId: string): Promise<void> {
-    const conv = await this.store.getConversation(chatId);
-    if (!conv) throw new Error(BRING_WORDS.gone);
-    const runs = await this.store.getRuns((conv.items ?? []).flatMap((i) => (i.kind === "run" ? [i.runId] : [])));
-    const children = new Map<string, Run>();
-    let level: Run[] = [...runs.values()];
-    for (let depth = 0; depth < BRING_SUB_DEPTH && level.length && children.size <= BRING_SUB_RUNS; depth++) {
-      const want = [...new Set(level.flatMap((r) => subRunIds(r)))].filter((id) => !children.has(id)).slice(0, BRING_SUB_RUNS + 1 - children.size);
-      const found = await this.store.getRuns(want);
-      level = [];
-      for (const [id, r] of found) {
-        children.set(id, r);
-        level.push(r);
-      }
-    }
+    const read = await readChatWithRuns(this.store, chatId);
+    if (!read) throw new Error(BRING_WORDS.gone);
+    const { conv, runs, children } = read;
     // The open chat can change while the reads above wait, so it is read only now.
     if (this.disposed) return;
     const brought = bringChat(conv, runs, { currentId: this.state.conv?.id, max: ATTACH_MAX_CHARS, children });

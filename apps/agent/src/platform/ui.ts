@@ -102,6 +102,14 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       const saved = await mini.cap<{ id: string; name: string }>("skills.write", "save", { name: s.name, description: s.description, body: s.body });
       return { id: saved.id, name: saved.name };
     },
+    async updateSkill(s) {
+      const saved = await mini.cap<{ id: string; name: string; copied?: unknown }>("skills.write", "update", { name: s.name, description: s.description, body: s.body });
+      return { id: saved.id, name: saved.name, copied: saved.copied === true };
+    },
+    async resetSkill(name) {
+      const done = await mini.cap<{ name?: unknown; reset?: unknown }>("skills.write", "reset", { name });
+      return { name, reset: done?.reset === true };
+    },
     askBudget: (q, signal) => o.onBudget(q, signal),
     promptLabels(scope) {
       try {
@@ -117,7 +125,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     },
     async listTools() {
       try {
-        return asActions(await mini.cap("actions.invoke", "list", {}));
+        // `connect`: also list the "connect" action of a tool that is set up but not started (the host asks the person).
+        return asActions(await mini.cap("actions.invoke", "list", { connect: true }));
       } catch {
         return asActions(await mini.actions.list());
       }

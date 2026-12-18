@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { clickScript, findCountScript, pageColorScript, readScript, typeScript } from "./scripts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { clickScript, findCountScript, mediaScript, pageColorScript, readScript, searchScript, typeScript } from "./scripts";
 
 const run = <T = any>(script: string): T => (0, eval)(script) as T;
 
@@ -17,6 +17,12 @@ beforeEach(() => {
     <p>Hello <b>world</b> and world again</p>`;
   document.getElementById("ok")!.addEventListener("click", () => document.body.setAttribute("data-clicked", "ok"));
 });
+
+const byId = (id: string): HTMLElement => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`no #${id}`);
+  return el;
+};
 
 describe("clickScript", () => {
   it("clicks by selector", () => {
@@ -91,7 +97,71 @@ describe("readScript / findCountScript", () => {
     expect(r.links).toHaveLength(100);
     expect(r.text.length).toBeLessThanOrEqual(100);
   });
+  it("reads the text inside open shadow roots after the page text, without repeating slotted text", () => {
+    document.body.innerHTML = `<p>Outside words</p><x-card id="card"><span>slotted words</span></x-card><x-closed id="closed"></x-closed>`;
+    const sr = byId("card").attachShadow({ mode: "open" });
+    sr.innerHTML = `<style>.a{color:red}</style><script>var x=1;</script><h2>Inside heading</h2><div style="display:none">Hidden words</div><slot></slot><a href="https://example.com/inner">Inner link</a>`;
+    byId("closed").attachShadow({ mode: "closed" }).innerHTML = "<p>Closed words</p>";
+    const r = run(readScript());
+    expect(r.text).toContain("Outside words");
+    expect(r.text).toContain("Inside heading");
+    expect(r.text.indexOf("Inside heading")).toBeGreaterThan(r.text.indexOf("Outside words"));
+    expect(r.text.match(/slotted words/g)).toHaveLength(1);
+    for (const left of ["color:red", "var x=1", "Hidden words", "Closed words"]) expect(r.text).not.toContain(left);
+    expect(r.links).toEqual([{ text: "Inner link", href: "https://example.com/inner" }]);
+  });
+  it("reads shadow roots nested in shadow roots, and skips a component that is not shown", () => {
+    document.body.innerHTML = `<x-a id="a"></x-a><x-b id="b" style="display:none"></x-b>`;
+    const a = byId("a").attachShadow({ mode: "open" });
+    a.innerHTML = `<p>Level one</p><x-c id="c"></x-c>`;
+    (a.getElementById("c") as Element).attachShadow({ mode: "open" }).innerHTML = "<p>Level two</p>";
+    byId("b").attachShadow({ mode: "open" }).innerHTML = "<p>Never shown</p>";
+    const r = run(readScript());
+    expect(r.text).toContain("Level one");
+    expect(r.text).toContain("Level two");
+    expect(r.text).not.toContain("Never shown");
+  });
+  it("reads a same-origin frame under a Frame heading, and leaves out a frame it may not read or one that is not shown", () => {
+    document.body.innerHTML = `<p>Top words</p><iframe id="same" srcdoc=""></iframe><iframe id="other" srcdoc=""></iframe><iframe id="gone" srcdoc="" style="display:none"></iframe><iframe id="veiled" srcdoc="" style="visibility:hidden"></iframe>`;
+    const frameDoc = (html: string, href: string) => {
+      const d = document.implementation.createHTMLDocument("frame");
+      d.body.innerHTML = html;
+      Object.defineProperty(d, "location", { value: { href } });
+      return d;
+    };
+    const give = (id: string, doc: Document | null) => Object.defineProperty(byId(id), "contentDocument", { value: doc });
+    give("same", frameDoc(`<p>Frame words</p><a href="https://app.example/doc">Frame link</a>`, "https://app.example/embed"));
+    give("other", null); // another origin: the engine hands back nothing
+    give("gone", frameDoc("<p>Hidden frame words</p>", "https://app.example/x"));
+    give("veiled", frameDoc("<p>Invisible frame words</p>", "https://app.example/y"));
+    const r = run(readScript());
+    expect(r.text).toContain("Top words");
+    expect(r.text).toContain("Frame: app.example\nFrame words");
+    expect(r.text).not.toContain("Hidden frame words");
+    expect(r.text).not.toContain("Invisible frame words");
+    expect(r.links).toEqual(expect.arrayContaining([{ text: "Frame link", href: "https://app.example/doc" }]));
+  });
+  it("reads a frame inside a shadow root, and a real srcdoc frame", () => {
+    document.body.innerHTML = `<x-f id="f"></x-f><iframe srcdoc="<p>Inline frame words</p>"></iframe>`;
+    byId("f").attachShadow({ mode: "open" }).innerHTML = "<p>Component words</p>";
+    const r = run(readScript());
+    expect(r.text).toContain("Component words");
+    expect(r.text).toContain("Frame: this page\nInline frame words");
+  });
+  it("shares one cap between the page, its shadow roots and its frames", () => {
+    document.body.innerHTML = `<x-big id="big"></x-big><p>${"p".repeat(60)}</p>`;
+    byId("big").attachShadow({ mode: "open" }).innerHTML = `<p>${"s".repeat(500)}</p>`;
+    const r = run(readScript(100));
+    expect(r.text).toHaveLength(100);
+    expect(r.text.startsWith("p".repeat(60))).toBe(true);
+    expect(run(readScript(40)).text).toBe("p".repeat(40));
+  });
+  it("gives a page with no shadow roots or frames exactly its body text", () => {
+    document.body.innerHTML = "<p>Plain page</p>";
+    expect(run(readScript()).text).toContain("Plain page");
+  });
   it("counts case-insensitive matches", () => {
+    // biome-ignore lint/performance/useDomNodeTextContent: jsdom has no layout, so this stands in for the reading of rendered text the script under test does
     (document.body as any).innerText = document.body.textContent;
     expect(run(findCountScript("WORLD"))).toEqual({ count: 2 });
     expect(run(findCountScript(""))).toEqual({ count: 0 });
@@ -152,8 +222,164 @@ describe("pageColorScript", () => {
     expect(read()).toMatch(/^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/);
     expect(read()).not.toBe("rgb(10, 20, 30)");
   });
+  describe("a sticky or fixed header", () => {
+    const header = (style: string, inner = "") => {
+      document.body.innerHTML = `<header id="hd" style="${style}">${inner}</header><main id="main">Page</main>`;
+      return byId("hd");
+    };
+    // happy-dom has no layout: say what is drawn at the top centre of the view.
+    const original = document.elementFromPoint;
+    const setPoint = (value: typeof document.elementFromPoint) => Object.defineProperty(document, "elementFromPoint", { value, configurable: true, writable: true });
+    const at = (el: Element | null) => setPoint(() => el);
+    afterEach(() => setPoint(original));
+    it("gives the header's colour over the page's own", () => {
+      document.body.style.backgroundColor = "rgb(1, 2, 3)";
+      at(header("position:sticky;top:0;background-color:rgb(250, 240, 230)"));
+      expect(read()).toBe("rgb(250, 240, 230)");
+      at(header("position:fixed;top:0;background-color:rgb(9, 8, 7)", `<nav id="nav"><a id="lnk">x</a></nav>`).querySelector("#lnk"));
+      expect(read()).toBe("rgb(9, 8, 7)");
+    });
+    it("gives the header's colour when the body carries an image", () => {
+      document.body.style.backgroundImage = "url(https://example.com/x.png)";
+      at(header("position:sticky;background-color:rgb(20, 22, 24)"));
+      expect(read()).toBe("rgb(20, 22, 24)");
+    });
+    it("keeps a theme-color meta ahead of the header", () => {
+      meta("rgb(10, 20, 30)");
+      at(header("position:sticky;background-color:rgb(250, 240, 230)"));
+      expect(read()).toBe("rgb(10, 20, 30)");
+    });
+    it("takes the colour of an opaque bar inside a see-through fixed header", () => {
+      at(header("position:fixed", `<div id="bar" style="background-color:rgb(40, 50, 60)"><span id="s">Logo</span></div>`).querySelector("#s"));
+      expect(read()).toBe("rgb(40, 50, 60)");
+    });
+    it("ignores a header that is not sticky or fixed, and a see-through one over the page", () => {
+      document.body.style.backgroundColor = "rgb(1, 2, 3)";
+      at(header("background-color:rgb(250, 240, 230)"));
+      expect(read()).toBe("rgb(1, 2, 3)");
+      at(header("position:sticky"));
+      expect(read()).toBe("rgb(1, 2, 3)");
+      at(header("position:sticky;background-color:rgba(250, 240, 230, 0.5)"));
+      expect(read()).toBe("rgb(1, 2, 3)");
+    });
+    it("gives up on a header drawn with an image rather than guess", () => {
+      document.body.style.backgroundColor = "rgb(1, 2, 3)";
+      at(header("position:sticky;background-color:rgb(250, 240, 230);background-image:url(https://example.com/x.png)"));
+      expect(read()).toBe("rgb(1, 2, 3)");
+    });
+    it("copes with nothing at the point", () => {
+      document.body.style.backgroundColor = "rgb(1, 2, 3)";
+      at(null);
+      expect(read()).toBe("rgb(1, 2, 3)");
+    });
+  });
   it("gives nothing when the page is no longer on the origin asked for", () => {
     meta("rgb(10, 20, 30)");
     expect(run<string | null>(pageColorScript("https://other.example"))).toBeNull();
+  });
+});
+
+describe("mediaScript", () => {
+  interface State { paused: boolean; ended: boolean; muted: boolean; volume: number; readyState: number; currentTime: number }
+  const make = (tag: string, o: Partial<State> = {}, rect = { left: 0, top: 0, right: 80, bottom: 20 }) => {
+    const el = document.createElement(tag);
+    const state: State = { paused: false, ended: false, muted: false, volume: 1, readyState: 4, currentTime: 0, ...o };
+    for (const key of Object.keys(state) as (keyof State)[]) {
+      Object.defineProperty(el, key, { get: () => state[key], set: (v) => { Object.assign(state, { [key]: v }); }, configurable: true });
+    }
+    Object.assign(el, {
+      pause: () => { state.paused = true; },
+      play: () => { state.paused = false; return Promise.reject(new Error("refused")); },
+      getBoundingClientRect: () => rect,
+    });
+    document.body.appendChild(el);
+    return { el, state };
+  };
+
+  it("reports the state without changing anything", () => {
+    make("video"); make("audio", { paused: true });
+    expect(run(mediaScript("state"))).toEqual({ found: 2, changed: 0, playing: true });
+    expect(run(mediaScript("state"))).toEqual({ found: 2, changed: 0, playing: true });
+  });
+
+  it("pauses exactly what audibleScript counts", () => {
+    const loud = make("video"), quiet = make("audio", { muted: true }), zero = make("audio", { volume: 0 }), idle = make("video", { paused: true }), early = make("video", { readyState: 2 });
+    expect(run(mediaScript("pause"))).toEqual({ found: 1, changed: 1, playing: false });
+    expect(loud.state.paused).toBe(true);
+    expect([quiet, zero, early].every((m) => !m.state.paused)).toBe(true);
+    expect(idle.state.paused).toBe(true);
+  });
+
+  it("answers found 0 when nothing plays sound or the page has no media", () => {
+    expect(run(mediaScript("pause"))).toEqual({ found: 0, changed: 0, playing: false });
+    make("video", { paused: true });
+    expect(run(mediaScript("pause"))).toEqual({ found: 0, changed: 0, playing: false });
+  });
+
+  it("starts one element: the one with a position first, then the largest, and survives a refused play", async () => {
+    const small = make("video", { paused: true }, { left: 0, top: 0, right: 10, bottom: 10 });
+    const big = make("video", { paused: true }, { left: 0, top: 0, right: 100, bottom: 100 });
+    expect(run(mediaScript("play"))).toEqual({ found: 2, changed: 1, playing: false });
+    expect(big.state.paused).toBe(false);
+    expect(small.state.paused).toBe(true);
+    big.state.paused = true; big.state.currentTime = 0; small.state.currentTime = 12;
+    run(mediaScript("play"));
+    expect(small.state.paused).toBe(false);
+    await Promise.resolve(); // the refusal was caught: no unhandled rejection
+  });
+
+  it("does not start a finished, muted or silent element", () => {
+    make("video", { paused: true, ended: true }); make("video", { paused: true, muted: true }); make("audio", { paused: true, volume: 0 });
+    expect(run(mediaScript("play"))).toEqual({ found: 0, changed: 0, playing: false });
+  });
+
+  it("looks at the first 50 elements only", () => {
+    for (let i = 0; i < 60; i++) make("audio", { paused: true });
+    expect(run(mediaScript("state")).found).toBe(50);
+  });
+});
+
+describe("searchScript", () => {
+  const found = () => run<{ host: string; candidates: { title: string; href: string; snippet: string }[]; text: string }>(searchScript(8));
+
+  it("finds heading links on a duckduckgo-style page and a bing-style page", () => {
+    document.body.innerHTML = `
+      <nav><a href="http://localhost:3000/settings"><h3>Settings</h3></a></nav>
+      <article data-testid="result"><div><h2><a href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F"><span>Alpha</span></a></h2></div>
+        <div data-result="snippet">Alpha is   the first
+        thing.</div></article>
+      <ol><li class="b_algo"><h2><a href="https://b.example/page">Beta</a></h2><div class="b_caption"><p>Beta is second.</p></div></li></ol>
+      <div><div><a href="https://c.example/"><h3>Gamma</h3></a><div>Gamma snippet text here.</div></div></div>
+      <p>Not a result <a href="https://d.example/">plain link</a></p>`;
+    const r = found();
+    expect(r.host).toBe("localhost");
+    expect(r.candidates).toEqual([
+      { title: "Alpha", href: "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F", snippet: "Alpha is the first thing." },
+      { title: "Beta", href: "https://b.example/page", snippet: "Beta is second." },
+      { title: "Gamma", href: "https://c.example/", snippet: "Gamma snippet text here." },
+    ]);
+    expect(r.text).toContain("Alpha");
+  });
+
+  it("skips hidden nodes and links back to the page's own site", () => {
+    document.body.innerHTML = `
+      <div style="display:none"><h2><a href="https://hidden.example/">Hidden</a></h2></div>
+      <h2><a href="http://localhost:3000/own">Own page</a></h2>
+      <h2><a href="javascript:void(0)">Script</a></h2>
+      <h2><a href="https://shown.example/">Shown</a></h2>`;
+    expect(found().candidates.map((c) => c.title)).toEqual(["Shown"]);
+  });
+
+  it("caps the candidates and returns an empty list for a page without results", () => {
+    document.body.innerHTML = Array.from({ length: 60 }, (_, i) => `<h2><a href="https://r${i}.example/">R${i}</a></h2>`).join("");
+    expect(run<{ candidates: unknown[] }>(searchScript(2)).candidates).toHaveLength(6);
+    expect(found().candidates).toHaveLength(24);
+    document.body.innerHTML = "<p>No results found.</p>";
+    expect(found()).toMatchObject({ candidates: [], text: "No results found." });
+  });
+
+  it("cuts the page text it keeps for classifying a failure", () => {
+    document.body.innerHTML = `<p>${"word ".repeat(400)}</p>`;
+    expect(found().text.length).toBe(600);
   });
 });

@@ -1,7 +1,7 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
+import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, restoreBookmark, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
 import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
@@ -42,7 +42,9 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.sleepAfterMinutes === "number" && raw.sleepAfterMinutes >= 0) s.sleepAfterMinutes = raw.sleepAfterMinutes;
   if (typeof raw.maxLiveTabs === "number" && Number.isFinite(raw.maxLiveTabs) && raw.maxLiveTabs >= 0) s.maxLiveTabs = Math.floor(raw.maxLiveTabs);
   if (typeof raw.tidyAfterDays === "number" && Number.isFinite(raw.tidyAfterDays) && raw.tidyAfterDays >= 1) s.tidyAfterDays = Math.min(365, Math.floor(raw.tidyAfterDays));
+  if (typeof raw.autoTidy === "boolean") s.autoTidy = raw.autoTidy;
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
+  if (typeof raw.linkSafety === "boolean") s.linkSafety = raw.linkSafety;
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
   if (typeof raw.newTabsOnTop === "boolean") s.newTabsOnTop = raw.newTabsOnTop;
   if (typeof raw.newTabsInGroup === "boolean") s.newTabsInGroup = raw.newTabsInGroup;
@@ -785,7 +787,7 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
     throw new Error("Bookmarks kept changing while saving.");
   });
 }
-export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeFolder, move: moveBookmark, rename: renameBookmark, renameFolder };
+export const bm = { add: addBookmark, remove: removeBookmark, restore: restoreBookmark, addFolder, removeFolder, move: moveBookmark, rename: renameBookmark, renameFolder };
 
 // ---------------------------------------------------------------- boot
 

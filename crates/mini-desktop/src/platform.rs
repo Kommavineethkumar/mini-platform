@@ -64,6 +64,10 @@ pub(crate) trait Backend: Sized {
     fn full_screen(window: &Window) -> bool {
         window.fullscreen().is_some()
     }
+    /// Enter or leave full screen. Borderless on the window's own monitor, so the title bar goes and nothing changes video mode.
+    fn set_full_screen(window: &Window, on: bool) {
+        window.set_fullscreen(on.then_some(tao::window::Fullscreen::Borderless(None)));
+    }
 }
 
 pub(crate) fn check_runtime(opts: &DesktopOptions) -> anyhow::Result<()> {

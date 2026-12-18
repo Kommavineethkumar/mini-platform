@@ -11,3 +11,9 @@ export const KEY = {
   hist: "mem2.hist",
   projectHist: (id: string) => `mem2.h.${id.slice(0, 120)}`,
 };
+
+/** The "remember here" switches. Absent means on; only an off switch is stored, so an app that never heard of them keeps remembering. */
+export const OFF_KEY = {
+  workspace: "mem2.off",
+  project: (id: string) => `mem2.off.p.${id.slice(0, 120)}`,
+};

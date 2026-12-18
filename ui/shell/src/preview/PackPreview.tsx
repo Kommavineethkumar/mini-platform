@@ -6,7 +6,8 @@ import { PREVIEW_PANE_APP, seedPreviewStore } from "./fixtures";
 import { frameDef } from "../frame/frames/registry";
 import { Sidebar } from "../frame/Sidebar";
 import { TopBand } from "../frame/TopBand";
-import { NO_PACK_PREVIEW, applyPreview, previewMode, watchPreviewMode, type PreviewMode } from "../state/packPreview";
+import { NO_PACK_PREVIEW, applyPreview, previewMode, previewStrength, watchPreviewMode, watchPreviewStrength, type PreviewMode } from "../state/packPreview";
+import { strengthenPack, type PackStrength } from "../state/packStrength";
 import { packById } from "../state/themePack";
 import type { ViewItem } from "../state/layout";
 
@@ -44,13 +45,16 @@ export function PackPreview({ frame }: { frame: string }) {
 }
 
 /** Draw pack `id` into `root`. Nothing is read from or written to storage, and no request is made. */
-export function mountPreview(id: string, root: HTMLElement, mode: PreviewMode = previewMode(location.search)): void {
+export function mountPreview(id: string, root: HTMLElement, mode: PreviewMode = previewMode(location.search), strength: PackStrength = previewStrength(location.search)): void {
   const pack = id === NO_PACK_PREVIEW ? null : (packById(id) ?? undefined);
   seedPreviewStore();
   if (pack === undefined) { root.textContent = "No such pack."; return; }
   const html = document.documentElement;
-  applyPreview(pack, mode, html);
-  // Never stopped: the listener lives exactly as long as this preview page, which the gallery unmounts as a whole.
-  watchPreviewMode(window, (m) => applyPreview(pack, m, html));
+  let now = mode; let how = strength;
+  const draw = () => applyPreview(pack ? strengthenPack(pack, how) : null, now, html);
+  draw();
+  // Never stopped: the listeners live exactly as long as this preview page, which the gallery unmounts as a whole.
+  watchPreviewMode(window, (m) => { now = m; draw(); });
+  watchPreviewStrength(window, (v) => { how = v; draw(); });
   render(<PackPreview frame={pack?.frame ?? "classic"} />, root);
 }

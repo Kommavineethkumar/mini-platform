@@ -76,7 +76,11 @@ export interface Tab {
   given?: GivenPlace;
 }
 
-export interface Group { id: string; name: string; color: string; collapsed: boolean }
+/**
+ * A tab group. `autoNamed` is set only on a group the Browser named from its tabs (not renamed since): the name then follows the
+ * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have.
+ */
+export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true }
 
 export interface TabsState {
   tabs: Tab[];
@@ -116,7 +120,11 @@ export interface Settings {
   maxLiveTabs: number;
   /** Tidy inactive tabs (core/tidy.ts): a tab unused for this many whole days counts as inactive. 0 = off (default), at most 365. */
   tidyAfterDays: number;
+  /** Tidy inactive tabs by itself, once a day (autoTidy.ts). Off by default; it does nothing while `tidyAfterDays` is 0. */
+  autoTidy: boolean;
   blockThirdPartyCookies: boolean;
+  /** Warn before opening an address that looks like a fake of another site (core/linkSafety.ts). On by default. */
+  linkSafety: boolean;
   /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
   tabStrip: TabStripMode;
   /** New tabs opened with no place named go under the pinned tabs instead of at the end. Links opened beside a tab, pop-ups, Duplicate, reopened tabs, peek, private and agent-panel tabs keep their place. */
@@ -164,7 +172,9 @@ export const DEFAULT_SETTINGS: Settings = {
   sleepAfterMinutes: 3,
   maxLiveTabs: 8,
   tidyAfterDays: 0,
+  autoTidy: false,
   blockThirdPartyCookies: true,
+  linkSafety: true,
   tabStrip: "auto",
   newTabsOnTop: false,
   newTabsInGroup: false,
@@ -208,6 +218,8 @@ export const KV = {
   highlights: "browser.highlights",
   /** Which main view holds the page of each tab, so two Browser views never both place the same page. */
   owners: "browser.owners",
+  /** The last local day the automatic tidy ran, per workspace: `{ day: "YYYY-MM-DD", by: view instance }` (autoTidy.ts). */
+  autoTidy: "browser.autoTidy",
   /** Recent downloads (never from private tabs). */
   downloads: "browser.downloads",
   /** Labs, Downloads land: the ids of downloads taken off the shelf (ids only, never names or paths; never private rows). */

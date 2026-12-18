@@ -44,15 +44,15 @@ const moreRows = () => [...root.querySelectorAll<HTMLButtonElement>(".item butto
 const headings = () => [...root.querySelectorAll(".sec")].map((h) => h.textContent);
 const recipeRow = (title: string) => root.querySelector(`button[aria-label="Run ${title}"]`);
 
-it("has seven built-ins to cut, as the plan assumes", () => {
-  expect(BUILTIN).toHaveLength(7);
+it("has eight built-ins to cut, as the plan assumes", () => {
+  expect(BUILTIN).toHaveLength(8);
 });
 
-it("with 7 recipes and 6 routines shows ten rows and an N more row per cut section, each showing the rest in place", async () => {
+it("with 8 recipes and 6 routines shows ten rows and an N more row per cut section, each showing the rest in place", async () => {
   data.routines = Array.from({ length: 6 }, (_, i) => routine(i + 1));
   await show();
   expect(rows()).toHaveLength(10);
-  expect(moreRows().map((b) => b.textContent)).toEqual(["1 more", "2 more"]);
+  expect(moreRows().map((b) => b.textContent)).toEqual(["1 more", "3 more"]);
   // Data order is kept: the first routines and the first recipes show.
   expect(root.textContent).toContain("Routine 5");
   expect(root.textContent).not.toContain("Routine 6");
@@ -61,11 +61,11 @@ it("with 7 recipes and 6 routines shows ten rows and an N more row per cut secti
 
   await act(() => { moreRows()[0]?.click(); });
   expect(root.textContent).toContain("Routine 6");
-  expect(moreRows().map((b) => b.textContent)).toEqual(["2 more"]);
+  expect(moreRows().map((b) => b.textContent)).toEqual(["3 more"]);
 
   await act(() => { moreRows()[0]?.click(); });
   expect(moreRows()).toHaveLength(0);
-  expect(rows()).toHaveLength(13);
+  expect(rows()).toHaveLength(14);
   for (const r of BUILTIN) expect(recipeRow(r.title)).toBeTruthy();
 });
 

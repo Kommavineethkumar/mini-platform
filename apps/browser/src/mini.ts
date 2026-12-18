@@ -290,4 +290,6 @@ export const onViewParams = (fn: ViewParamsListener): (() => void) => mini.onVie
 
 export const viewId = () => (mini.isReady ? mini.view.id : "main");
 export const viewInstance = () => (mini.isReady ? mini.view.instance : "main");
+/** Where this view is shown now (`"window"`: a pop-out window). It follows the view when the person moves it. */
+export const viewSlot = (): string | undefined => (mini.isReady ? mini.view.slot : undefined);
 export const viewParams = (): Record<string, any> => ((mini.isReady ? mini.view.params : undefined) ?? {}) as Record<string, any>;

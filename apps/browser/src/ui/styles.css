@@ -40,6 +40,7 @@ body { overflow: hidden; background: var(--ground); }
 @keyframes br-ask-breathe { 50% { opacity: .45 } }
 :root[data-motion="reduced"] .br-chip-ask { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .br-chip-ask { animation: none; } }
+.br-chip-share { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--accent); }
 .br-chip-zz { flex: none; font-size: var(--fs-micro); line-height: 1; color: var(--muted); letter-spacing: -0.04em; }
 .br-chip .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .br-chip .x { opacity: 0; width: 24px; height: 24px; flex: none; border-radius: var(--r-xs); border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }
@@ -275,6 +276,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-main { flex: 1; min-width: 0; }
 .dl-name { font-size: var(--fs-body); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl-sub { font-size: var(--fs-sm); color: var(--muted); }
+.dl-sub.dl-warn, .dll-sub.dll-warn { color: var(--danger-ink); }
 .dl-bar { height: 3px; border-radius: var(--r-2xs); background: var(--fill2); margin-top: 5px; overflow: hidden; }
 .dl-bar span { display: block; height: 100%; background: var(--progress); border-radius: var(--r-2xs); }
 .dl-bar:where(:not([aria-valuenow])) span { width: 40%; animation: omni-load 1.1s linear infinite; }
@@ -881,6 +883,16 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .region-acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
 .region-hint { margin: var(--sp-15) 0 0; font-size: var(--fs-micro); }
 .region-notice { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); color: var(--ink); }
+
+/* Ctrl+Tab's list of recent tabs (useRecentTabs.ts): centred over the page area, the row that would open highlighted. */
+.br-recent { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); z-index: 40; /* style-ok: above the page area and the toasts */ display: flex; flex-direction: column; gap: var(--sp-05); width: min(420px, calc(100% - 24px)); padding: var(--sp-15); border-radius: var(--r-lg); background: var(--pop); border: 1px solid var(--hair2); box-shadow: var(--pop-shadow); }
+.br-recent-row { border: 0; background: transparent; width: 100%; text-align: start; font: inherit; display: flex; align-items: center; gap: var(--sp-25); min-height: 36px; padding: 0 var(--sp-25); border-radius: var(--r-md); color: var(--ink); font-size: var(--fs-body); cursor: default; }
+.br-recent-row[aria-selected="true"] { background: var(--fill2); box-shadow: 0 0 0 1px var(--hair); font-weight: var(--fw-medium); }
+.br-recent-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-recent-host { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+/* Read out by screen readers only. */
+.br-recent-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (forced-colors: active) { .br-recent-row[aria-selected="true"] { border: 1px solid CanvasText; } }
 
 /* Check a sent packet: the dialog's lines sit on one even rhythm instead of stacked paragraph margins. */
 .psc-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }

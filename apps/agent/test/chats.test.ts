@@ -311,6 +311,36 @@ describe("Controller: chat list", () => {
     c.dispose();
   });
 
+  it("a pause asked for from the chat is the run's own pause: it can be cancelled, and a run that ends first is not left held", async () => {
+    const { c, mini } = await make();
+    const gates: Array<() => void> = [];
+    mini.capStream = async function* () {
+      await new Promise<void>((resolve) => gates.push(resolve));
+      yield { type: "text", text: "Done." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    try {
+      await c.send("a long task");
+      await vi.waitFor(() => expect(gates).toHaveLength(1));
+      const rid = requireRunId(c.session.snapshot.runId);
+      await c.requestPause(rid);
+      expect(c.session.snapshot.pauseRequested).toBe(true);
+      expect(c.state.tasks.pausing).toContain(rid);
+      await c.requestResume(rid);
+      expect(c.session.snapshot.pauseRequested).toBeFalsy();
+      expect(c.state.tasks.pausing).not.toContain(rid);
+      await c.requestPause(rid);
+      gates[0]();
+      await c.session.idle();
+      expect(c.session.snapshot.running).toBe(false);
+      expect(c.session.snapshot.pauseRequested).toBeFalsy();
+    } finally {
+      c.session.stop();
+      for (const release of gates) release();
+      c.dispose();
+    }
+  });
+
   it("applies remote controls and steers for its own run, preserving a racing record and ignoring duplicate presses", async () => {
     const { c, kv, mini } = await make();
     const gates: Array<() => void> = [];

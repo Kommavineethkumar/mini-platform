@@ -23,6 +23,7 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { LiveBoard } from "./liveboard/board";
 import { isRiskyClass } from "./liveboard/edits";
 import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "./virtual-names";
+import { runWasPrivate } from "./run-card";
 import { stampTodo } from "./todoTimes";
 import { stainForHost } from "./stain";
 import { ambiguousContact } from "./contact-target";
@@ -34,6 +35,7 @@ import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
 import { helperBorderWords, helperCarry, helperStops } from "./customs-helpers";
+import { memoryEnabled } from "./memory/switch";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, webHostsSeen, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, screen, stopKey, type CustomsStop, type MemoryContext } from "./memory";
 import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotesRooms, recordNoteWrite, wallNotesOutput } from "./customs-notes";
@@ -49,7 +51,7 @@ import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./cus
 import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, storesCallStop, storesCustomsNote, storesWords, wallStoresOutput } from "./customs-stores";
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
-import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
+import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
@@ -70,7 +72,7 @@ import { botInScope, handoffPayload, hasSharingLimit, namedHandoffBot } from "./
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
@@ -255,8 +257,6 @@ export class InitialAdmissionError extends Error {
 
 const RESEARCH_MIN_STEPS = 50;
 const MAX_WAIT_ROUNDS = 1000;
-/** At most this many waits are kept on one step (a request asked again and again stays bounded). */
-const MAX_STEP_WAITS = 8;
 const MAX_THINKING_CHARS = 20_000;
 const MAX_AUTO_COMPACTIONS = 3;
 const MAX_TODO_CALLS = 30;
@@ -1269,9 +1269,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // The memory store is bound to the view's workspace. A pinned chat elsewhere must
   // neither read that store nor record a task or expose its memory actions.
   const sameWorkspace = reviewScope.workspace === opts.context?.workspace;
-  const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff;
+  // The person's "remember in this workspace / project" switches are read from the workspace's store at the start of the run; a read that fails counts as off.
+  const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff && (await memoryEnabled(p.store, { project: reviewScope.project }));
   const allowedActions = intersectActions(actions, scopeAllowed(conv, opts), opts.allowedActions);
-  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, allowedActions };
+  // Earlier chats are the person's own: an unattended bot or mail chat does not get to read them, and neither does a run with memory off.
+  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
@@ -1533,6 +1535,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
+  // Set once a connect call (the host's start of a tool that was set up but not started) went through: the next model turn
+  // lists the tools again so the new tool's actions are there.
+  let toolsStale = false;
   const goalId = !isSub ? input.resume?.resume?.goalState?.id ?? conv.goal?.id : undefined;
   let goalAccountedAt = sessionStartedAt;
   let goalAccountedTokens = conv.goal?.resumeTokens?.[runId] ?? 0;
@@ -1831,7 +1836,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const web = webHostsSeen(run.sources.map((s) => hostOf(s.url)));
         // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
         if (carry && !parent) carry.noteEpisode(text);
-        await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web }, memCtx).catch(() => undefined);
+        await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web, private: runWasPrivate(run) }, memCtx).catch(() => undefined);
       }
       // What the model was shown and the run finished with is reinforced; what nobody used fades (MEM4).
       if (status === "done") await memory.noteUsed(memoryShown.usedIds, memCtx).catch(() => undefined);
@@ -2318,10 +2323,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
 
   /** Keep the model's checklist on the run and the chat; `todo_update` is offered once there is one. */
-  const saveTodo = async (tu: ToolUse, listed: NonNullable<Run["todo"]>): Promise<ContentBlock> => {
+  const saveTodo = async (tu: ToolUse, items: NonNullable<Run["todo"]>): Promise<ContentBlock> => {
     const hadList = !!conv!.todo?.length;
     // How the plan went (labs): when each item was added, started and done; the run's first list is its plan.
-    const items = stampTodo(run.todo ?? conv?.todo, listed, now(), !run.todo?.length);
+    items = stampTodo(run.todo ?? conv?.todo, items, now(), !run.todo?.length);
     run.todo = items;
     conv!.todo = items;
     if (hadList !== !!items.length) {
@@ -3211,10 +3216,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         step.request = res.request;
         step.requestExpiresAt = res.expiresAt;
         run.status = "waiting";
-        // Where the time went (labs): a wait starts here, once; a long-poll round that times out keeps the same wait open.
-        if (!step.waits) step.waits = [];
-        const waits = step.waits;
-        if (!waits.length || waits[waits.length - 1]?.to !== undefined) { if (waits.length < MAX_STEP_WAITS) waits.push({ from: now() }); }
         await saveRun();
         island("needs", `Allow ${action.title || action.id}?`);
         await eventHook("Notification", { kind: "approval", action: action.id, request: res.request });
@@ -3225,8 +3226,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // a stop; what the stop then says depends on whether the host said it had not run it (`approval`).
         if (signal?.aborted && (w.status === "pending" || approval)) throw new StopError();
         if (w.status === "pending") continue; // long-poll timed out; keep waiting
-        const open = step.waits?.[step.waits.length - 1];
-        if (open && open.to === undefined) open.to = now();
         run.status = "running";
         step.status = "running";
         // Who settled it, as the host's request record names them; nothing when it does not say (an expiry has nobody).
@@ -3301,6 +3300,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 
     step.endedAt = now();
     if (res.status === "ok") {
+      if (isConnectAction(action) && !(res.output as { isError?: unknown } | null)?.isError) toolsStale = true;
       if (!isSub && action.id === "agent.skill.read.v1" && !matchesRunSkillRead(input, withoutEnvelope(res.output), skills)) {
         step.status = "error";
         step.error = "Mini could not verify the team skill version listed for this run. No changed instructions were used. Start a new run for the current version.";
@@ -3374,7 +3374,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       step.status = "ok";
       lastChange = !simulated && action.sideEffect !== "none" ? callKey : undefined;
-      step.summary = summarize(res.output);
+      step.summary = tabByline(action.id, res.output) ?? summarize(res.output);
       // The host's id for a call that changed something: its activity row names the Trust line that let it run (ui/trustMark.ts).
       if (!simulated && action.sideEffect !== "none" && typeof res.invocation === "string" && res.invocation) step.invocation = res.invocation;
       if (action.id === "agent.memory.remember.v1" && run.memory && res.output && typeof res.output === "object") {
@@ -3500,7 +3500,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const replayed = replayOutcome(res);
     if (replayed) {
       step.status = replayed.isError ? "error" : "ok";
-      if (replayed.isError) step.error = replayed.content;
+      if (replayed.isError) step.error = replayed.reason ?? replayed.content;
       else step.summary = "Already ran; not run again";
       if (res.invocation) step.invocation = res.invocation;
       await saveRun();
@@ -3707,6 +3707,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
       if (!(await withinBudget())) return await finish("stopped", signal?.aborted ? "stopped" : "budget");
       if (signal?.aborted) return await finish("stopped", "stopped");
+      if (toolsStale) {
+        // A tool was just connected: list again once, so its own actions are in this turn's tools.
+        toolsStale = false;
+        try {
+          refreshTools(offered, allTools, tools, activeActionIds, activatedNamespaces, await p.listTools(), toolFilter, progressive);
+          specs = makeSpecs();
+        } catch {
+          run.segments.push({ type: "notice", kind: "info", text: "Mini could not refresh the tool list. Ask again." });
+        }
+      }
       const usageBeforeShrink = contextUsed(estimateTokens(conv.history) + overhead, lastUsage);
       if (opts.contextWindow && usageBeforeShrink >= opts.contextWindow * AUTO_SHRINK_AT) {
         if (!shrinkThresholdActive && shrinkToolResults(conv.history) > 0) lastUsage = undefined;

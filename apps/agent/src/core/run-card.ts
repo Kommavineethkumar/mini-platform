@@ -35,6 +35,11 @@ export interface RunCardInfo {
 const recOf = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 const marksPrivate = (v: unknown) => { const r = recOf(v); return !!r && (r.private === true || r.incognito === true); };
 
+/** A run that touched a private tab or ran Incognito (any step that says so, or a private context). */
+export function runWasPrivate(run: Pick<Run, "context" | "steps">): boolean {
+  return marksPrivate(run.context) || (run.steps ?? []).some((s) => s.kind === "tool" && (marksPrivate(s.input) || marksPrivate(s.output)));
+}
+
 /**
  * A run whose findings may cross out of where it ran: not one walled in a Room (Customs tags the run with its Room; its
  * findings stay in that Room; the hallway is no Room), and not one that touched a private tab or ran Incognito (any step that says so).
@@ -42,8 +47,7 @@ const marksPrivate = (v: unknown) => { const r = recOf(v); return !!r && (r.priv
 export function runMayShare(run: Pick<Run, "context" | "steps">): boolean {
   // A run in the hallway read only what belongs to no Room, so its findings may cross like a run with no Room.
   if (writeRoom(roomOfContext(run.context))) return false;
-  if (marksPrivate(run.context)) return false;
-  return !(run.steps ?? []).some((s) => s.kind === "tool" && (marksPrivate(s.input) || marksPrivate(s.output)));
+  return !runWasPrivate(run);
 }
 
 /** One line of plain words (control and direction characters out), cut to `max`. */

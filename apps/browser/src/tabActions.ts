@@ -1,22 +1,28 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { CLOSED_CAP, closedEntry, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
+import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
-import { findTab, type TabAction } from "./core/tabs";
+import { findTab, groupTail, tabName, type TabAction } from "./core/tabs";
+import { uniqueGroupName } from "./core/groupName";
 import { cleanZoom } from "./core/siteZoom";
 import type { OpenedBy } from "./core/kinOpened";
 import { KV, type Tab } from "./core/types";
-import { INTERNAL_SCHEME, isInternal } from "./core/url";
+import { INTERNAL_SCHEME, isInternal, isWebUrl } from "./core/url";
 import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
+import { startCloseTimer } from "./closeTiming";
 import { canPlace } from "./core/ownership";
 import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
 import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
-import { dispatch, homeUrl, tabs, uid } from "./state";
+import { dispatch, homeUrl, refreshTabs, tabs, uid } from "./state";
+import { pickClosedWindow } from "./core/windows";
+import { dropWindowRecords, listWindowRecords, putWindowRecordBack, takeWindowRecord } from "./windowMemory";
+import { storedOwners } from "./handoffClaim";
 import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
 import { profileField } from "./core/identity";
+import { OPEN_ALL_CAP, bookmarkUrlKey } from "./core/bookmarks";
 import { newTabIdentity } from "./profileState";
 
 /**
@@ -40,7 +46,18 @@ export async function openTab(url: string, opts: { private?: boolean; after?: st
   return id;
 }
 
-export const newTab = (opts: { private?: boolean } = {}) => openTab(INTERNAL_SCHEME + "newtab", { private: opts.private });
+/**
+ * A new Start tab. With `inGroup`, from a tab of a group it opens at the end of that group (the same place "Open new tabs in the
+ * current group" uses) and joins it. It never makes a group and never opens private; from any other tab it is an ordinary new tab.
+ */
+export const newTab = (opts: { private?: boolean; inGroup?: boolean } = {}) => {
+  const state = tabs.peek();
+  const current = opts.inGroup && !opts.private ? findTab(state.tabs, state.activeId) : undefined;
+  const group = current && !current.private && !current.agent && !current.peek ? current.group : null;
+  const tail = group ? groupTail(state, group) : undefined;
+  const start = `${INTERNAL_SCHEME}newtab`;
+  return group && tail ? openTab(start, { group, after: tail.id }) : openTab(start, { private: opts.private });
+};
 export const newHomeTab = () => openTab(homeUrl());
 
 export async function activate(id: string) {
@@ -231,6 +248,14 @@ export async function closeTabOutcome(id: string): Promise<"remembered" | "histo
   if (!t || pagesClosing.has(id)) return "no-undo";
   // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
   hidePageNow(id);
+  // The next tab does not wait for the scroll read: it is shown now, and the close itself finishes after the read.
+  const stopTimer = startCloseTimer();
+  const early = closeActions(t).filter((a) => a.type !== "close");
+  // dispatch publishes the new state at once; only its write to storage is awaited later. A failed early write is swallowed:
+  // the tab stays open and the close that follows still stores its position and closes it.
+  const shown = early.length ? dispatch(...early).then(() => undefined, () => undefined) : Promise.resolve();
+  // The next tab is in front as soon as dispatch returns, so the timer stops here and not when storage answers.
+  stopTimer(early.some((a) => a.type === "activate" || a.type === "open") ? "activated" : "none");
   // Look again (Labs): the page is being left for good; its reading is asked for now and waited for, briefly, before it goes.
   const reading = readBeforeClose(id);
   // Reserve the history slot before the scroll read. A same-turn reopen must queue behind this close.
@@ -244,8 +269,9 @@ export async function closeTabOutcome(id: string): Promise<"remembered" | "histo
     keepClosed(next);
     return entry.tabId === id ? "remembered" as const : "no-undo" as const;
   }).catch(() => "history-unconfirmed" as const);
-  const page = closeAfter(id, capture, async () => {
-    await dispatch(...closeActions(t));
+  const page = closeAfter(id, Promise.all([capture, shown]), async () => {
+    // Recomputed now: if the person moved on during the read, the closing tab is no longer in front and only closes.
+    await dispatch(...closeActions(t).filter((a) => a.type === "close"));
     await reading;
     await closePage(id);
   });
@@ -319,6 +345,53 @@ export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, a
   cur.id !== activeId && !cur.pinned && !cur.group && !cur.snoozedUntil && cur.lastActive === was.lastActive);
 
 /** Close unpinned tabs: the tab in front may go (`batchCloseActions` picks where focus lands); a tab pinned or snoozed since it was picked stays. */
+/**
+ * Open tabs the person chose from an import file: one write, asleep (nothing loads until they click one), in the profile a new tab
+ * would use, at the end of the strip with the current tab left in front. Returns the ids that really appear afterwards.
+ */
+export async function openImportedTabs(candidates: readonly { url: string; title: string; pinned: boolean }[]): Promise<{ ids: string[] }> {
+  // The file was read earlier; a tab opened while the window was showing must not be opened a second time.
+  const open = new Set(tabs.value.tabs.map((t) => bookmarkUrlKey(t.url)));
+  const tabsIn = candidates.filter((t) => !open.has(bookmarkUrlKey(t.url)));
+  if (!tabsIn.length) return { ids: [] };
+  const now = Date.now();
+  const profile = profileField(newTabIdentity.value);
+  const items = tabsIn.map((t) => ({ id: uid("t"), url: t.url, title: t.title, pinned: t.pinned, sleeping: true, now, ...(profile ? { profile } : {}) }));
+  await dispatch({ type: "openMany", items, activateLast: false });
+  const wanted = new Set(items.map((i) => i.id));
+  return { ids: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.openedAt === now).map((t) => t.id) };
+}
+
+/**
+ * Open a saved folder's pages as one new group named after the folder: one write, in order, asleep (nothing loads until a
+ * tab is visited), at the end of the strip, the current tab left in front. The pages open in the profile of the tab the
+ * Bookmarks page is shown in (`viewerId`), else the one new tabs use. Only web addresses count, each page once, at most
+ * `OPEN_ALL_CAP`; fewer than two pages is not a group, so nothing is written. A taken name becomes "Trip 2"; the name used is returned.
+ */
+export async function openFolderAsGroup(opts: { name: string; urls: readonly string[]; viewerId?: string }): Promise<{ opened: number; name: string }> {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const url of opts.urls) {
+    if (!isWebUrl(url) || seen.has(bookmarkUrlKey(url))) continue;
+    seen.add(bookmarkUrlKey(url));
+    urls.push(url);
+    if (urls.length === OPEN_ALL_CAP) break;
+  }
+  if (urls.length < 2) return { opened: 0, name: "" };
+  const viewer = opts.viewerId ? findTab(tabs.peek().tabs, opts.viewerId) : undefined;
+  const profile = viewer && !viewer.private && !viewer.agent ? viewer.profile : profileField(newTabIdentity.value);
+  const groupId = uid("g");
+  const name = uniqueGroupName(tabName(opts.name), tabs.peek().groups.map((g) => g.name));
+  const now = Date.now();
+  const items = urls.map((url) => ({ id: uid("t"), url, group: groupId, sleeping: true, now, ...(profile ? { profile } : {}) }));
+  await dispatch({ type: "createGroup", id: groupId, name }, { type: "openMany", items, activateLast: false });
+  const wanted = new Set(items.map((i) => i.id));
+  return { opened: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.group === groupId).length, name };
+}
+
+/** Undo for `openImportedTabs`: imported tabs may be pinned, so the pinned rule of the other batch closers does not apply. */
+export const closeImportedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.private && !cur.agent);
+
 export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent);
 
 /** Close group: as above, and a tab moved out of the group since it was picked stays open. */
@@ -409,6 +482,15 @@ export function reopenSessionGroup(groupId: string, since: number, enabled: () =
     : []), true);
 }
 
+/**
+ * "Reopen" on a group in History: bring back the tabs of one group closed today (not pinned), in their group. Unlike the
+ * tab menu's offer it has no Labs switch and no session limit: History is the Browser's own page, and the ring read here is the
+ * one it consumes, so a stale row reopens only what is left. Fewer than 2 tabs left is not a group: nothing comes back.
+ */
+export function reopenClosedGroup(groupId: string) {
+  return reopenFromHistory(list => takeClosedById(list, closedGroups(closedToday(list, Date.now())).find(g => g.id === groupId)?.ids ?? []), true);
+}
+
 /** Batch Reopen selects today's session entries from the same complete read that it consumes. */
 export function reopenSessionClosed(since: number, enabled: () => boolean) {
   return reopenFromHistory(list => takeClosedById(list, enabled()
@@ -450,7 +532,7 @@ async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeo
       // Use the saved id, not a display name. The reducer reuses a current group even on a storage retry.
       if (!restoringGroups.has(group)) {
         restoringGroups.add(group);
-        acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color, ifMissing: true });
+        acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color, ifMissing: true, ...(eg.autoNamed ? { autoNamed: true as const } : {}) });
       }
     }
     const kept = entry.tabId && isTabId(entry.tabId) && !used.has(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;
@@ -562,7 +644,7 @@ export async function copyAndToast(text: string, done: string, failed: string, c
 
 
 // Split and pop-out are deliberate moves; passive and Shell layout hand-offs do not ask for this feedback.
-const explicitMoveParams = (id: string) => ({ tabId: id, adoptFrom: viewInstance(), moveTab: true, reportMissingMove: true });
+const explicitMoveParams = (id: string, from = viewInstance()) => ({ tabId: id, adoptFrom: from, moveTab: true, reportMissingMove: true });
 
 export async function splitTab(id: string) {
   openBrowserView({ view: "main", slot: "pane", newInstance: true, params: explicitMoveParams(id) });
@@ -572,6 +654,46 @@ export async function splitTab(id: string) {
   if (other) await activate(other.id);
   else await newTab({ private: current.private });
 }
+/**
+ * A new tab in a pane of its own, beside this one. The shell opens a fresh Browser pane (a new tab page) on the right; this
+ * page and the tab list are untouched, which a new tab followed by a split would not leave (splitting changes the page in front).
+ * The shell says "Opened “New tab” in a pane" with Undo, which is the way back when the split was already full.
+ */
+export function newTabInSplit(): void {
+  openBrowserView({ view: "main", slot: "pane", newInstance: true, undoName: "New tab" });
+}
 export function windowTab(id: string) {
   openBrowserView({ view: "main", slot: "window", newInstance: true, params: explicitMoveParams(id) });
+}
+
+/** What "Reopen closed window" did: opened a window (`others`: more tabs it showed, now in the tab list), or why not. */
+export type WindowReopen = { kind: "opened"; others: number } | { kind: "none" } | { kind: "elsewhere" } | { kind: "failed" };
+
+/**
+ * Bring back the pop-out window that closed last: a new window on the tab that was in front. Closing a window never closed
+ * its tabs, so they are all still in the tab list; the new window takes the front tab through the same move as "Move to new
+ * window", from the closed window as the holder that is no longer running (it adopts a tab nobody holds). Every window the
+ * command could not use is left as it was, and a window whose open was refused is put back so the person can try again.
+ */
+export async function reopenClosedWindow(): Promise<WindowReopen> {
+  const skip = new Set<string>();
+  try {
+    await refreshTabs();
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const pick = pickClosedWindow(await listWindowRecords(), { now: Date.now(), self: viewInstance(), tabs: tabs.peek().tabs, owners: await storedOwners(), skip });
+      if (pick.drop.length) await dropWindowRecords(pick.drop);
+      if (!pick.found) return { kind: pick.reason };
+      if (!(await takeWindowRecord(pick.instance, pick.raw))) { skip.add(pick.instance); continue; } // another view took it first
+      try {
+        openBrowserView({ view: "main", slot: "window", newInstance: true, params: explicitMoveParams(pick.tabId, pick.instance) });
+      } catch {
+        await putWindowRecordBack(pick.instance, pick.raw);
+        return { kind: "failed" };
+      }
+      return { kind: "opened", others: Math.max(0, pick.count - 1) };
+    }
+    return { kind: "none" };
+  } catch {
+    return { kind: "failed" };
+  }
 }

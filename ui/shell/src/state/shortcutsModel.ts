@@ -7,6 +7,8 @@
 // Mac, and `Hyper` is ⌃⌥⇧⌘ held together, treated as one modifier. The key is read from the physical key
 // (`KeyboardEvent.code`), so Shift and the keyboard layout do not change which chord a press is.
 
+import type { RunChord } from "@mini/types/shellKeys";
+
 export type Os = "mac" | "windows" | "linux";
 export type Slot = "key" | "hyper";
 type Mod = "Hyper" | "Mod" | "Ctrl" | "Alt" | "Shift" | "Super";
@@ -109,6 +111,34 @@ export function chordFromEvent(e: KeyLike, os: Os, capsHyper = false): string | 
   return [...MOD_ORDER.filter((m) => mods.includes(m)), key].join("+");
 }
 
+/**
+ * A chord the shell may ask an app frame to forward, as what its press looks like (`RunChord` of @mini/types/shellKeys: the
+ * physical key and the four modifiers), or null when a frame must not take it. A frame forwards a press while an app has the
+ * keyboard, so the chord needs a command key (Ctrl or ⌘; Alt too off a Mac, where Alt+digit is the default jump) and a key
+ * that types nothing alone: never a bare, shifted or Mac-Alt key (those type characters), and never Hyper (it has its own path).
+ */
+export function runChordOf(chord: string, os: Os): RunChord | null {
+  const key = canonical(chord, os);
+  const c = key ? parseChord(key) : null;
+  if (!key || !c || c.mods.includes("Hyper")) return null;
+  const has = (m: Mod): boolean => c.mods.includes(m);
+  const ctrl = os === "mac" ? has("Ctrl") : has("Mod");
+  const meta = os === "mac" ? has("Mod") : has("Super");
+  const alt = has("Alt");
+  if (!ctrl && !meta && !(alt && os !== "mac")) return null;
+  const code = codeOfKey(c.key);
+  return code ? { key, code, ctrl, alt, shift: has("Shift"), meta } : null;
+}
+
+/** The `KeyboardEvent.code` of the key a chord ends in (`eventKey` read the other way), or null for none we know. */
+function codeOfKey(key: string): string | null {
+  if (/^[A-Z]$/.test(key)) return `Key${key}`;
+  if (/^[0-9]$/.test(key)) return `Digit${key}`;
+  const punct = Object.entries(CODE_KEYS).find(([code, k]) => k === key && code !== "NumpadEnter")?.[0];
+  if (punct) return punct;
+  return NAMED.has(key) ? key : null;
+}
+
 /** Is every modifier of Hyper held (⌃⌥⇧⌘, or Ctrl Alt Shift and the Windows or Super key)? */
 export const hyperHeld = (e: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey" | "metaKey">): boolean => e.ctrlKey && e.altKey && e.shiftKey && e.metaKey;
 
@@ -184,6 +214,20 @@ export const DEFAULT_KEYS: Readonly<Record<string, string>> = {
   "cuesheet.go": "Mod+Shift+G",
 };
 
+/**
+ * Keys that differ by platform, and run through the shared dispatch (a "run", not a hand-written handler): "Make a stack" and
+ * the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have no free Ctrl+digit, so Alt+N.
+ */
+export const WORKSPACE_JUMPS = 9;
+export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
+export function platformKeys(os: Os): Readonly<Record<string, string>> {
+  const mac = os === "mac";
+  return {
+    makeStack: mac ? "Ctrl+Mod+N" : "Mod+Shift+S",
+    ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
+  };
+}
+
 /** How many panes a Hyper digit can reach. */
 export const PANE_KEYS = 6;
 export const paneFocusCommand = (n: number): string => `pane.focus.${n}`;
@@ -240,11 +284,15 @@ export const serializePrefs = (p: ShortcutPrefs): Record<string, unknown> => ({ 
 
 export interface BindOpts { os: Os; hyper: boolean }
 
+/** The chord a slot has before the person changes it: the shared default, else the platform's. */
+export const defaultKeyOf = (cmd: string, slot: Slot, os: Os): string | undefined =>
+  slot === "key" ? DEFAULT_KEYS[cmd] ?? platformKeys(os)[cmd] : HYPER_DEFAULTS[cmd];
+
 /** The chord a command's slot has now on `os`, or null for none. The Hyper slot is empty while the Hyper lab is off. */
 export function bindingOf(overrides: Overrides, cmd: string, slot: Slot, o: BindOpts): string | null {
   if (slot === "hyper" && !o.hyper) return null;
   const own = overrides[cmd]?.[slot];
-  const raw = own !== undefined ? own : slot === "key" ? DEFAULT_KEYS[cmd] : HYPER_DEFAULTS[cmd];
+  const raw = own !== undefined ? own : defaultKeyOf(cmd, slot, o.os);
   return raw ? canonical(raw, o.os) : null;
 }
 
@@ -265,14 +313,14 @@ export function chordHints(list: readonly Binding[]): ReadonlyMap<string, string
 
 /** Every chord in use: the defaults left as they are, the Hyper layer when on, and the person's own. */
 export function bindings(overrides: Overrides, o: BindOpts): Binding[] {
-  const cmds = new Set([...Object.keys(DEFAULT_KEYS), ...(o.hyper ? Object.keys(HYPER_DEFAULTS) : []), ...Object.keys(overrides)]);
+  const cmds = new Set([...Object.keys(DEFAULT_KEYS), ...Object.keys(platformKeys(o.os)), ...(o.hyper ? Object.keys(HYPER_DEFAULTS) : []), ...Object.keys(overrides)]);
   const out: Binding[] = [];
   for (const cmd of cmds) {
     for (const slot of ["key", "hyper"] as const) {
       const chord = bindingOf(overrides, cmd, slot, o);
       if (!chord) continue;
       const user = overrides[cmd]?.[slot] !== undefined;
-      out.push({ cmd, slot, chord, user, builtin: slot === "key" && !user });
+      out.push({ cmd, slot, chord, user, builtin: slot === "key" && !user && cmd in DEFAULT_KEYS });
     }
   }
   return out;
@@ -309,7 +357,7 @@ export function conflicts(list: readonly Binding[]): { chord: string; winner: Bi
 export function assign(overrides: Overrides, cmd: string, slot: Slot, chord: string | null, o: BindOpts, moveFrom?: { cmd: string; slot: Slot }): Overrides {
   const next: Overrides = Object.fromEntries(Object.entries(overrides).map(([k, v]) => [k, { ...v }]));
   const set = (c: string, s: Slot, v: string | null) => {
-    const def = s === "key" ? DEFAULT_KEYS[c] : HYPER_DEFAULTS[c];
+    const def = defaultKeyOf(c, s, o.os);
     const same = v === null ? !def : !!def && canonical(def, o.os) === canonical(v, o.os);
     const cur = { ...(next[c] ?? {}) };
     if (same) delete cur[s];
@@ -363,7 +411,7 @@ const ARRANGE_SPARE: readonly string[] = ["Ctrl+Alt+ArrowUp", "Ctrl+Alt+ArrowDow
 export function reservedChords(os: Os): Reserved[] {
   const r = (chord: string, owner: string, note: string): Reserved => ({ chord: canonical(chord, os) ?? chord, owner, note });
   const text = ["Mod+C", "Mod+V", "Mod+X", "Mod+A", "Mod+Z", "Mod+Shift+Z", ...(os === "mac" ? [] : ["Mod+Y"])].map((c) => r(c, TEXT, "Every text field uses it."));
-  const browser = ["Mod+T", "Mod+Shift+T", "Mod+Shift+N", "Mod+Shift+P", "Mod+L", "Mod+F", "Mod+R", "Mod+D", "Mod+[", "Mod+]", "Mod+=", "Mod+-", "Mod+0", "Mod+Alt+R", "Mod+Shift+R", "Mod+Shift+C", "Mod+Shift+[", "Mod+Shift+]", "F12", os === "mac" ? "Mod+Alt+I" : "Mod+Shift+I", "Mod+Alt+K"]
+  const browser = ["Mod+T", "Mod+Shift+T", "Mod+Shift+N", "Mod+Shift+P", "Mod+L", "Mod+F", "Mod+R", "Mod+D", "Mod+[", "Mod+]", "Mod+=", "Mod+-", "Mod+0", "Mod+Alt+R", "Mod+Shift+R", "Mod+Shift+C", "Mod+Shift+[", "Mod+Shift+]", "F12", os === "mac" ? "Mod+Alt+I" : "Mod+Shift+I", "Mod+Alt+K", "Mod+Alt+Shift+T", "Mod+Alt+Shift+C", "Mod+Enter", ...(os === "mac" ? ["Mod+Alt+T"] : [])]
     .map((c) => r(c, BROWSER, "Mini does not change another app's keys."));
   const arrange = [...ARRANGE_CHORDS.map((c) => c.chord), ...ARRANGE_SPARE].map((c) => r(c, ARRANGE, "Ctrl and Alt with a key moves panes."));
   const workspace = ["Alt+Shift+ArrowLeft", "Alt+Shift+ArrowRight"].map((c) => r(c, "workspace switching", "It switches workspaces outside text fields."));
@@ -371,7 +419,7 @@ export function reservedChords(os: Os): Reserved[] {
     ? [["Mod+Q", "Quit"], ["Mod+H", "Hide"], ["Mod+Alt+H", "Hide others"], ["Mod+M", "Minimize"], ["Mod+Tab", "Switch apps"], ["Mod+Space", "Spotlight"], ["Mod+`", "Switch windows"], ["Mod+Shift+3", "Screenshot"], ["Mod+Shift+4", "Screenshot"], ["Mod+Shift+5", "Screenshot"], ["Ctrl+Mod+Q", "Lock screen"], ["Ctrl+Space", "Input source"], ["Ctrl+Mod+Space", "Emoji and symbols"], ["Mod+Alt+Escape", "Force quit"], ["Ctrl+ArrowLeft", "Mission Control"], ["Ctrl+ArrowRight", "Mission Control"], ["Ctrl+ArrowUp", "Mission Control"], ["Ctrl+ArrowDown", "App windows"]]
     : os === "windows"
       ? [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Escape", "Start menu"], ["Mod+Shift+Escape", "Task Manager"], ["Mod+Alt+Delete", "Security options"], ...["W", "X", "P", "O", "T", "Y", "D", "N", "L"].map((k) => [`Hyper+${k}`, "Office apps"])]
-      : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"]];
+      : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"], ["Mod+Shift+U", "Unicode entry (GTK and IBus)"]];
   const sysName = os === "mac" ? "macOS" : os === "windows" ? "Windows" : "your desktop";
   return [...sys.map(([c, what]) => r(c!, sysName, `${what}. The system gets it before Mini does.`)), ...text, ...browser, ...arrange, ...workspace];
 }
@@ -444,6 +492,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "layoutEdit.toggle", title: "Edit layout", keywords: ["layout", "edit"] },
   { name: "toggleSkin", title: "Fill window (Full skin)", keywords: ["full", "skin", "fill"] },
   { name: "commons.toggle", title: "Stand in the Commons, or go back to the panes", sub: "Standing in the Commons (Labs)", keywords: ["commons", "stand", "around me", "turn", "labs"] },
+  ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => ({ name: workspaceGoCommand(i + 1), title: `Workspace ${i + 1}`, sub: `Switch to workspace ${i + 1} in the switcher`, keywords: ["workspace", "switch", "jump", "number", String(i + 1)] })),
   ...Array.from({ length: PANE_KEYS }, (_, i) => ({ name: paneFocusCommand(i + 1), title: `Focus pane ${i + 1}`, sub: `Move the keyboard to pane ${i + 1}`, keywords: ["pane", "focus", "go to", String(i + 1)] })),
 ];
 

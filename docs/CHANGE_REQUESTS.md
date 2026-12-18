@@ -291,7 +291,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** sdk-apps (Notes kinds).
 - **Needs:** Integrator: review and record an additive change to `storage.docs`, applied on branch `claude/notes-shelf` across `crates/mini-contract`, `crates/mini-store`, `crates/mini-host`, `crates/mini-caps`, `sdk/js` and `docs/HOST_API.md` (the paragraph after `storage.docs/list`). Why: a kind-filtered `notes.list.v1` / `notes.search.v1` could not use the index, which held no kind, and scanned the library on every call. What: `storage.docs/search` and `storage.docs/list` accept `facet: {is: string} | {not: [string, …]}` for the `notes` collection; the index keeps the stored `$.kind` string per note (`docs.kind`); a reply to a call with a facet adds `facet: true`. Signatures: `mini_contract::DocumentFacet { Is(String), Not(Vec<String>) }`; `HostEnv::document_search(namespace, collection, term, facet: Option<&DocumentFacet>)`; `HostEnv::document_list(namespace, order, limit, facet: Option<&DocumentFacet>)`; `Store::docs_candidates_within(namespace, terms, facet)`; `Store::docs_list(namespace, order, limit, facet)`; SDK `indexedSearchKeys(caller, collection, terms, expectedWorkspace?, facet?)`, `indexedDocumentList(caller, order, limit, facet?)`, type `DocumentFacet`. No contract version bump: the argument and the reply field are optional, calls without a facet are unchanged, and the index is in memory and rebuilt per process, so nothing stored migrates. Not done: Trash is still listed by scan (the index keeps no `trashedAt` order), with or without a kind.
-- **Status:** open (code and HOST_API text are in the tree; the integrator confirms the contract wording)
+- **Status:** done (HOST_API text is in the tree; CONTRACT does not list `storage.docs` ops, so nothing to add there)
 
 ## notes-capture-NC1 — a view that can close itself (a sheet another app opens)
 
@@ -303,7 +303,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** sdk-apps (Notes "Kept about this" as the `kept.items` consumer, branch `claude/notes-shelf-kept-core`).
 - **Needs:** Integrator: review and record an additive change to the `actions.invoke` capability, applied on that branch in `crates/mini-contract` (new `invoke_scope` module, `Manifest::validate`, `schema.rs` and `sdk/types/manifest.schema.json`), `crates/mini-host` (`dispatch::check_invoke_scope` on the app-to-app path of `invoke_via`, `apps::capability_label`, `updates::permissions_added`), `sdk/types/capabilities.ts`, `docs/HOST_API.md` (`actions.invoke/invoke`) and `developer/capabilities.md`. Why: to read other apps' `kept.items` (docs/INTEGRATION.md), Notes needs `actions.invoke`, which until now reached every action of every app with Notes as the actor (and, with no rule, ran it). Notes renders untrusted text; a flaw in it should not be a way to call `files.*` or `mail.*`. What: a declaration may carry `actions`: 1 to 16 patterns, each an exact action id or `*.` and an id's tail of at least two segments ending in a version (`*.kept.list.v1`). Then a call to another app's action must match a pattern of the manifest's declaration AND of the grant (an older open grant does not widen a narrowed manifest, and a manifest that drops the list does not widen a narrowed grant); otherwise `forbidden`, `detail.reason: "action_not_declared"`, `detail.action`. Not narrowed: the app's own actions, intents it sends, `actions.invoke/list` and the other ops, and the reads that holding `actions.invoke` unlocks (`GET /apps` slim, `/sessions`, `/widgets`, `/skills`). Install review: "Can use only these actions of other apps: …"; an update that drops the list or adds a pattern no old one covers is a wider permission, narrowing needs no review. An older host ignores the key (the capability is then unnarrowed). Tests: `mini_contract::invoke_scope` unit tests, `crates/mini-host/src/invoke_scope_tests.rs` (through `caps::call`), `updates::tests::a_narrowed_actions_invoke_is_wider_only_when_it_reaches_further`, `sdk/js/test/capabilityTable.test.ts`.
-- **Status:** open (code, tests and HOST_API text are in the tree; the integrator confirms the contract wording and whether CONTRACT § 3's capability table should name the key)
+- **Status:** done (wave 8 open-items pass: the `actions.invoke` row in CONTRACT § 3 now names `actions` patterns; HOST_API, `developer/capabilities.md` and INTEGRATION already had it)
 - **Added at verification:** a `*.` tail reaches only actions with `sideEffect: none` (`invoke_scope::allows_call`); an action that changes something must be named by its exact id. Before this, any app's `*.kept.item.v1` could be declared `local` and Notes' grant reached it.
 
 ## kept-items-KI2 — Notes' installed copy needs a version bump to pick up `actions.invoke`
@@ -352,7 +352,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** sdk-apps (branch `claude/notes-shelf-s4-runs`).
 - **Needs:** Integrator: regenerate `packages/catalog.json`, and bump versions. Notes (1.5.0) adds six exact ids to `actions.invoke` (a wider permission: an existing install keeps the old manifest until a new version is reviewed, KI2) and maps `kind` in its `create.note` intent. Recipes (1.3.2) adds four actions and `provides: kept.items`; Moldable (0.2.0) adds four actions and `provides: kept.items`.
-- **Status:** open
+- **Status:** done (catalog regenerated in ed883ec97; Notes 1.7.0, Recipes 1.5.0 and Moldable 0.3.2 match their manifests, one bump over main)
 
 ## notes-capture-NC2 — pictures in Notes (what a lassoed region's image would need)
 
@@ -397,14 +397,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** the CEF integration work (plan `docs/research/cef-integration-2026-12-14/00-PLAN.md`, phase C1)
 - **Why:** the engine phases add new, optional fields to the `host.webview` contract. They are all additive, and the Browser app treats a missing field as false, so no phase breaks if this row is applied late. `docs/CONTRACT.md` belongs to the integrator, so the phases do not edit it.
-- **Needs:** integrator: add these to `docs/CONTRACT.md` (`host.webview`) and `sdk/types` when the phase that builds each one lands.
-  - `features.page.evalReturnsValues` (added by C4, set to true by C5).
-  - `features.page.download`, `popupWidgets`, `contextMenu`, `find` and `fullscreen`, each added by the phase that builds it.
-  - `features.media` (C19) and `features.sandbox` (C16).
-  - `fellBackFrom` on the `create` response (C23).
-  - Events `contextMenu`, `fullscreen`, `focus` and `certError` (C21, C35, C38, C53), and the `create` flags `contextMenu: true`, `fullscreen: true` and `shellKeys: true`. The host emits `contextMenu`, `fullscreen` and `focus` only when `create` asked for them.
+- **Needs:** integrator: `features.page` and its flags (`evalReturnsValues`, `find`, `contextMenu`, `download`, `fullscreen`, `print`, `popupWidgets`, `capture`) in `docs/CONTRACT.md` (`host.webview`) and `sdk/types/engines.ts`. Nothing else is asked for.
+- **Removed from this request (2026-12-17):** the row used to also ask to document `features.media`, `features.sandbox`, `fellBackFrom` on the `create` response, the events `contextMenu`, `fullscreen`, `focus` and `certError`, and the `create` flags `contextMenu`, `fullscreen` and `shellKeys`. None of them exists in `crates/mini-host/src/engines/`, `sdk/types/engines.ts` or the Browser app (checked with a search of `crates`, `sdk`, `ui/shell/src` and `apps/browser/src`), so there is nothing to document. When a phase builds one, that phase adds its own row.
 - **Not part of this row:** `ack`, `evalResult` and `cdp` are messages on the private socket between `crates/mini-host/src/engines/cef.rs` and the helper. They are not part of the app contract and need no entry.
-- **Status:** open
+- **Status:** done 2026-12-17: `features.page` and its flags are in `docs/CONTRACT.md` (line 435) and `sdk/types/engines.ts`; the asks for features that do not exist are removed.
 
 ## cef-C2 — the Browser can keep a Chromium (CEF) tab out of hibernation, and hears when one is hibernated
 
@@ -419,3 +415,216 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** closing a Browser view closed its WebKit pages but left its CEF and Chromium pages running.
 - **Needs:** the desktop now also sends the shell's `view.closed {viewInstance}` to the host as an untagged event (`view_closed_event` in `crates/mini-desktop/src/app.rs`), and the engines close that view's pages (`crates/mini-host/src/engines/mod.rs`, the `"view.closed"` arm of `on_event`). An app-tagged copy closes nothing. Desktop and host only; apps never see it, so the app contract does not change.
 - **Status:** FYI, closed
+
+## memory-privacy-MP1 — an app's manifest settings need a "More options" fold
+
+- **From:** sdk-apps (branch for the Agent's memory privacy: `memoryNeverHosts`).
+- **Why:** the Library's app settings card (`ui/shell/src/pages/library/AppSettings.tsx`, `SettingField`) lists every `settings` row of a manifest in one flat card, in manifest order. The Agent declares about sixty, about fifteen of them for memory, so one more plain row ("Sites to never remember from") lands in a card already far over the six-row budget in `docs/dev/SIMPLE_FIRST.md`. The Agent cannot hide it itself: a manifest setting has no `advanced` or `group` field, and the shell is not the Agent's area.
+- **Needs:** Shell (library page): an optional field on a manifest setting (for example `"advanced": true`, additive in `crates/mini-contract`, `sdk/types`, `docs/CONTRACT.md`) that puts the row under a `MoreOptions` fold ("More options") in `AppSettings.tsx`, rows still in the DOM so settings search finds them. Then the Agent marks its rarely changed memory rows (`memoryNeverHosts`, `memoryMaxSavesPerRun`, `memoryEpisodeDays`, `memoryKeptDays`, `memoryFactDays`, `memoryFading`, `memoryDreamModel`, `memoryOnePagerTokens`, `memoryDigestWeeklyDays`) with it.
+- **Close-out audit (2026-12-17):** the Browser's page no longer repeats the seven tab rows (they live in Settings › Tabs) and keeps four rarely used rows under More options, by a list in `ui/shell/src/pages/library/labKeys.ts`. That is a stopgap for one app: the general field on a manifest setting is still wanted.
+- **Smallest change (2026-12-17, checked against the code):** shell only, no contract change. `FOLDED` in `ui/shell/src/pages/library/labKeys.ts` is a map from an app id to the keys it folds, and `AppSettings.tsx` already puts those under `MoreOptions` (still in the DOM). Add `"dev.mini.agent"` there with the nine keys named above (all nine are in `apps/agent/manifest.json`, which declares 64 settings in all), and one case in `labKeys.test.ts`. The general `advanced` field on a manifest setting (`SettingDef` in `crates/mini-contract/src/lib.rs` has none today) is the bigger, cleaner change and is not needed for the Agent.
+- **Status:** done for the Agent (2026-12-18, close-out 3): `FOLDED` in `ui/shell/src/pages/library/labKeys.ts` now lists the nine memory rows for `dev.mini.agent`, and `labKeys.test.ts` ("the Agent's own page") checks that each is folded and still listed. Made by the Dia integrator in the shell file this request names; for the shell owner's review. The general `advanced` field on a manifest setting is not built and not needed for this.
+
+## chat-links-peek — `open.url` carries an optional `peek`
+
+- **From:** agent + browser (branch `agent/chat-links-peek`).
+- **Why:** a link in an Agent answer now opens in the Browser, and Shift-click shows it as a temporary preview over the page in front. The Agent sends the existing `open.url` intent with `peek: true`; the Browser's handler (`apps/browser/src/openUrlIntent.ts`) reads it, and ignores any value but `true`. No new action, permission or manifest row. The Agent builds the data as its own typed value, so the code compiles without the type change.
+- **Needs:** Integrator: add `peek?: boolean` to `IntentDataMap["open.url"]` in `sdk/types/index.ts`; update the `open.url` row of `docs/CONTRACT.md` § 3.8 ("`peek: true` asks for a temporary preview over the page the Browser is showing; only honoured for a personal profile and a live web page in front, otherwise a normal tab opens in front"); add one line to `docs/DECISIONS.md`: "Web links in Agent answers open in Browser (`open.url`); Shift previews; Cmd/Ctrl/Alt-click and middle-click keep the system browser."
+- **Status:** the `peek` field and the `docs/CONTRACT.md` § 3.8 row are done on `dia/integration`. The `docs/DECISIONS.md` line is not in the file yet (checked 2026-12-17): it needs an owner decision, because that file records the owner's own decisions. Wording to paste if the owner agrees is in **Needs** above.
+- **Checked 2026-12-18 (close-out 3):** still open, owner's call: the `peek` field (`sdk/types/index.ts` `open.url`, `apps/browser/src/openUrlIntent.ts`) and the CONTRACT row exist, but `docs/DECISIONS.md` has no line about it, and that file records the owner's own decisions. Wording to paste is in **Needs**.
+
+## import-bookmarks-host-IB1 — Moving day reads a chosen bookmarks file from Chrome, Firefox and Safari
+
+- **From:** shell (Moving day page) and browser app (`core/bookmarkImport.ts`).
+- **Why:** the Chrome, Firefox and Safari tabs on Moving day now take a bookmarks file the person chooses (Chrome `Bookmarks`, a Firefox `.json` backup, or an HTML export). Mini still never opens a live browser profile, so no host code, no `/api/v1/import/*` endpoints and no `host.fs` were added.
+- **Needs:** integrator (`docs/`): in `docs/design/mini-vision/MOVING-BUILT.md`, the "What is not built" paragraph should say bookmarks now come from a chosen file for every browser, while the profile reader and the three `/api/v1/import/*` endpoints stay unbuilt, and history, passwords and cookies still wait on the desktop reader and Vault. In `docs/PARITY.md`, the B13 note stays "missing" for profile reading, and gains "bookmark files from Chrome, Firefox and Safari export: partial". `HOST_API.md` and `CONTRACT.md`: no change.
+- **Status:** done (wave 4 open-items pass): `docs/design/mini-vision/MOVING-BUILT.md` and the B13 row in `docs/PARITY.md` now say it.
+
+## recent-tabs-C-SHELL — Ctrl+Tab from the shell frame needs a release signal
+
+- **From:** browser (branch `browser/recent-tabs-switcher`).
+- **Why:** the Browser now opens a list of your last five tabs on Ctrl+Tab and lands when Control is let go. When the shell frame has the keyboard (sidebar, rail, palette), `ui/shell/src/frame/browserKeys.ts` turns Ctrl+Tab into `browser.nextTab` and `browser.prevTab` with no key-up signal, so there Ctrl+Tab still steps one tab along the strip.
+- **Needs:** Shell (frame): send Control down, Tab and Control up to the Browser as one switch (new commands such as `browser.recentTabBack` plus a release message), or forward Ctrl+Tab, Ctrl+Shift+Tab and the Control release to the Browser's own window so its listener handles them. The Browser needs no further change for the second option.
+- **Done (close2/shortcut-reach):** the shell sends the Browser frame a `shell.recents` step (next, back, release, cancel) and the SDK replays it as the key events the Browser's list already reads (`ui/shell/src/frame/recentTabsKeys.ts`, `sdk/js/src/shellKeys.ts`). Ctrl+PageUp and Ctrl+PageDown still step one tab. Tested with unit tests (`recentTabsKeys.test.ts`, `runKeys.test.ts`); not yet seen working in the running app.
+- **Status:** done
+- **Checked 2026-12-18 (close-out 3):** code and tests found: `ui/shell/src/frame/recentTabsKeys.ts` (`recentTabsKeys.test.ts`), `sdk/js/src/shellKeys.ts` (`sdk/js/test/runKeys.test.ts`, 9 pass). Seen with unit tests only, not in the running app.
+
+## recent-tabs-C-DESKTOP — Ctrl+Tab from a focused native page
+
+- **From:** browser (branch `browser/recent-tabs-switcher`).
+- **Why:** a native page that has the keyboard does not pass Ctrl+Tab to the Browser: `PAGE_SHELL_KEYS` in `crates/mini-desktop/src/autostate.rs` has no Tab combo. This was read from the code and not confirmed by running the app, so the recent tabs list may not open while a page has focus.
+- **Needs:** Desktop: add Ctrl+Tab and Ctrl+Shift+Tab to the keys a focused page hands to the shell, and also hand over the Control key release, so the Browser can land the switch.
+- **Done (close2/shortcut-reach):** a native page now tells the shell about Ctrl+Tab, Ctrl+Shift+Tab, the Control release and Escape (`assets/automation/page-peek.js`, `autostate.rs` `PAGE_RECENT_ACTS`, `NativeNote::PageShell`); only for a visible, person-opened, non-agent Browser page. The page also still receives the key, since the listener only watches. Rust unit tests pass on macOS; not seen on a real native page.
+- **Status:** done
+- **Checked 2026-12-18 (close-out 3):** `PAGE_RECENT_ACTS` and `PAGE_RUN_KEYS` are in `crates/mini-desktop/src/autostate.rs`; `cargo test -p mini-desktop autostate` passes (23), including the two tests that pin them to the SDK tables and `page-peek.js`. Not seen on a real native page.
+
+## tab-tools-B3b — the parity row for the agent's tab group tools
+
+- **From:** browser (branch `agent/tab-tools`).
+- **Why:** Chat can now rename, recolour and dissolve tab groups through `browser.tabs.group.v1` (`edit`, `dissolve`), and `browser.tabs.list.v1` and `browser.tabs.export.v1` carry project names. Row B3b in `docs/PARITY_PLAN.md` still says the action only groups by titles and hosts. Collapse and expand were left out on purpose: `Group.collapsed` has no reader yet.
+- **Needs:** Integrator: update the B3b status text in `docs/PARITY_PLAN.md`. Whoever publishes collapsed state (`group-header-menu`) needs an `sdk/types` change first.
+- **Status:** done for the B3b row in `docs/PARITY_PLAN.md` (wave 3 verification); the `sdk/types` collapsed-state item stays open for `group-header-menu`.
+- **Checked 2026-12-18 (close-out 3):** left open: `Group.collapsed` and a `collapsed` field are in no file of `sdk/types/sidebar.ts`, `crates/mini-host/src/sidebar.rs` or `apps/browser/src/sidebar.ts`. Needs the sidebar type, its host allow-list and a CONTRACT row, with `group-header-menu` as the publisher.
+
+## fullscreen-C-DOCS — the `window fullscreen` row for the desktop contract
+
+- **From:** shell (branch `shell/keyboard-layouts-fullscreen`).
+- **Why:** the shell now asks the desktop to enter or leave full screen with `{type:"window", op:"fullscreen", value:true|false}` (`crates/mini-desktop/src/ipc.rs`, `WindowOp::FullScreen`). `value` must be a boolean; anything else is refused. The desktop acts only when the window is not already as asked, and refuses to enter while the window is hidden, minimized or the launcher strip. It then reports the real state through `__MINI_SHELL__.fullScreen(on)`, which is what the shell follows.
+- **Needs:** Integrator (`docs/CONTRACT.md`, the `window` ops table, after `float`): add the `fullscreen` row with the above.
+- **Status:** done (wave 4 open-items pass): the row is in the `window` messages table in `docs/CONTRACT.md` after `showMain` (the table has no `float` row, so it went there).
+
+## fullscreen-C-KEYS — F11 from app frames and native pages
+
+- **From:** shell (branch `shell/keyboard-layouts-fullscreen`).
+- **Why:** F11 toggles full screen on Windows and Linux only while the shell's own document has the keyboard (`ui/shell/src/frame/Frame.tsx`). While an app view or a web page has it, F11 does nothing, because the shell key table has no F11 and a focused page does not hand it over.
+- **Needs:**
+  - Integrator (`sdk/types/shellKeys.ts`, `sdk/js/src/shellKeys.ts`): add a bare `F11` to the keys an app frame forwards, with no modifier and Windows and Linux only.
+  - Desktop (`crates/mini-desktop/src/autostate.rs`, `PAGE_SHELL_KEYS`): add F11 to the keys a focused page hands to the shell, on Windows and Linux only.
+  - Shell: `receiveShellKey` then runs `toggleFullScreen`; no further shell change is expected.
+- **Done (close2/shortcut-reach):** F11 is forwarded from app frames (`RUN_KEYS` in `sdk/types/shellKeys.ts`) and from native pages (`PAGE_RUN_KEYS` in `autostate.rs`) on Windows and Linux. Settings › Shortcuts now says the standard keys work inside an app or a page. Unit tests only; the Windows and Linux Rust branch compiles and runs nowhere in this run (tests ran on macOS).
+- **Status:** done
+- **Checked 2026-12-18 (close-out 3):** code and tests found: F11 is in `RUN_KEYS` (`sdk/types/shellKeys.ts`) and `PAGE_RUN_KEYS` (`crates/mini-desktop/src/autostate.rs`; `cargo test -p mini-desktop autostate` passes, 23). Unit tests only; the Windows and Linux branch has not run anywhere.
+
+## tabs-export-copy-SF — Copy on a tab export answer copies a short summary, not the markdown
+
+- **From:** integrator (open-items pass after wave 3; checker note on `browser.tabs.export.v1`).
+- **Why:** The command bar keeps what an action answered as a one-line summary (`answerOf`, `ANSWER_MAX` 600 characters, at most `ANSWER_LINES` 8 lines) and `answerCopy` copies that kept text. For a tab export the person asked for the whole markdown, so Copy gives them a cut-down version.
+- **Needs:** Shell frame (`ui/shell/src/frame/palette/barAnswers.ts`): when the action's output carries a `markdown` string (as `browser.tabs.export.v1` does), keep it whole for Copy only, apart from the card-number and secret checks `answerOf` already makes, and leave the shown summary as it is. Add a test beside the existing `barAnswers` tests.
+- **Status:** done (no code needed: the bar never keeps an answer from a Browser app, `UNKEPT_ANSWER_APPS` in `barAnswers.ts`, so a tab export has no kept summary for Copy to cut down; `barAnswers.test.ts` pins that)
+
+## first-week-steps-SP1 — the "Show tips" line in Settings › General should also name the command bar's first-week suggestions
+
+- **From:** shell (first-week steps, `ui/shell/src/state/firstWeek.ts`).
+- **Why:** In a person's first seven days the empty command bar suggests one step (move in bookmarks, connect a model). The existing Show tips switch turns it off, so no new setting was added. The switch's line, "The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device.", does not say so.
+- **Needs:** Shell pages (`ui/shell/src/pages/settings/General.tsx`, the `tips` setting): reword the line to something like "Tips show a key the first time you use the sidebar, a split or search, and the command bar suggests a step or two in your first week." Cosmetic; not blocking.
+- **Status:** done (close-out, commit b37b40480): the "Show tips" line in `General.tsx` now names the first-week steps.
+
+## mcp-presets-DOCS — § 3.10 says what "Start from" offers, and which Vault references work
+
+- **From:** shell (branch `host/mcp-presets-docs`).
+- **Why:** Settings › Tools for the agent › Add server now has a "Start from" picker (By hand, Slack, Figma). A preset fills a stdio server with a pinned package version and the name of the environment variable that carries the token; the person picks the token from their Vault by title, and the shell writes `NAME=vault:<item id>`. The form also stops accepting a literal `vault:` or `vault:<item id>` for a secret-looking name, because the host (`crates/mini-host/src/mcp_client.rs`) resolves only `vault:<id>` as a whole value or `${vault:<id>}` inside one, with no whitespace in the id.
+- **Needs:** Integrator (`docs/CONTRACT.md` § 3.10): add one sentence after the `mcp.json` example: "Settings offers Slack and Figma as starting points; each pins an exact package version and takes its token from a Vault item by reference, never as a value." No host change is needed.
+- **Status:** done (wave 8 open-items pass: one bullet in `docs/CONTRACT.md` § 3.10)
+
+## inline-tool-connect-DOCS — § 3.10 reserves `mini_connect` and the `connect` flag on the action list
+
+- **From:** agent (branch `agent/inline-tool-connect`).
+- **Why:** Chat can now connect a tool that is set up in Settings but not started. For each enabled server with no cached tools the host offers one action, `mcp.<server>.mini_connect` (side effect `none`; calling it makes the host ask the person once, in the same words as Settings, then starts the server). It is listed only when the caller asks for it, so the palette, rules and external agents never see it. A real server tool with the name `mini_connect` is skipped, so the name cannot be shadowed. Both are new surface that § 3.10 does not mention.
+- **Needs:** Integrator (`docs/CONTRACT.md` § 3.10, after "Tool lists stay current"): add one clause: "A server that is set up but has no cached tools offers one reserved action, `mcp.<server>.mini_connect`, to a caller that lists with `actions.invoke` `list` `{connect: true}` (the Agent app does); no other listing has it. Calling it raises the same one-time start request as any first tool call, starts the server on Allow, and answers with how many tools are ready; a server tool named `mini_connect` is not listed."
+- **Status:** done (wave 8 open-items pass: same bullet in § 3.10)
+
+## raycast-focus-DOCS — Links from outside Mini: the Browser's tabs are opted in too
+
+- **From:** browser-app (branch `host/raycast-focus`).
+- **Why:** `apps/browser/manifest.json` now sets `outsideLinks: true` on the `main` view, so `mini://open?app=dev.mini.browser&view=main&tab=<id>` works from another program (Raycast script, `docs/apps/browser-raycast.md`). `docs/CONTRACT.md` § 5 and D81 name only the Canvas as opted in.
+- **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5 "Links from outside Mini": where it says a view opted in today is `dev.mini.canvas` `main`, also list `dev.mini.browser` `main` ("it brings one open personal tab forward by id; it writes nothing and ignores an id that is closed, private, an agent's or snoozed"); (b) `docs/DECISIONS.md` D81, consequence column: the same sentence. `developer/manifest.md` needs no change.
+- **Status:** done (wave 7 open-items pass): applied to the docs named above.
+
+## presenting-indicator-SHARING — `state.sharing` joins the sidebar entry state and the privacy rule
+
+- **From:** browser-app (branch `browser/presenting-indicator`).
+- **Why:** A Browser tab whose page shares the screen (a live `getDisplayMedia` video track) now publishes `state.sharing: true` on its sidebar entry, so the tab strip, the sidebar rows and the rail can show one clear mark. The host (`crates/mini-host/src/sidebar.rs`) already keeps the flag and the engine sends a `sharing` page event beside `audible`. The shared contract does not know the flag yet, so a locked or redacted entry would still drop it and the types would not list it.
+- **Needs:** Integrator: (1) `sharing?: boolean` in `state` in `sdk/types/sidebar.ts`, `docs/CONTRACT.md` § 3.1 (the `state?` line near 521) and `developer/sdk-reference.md` (near 507); (2) `sharing` added to the kept flags next to `audible` in `crates/mini-contract/src/sidebar_privacy.rs` (line 91) and `sdk/types/sidebarPrivacy.ts` (line 49), and a case in `sdk/js/contract/sidebar-privacy.cases.json` (the three change together; a locked private tab keeps `sharing` and nothing else new); (3) one bullet in `docs/CONTRACT.md` § 3.1.1: the `webview.event` kind `sharing { sharing: bool }`, latest wins, sent by the Chromium engine only when the state changes. Until then a locked row loses the mark, which is the safe direction.
+- **Status:** done (wave 7 open-items pass; commit e5b1aa1c7)
+## closed-window-and-split-context-DOCS — the Agent's chips from the split carry a note id and `updatedAt`
+
+- **From:** agent (branch `agent/closed-window-and-split-context`).
+- **Why:** `ContextAttachment` (`apps/agent/src/core/types.ts`) gains an optional `updatedAt` (when the note a `doc` chip holds last changed). A chip made from "What's beside this" has `refId` `beside:note:<id>` or `beside:page:<tabId>`; the message wraps a note as `<context kind="doc" label=… note-id=… updated-at=…>` and the system prompt tells the model to write to it with `notes.update.v1` and `expectedUpdatedAt`. The Agent also answers a `beside.add` command from the shell by adding those chips. `docs/CONTRACT.md` § 5 (`beside.list`, `BesideView`) does not mention the command's receiving side.
+- **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5, in the `beside.list` paragraph: "The Agent handles `{type:"command", command:"beside.add"}` by reading each listed view (a page by its tab, a note by `notes.get.v1`) into a chip on the message being written." (b) Nothing for `packages/catalog.json` until the Agent's version is raised at merge. The Agent manifest needs no change (it already holds `notes.get.v1` and `browser.read.v1` reads as ordinary actions).
+- **Status:** done (wave 7 open-items pass): applied to the docs named above.
+
+## skills-in-palette-DOCS — Run a skill by typing its name in the command bar, and browse skills
+
+- **From:** agent-app and shell-frame (branch `agent/skills-in-palette`).
+- **Why:** the shell's bar now runs a skill when its whole name is typed, offers skill rows from any open Agent view, and opens a Skills sheet in the Agent. `docs/CONTRACT.md` § 5 "Skills in the palette (SRC-21)" still says the rows come from a focused Agent and that `palette.skill` only fills the message box.
+- **Needs:** Integrator: (a) `docs/CONTRACT.md` § 5 "Skills in the palette (SRC-21)": skill rows are offered from any open Agent view (the focused one first, else the first ready one), not only a focused one; (b) `palette.skill {name, run?}`: with `run: true` (sent only when the person typed the skill's whole name) and an empty message box, no running task and a model ready, the Agent sends `/name` at once; otherwise it fills the box as before. Answered `{ok: true, ran?: boolean, note?: string}` or `{ok: false, reason}`, where `note` is a plain sentence the shell shows as a toast; (c) new shell to app command `palette.skills.browse {}`: opens the Agent's Skills sheet, answered `{ok: true}`; (d) the Agent view param `skills: true` opens that sheet. And `docs/PARITY_PLAN.md` H10b: note the Skills sheet (Try opens a new chat and sends `/name`, with the viewed page attached when ticked). No `sdk/types` or `crates/mini-contract` change: both commands are shell to app `command`s that no manifest declares, like the existing two.
+- **Status:** done (wave 7 open-items pass): applied to the docs named above.
+
+## address-bar-gestures-DOCS — § 3 top-band bar: `toolbar.paste`, and `shift` on `toolbar.commit`
+
+- **From:** browser-app (branch `browser/address-bar-gestures`).
+- **Why:** The band's address bar now has a right-click menu (Paste and go, and Copy link) and Shift+Return. Paste and go sends one new command, `toolbar.paste {text, tabId?}`: the shell reads the clipboard on the person's press (never in the background), sends at most 32768 characters, and the Browser opens the text the way the same text typed and sent with Return would open (`pasteAndGo`), answering `{ok}`. `toolbar.commit` gains an optional `shift` (true only when Shift was held): the Browser then searches the text instead of opening it as an address and ignores the highlighted row. Copy link reuses the existing `toolbar.item {id: "menu:copyLink"}`. No new field in `toolbar.state`, no manifest, permission or capability change.
+- **Needs:** Integrator: (a) `docs/CONTRACT.md` (the "An app's bar in the top band" paragraph, ~line 1489): add `toolbar.paste` to the list of commands the shell sends, and say that `toolbar.commit` carries `{text, row, alt, meta, shift?, tabId?}`; an older app ignores a field it does not know. (b) `docs/PARITY.md` row B6 (Omnibox): add "Paste and go and ⇧↩ search in both address bars; Copy link in the address menu". The code does not wait for either.
+- **Status:** done (wave 7 open-items pass): applied to the docs named above.
+
+## shell-shortcuts-C-SDK — "Make a stack" and the workspace jump keys from an app frame or native page
+
+- **From:** shell-frame (branch `shell/shell-shortcuts`).
+- **Why:** "Make a stack from the picked tabs" (⌃⌘N on a Mac, Ctrl+Shift+S elsewhere) and the jumps to workspace 1 to 9 (Ctrl+1 to 9 on a Mac, Alt+1 to 9 elsewhere) are shell commands bound through the key system, so they run when the shell frame has the keyboard. While an app frame or a native page has it, the chord never reaches the shell: the SDK forwards only `SHELL_KEYS`, `LAB_KEYS` and Hyper (`sdk/types/shellKeys.ts`, `sdk/js/src/shellKeys.ts`, `crates/mini-desktop/src/macos.rs`, `assets/automation/page-peek.js`). With the Browser in front the keys do nothing for now.
+- **Needs:** SDK and desktop owners: a way to forward the person's own and the platform-default run chords (the ones `dispatchFor` answers "run" for) from an app frame and a native page to the shell. Same gap as `recent-tabs-C-SHELL`.
+- **Partly done (close2/shortcut-reach):** the platform-default chords (workspace jumps, Make a stack, F11) now reach the shell from app frames and native pages (`shell.runkeys` / `shell.run`, `shellRun`), except in apps that keep those keys themselves (Terminal keeps the digits, Capital keeps Alt+1..9). Still open: a key the person has changed is not forwarded, so it works only while the shell has the keyboard. Settings › Shortcuts says so.
+- **Done on `close3/shortcut-forwarding` (app frames):** `shell.runkeys` carries `chords` beside the default `keys` (sdk/types/shellKeys.ts `RunChord`), so an app frame forwards a workspace jump or Make a stack key the person moved, follows changes while the frame is open, and answers `shell.run {key}`. The shell now hears `shell.run` only from the frame that has the keyboard (on screen, window in use, the frame holds focus), and runs the command bound at that moment. Not forwarded: Terminal gets no moved chords, Capital never gets Alt+digit, and a chord with no Ctrl, ⌘ (or Alt off a Mac), a shifted-only chord or a Hyper chord is never sent. F11 is not rebindable.
+- **Still open (native pages):** a moved chord is not forwarded from a native Browser page. The page script (`assets/automation/page-peek.js`) knows only the default names (`PAGE_RUN_KEYS` in `crates/mini-desktop/src/autostate.rs`). It needs a new shell-to-desktop message carrying the chord list (`ShellIpc` in `crates/mini-desktop/src/ipc.rs`, its parse, name table and `docs/CONTRACT.md` entry), storing it and injecting it into every page, old and new, and a desktop-side check of the name before `shellRun`, plus `main.tsx` `shellRun` taking a moved chord's name. Settings › Shortcuts says a moved key does not work on a web page.
+- **Status:** partly done (app frames closed; native pages open)
+
+## shell-shortcuts-C-HINT — a key hint on a sidebar action
+
+- **From:** shell-frame (branch `shell/shell-shortcuts`).
+- **Why:** The shell's tab menu in the sidebar shows keys only for the rows the shell owns (Make a stack). The Browser's own rows (Pin, Close, Duplicate) have keys in its tab strip menu, but the sidebar protocol has no field to carry one.
+- **Needs:** Sidebar-protocol owner: an optional `hint` on a sidebar action (`sdk/types/sidebar.ts`), so the Browser can send the key for its own rows and the shell's tab menu can draw it.
+- **Done on `close3/shortcut-forwarding`:** `hint?: string` on a sidebar action (sdk/types/sidebar.ts, up to 24 characters, plain text, blank or not text dropped by `crates/mini-host/src/sidebar.rs`), drawn beside the row in the shell's tab menu (`ui/shell/src/frame/sidebar/rows.tsx`), never acted on. `docs/CONTRACT.md` and `developer/sdk-reference.md` name it. The privacy rules are unchanged: a hidden row drops its actions whole. The Browser does not send hints yet (browser-app's change, in `apps/browser/src/core/sidebar.ts`).
+- **Status:** done (shell and host side; the Browser sends hints when its owner adds them)
+
+## skill-editing (branch `agent/skill-editing`)
+
+- **From:** skill-editing (branch `agent/skill-editing`).
+- **Why:** The `skills.write` capability gains two ops, `update` and `reset`, beside `check` and `save`. They have the same caller rules as `save` (only the first-party Agent, in its own window, on this computer, with no org context) and the same file checks. `update {name, description, body}` rewrites a saved profile skill in place and answers `{id, name, copied: false}`; for a name that only a starter skill of the Agent has, it saves the person's own profile copy (which wins the name) and answers `copied: true`; anything else answers `not_found`. `reset {name}` removes the person's copy of a starter skill and answers `{name, reset: true}` (`reset: false` when there was no copy); it is refused with reason `no_original` when no starter skill has that name and `has_other_files` when the folder holds anything besides `SKILL.md`. Other refusal reasons are `elsewhere`, `other_settings` and `limit_reached`. The Agent's Skills sheet gets an Edit button per row and the offer card's steps become editable.
+- **Needs:** Integrator: (a) `docs/CONTRACT.md` § 3.9: the "Saving" bullet and the capability table row list the ops `check`, `save`, `update`, `reset` and the reasons above. (b) `developer/capabilities.md`: the same four ops under `skills.write`. (c) `docs/PARITY_PLAN.md`: tick the Dia "edit a skill's steps" row. (d) `sdk/types/capabilities.ts` (~line 78): the consent sentence is unchanged here; suggested wording is "Save and change skills in your skills folder after you approve it." (e) Agent version: bump at merge time (the spec says main's 1.19.3 to 1.20.0, integration already shows 1.21.0); `packages/catalog.json` is not regenerated here.
+- **Status:** done (wave 8 open-items pass: CONTRACT § 3.9, `developer/capabilities.md`, PARITY_PLAN H10, and the consent sentence in `sdk/types/capabilities.ts` and `crates/mini-host/src/apps.rs`; the version bump was settled earlier)
+
+## tidy-offer-SETTING — a "Offer to tidy untouched tabs" row under the sidebar's Advanced options
+
+- **From:** shell-frame (branch `shell/tidy-offer`).
+- **Why:** The sidebar now shows one quiet line, "12 tabs untouched for 3 days" with "Tidy" and "Not now", above the loose tabs when ten or more loose Browser tabs have sat unused for three days (`ui/shell/src/state/tidyOffer.ts`, `ui/shell/src/frame/sidebar/TidyOffer.tsx`). It works and stays calm without a setting: both buttons keep it away for seven days, on this device. A person who never wants it has no way to turn it off for good, and a person with a very crowded sidebar cannot raise the number.
+- **Needs:** shell-pages: in `ui/shell/src/pages/settings/Appearance.tsx`, under the existing "Advanced" options for the sidebar (`MoreOptions`), one `select` row titled "Offer to tidy untouched tabs" with the choices Off, 10 tabs, 20 tabs and 30 tabs (default 10 tabs), a hint "A quiet line above your loose tabs. It only offers; nothing moves until you press Group all.", and a matching entry in `pages/settings/search.ts` (words "tidy", "untouched", "tabs", "offer"). shell-frame then adds the pref the row writes (`sidebar.tidyOfferMin` through `saveCoreSettings`, read back in `hydrateSidebarPrefs`) and passes it as the `min` argument `tidyOfferFor` already takes. Until the row exists no pref is shipped, so there is no unused setting code in the shell.
+- **Status:** done (close-out, commits 50ae1760d and 7e680a8ab): the choice (Off, 10, 20 or 30 tabs) sits in Settings › Tabs › More options (`Tabs.tsx`, not Appearance), is the core setting `sidebar.tidyOfferMin` (`state/tidyOffer.ts`), is found by Settings search, and follows a change made in another window.
+
+## pinned-tile-accent (branch `browser/pinned-tile-accent`)
+
+- **From:** browser-app (the Browser's pinned tiles) and shell-frame (the sidebar tile).
+- **Why:** The selected pinned tile now gets a soft tint and a thin ring in the site's colour. The Browser sends the colour as an optional `accent` on a pinned tab's sidebar entry (a lowercase `#rrggbb`), and the shell draws it. The host drops fields it does not know (`redactSidebarEntry` allow-list in `crates/mini-host/src/sidebar.rs`), so until the request below is applied the tile keeps today's selected look. Nothing breaks and no error shows.
+- **Needs:** Integrator and host-core, at merge time: (a) add an optional `accent` (string, `#rrggbb`) to `SidebarEntry` in `sdk/types/sidebar.ts` and describe it in `docs/CONTRACT.md` and `developer/sdk-reference.md`; (b) add `accent` to the allow-list in `crates/mini-host/src/sidebar.rs`, accepted only as exactly `#` plus six hex digits, otherwise dropped; (c) add a pinned-row case with `accent` (kept) and a private or Agent tab with `accent` (redacted) to `sdk/js/contract/sidebar-privacy.cases.json`, mirrored in `crates/mini-contract/src/sidebar_privacy.rs` and `sdk/types/sidebarPrivacy.ts`.
+- **Status:** done (applied on dia/integration: `accent` in `sdk/types/sidebar.ts`, the host allow-list, CONTRACT, sdk-reference and two privacy cases)
+- **Checked 2026-12-18 (close-out 3):** the privacy cases now also cover a private pinned tab in full (accent kept, the person's own screen), the same tab while presenting (redacted, no accent) and a row marked public while presenting (accent kept); `sidebar-privacy.cases.json` has 24 cases, run by `sdk/js/test/sidebarPrivacy.test.ts` (27 pass) and `cargo test -p mini-contract sidebar_privacy` (3 pass).
+
+## claude-signin-restriction-DOCS — § 4 org-policy table: `models.allowedClaudeAccounts`
+
+- **From:** host-core (branch `host/claude-signin-restriction`).
+- **Why:** The host now enforces a new org policy key, `models.allowedClaudeAccounts`, in `crates/mini-host/src/policy.rs` (`claude_accounts_rule`, `claude_account_rules_on_device`, `claude_account_listed`) and `claude_runtime::open`. When an organization lists approved Claude accounts, Mini starts Claude Code only if the signed-in Claude account is on the list; otherwise the chat turn gets one plain sentence and nothing is sent to Claude. It is deliberately not in the host's `ENFORCEMENT` table yet, because the Portal's `policy-enforcement.test.ts` would then require an admin form row, which is a separate piece of work. Admins can already publish the key through the policy API; the Portal form keeps keys it does not know, so saving the form does not delete it.
+- **Needs:** integrator: in `docs/CONTRACT.md` § 4, after the `models.allowedProviders` row (about line 1134), add the row: `| `models.allowedClaudeAccounts` | host (Claude Code runtime) | A list of email domains (`acme.com`), addresses (`ana@acme.com`) or Claude organization ids. When any organization on this computer sets it, Claude Code starts only when the signed-in Claude account is on every list that is set; otherwise the turn is refused with a plain sentence and nothing is sent. Domains match whole and exactly (no subdomains); organization names never match. An empty or absent list is not set; a value that names no valid account refuses every account. Not a defence against running `claude` outside Mini. |`
+- **Status:** done (applied: the row is in CONTRACT § 4)
+
+## agent-web-search — the Browser's agent action `browser.search.v1`
+
+- **From:** agent-web-search (branch `agent/agent-web-search`).
+- **Why:** The Agent can search the web in one step. `browser.search.v1` opens the results page of the search engine the person already chose in Browser settings (a built-in or their custom one) in the agent's own tab, reads it and returns the top results. No key, vault entry, setting or host allow-list is involved, and `crates/mini-caps` is unchanged. It is a Browser UI-handled action like `browser.navigate.v1` and takes the same tab rules, organisation policy, approval, Rooms wall and kin stamp.
+- **Needs:** Integrator: (a) `docs/CONTRACT.md`, the Browser's agent-actions list: add `browser.search.v1`. Input: `query` (required, cut to 300 characters after control and direction characters become one space), `limit` (1 to 10, default 8), and the same `newTab`, `tabId`, `runId` and `kinFrom` as `browser.navigate.v1`. Output when `ok`: `{ ok, query, engine, results: [{ title, url, snippet }], count, tabId, url, title, injection, untrusted }`, where `engine` is the engine's plain name, `url` is the results page the tab is on, and `untrusted.fields` is `["results"]` (every title, address and snippet is page data, scanned by the injection check). Output when not `ok`: `{ ok: false, reason: "blocked" | "no_results" | "unreadable", hint, query, engine, tabId, url, injection, untrusted }`; `hint` is fixed Mini text, and the tab stays on the page so `browser.read.v1` can still read it. Redirect addresses of Google, DuckDuckGo and Bing are unwrapped, the engine's own links are left out, and a search counts as text sent to a site for Labs Stain. (b) `docs/PARITY_PLAN.md`, H21 row note: the Agent has a one-step web search from the person's own engine; sources are still not added to research citations (a snippet is not a page read).
+- **Status:** done (checked 2026-12-17). `docs/CONTRACT.md` has no Browser agent-actions list (its only mention of a Browser action is a remark in § 3.1.1 that kept-item output carries the same `untrusted` envelope as `browser.read.v1`), so **Needs** (a) cannot be applied as written. The action sits where the other Browser actions are described: the "Actions:" list of `docs/research/apps/browser.md` (input, output, failure reasons), with the typed input and output in `apps/browser/manifest.json` and the H21 row in `docs/PARITY_PLAN.md`.
+
+## video-summary — the Browser's agent action `browser.page.transcript.v1`
+
+- **From:** video-summary (branch `agent/video-summary`).
+- **Status:** done (checked 2026-12-17). `docs/CONTRACT.md` has no Browser agent-actions list, so **Needs** cannot be applied as written. The action sits where the other Browser actions are described: the "Actions:" list of `docs/research/apps/browser.md` (input, output, the `available: false` reasons), with the typed input and output in `apps/browser/manifest.json`.
+- **Why:** The Agent can sum up a video from its captions. `browser.page.transcript.v1` reads the captions of the video in a tab as plain text, with no key, setting or new host allow-list. It is a Browser UI-handled action with `sideEffect: none`, the same tab rules, approval, Rooms wall and organisation policy as `browser.read.v1`, and `crates/mini-caps` is unchanged.
+- **Needs:** Integrator: `docs/CONTRACT.md`, the Browser's agent-actions list: add `browser.page.transcript.v1`. Input: `tabId`, `runId`, `language` (optional language code, letters, digits and dashes only; otherwise `invalid_input`). Output when captions were read: `{ tabId, url, title, available: true, videoId?, language, auto, languages, durationSeconds?, text, truncated, coveredSeconds, injection, untrusted, notes? }`; `text` carries a `[m:ss]` stamp every 30 seconds, is cut at 60,000 characters at a block edge, and `untrusted.fields` is `["title","text"]`. Output when not: `{ tabId, url, title, available: false, reason: "not_a_video" | "no_captions" | "loading" | "unavailable", hint, injection, untrusted }`; `hint` is fixed Mini text and the call does not fail. Machine-made captions are marked `auto: true`; translated tracks are never used. Only YouTube pages and same-origin `<video><track>` captions are read.
+
+## mcp-presets-integrity — the Slack and Figma server presets run an npm package with no integrity check
+
+- **From:** close2/browser-captions (Dia close-out, security finding).
+- **Status:** open
+- **Why:** `MCP_PRESETS` in `ui/shell/src/pages/settings/mcpServersModel.ts` starts `npx -y slack-mcp-server@1.3.0 …` and `npx -y figma-developer-mcp@0.13.2 …` with the person's Vault token in the environment. The exact version is the only protection: npm serves whatever tarball the registry holds for that version, nothing records or checks its hash, `-y` skips npm's own question, and the package's install scripts run before the token is even used. The repo has no other pattern to copy: no preset, registry row (`AcpRegistry`) or doc (`CONVENTIONS.md`) pins an integrity value. The preset card already says plainly that the server is downloaded from the npm registry and then runs with the token (commit a6c392e2f, with a test that every `npx` preset says so), so the person is told what runs and from where; what is missing is a check that it is the package that was reviewed.
+- **Needs:** Owner of `ui/shell` and `crates/mini-host` (`mcp_client.rs`): (a) give each `npx` preset the `dist.integrity` (sha512) of its pinned version, recorded when the pin is reviewed; (b) have the host fetch the tarball itself (`npm pack <pkg>@<version>`), compare it with that value and run the verified copy with install scripts off (`--ignore-scripts`), refusing to start on a mismatch with a plain message; (c) add a test that every `npx` preset carries an integrity value and that a changed one is refused. Until then the pin and the card wording are all there is.
+
+## agent-dictation-key — reserve the Agent's dictation key in the shell's registry
+
+- **From:** close3/captions-dictation (Dia close-out).
+- **Status:** open
+- **Why:** The Agent's dictation key moved from Mod+Shift+U (GTK and IBus Unicode entry on Linux, so it never reached the app) to Mod+Shift+J. `apps/agent/test/dictation-chord.test.ts` proves J is free in every list `reservedChords`, `DEFAULT_KEYS`, `platformKeys`, `HYPER_DEFAULTS`, `SHELL_KEYS` and `LAB_KEYS` hold on all three platforms, that `checkChord` calls it `ok`, and that no other Agent shortcut uses it. `reservedChords` has a list for the Browser's keys and none for the Agent's, so Settings › Shortcuts would still let a person record Mod+Shift+J for a shell action that then clashes inside an Agent pane.
+- **Needs:** Owner of `ui/shell/src/state/shortcutsModel.ts`: add Mod+Shift+J to `reservedChords` with owner "the Agent, when an Agent pane has focus" and the note "Mini does not change another app's keys." (like the `browser` list). Only this key: the Agent's other Shift chords (E, L, D, M, W) already equal shell defaults by design, so reserving them would fail the "defaults and reserved never overlap" test. Then the Agent's test can assert the chord is reserved instead of only free.
+
+## print-and-pdf — a command-bar entry for the Browser's Print
+
+- **From:** close6/print-and-pdf (Dia close-out).
+- **Status:** done on close6/print-and-pdf (2026-12-18), made by the Dia integrator for the owner's review; it reaches dia/integration when that branch merges.
+- **Why:** The Browser's print entry (More menu row and ⌘P, from main's CR IDE3) had no command-bar entry, so searching "print", "pdf" or "save page as pdf" showed only unrelated actions. The wave 2 package that had one (palette actions) was reverted in e517cb7ee because main shipped its own print, and the revert took the command-bar route with it. docs/dev/SIMPLE_FIRST.md asks that every feature stays reachable by search, route and shortcut.
+- **Needs:** Owner of `ui/shell/src/frame/commands.ts`: `COMMANDS["browser.savePdf"]` (sends the command to the Browser in front, like `browser.agentStorage`) and a `PALETTE_COMMANDS` row "Print page or save as PDF", listed only while the Browser is in front, with no key shown. Test: `ui/shell/src/frame/browserPrint.ui.test.ts`. The Browser side (`apps/browser/src/printPage.ts` `printFromCommand`, `ui/Main.tsx`) is the Browser's own and needed no request.

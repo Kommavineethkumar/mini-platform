@@ -27,6 +27,9 @@ export function canSavePdf(engine: PrintEngine | undefined, tab: { url: string }
 
 export const pdfSavedText = (name: string): string => (name ? `Saved ${name} to Downloads` : "Saved the page as a PDF in Downloads");
 
+export const PRINT_UNAVAILABLE_TEXT = "Printing isn't available in this view.";
+export const PRINT_NEEDS_PAGE_TEXT = "Open a web page to print it.";
+
 const busy = new Set<string>();
 
 /** Print the tab's page. Where the engine saved a PDF, say where it went; a print dialog speaks for itself. Answers whether it worked. */
@@ -45,4 +48,18 @@ export async function savePageAsPdf(tabId: string): Promise<boolean> {
     quietToast(isUnsupported(e) ? "This page can't be printed or saved as a PDF here." : message || "Couldn't print this page.");
     return false;
   } finally { busy.delete(tabId); }
+}
+
+/**
+ * Print from a command a person chose (the command bar). The ⌘P key is left alone where the engine cannot print; a chosen
+ * command must answer instead, so it says why in plain words.
+ */
+export async function printFromCommand(
+  engine: PrintEngine | undefined,
+  tab: { url: string } | null | undefined,
+  page: { wvId?: string; failed?: string } | undefined,
+  tabId: string,
+): Promise<void> {
+  if (canSavePdf(engine, tab, page)) { await savePageAsPdf(tabId); return; }
+  quietToast(tab && isWebUrl(tab.url) ? PRINT_UNAVAILABLE_TEXT : PRINT_NEEDS_PAGE_TEXT);
 }

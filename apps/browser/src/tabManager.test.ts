@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tab, TabsState } from "./core/types";
 import { sections, tabsReducer } from "./core/tabs";
 import {
-  BUDGET_SETTLE_MS, FORM_CHECK_MS, FORM_DIRTY_SCRIPT, LIFECYCLE_CHECK_MS, createTabManager, discardable, forPressure, lifeOf, overBudget,
-  idleToDiscard, pressureLevelOf, type LifeView, type PressureLevel,
+  BUDGET_SETTLE_MS, FORM_CHECK_MS, FORM_DIRTY_SCRIPT, LIFECYCLE_CHECK_MS, RECENT_TABS_KEPT, createTabManager, discardable, forPressure, lifeOf,
+  overBudget, idleToDiscard, pressureLevelOf, recentPages, recentToKeep, type LifeView, type PressureLevel,
 } from "./tabManager";
 
 const MIN = 60_000;
@@ -167,9 +167,11 @@ describe("createTabManager", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 
-  function setup(opts: { max?: number; minutes?: number; dirty?: (id: string) => Promise<boolean | undefined> } = {}) {
+  /** `pad` adds that many newer open tabs: the ten most recent background pages are kept, so tests about older tabs need them. */
+  function setup(opts: { max?: number; minutes?: number; pad?: number; dirty?: (id: string) => Promise<boolean | undefined> } = {}) {
     const now = 100 * MIN;
-    const v = makeView([tab("a", now), tab("b", now - 40 * MIN), tab("c", now - 20 * MIN), tab("d", now - 1 * MIN)], "a");
+    const padding = Array.from({ length: opts.pad ?? 0 }, (_, i) => tab(`p${i}`, now - 1));
+    const v = makeView([tab("a", now), tab("b", now - 40 * MIN), tab("c", now - 20 * MIN), tab("d", now - 1 * MIN), ...padding], "a");
     let emit: ((l: PressureLevel) => void) | undefined;
     const off = vi.fn();
     const discard = vi.fn(async (id: string, stillAllowed: () => boolean) => { if (stillAllowed()) v.state.open.delete(id); });
@@ -192,10 +194,10 @@ describe("createTabManager", () => {
 
   it("tries the next oldest clean page and stops at the budget, leaving no probe timers", async () => {
     const dirty = vi.fn(async (id: string) => id === "b");
-    const { m, v } = setup({ max: 3, dirty });
+    const { m, v } = setup({ max: 13, pad: 10, dirty });
     const timers = vi.getTimerCount();
     expect(await m.run("budget")).toEqual(["c"]);
-    expect([...v.state.open]).toEqual(["a", "b", "d"]);
+    expect([...v.state.open].filter((id) => !id.startsWith("p"))).toEqual(["a", "b", "d"]);
     expect(dirty.mock.calls.flat()).toEqual(["b", "c"]);
     expect(vi.getTimerCount()).toBe(timers);
     m.stop();
@@ -218,7 +220,7 @@ describe("createTabManager", () => {
   });
 
   it("does not count a failed close toward the budget", async () => {
-    const { m, discard } = setup({ max: 3 });
+    const { m, discard } = setup({ max: 13, pad: 10 });
     discard.mockRejectedValueOnce(new Error("busy"));
     expect(await m.run("budget")).toEqual(["c"]);
     m.stop();
@@ -241,7 +243,7 @@ describe("createTabManager", () => {
 
   it.each([0, 60])("honors the current idle sleep delay (%i minutes) after a pending form check", async minutes => {
     let reply!: (dirty: boolean) => void;
-    const opts = { minutes: 30, dirty: vi.fn(() => new Promise<boolean>((resolve) => { reply = resolve; })) };
+    const opts = { minutes: 30, pad: 10, dirty: vi.fn(() => new Promise<boolean>((resolve) => { reply = resolve; })) };
     const { m, v, discard } = setup(opts);
     const run = m.run("idle");
     await vi.advanceTimersByTimeAsync(0);
@@ -255,7 +257,7 @@ describe("createTabManager", () => {
   });
 
   it("honors a longer idle sleep delay while recording the page's scroll position", async () => {
-    const opts = { minutes: 30, dirty: async () => false };
+    const opts = { minutes: 30, pad: 10, dirty: async () => false };
     const { m, v, discard } = setup(opts);
     let recorded!: () => void;
     discard.mockImplementationOnce(async (id, stillAllowed) => {
@@ -273,7 +275,7 @@ describe("createTabManager", () => {
   });
 
   it("sleeps idle tabs on the periodic check", async () => {
-    const { m, discard } = setup({ minutes: 30 });
+    const { m, discard } = setup({ minutes: 30, pad: 10 });
     await vi.advanceTimersByTimeAsync(LIFECYCLE_CHECK_MS);
     expect(discard.mock.calls.map((c) => c[0])).toEqual(["b"]);
     m.stop();
@@ -357,7 +359,7 @@ describe("createTabManager", () => {
 
   it("skips the periodic check while the document is hidden", async () => {
     const vis = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    const { m, discard } = setup({ minutes: 30 });
+    const { m, discard } = setup({ minutes: 30, pad: 10 });
     await vi.advanceTimersByTimeAsync(LIFECYCLE_CHECK_MS * 3);
     expect(discard).not.toHaveBeenCalled();
     vis.mockReturnValue("visible");
@@ -410,5 +412,129 @@ describe("idle time while the window is hidden", () => {
     expect(idleToDiscard(view(), 30 * MIN, 20)).toEqual(["b"]);
     // 25 of the 30 minutes were spent hidden, so the tab has been idle for 5.
     expect(idleToDiscard(view(), 30 * MIN, 20, (at) => 30 * MIN - at - 25 * MIN)).toEqual([]);
+  });
+});
+
+/** `n` background tabs t0 (oldest) .. t(n-1) (newest) and an active tab "a", every page open. */
+function crowd(n: number, extra: (i: number) => Partial<Tab> = () => ({})) {
+  const list = [tab("a", 10_000 * MIN), ...Array.from({ length: n }, (_, i) => tab(`t${i}`, (i + 1) * MIN, extra(i)))];
+  return makeView(list, "a");
+}
+
+describe("recent tabs guard", () => {
+  it("keeps ten", () => { expect(RECENT_TABS_KEPT).toBe(10); });
+
+  describe("recentToKeep", () => {
+    it("keeps ten for idle and warning, none for critical", () => {
+      expect(recentToKeep("idle", 8)).toBe(10);
+      expect(recentToKeep("warning", 0)).toBe(10);
+      expect(recentToKeep("critical", 8)).toBe(0);
+    });
+    it("caps the budget at one below the limit so recency alone can meet it", () => {
+      expect(recentToKeep("budget", 8)).toBe(7);
+      expect(recentToKeep("budget", 12)).toBe(10);
+      expect(recentToKeep("budget", 1)).toBe(0);
+      expect(recentToKeep("budget", 0)).toBe(10);
+    });
+  });
+
+  describe("recentPages", () => {
+    it("returns the newest background pages, skipping the active tab, sleeping tabs and tabs without a page", () => {
+      const { state, view } = makeView([tab("a", 90), tab("b", 10), tab("c", 40), tab("d", 30, { sleeping: true }), tab("e", 20), tab("f", 50)], "a", ["a", "b", "c", "e", "d"]);
+      expect([...recentPages(view(), 2)].sort()).toEqual(["c", "e"]);
+      expect([...recentPages(view(), 10)].sort()).toEqual(["b", "c", "e"]);
+      state.open.delete("c");
+      expect([...recentPages(view(), 2)].sort()).toEqual(["b", "e"]);
+    });
+    it("is empty for zero or less and breaks ties by list order", () => {
+      const { view } = makeView([tab("a", 9), tab("b", 5), tab("c", 5), tab("d", 5)], "a");
+      expect(recentPages(view(), 0).size).toBe(0);
+      expect(recentPages(view(), -1).size).toBe(0);
+      expect([...recentPages(view(), 2)]).toEqual(["b", "c"]);
+    });
+    it("gives the same answer through the live id list", () => {
+      const { view } = makeView([tab("a", 9), tab("b", 5), tab("c", 7), tab("d", 6), tab("e", 1)], "a");
+      const withIds = { ...view(), openIds: ["e", "d", "c", "b", "a"] };
+      expect([...recentPages(withIds, 3)].sort()).toEqual(["b", "c", "d"]);
+    });
+  });
+
+  describe("discardable", () => {
+    it("refuses a tab that is among the recent pages and allows an older one", () => {
+      const { state, view } = crowd(12);
+      const t = (id: string) => state.tabs.tabs.find((x) => x.id === id) as Tab;
+      expect(discardable(t("t11"), view(), "idle", 10)).toBe(false);
+      expect(discardable(t("t2"), view(), "idle", 10)).toBe(false);
+      expect(discardable(t("t1"), view(), "idle", 10)).toBe(true);
+      expect(discardable(t("t11"), view(), "idle")).toBe(true);
+    });
+  });
+
+  describe("idleToDiscard", () => {
+    it("skips the ten most recently used idle tabs and sleeps the older ones", () => {
+      const { view } = crowd(12);
+      expect(idleToDiscard(view(), 1000 * MIN, 3, undefined, 10).sort()).toEqual(["t0", "t1"]);
+      expect(idleToDiscard(view(), 1000 * MIN, 3).length).toBe(12);
+    });
+    it("does not let a sleeping tab use up one of the ten", () => {
+      const { view } = crowd(12, (i) => (i === 11 ? { sleeping: true } : {}));
+      expect(idleToDiscard(view(), 1000 * MIN, 3, undefined, 10)).toEqual(["t0"]);
+    });
+  });
+
+  describe("overBudget", () => {
+    it("with the default eight and twelve live pages, protects the seven newest", () => {
+      const { view } = crowd(11);
+      const out = overBudget(view(), 8, true, recentToKeep("budget", 8));
+      expect(out.sort()).toEqual(["t0", "t1", "t2", "t3"]);
+    });
+    it("with a cap of one keeps nothing and still reaches the cap", () => {
+      const { view } = crowd(3);
+      expect(overBudget(view(), 1, false, recentToKeep("budget", 1)).sort()).toEqual(["t0", "t1", "t2"]);
+    });
+  });
+
+  describe("forPressure", () => {
+    it("protects the recent ten at warning and releases them at critical", () => {
+      const { view } = crowd(12);
+      expect(forPressure(view(), "warning", 100_000 * MIN, 10).sort()).toEqual(["t0"]);
+      expect(forPressure(view(), "critical", 100_000 * MIN, 10).length).toBe(12);
+    });
+  });
+
+  describe("createTabManager", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    function setup(n: number, settings: { maxLiveTabs: number; sleepAfterMinutes: number }) {
+      const v = crowd(n);
+      const discard = vi.fn(async (id: string, stillAllowed: () => boolean) => { if (stillAllowed()) v.state.open.delete(id); });
+      const m = createTabManager({ view: v.view, settings: () => settings, discard, refreshAudio: async () => {}, now: () => 1000 * MIN });
+      return { m, v, discard };
+    }
+
+    it("an idle run leaves the ten newest tabs open and sleeps an older idle one", async () => {
+      const { m, discard } = setup(12, { maxLiveTabs: 0, sleepAfterMinutes: 3 });
+      expect((await m.run("idle")).sort()).toEqual(["t0", "t1"]);
+      expect(discard).toHaveBeenCalledTimes(2);
+      m.stop();
+    });
+    it("a budget run still gets down to the cap when the cap is below ten", async () => {
+      const { m, v } = setup(11, { maxLiveTabs: 8, sleepAfterMinutes: 0 });
+      expect((await m.run("budget")).sort()).toEqual(["t0", "t1", "t2", "t3"]);
+      expect(v.state.open.size).toBe(8);
+      m.stop();
+    });
+    it("critical pressure overrides the guard", async () => {
+      const { m, v } = setup(12, { maxLiveTabs: 0, sleepAfterMinutes: 0 });
+      expect((await m.run("critical")).length).toBe(12);
+      expect([...v.state.open]).toEqual(["a"]);
+      m.stop();
+    });
+    it("warning pressure keeps the ten newest", async () => {
+      const { m } = setup(12, { maxLiveTabs: 0, sleepAfterMinutes: 0 });
+      expect(await m.run("warning")).toEqual(["t0"]);
+      m.stop();
+    });
   });
 });

@@ -3,7 +3,8 @@
 // CONTRACT § 3.14), the page is drawn here, in the Settings layout. Otherwise: installed, open its Diagnostics page; not
 // installed, install it from here. The numbers live in the app, so there is one place to look and one place that asks for
 // permission to read them. Above it, a short Host and Shell summary from what the shell already reads, with an inline Copy
-// diagnostics (flow SET-29, DiagnosticsSummary.tsx). The logs below are Mini's own and stay here either way.
+// diagnostics (flow SET-29, DiagnosticsSummary.tsx). The logs below are Mini's own and stay here either way. Last, under
+// "More options", one row records a slow moment for support (SlowMomentRow.tsx).
 import { useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { api } from "../../api/client";
@@ -16,11 +17,12 @@ import type { PageProps } from "../common/shell";
 import { LogActions } from "./LogActions";
 import { WidgetCosts } from "./WidgetCosts";
 import { VerboseLogs } from "./VerboseLogs";
-import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { diagnosticsOffer, SYSMON_ID, SYSMON_VIEW } from "./diagnosticsModel";
 import { replacement, surfaces } from "../../state/surfaces";
 import { SurfacePage } from "./SurfacePage";
 import { HostShellSummary } from "./DiagnosticsSummary";
+import { SlowMomentRow } from "./SlowMomentRow";
 
 export function Diagnostics(props: PageProps) {
   const tree = useContexts();
@@ -72,6 +74,12 @@ export function Diagnostics(props: PageProps) {
         <div style={{ padding: "var(--sp-1) 0 var(--sp-15)" }}><LogActions /></div>
         <VerboseLogs />
       </SettingGroup>
+      {/* Simple first: a recording for support is wanted rarely, so it waits under "More options". Search and the command bar open it. */}
+      <MoreOptions groups name="slow-moment-more" summary="More options · slow-moment recording">
+        <SettingGroup id="slow-moment-group" title="Slow moments" sub="When Mini feels slow, record it and send the file to support.">
+          <SlowMomentRow offer={offer} navigate={props.navigate} />
+        </SettingGroup>
+      </MoreOptions>
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onDone={() => { setFlow(undefined); catalog.reload(); }} />}
     </>
   );

@@ -4,8 +4,10 @@
 // window always gets native pages (a refused `create` is shown as an error, never swapped for an iframe); any other
 // host (`mini serve`, a plain browser, headless Chrome) gets the iframe fallback.
 import { computed, effect, signal, untracked } from "@preact/signals";
+import { forgetPageSharing, handleSharing, sharing } from "./pageSharing";
 import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, muteStatus, pollPageAudio, syncPageAudio, type AudioPollView, type MuteStatus } from "./pageAudio";
 export { audible, muteStatus } from "./pageAudio";
+export { sharing } from "./pageSharing";
 import { createProgressGate } from "./progressGate";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import { findCountScript, clearFindScript, pageColorScript } from "./core/scripts";
@@ -50,6 +52,7 @@ import { loadErrorFailed, noteCrash } from "./core/pageFailure";
 import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
+import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
 import { noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
@@ -230,7 +233,7 @@ const trails = new Map<string, Trail>();
 const trailOf = (tab: Tab): Trail => trailAt(trails.get(tab.id), tab.url);
 const trailState = (t: Trail) => ({ canBack: canBack(t), canForward: canForward(t) });
 const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
-const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
+export const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
 const iframeIsolationError = (tab: Tab) => tab.private || tab.agent ? "Private and agent tabs require an isolated browser engine; they cannot open in a preview frame."
   : tab.profile ? "Project profiles need a browser engine that keeps their sign-ins apart; a preview frame would share them." : undefined;
 const iframeReplacementError = "The preview frame cannot confirm that the replacement page loaded. The existing page was kept.";
@@ -633,7 +636,7 @@ function commitPending(tabId: string) {
     const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
     const oldId = p.replacing.wvId;
     if (oldId) {
-      failDownloadsFor(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       void wv.close(oldId).catch(() => {});
       dropTabPrompts(tabId);
       for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
@@ -649,7 +652,7 @@ function rollbackPending(tabId: string, reason: string, alreadyClosed = false) {
   dropPending(tabId);
   clearTimeout(p.timer);
   const destId = p.destWvId;
-  wvToTab.delete(destId); forgetPageAudio(destId); sentBounds.delete(destId); sentVis.delete(destId); closeSurface(destId);
+  wvToTab.delete(destId); forgetPageAudio(destId); forgetPageSharing(destId); sentBounds.delete(destId); sentVis.delete(destId); closeSurface(destId);
   loads.drop(tabId); scrollRestore.delete(tabId);
   if (!alreadyClosed) void wv.close(destId).catch(() => {});
   if (p.kind === "switch") {
@@ -771,7 +774,7 @@ async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> 
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
+const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), sharing: sharing.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
 async function publishOwner(tabId: string) {
   if (pendingCommits.has(tabId)) return;
   // Exchanged against what was read, like the heartbeat: a newer owner published meanwhile is never overwritten.
@@ -985,7 +988,7 @@ export function detachPage(tabId: string) {
   recordGen.delete(tabId);
   bumpEpoch(tabId);
   const id = pages.value[tabId]?.wvId;
-  if (id) { wvToTab.delete(id); forgetPageAudio(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
+  if (id) { wvToTab.delete(id); forgetPageAudio(id); forgetPageSharing(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
   const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
   loads.drop(tabId); dropTabPrompts(tabId); inspectedTabs.delete(tabId);
   setPage(tabId, { wvId: undefined, loading: false, elsewhere: true, starting: undefined });
@@ -1051,7 +1054,7 @@ function take(tabId: string, given?: Transition): { placed: Promise<void>; done:
         await reopening.get(tabId)?.catch(() => {});
       }
       const t = tabs.value.tabs.find((x) => x.id === tabId);
-      if (!t || enforceTab(t)) { await endUncommitted(tabId, txn); return; }
+      if (!t || stopTab(t)) { await endUncommitted(tabId, txn); return; }
       if (pendingCommits.has(tabId)) throw new Error("The page is still being replaced. Try again in a moment.");
       if (!held(tabId)) throw new Error(pages.value[tabId]?.failed || "The tab could not be opened in this window. It stays where it was.");
       if (txn) {
@@ -1158,7 +1161,7 @@ async function reattachOwnPage(tab: Tab): Promise<boolean> {
  */
 async function adoptPage(tabId: string, txn?: Transition) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (!t || held(tabId) || enforceTab(t)) return;
+  if (!t || held(tabId) || stopTab(t)) return;
   // Finish any automatic ownership check before explicitly taking the page.
   await creating.get(tabId);
   if (held(tabId)) return;
@@ -1233,7 +1236,7 @@ export function ensurePage(tab: Tab): Promise<void> {
   if (close) return close.then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tab.id); return fresh ? ensurePage(fresh) : undefined; });
   if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
   // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
-  if (enforceTab(tab, orgPolicy.value, { before: !(pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) })) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
+  if (stopTab(tab, orgPolicy.value, { before: !(pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) })) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
   // A tab whose project profile is gone (deleted, or never made on this computer) waits: it must not open with another profile.
   if (holdIfProfileMissing(tab)) { if (pages.value[tab.id]?.wvId) void closePage(tab.id); return Promise.resolve(); }
   if (held(tab.id)) return Promise.resolve();
@@ -1333,7 +1336,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
         (timer as unknown as { unref?: () => void }).unref?.();
         pendingCommits.set(tab.id, { kind: "switch", destWvId: id, replacing, nextEngineOpt: optsEngine, targetInfo: target.info, timer });
       } else if (replacing.wvId) {
-        failDownloadsFor(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+        failDownloadsFor(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); forgetPageSharing(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
         await wv.close(replacing.wvId).catch(() => {});
         dropTabPrompts(tab.id);
         for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
@@ -1502,7 +1505,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     clearTimeout(pending.timer);
     if (pending.kind === "switch" && pending.replacing.wvId) {
       const oldId = pending.replacing.wvId;
-      failDownloadsFor(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       await wv.close(oldId).catch(() => {});
     }
   }
@@ -1514,7 +1517,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     if (owner?.wvId === info.wvId && owner.instance !== viewInstance() && Date.now() - owner.at < OWNER_TTL) { detachPage(tabId); return; }
   }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
-  if (info?.wvId) { failDownloadsFor(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { failDownloadsFor(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); forgetPageSharing(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
@@ -1817,7 +1820,8 @@ function lifeView(): LifeView {
       const wvId = p[id]?.wvId;
       return wvId === undefined ? undefined : JSON.stringify([wvId, pageEpoch.get(id), loadVersion.get(wvId)]);
     },
-    audible: audible.value,
+    // A page that plays sound or shares the screen is never put to sleep.
+    audible: sharing.value.size ? new Set([...audible.value, ...sharing.value]) : audible.value,
     // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
     protect: ({ id, url }) => {
       // A sandboxed preview cannot prove a form is clean. Keep it without scheduling a doomed probe per frame.
@@ -2068,6 +2072,7 @@ export function startPageEffects() {
       return effect(() => {
         const ps = pages.value;
         const aud = audible.value;
+        const shares = sharing.value;
         const mutes = muteStatus.value;
         const asks = askingLines.value;
         const dirty: string[] = [];
@@ -2076,7 +2081,7 @@ export function startPageEffects() {
           if (!p.wvId) continue;
           liveIds.add(id);
           const m = mutes[id];
-          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
+          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${shares.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
           if (lastPublished.get(id) !== sig) {
             lastPublished.set(id, sig);
             dirty.push(id);
@@ -2103,6 +2108,7 @@ export function startPageEffects() {
       for (const id of Object.keys(iframeSrc.peek())) if (!live.has(id)) void closePage(id);
       for (const id of [...trails.keys()]) if (!open.has(id)) trails.delete(id);
       for (const id of Object.keys(blockedTabs.peek())) if (!open.has(id)) forgetBlocked(id);
+      for (const id of Object.keys(warnedTabs.peek())) if (!open.has(id)) forgetLinkTab(id);
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
       // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
       untracked(() => { endFinishedTasks(list); endPageMarks(list); endBeforeMarks(list); endPopupOpenerMarks(list); });
@@ -2125,6 +2131,21 @@ export function startPageEffects() {
         }
       });
     }),
+    // The look-alike warning was turned on or off: open tabs are looked at again. Off, a warned tab gets its page; on, a page for an
+    // address that now draws a warning is closed.
+    effect(() => {
+      const on = settings.value.linkSafety;
+      untracked(() => {
+        if (!on && !Object.keys(warnedTabs.value).length) return;
+        for (const t of tabs.value.tabs) {
+          if (!isWebUrl(t.url) || blockedTabs.value[t.id]) continue;
+          const was = !!warnedTabs.value[t.id];
+          const now = !!stopTab(t, orgPolicy.value, {});
+          if (now && (pages.value[t.id]?.wvId || iframeSrc.value[t.id])) void closePage(t.id);
+          else if (!now && was && t.id === activeTab.value?.id) void ensurePage(t);
+        }
+      });
+    }),
   ];
 }
 
@@ -2141,9 +2162,9 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return; // The tab may have closed in the same save.
-  if (isInternal(url)) { forgetBlocked(tabId); return; }
+  if (isInternal(url)) { forgetBlocked(tabId); forgetWarned(tabId); return; }
   // Checked before the engine is asked for the new address, so nothing was sent to it (Pre-mended's card, core/policyBlock.ts).
-  if (enforceTab(t, orgPolicy.value, { before: true })) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
+  if (stopTab(t, orgPolicy.value, { before: true, from: tab.url })) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
   if (pages.value[tabId]?.failed) setPage(tabId, { failed: undefined });
   // `mini serve` has no native views, so Built-in pages are frames; an engine that streams its pages (Chromium) still runs through the host.
   if (mode.value === "iframe" && !isOff(pages.value[tabId]) && targetFor(t).kind === "native") {
@@ -2259,7 +2280,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
     dropPending(tabId);
     clearTimeout(inflight.timer);
     const prevDest = inflight.destWvId;
-    wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+    wvToTab.delete(prevDest); forgetPageAudio(prevDest); forgetPageSharing(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
     if (inflight.replacing.wvId) wvToTab.set(inflight.replacing.wvId, tabId);
     pages.value = { ...pages.value, [tabId]: inflight.replacing };
     await wv.close(prevDest).catch(() => {});
@@ -2269,7 +2290,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
       dropPending(tabId);
       clearTimeout(inflight.timer);
       const prevDest = inflight.destWvId;
-      wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+      wvToTab.delete(prevDest); forgetPageAudio(prevDest); forgetPageSharing(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
       const { wvId: _w, ...restPage } = pages.value[tabId] ?? { loading: false };
       pages.value = { ...pages.value, [tabId]: { ...restPage, loading: false } };
       await wv.close(prevDest).catch(() => {});
@@ -2278,7 +2299,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
         setPage(tabId, { elsewhere: heldElsewhere(inflight.prevOwner) });
       };
       const tab = tabs.value.tabs.find((t) => t.id === tabId);
-      if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || enforceTab(tab)) {
+      if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || stopTab(tab)) {
         await restoreTransferOwner();
         if (tab && opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
         return;
@@ -2794,7 +2815,7 @@ function onEvent(e: WebviewEvent) {
       if (e.url && e.url !== tab.url) {
         void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId] && !pendingCommits.has(tabId)) void followEngineRule(fresh); });
         // A redirect or a followed link can land somewhere the organization blocks: the page goes and the card takes its place.
-        if (isWebUrl(e.url) && enforceTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
+        if (isWebUrl(e.url) && stopTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
         if (isWebUrl(e.url)) noteVisit(tab, e.url);
         dropTabPrompts(tabId);
       } else if (e.url && isWebUrl(e.url)) noteVisit(tab, e.url);
@@ -2830,6 +2851,7 @@ function onEvent(e: WebviewEvent) {
     case "overlayGrab": void onEngineGrab(e.id, tab); break;
     case "marksPressed": void onMarkPressed(e.id, tabId); break;
     case "audible": handleAudible(e.id, tabId, e, tab.muted); break;
+    case "sharing": handleSharing(e.id, tabId, e); break;
     case "muteState": handleMuteState(e.id, e); break;
     case "newWindow":
       if (e.url && isWebUrl(e.url)) {
@@ -2900,7 +2922,7 @@ function onEvent(e: WebviewEvent) {
     }
     case "closed": {
       setFormDirty(tabId, false);
-      forgetPageAudio(e.id);
+      forgetPageAudio(e.id); forgetPageSharing(e.id);
       failDownloadsFor(e.id);
       closeSurface(e.id);
       wvToTab.delete(e.id);

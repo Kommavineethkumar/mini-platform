@@ -558,10 +558,16 @@ impl Native {
                         }
                     }
                 }
-                if shared.hook(&page, body, &nonce) {
+                let outcome = shared.hook_outcome(&page, body, &nonce);
+                if outcome.pressed {
                     if let Some(owner) = registry.get(&page).filter(|e| e.visible) {
                         notify(NativeNote::PagePress { page: page.clone(), owner_gen: owner.owner_gen });
                     }
+                }
+                // A shell shortcut, a recent-tabs step or a run key pressed in the page: the shell of its window acts on it.
+                let key = outcome.shell_key.map(|k| crate::autoshared::ShellCall { window: k.window, script: crate::scripts::shell_key_script(k.combo) });
+                if let Some(call) = key.or(outcome.shell_call) {
+                    notify(NativeNote::PageShell { window: call.window, script: call.script });
                 }
             }
         };
@@ -763,10 +769,16 @@ fn with_download_hooks<'a>(
     let on_start = {
         let target = target.clone();
         move |url: String, path: &mut PathBuf| {
+            let cleaned = hides_characters(path);
             *path = download_path(&downloads, path);
             if let Some(em) = target() {
                 let filename = path.file_name().map(|n| n.to_string_lossy().to_string());
-                em.emit("download", json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename }));
+                let mut event = json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename });
+                // The name saved has no hidden characters; the row says the page's suggestion had some.
+                if cleaned {
+                    event["nameCleaned"] = json!(true);
+                }
+                em.emit("download", event);
             }
             true
         }

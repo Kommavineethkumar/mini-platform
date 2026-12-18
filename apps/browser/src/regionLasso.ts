@@ -38,7 +38,7 @@ export interface RegionDeps {
   fail(text: string): void;
 }
 
-async function copyPng(p: RegionPicture): Promise<boolean> {
+export async function copyPng(p: RegionPicture): Promise<boolean> {
   try {
     const C = (globalThis as { ClipboardItem?: new (items: Record<string, Blob>) => ClipboardItem }).ClipboardItem;
     if (!C || !navigator.clipboard?.write) return false;

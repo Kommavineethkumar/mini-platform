@@ -7,6 +7,7 @@ import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf, questionShown } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
+import { orderedWorkspaces, workspaceGoNumber } from "../state/workspaceStepModel";
 import {
   appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
 } from "../state/store";
@@ -36,7 +37,7 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
 import { StainHint } from "../pages/common/StainHint";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, shortcutOs } from "../state/shortcuts";
@@ -367,6 +368,12 @@ function rowKeys(r: SheetRow): ComponentChildren {
   return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>;
 }
 
+/** A jump to workspace N is listed only while there is one (two workspaces show two rows, not nine). */
+function jumpExists(cmd: string): boolean {
+  const n = workspaceGoNumber(cmd);
+  return n === null || n <= orderedWorkspaces(contexts.value).length;
+}
+
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
   const reg = useRegistry();
@@ -374,7 +381,7 @@ export function ShortcutsSheet() {
   // Groups follow the command registry: keys the person moved show where they are now, keys they added show too (Settings › Shortcuts).
   const all = buildSheet({
     os: shortcutOs, bindings: activeBindings.value, registry: reg.titles, carried: reg.carried, hand: withPaletteRows(lab),
-    shown: (cmd) => LAB_KEYED[cmd]?.() ?? true, appName: (id) => appById.value.get(id)?.manifest.name,
+    shown: (cmd) => (LAB_KEYED[cmd]?.() ?? true) && jumpExists(cmd), appName: (id) => appById.value.get(id)?.manifest.name,
   });
   const groups = filterSheet(all, query, shortcutOs);
   return (
@@ -612,7 +619,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const raw = r.detail && (typeof r.detail === "string" ? linesMasked(r.detail) : JSON.stringify(detailMasked(redactSecrets(r.detail)), null, 2));
   const hasPage = getPages().some((p) => p.id === "requests");
   return (
-    <Dialog title={card.title} sub={`${KIND_TITLE[card.kind]} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close} class={phone ? "ac-phone-sheet" : undefined}
+    <Dialog title={card.title} sub={`${kindLabel(card, r.action)} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close} class={phone ? "ac-phone-sheet" : undefined}
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
@@ -624,7 +631,6 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
         <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>
-        {r.action && <span class="mono">{r.action}</span>}
       </div>
       {raw && <details class="ac-raw"><summary>Request details</summary><div class="mono-box" role="region" tabIndex={0} aria-label="Request details">{raw}</div></details>}
       {org && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}

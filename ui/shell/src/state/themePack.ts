@@ -153,7 +153,7 @@ function readPalette(raw: unknown, mode: PackMode, errors: string[]): PackPalett
 }
 
 /** Every pair a person has to read, checked on every surface it can sit on. */
-function checkContrast(p: PackPalette, mode: PackMode, errors: string[]): void {
+export function checkContrast(p: PackPalette, mode: PackMode, errors: string[]): void {
   const surfaces: (keyof PackPalette)[] = ["ground", "raised", "raised2", "desk", "side", "wash", "field"];
   const need = (fg: string, fgName: string, bg: string, bgName: string, min: number) => {
     const r = contrastRatio(fg, bg);

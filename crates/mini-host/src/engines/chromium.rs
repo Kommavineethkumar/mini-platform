@@ -186,6 +186,8 @@ struct Tab {
     cursor_busy: bool,
     muted: bool,
     audio: HashMap<(String,i64),bool>,
+    /// Per (session, execution context): whether that document has a live screen-share video track.
+    sharing: HashMap<(String,i64),bool>,
     /// Per session: the mute script registered for new documents, with the [`Tab::mute_seq`] of the `setMuted` that
     /// registered it. Answers to registrations arrive after the stream lock is released, so the sequence (not the order
     /// the answers are processed in) decides which registration is current.
@@ -1310,6 +1312,7 @@ impl Chromium {
                         cursor_busy: false,
                         muted: false,
                         audio: HashMap::new(),
+                        sharing: HashMap::new(),
                         media_scripts: HashMap::new(),
                         media_hooks: HashMap::new(),
                         mute_seq: 0,

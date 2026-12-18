@@ -78,6 +78,52 @@ export interface MiniUi extends OccludeUi, SelectionUi {
    * nothing (also for an older shell, a slow answer or any app but the Agent). It never returns the selected words.
    */
   pasteRoom(text: string): Promise<RoomPasteAnswer>;
+  /**
+   * What sits beside this view (`beside.list`, CONTRACT § 5): the web pages and notes open next to it on screen, by id and title
+   * only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`.
+   * The text of a page or a note is not here: read it with that app's own read action.
+   */
+  besideViews(): Promise<BesideView[]>;
+}
+
+/** A view beside the asking one: a Browser page (its active tab) or a Notes note. Mirrors ui/shell/src/state/besideViews.ts. */
+export type BesideView =
+  | { kind: "page"; itemId: string; tabId: string; title: string; host: string }
+  | { kind: "note"; itemId: string; noteId: string; title: string };
+
+/** At most this many views come back, and a title is cut to this many characters. */
+export const BESIDE_VIEWS_MAX = 6;
+const BESIDE_TITLE_MAX = 120;
+/** The shell may take a moment while it answers; past this the answer counts as none. */
+export const BESIDE_VIEWS_TIMEOUT_MS = 3000;
+
+const word = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() ? v.slice(0, max) : undefined);
+
+/** The shell's `beside.list.result`, read strictly: only rows of a known kind with their ids, each page or note once, bounded. */
+export function readBesideViews(r: unknown): BesideView[] {
+  const list = r && typeof r === "object" ? (r as { views?: unknown }).views : undefined;
+  if (!Array.isArray(list)) return [];
+  const out: BesideView[] = [];
+  const seen = new Set<string>();
+  for (const v of list) {
+    if (out.length >= BESIDE_VIEWS_MAX) break;
+    if (!v || typeof v !== "object") continue;
+    const o = v as Record<string, unknown>;
+    const itemId = word(o.itemId, 200), title = word(o.title, BESIDE_TITLE_MAX);
+    if (!itemId || !title) continue;
+    if (o.kind === "page") {
+      const tabId = word(o.tabId, 200), host = word(o.host, 253);
+      if (!tabId || !host || seen.has(`p:${tabId}`)) continue;
+      seen.add(`p:${tabId}`);
+      out.push({ kind: "page", itemId, tabId, title, host });
+    } else if (o.kind === "note") {
+      const noteId = word(o.noteId, 200);
+      if (!noteId || seen.has(`n:${noteId}`)) continue;
+      seen.add(`n:${noteId}`);
+      out.push({ kind: "note", itemId, noteId, title });
+    }
+  }
+  return out;
 }
 
 const ROOM_ASK_REASONS: readonly RoomAskRefusal[] = ["declined", "refused", "busy", "failed"];
@@ -167,6 +213,9 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
       try {
         return readRoomPaste(await bridge.request("room.paste", { text: t }, ROOM_PASTE_TIMEOUT_MS));
       } catch { return {}; }
+    },
+    async besideViews() {
+      try { return readBesideViews(await bridge.request("beside.list", {}, BESIDE_VIEWS_TIMEOUT_MS)); } catch { return []; }
     },
     async rect() {
       const r = (await bridge.request("requestRect")) as any;

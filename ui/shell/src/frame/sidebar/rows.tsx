@@ -2,7 +2,9 @@
 import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner, listStep } from "@mini/kit";
+import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner, listStep, useHoverCard } from "@mini/kit";
+import { glanceAudience } from "../../state/glanceSafeStore";
+import { TabCardBody, tabCardOf } from "./tabCard";
 import { api, hostUrl } from "../../api/client";
 import { entries, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
@@ -13,14 +15,16 @@ import { runRowAction } from "./placeUndo";
 import { closeRow } from "./closeUndo";
 import { Spark } from "./Spark";
 import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, pairTabWithAgent, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag, tabOf } from "./dnd";
-import { labPair } from "../../state/labSignals";
+import { labPair, labTabCards } from "../../state/labSignals";
 import { canPair, tapPairTab } from "../../state/pair";
 import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
 import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
-import { askFor, canStack, clearPicked, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
+import { askFor, canStack, clearPicked, dropPicksOutside, makeStackAsk, pickedRows, stackKeyShown, stackMenuLabel, togglePicked } from "../../state/makeStack";
+import { chordLabel } from "../../state/shortcuts";
+import { GROUP_MENU_HEADER_ONLY } from "../../state/groupMenu";
 import { copyLinksLabel, copyPickedLinks } from "./copyRowLinks";
-import { GROUP_RENAME_ACTION, TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, askToRename, askToRenameGroup, canRenameGroup, canRenameTab } from "../../state/renameTab";
+import { GROUP_RENAME_ACTION, TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, askToRename, askToRenameGroup, canRenameGroup, canRenameTab, wantsRenameGesture } from "../../state/renameTab";
 import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
@@ -57,15 +61,17 @@ const KIND_ICON: Record<string, string> = { tab: "globe", task: "check", session
 
 /**
  * An entry's icon: its own (data: or package path), else the app's icon for app things, else a kind glyph. The Agent mark follows
- * the entry unless the caller decides it (`agentMark`: rows and the rail, which honour the person's Row details).
+ * the entry unless the caller decides it (`agentMark`: rows and the rail, which honour the person's Row details). A page that
+ * shares the screen shows the share glyph here, in the accent colour, in place of the picture (never hidden by a toggle).
  */
-export function EntryIcon({ e, size = 16, agentMark = !!e.state?.agent }: { e: SbEntry; size?: number; agentMark?: boolean }) {
+export function EntryIcon({ e, size = 16, agentMark = !!e.state?.agent, sharing = !!e.state?.sharing }: { e: SbEntry; size?: number; agentMark?: boolean; sharing?: boolean }) {
   const src = e.icon?.startsWith("data:") ? e.icon : e.iconUrl ? `${hostUrl().replace(/\/$/, "")}${e.iconUrl}` : undefined;
   const [failedSrc, setFailedSrc] = useState<string>();
   const glyph = KIND_ICON[e.kind] ?? "box";
   return (
     <span class="sb-fw" style={{ width: size, height: size }}>
-      {src && src !== failedSrc ? <img src={src} alt="" width={size} height={size} draggable={false} onError={() => setFailedSrc(src)} />
+      {sharing ? <span class="sb-share" role="img" aria-label="Sharing your screen"><Icon name="present" size={size} /></span>
+        : src && src !== failedSrc ? <img src={src} alt="" width={size} height={size} draggable={false} onError={() => setFailedSrc(src)} />
         : e.kind === "tab" ? <Icon name="globe" size={size} color="var(--sb-label2)" />
         : <AppIcon src={api.iconUrl(e.appId)} size={size} fallback={glyph} />}
       {agentMark && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="var(--on-fb, var(--on-badge))" stroke={2} /></i>}
@@ -121,6 +127,8 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   const live = liveLineOf(node, run);
   const kids = run ? node.children.filter((k) => k !== run) : node.children;
   const menuAt = (x: number, y: number): MenuAt => (run ? { e, x, y, run: run.entry } : { e, x, y });
+  // Every way to open this row's menu (right-click, Menu key, "More") lets go of picks the row is not part of.
+  const openMenu = (x: number, y: number) => { dropPicksOutside(e); onMenu(menuAt(x, y)); };
   const closable = e.kind === "tab" || e.kind === "session";
   // The row is a view over its facts and the person's Row details (state/rowFacts.ts); reading the signal here subscribes the row.
   const f = rowFacts(e, { asking: askingOf(e), children: kids.length });
@@ -133,6 +141,10 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   const extra = [metaLabel, run ? live?.line : "", live?.needs ? "needs you" : ""].filter(Boolean).join(", ");
   const label = rowLabel(f, show, { pane: pane ? PANE_LABEL[pane].toLowerCase() : undefined, meta: extra || undefined });
   const btn = useRef<HTMLButtonElement>(null);
+  // Preview card (Labs: Preview cards for tabs): a tab at rest shows its title, site and picture; none while the row is hidden
+  // from other eyes or the shell is dragging, lifting or picking.
+  const card = labTabCards.value ? tabCardOf(e, { audience: glanceAudience.value, dragging: sbDrag.value !== null || sbKeyLift.value !== null, picking: pickedRows.value.size > 0 }) : null;
+  const hc = useHoverCard({ id: key, disabled: !card });
   // Keyboard reorder (TAB-31): this row lifted, or the row the lifted one's placeholder sits beside.
   const lift = sbKeyLift.value;
   const lifted = lift?.key === key;
@@ -155,27 +167,29 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
         data-kind={e.kind} data-drop={drop} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
-        onContextMenu={(ev) => { ev.preventDefault(); onMenu(menuAt(ev.clientX, ev.clientY)); }}>
+        onContextMenu={(ev) => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY); }}>
+        {card && <TabCardBody hc={hc} card={card} />}
         {kids.length > 0 && (
           <button type="button" class="sb-disc" aria-label={open ? `Fold ${e.title}` : `Unfold ${e.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
             <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
-        <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} title={[e.title, sub, marks.join(", ")].filter(Boolean).join("\n")}
+        <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} aria-describedby={hc.describedBy} title={card ? undefined : [e.title, sub, marks.join(", ")].filter(Boolean).join("\n")} {...(card ? hc.props : {})}
           aria-keyshortcuts={kinKey ? "Alt+ArrowUp Alt+ArrowDown Space K" : "Alt+ArrowUp Alt+ArrowDown Space"}
-          onKeyDown={(ev) => { if (keyLift(e, ev) || keyMove(e, ev)) return; if (ev.key === "Escape" && pickedRows.peek().size) { ev.preventDefault(); ev.stopPropagation(); clearPicked(); return; } if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu(menuAt(r.left, r.bottom)); } }}
+          onKeyDown={(ev) => { if (keyLift(e, ev) || keyMove(e, ev)) return; if (ev.key === "Escape" && pickedRows.peek().size) { ev.preventDefault(); ev.stopPropagation(); clearPicked(); return; } if (ev.key === "F2" && canRenameTab(e) && wantsRenameGesture(ev, labPair.value)) { ev.preventDefault(); ev.stopPropagation(); askToRename(e); return; } if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom); } }}
           onAuxClick={(ev) => {
             if (ev.button !== 1 || e.kind !== "tab") return;
             ev.preventDefault();
             void closeRow(e);
           }}
           onKeyUp={keyLiftUp} onBlur={() => keyLiftBlur(e)}
+          onDblClick={(ev) => { if (canRenameTab(e) && wantsRenameGesture(ev, labPair.value)) { ev.preventDefault(); askToRename(e); } }}
           onClick={(ev) => {
             if ((ev.metaKey || ev.ctrlKey) && canStack(e)) { togglePicked(e); return; }
             clearPicked();
             if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate");
           }}>
-          <EntryIcon e={e} agentMark={v.agentMark} />
+          <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} />
           {live ? <span class="sb-two"><span class="t sb-head">{live.head}</span><span class="sb-live">{live.line}</span></span> : <span class="t">{e.title}</span>}
           {v.detail !== "" && !(live && !run) && <span class="sb-sub">{v.detail}</span>}
           <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{v.engine && <Chip size="sm" class="sb-engine-badge" title={v.engine}>{v.engine}</Chip>}<Meta v={v} /></span>
@@ -183,7 +197,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" data-rest="hover" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
           {closable && <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={11} stroke={1.7} /></button>}
-          {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu(menuAt(r.left, r.bottom + 4)); }}><Icon name="more" size={12} /></button>}
+          {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4); }}><Icon name="more" size={12} /></button>}
         </span>
       </div>
       {open && kids.map((k) => <EntryRow key={keyOf(k.entry)} node={k} level={level + 1} onMenu={onMenu} snooze={snooze} dim={dim} sibs={`kids:${key}`} />)}
@@ -376,7 +390,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
     : null;
   const dialogOnly = (id: string) => browserTab && (id === TAB_RENAME_ACTION || id === TAB_RENAME_RESET_ACTION || id === GROUP_RENAME_ACTION);
   const shownActs = acts.filter((a) => !(offered && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE)
-    && !(dialogOnly(a.id) && !renameAsk(a.id))
+    && !(dialogOnly(a.id) && !renameAsk(a.id)) && !GROUP_MENU_HEADER_ONLY.includes(a.id)
     && !repeatsShellRow(a, canSnooze, canClose));
   const appActs = shownActs.filter((a) => !a.destructive);
   const runAppActs = run ? runActs.filter((a) => !a.destructive) : [];
@@ -411,18 +425,18 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
         onClose();
         pairTabWithAgent(tabOf(current), current);
       }}>Ask the Agent beside it</MenuItem>}
-      {stackLabel && <MenuItem icon="layers" onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
+      {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
         {appActs.length > 0 && <MenuSep />}
-        {appActs.map((a) => <MenuItem key={a.id} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+        {appActs.map((a) => <MenuItem key={a.id} shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
         {run && runAppActs.length > 0 && <MenuSep />}
         {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
       </>}
       {hasDanger && <MenuSep />}
       {canClose && <MenuItem icon="x" onClick={() => { onClose(); void closeRow(e); }}>Close</MenuItem>}
-      {dangerActs.map((a) => <MenuItem key={a.id} danger onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+      {dangerActs.map((a) => <MenuItem key={a.id} danger shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
       {run && runDangerActs.map((a) => <MenuItem key={`run:${a.id}`} danger onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
     </Popover>
   );

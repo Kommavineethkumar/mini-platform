@@ -1,0 +1,68 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from "vitest";
+import { CLOSE_GROUP_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, UNGROUP_ACTION, groupMenuOf } from "./groupMenu";
+import type { SbEntry } from "./sidebarModel";
+
+const B = "dev.mini.browser";
+const ALL = [
+  { id: "renameGroup", label: "Rename group…" },
+  { id: COPY_LINKS_GROUP_ACTION, label: "Copy links for this group" },
+  { id: UNGROUP_ACTION, label: "Ungroup" },
+  { id: CLOSE_GROUP_ACTION, label: "Close group", destructive: true },
+];
+const tab = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id, kind: "tab", title: `Tab ${id}`, group: { id: "g1", title: "Trip" }, actions: ALL, ...extra });
+const kinds = (rows: readonly SbEntry[], fold?: { key: string; open: boolean }) => groupMenuOf(rows, { fold })?.items.map((i) => i.kind);
+
+describe("groupMenuOf", () => {
+  it("lists Rename, Copy links, Ungroup and Close group in that order, with Close group last and in danger", () => {
+    const m = groupMenuOf([tab("a"), tab("b")]);
+    expect(m?.items.map((i) => [i.kind, i.label, i.sep, !!i.danger])).toEqual([
+      ["rename", "Rename group…", false, false],
+      ["copy", "Copy links", true, false],
+      ["ungroup", "Ungroup", false, false],
+      ["close", "Close group", true, true],
+    ]);
+    expect(m).toMatchObject({ groupId: "g1", title: "Trip" });
+  });
+
+  it("adds Collapse or Expand only when the layout folds the group", () => {
+    const rows = [tab("a")];
+    expect(kinds(rows)).not.toContain("fold");
+    expect(groupMenuOf(rows, { fold: { key: "folder:g1", open: true } })?.items[1]).toMatchObject({ kind: "fold", label: "Collapse" });
+    expect(groupMenuOf(rows, { fold: { key: "folder:g1", open: false } })?.items[1]).toMatchObject({ kind: "fold", label: "Expand" });
+  });
+
+  it("leaves out, never greys, a row the Browser does not offer", () => {
+    const only = (...ids: string[]) => ALL.filter((a) => ids.includes(a.id));
+    expect(kinds([tab("a", { actions: only("renameGroup", UNGROUP_ACTION) })])).toEqual(["rename", "ungroup"]);
+    expect(kinds([tab("a", { actions: only(UNGROUP_ACTION, CLOSE_GROUP_ACTION) })])).toEqual(["ungroup", "close"]);
+    expect(groupMenuOf([tab("a", { actions: only(UNGROUP_ACTION, CLOSE_GROUP_ACTION) })])?.items[0]?.sep).toBe(false);
+  });
+
+  it("takes each row from the first live member that offers it", () => {
+    const a = tab("a", { actions: [{ id: UNGROUP_ACTION, label: "Ungroup" }] });
+    const b = tab("b");
+    const m = groupMenuOf([a, b]);
+    expect(m?.items.find((i) => i.kind === "ungroup")?.entry).toBe(a);
+    expect(m?.items.find((i) => i.kind === "rename")?.entry).toBe(b);
+    expect(m?.items.find((i) => i.kind === "close")?.entry).toBe(b);
+  });
+
+  it("ignores private, redacted and agent tabs, and tabs of other apps or groups", () => {
+    expect(groupMenuOf([tab("p", { private: true }), tab("r", { redacted: true }), tab("g", { state: { agent: true } })])).toBeNull();
+    expect(groupMenuOf([tab("x", { appId: "dev.mini.notes" })])).toBeNull();
+    const m = groupMenuOf([tab("o", { group: { id: "g2", title: "Other" } }), tab("a")]);
+    expect(m?.groupId).toBe("g2");
+    expect(m?.items.every((i) => i.entry.group?.id === "g2")).toBe(true);
+  });
+
+  it("is null for a header whose members offer nothing, or with no members", () => {
+    expect(groupMenuOf([tab("a", { actions: [] })])).toBeNull();
+    expect(groupMenuOf([])).toBeNull();
+    expect(groupMenuOf([{ appId: B, id: "a", kind: "tab", title: "A", actions: ALL }])).toBeNull();
+  });
+
+  it("names the actions only a header shows", () => {
+    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION]);
+  });
+});

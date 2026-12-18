@@ -1,4 +1,4 @@
-import { signal } from "@preact/signals";
+import { signal, type ReadonlySignal } from "@preact/signals";
 import { audibleScript } from "./core/scripts";
 import type { Tab } from "./core/types";
 import { CEF_ENGINE } from "./engines/model";
@@ -99,6 +99,12 @@ function setStatus(page: string, tabId: string, status: MuteStatus | undefined, 
   showStatus(tabId);
 }
 function setAudible(tabId: string, hears: boolean) {
+  const mark = hears ? mediaMarks.get(tabId) : undefined;
+  if (mark) {
+    // Sound a poll already in flight reports just after a pause is not the page playing again; later sound is.
+    if (Date.now() - mark.at <= MEDIA_SETTLE_MS) return;
+    clearMediaPaused(tabId);
+  }
   // A new set publishes every live tab's owner, so only notify on a transition.
   if (audible.value.has(tabId) === hears) return;
   const next = new Set(audible.value);
@@ -126,6 +132,7 @@ export function forgetPageAudio(id: string) {
   if (op) clearTimeout(op.timer);
   const had = pageStatus.get(id);
   pageStatus.delete(id);
+  for (const [tabId, mark] of mediaMarks) if (mark.wvId === id) clearMediaPaused(tabId);
   if (had) {
     const wasCurrent = tabPages.get(had.tabId)?.at(-1) === id;
     dropTabPage(had.tabId, id);
@@ -141,6 +148,7 @@ export function forgetPageAudio(id: string) {
  * any view, including one that does not run the page), sends a request; the same state and ask send nothing again.
  */
 export function syncPageAudio(pages: Record<string, PageInfo>, tabs: Tab[]) {
+  pruneMediaPaused(pages, tabs);
   for (const t of tabs) {
     const id = pages[t.id]?.wvId;
     // Without a page there is nothing to hear; with one, audibility drops when its mute is confirmed, not before.
@@ -334,4 +342,38 @@ export async function pollPageAudio(getPages: () => Record<string, PageInfo>, ge
       setAudible(id, hears);
     } catch { /* keep the last known state */ }
   }
+}
+
+// ---------------------------------------------------------------- pages Mini paused
+
+/** How long after a pause sound reported by the page is ignored: a poll already in flight must not undo the pause. */
+export const MEDIA_SETTLE_MS = 2000;
+
+/** Tabs whose page Mini paused with the sidebar's Pause row, and the page and load the pause was made on. */
+const mediaMarks = new Map<string, { wvId: string; loadStart: number | undefined; at: number }>();
+const mediaPausedSignal = signal<ReadonlySet<string>>(new Set());
+/** Tab ids Mini paused. A paused page is not audible, so this is what lets its menu offer Play. */
+export const mediaPaused: ReadonlySignal<ReadonlySet<string>> = mediaPausedSignal;
+const publishMediaPaused = () => { mediaPausedSignal.value = new Set(mediaMarks.keys()); };
+
+/** Remember that Mini paused this tab's page, and drop the tab from the audible set so its row changes at once. */
+export function markMediaPaused(tabId: string, wvId: string, loadStart: number | undefined, now: number) {
+  mediaMarks.set(tabId, { wvId, loadStart, at: now });
+  publishMediaPaused();
+  setAudible(tabId, false);
+}
+
+export function clearMediaPaused(tabId: string) {
+  if (mediaMarks.delete(tabId)) publishMediaPaused();
+}
+
+/** Forget the pauses of tabs that are gone, asleep, without a page, or whose page or load is not the one paused. */
+function pruneMediaPaused(pages: Record<string, PageInfo>, tabs: Tab[]) {
+  if (!mediaMarks.size) return;
+  for (const [tabId, mark] of [...mediaMarks]) {
+    const tab = tabs.find((t) => t.id === tabId);
+    const page = pages[tabId];
+    if (!tab || tab.sleeping || !page || page.wvId !== mark.wvId || page.loadStart !== mark.loadStart) mediaMarks.delete(tabId);
+  }
+  if (mediaMarks.size !== mediaPausedSignal.value.size) publishMediaPaused();
 }

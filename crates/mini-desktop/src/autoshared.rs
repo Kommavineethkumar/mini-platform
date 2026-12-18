@@ -42,6 +42,18 @@ pub struct HookOutcome {
     /// The person pressed one of the shell's shortcuts in a visible Browser page: run
     /// [`crate::scripts::shell_key_script`] with the combo in that window's shell.
     pub shell_key: Option<ShellKeyPress>,
+    /// The person pressed Ctrl+Tab (or Control coming up, or Escape) with the Browser's recent-tabs list in play, or one of
+    /// the shell's run keys, in a visible Browser page: run this script in that window's shell. Unlike `shell_key` it is
+    /// not left to the macOS menu, which has no key for either.
+    pub shell_call: Option<ShellCall>,
+}
+
+/// A call into the shell of the window a page belongs to: [`crate::scripts::recent_tabs_script`] or
+/// [`crate::scripts::shell_run_script`], already built from one of the fixed names.
+#[derive(Debug, PartialEq)]
+pub struct ShellCall {
+    pub window: String,
+    pub script: String,
 }
 
 /// A shell shortcut a page handed over, and the window whose shell acts on it.
@@ -186,6 +198,7 @@ impl Shared {
 
     /// A message from the page hooks (console and, where the engine has no feed of its own, network; presses).
     /// Returns whether the message reported a press in the page; [`Shared::hook_outcome`] says the rest.
+    #[cfg(test)]
     pub fn hook(&self, page: &str, body: &str, nonce: &str) -> bool {
         self.hook_outcome(page, body, nonce).pressed
     }
@@ -204,6 +217,7 @@ impl Shared {
         let mut mark = false;
         let mut peek = None;
         let mut shell_key = None;
+        let mut shell_call = None;
         self.registry.with_logs(page, |logs| {
             for ev in events {
                 match ev {
@@ -223,6 +237,8 @@ impl Shared {
                     HookEvent::PeekLink(url) => peek = Some(("peekLink", json!({ "url": url }))),
                     HookEvent::PeekDismiss => peek = Some(("peekDismiss", json!({}))),
                     HookEvent::ShellKey(combo) => shell_key = Some(combo),
+                    HookEvent::RecentTabs(act) => shell_call = Some(crate::scripts::recent_tabs_script(act)),
+                    HookEvent::ShellRun(key) => shell_call = Some(crate::scripts::shell_run_script(key)),
                 }
             }
         });
@@ -237,6 +253,7 @@ impl Shared {
         let shell_key = shell_key
             .filter(|_| self.forward_shell_keys)
             .and_then(|combo| person_page().map(|owner| ShellKeyPress { window: owner.window, combo }));
+        let shell_call = shell_call.and_then(|script| person_page().map(|owner| ShellCall { window: owner.window, script }));
         if dom {
             // A pending wait checks again at once (the Browser's `browser.wait_for`).
             if let Some(em) = self.emitter(page) {
@@ -255,7 +272,7 @@ impl Shared {
                 em.emit("marksPressed", json!({}));
             }
         }
-        HookOutcome { pressed, shell_key }
+        HookOutcome { pressed, shell_key, shell_call }
     }
 
     /// A console entry from the engine's own feed.
@@ -440,7 +457,7 @@ mod tests {
         reg.insert("agent", agent).unwrap();
         let key = r#"{"n":"secret","b":[{"k":"shellKey","combo":"Mod+K"}]}"#;
         let press = Some(ShellKeyPress { window: "win_2".into(), combo: "Mod+K" });
-        assert_eq!(s.hook_outcome("web", key, "secret"), HookOutcome { pressed: false, shell_key: press });
+        assert_eq!(s.hook_outcome("web", key, "secret"), HookOutcome { pressed: false, shell_key: press, shell_call: None });
         assert_eq!(s.hook_outcome("web", key, "wrong"), HookOutcome::default(), "needs the nonce");
         assert_eq!(s.hook_outcome("web", r#"{"n":"secret","b":[{"k":"shellKey","combo":"Mod+W"}]}"#, "secret"), HookOutcome::default());
         assert_eq!(s.hook_outcome("wv_1", key, "secret"), HookOutcome::default(), "only the Browser's pages");
@@ -450,6 +467,32 @@ mod tests {
         reg.set_visible("web", true);
         Rc::get_mut(&mut s).unwrap().forward_shell_keys = false;
         assert_eq!(s.hook_outcome("web", key, "secret"), HookOutcome::default(), "the macOS menu has these keys");
+        assert!(sink.0.lock().unwrap().is_empty(), "the app hears nothing of it");
+    }
+
+    #[test]
+    fn a_recent_tabs_step_and_a_run_key_go_to_the_shell_of_a_visible_browser_pages_window_on_every_platform() {
+        let (mut s, sink, reg) = shared();
+        // The macOS menu has no key for either, so the switch that mutes shell keys there does not mute these.
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = false;
+        let mut web = entry("dev.mini.browser", "v");
+        web.window = "win_2".into();
+        reg.insert("web", web).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let run = crate::autostate::PAGE_RUN_KEYS[2];
+        let steps = r#"{"n":"secret","b":[{"k":"recentTabs","act":"next"}]}"#;
+        let jump = format!(r#"{{"n":"secret","b":[{{"k":"shellRun","key":"{run}"}}]}}"#);
+        let call = |script: String| HookOutcome { shell_call: Some(ShellCall { window: "win_2".into(), script }), ..Default::default() };
+        assert_eq!(s.hook_outcome("web", steps, "secret"), call(crate::scripts::recent_tabs_script("next")));
+        assert_eq!(s.hook_outcome("web", &jump, "secret"), call(crate::scripts::shell_run_script(run)));
+        assert_eq!(s.hook_outcome("web", steps, "wrong"), HookOutcome::default(), "needs the nonce");
+        assert_eq!(s.hook_outcome("wv_1", steps, "secret"), HookOutcome::default(), "only the Browser's pages");
+        assert_eq!(s.hook_outcome("agent", steps, "secret"), HookOutcome::default(), "never the agent's");
+        assert_eq!(s.hook_outcome("agent", &jump, "secret"), HookOutcome::default(), "never the agent's");
+        reg.set_visible("web", false);
+        assert_eq!(s.hook_outcome("web", steps, "secret"), HookOutcome::default(), "only a page the person sees");
         assert!(sink.0.lock().unwrap().is_empty(), "the app hears nothing of it");
     }
 

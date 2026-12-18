@@ -29,6 +29,7 @@ import { startAskAuth } from "./askAuth";
 import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
+import { startWindowMemory } from "./windowMemory";
 import { startPdfLinks } from "./pdfLinks";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
@@ -38,6 +39,7 @@ import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
+import { createLinkNotice } from "./linkNotice";
 import { watchKinPage } from "./kinPage";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
@@ -49,6 +51,8 @@ watchGravity(mini);
 // Pins as places (placeMarks.ts): with Gravity on, tell the shell roughly how far down its page each kept spot is, for Places.
 watchPlaceMarks({ tabs: () => tabs.value.tabs, on: () => gravityOn.value, post: postShell });
 watchPagePlaceUndo(mini);
+// A link from outside Mini that cannot be followed is answered on the shell's toast, with its one next step (linkNotice.ts).
+const linkNotice = createLinkNotice({ toast: (text, action) => mini.ui.toast(text, action), on: (fn) => mini.on("command", fn) });
 // Kin (kinPage.ts): which Agent chat found the page in front and which note cites it, for the Highlights rail; in memory only.
 watchKinPage(mini);
 
@@ -82,7 +86,7 @@ async function start() {
       const note = seamTabNote(params, tabs.value.tabs, (id) => { const o = ownerOf(owners.value, id, Date.now()); return !!o && o !== me && !pages.value[id]?.wvId; });
       if (note) { quietToast(note); return; }
     }
-    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered }).catch((e) => { quietToast((e as Error).message); throw e; });
+    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered, say: linkNotice.say }).catch((e) => { quietToast((e as Error).message); throw e; });
     // Living seams: once the tab is shown, a hand-back that names a passage (seamPassage.ts) finds it in the page. Not waited
     // on, so the hand-off is answered as soon as the tab is up; not again for a hand-off a pop-out passes on.
     if (passageParams(params) && !h.redelivered && !h.resume) {
@@ -127,6 +131,7 @@ async function start() {
     startAskAuth({ run: (tabId, script) => evalIn(tabId, script), engine: (tabId, a) => anchorIn(tabId, a), tabOf: (tabId) => tabs.peek().tabs.find((t) => t.id === tabId) });
     startHighlightsLive();
     startDuplicate();
+    startWindowMemory();
     startPdfLinks();
     startLoginOffer();
     startLoginSave();

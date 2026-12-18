@@ -3,20 +3,22 @@ import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
 import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
+import { tabMenuKey } from "../core/tabMenuKeys";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
 import { audible, engineOfTab, owners, preconnectUrl, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
+import { sharing } from "../pageSharing";
 import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
-import { activate, newTab } from "../tabActions";
+import { activate, newTab, newTabInSplit } from "../tabActions";
 import { closeTabWithUndo } from "../closeUndo";
 import { anchorBelow, Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
@@ -27,6 +29,8 @@ import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
+/** Option on a Mac, Alt elsewhere: the key that makes the + button open its tab in a split. */
+const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
 const TAB_MENU_WIDTH = 220;
 /** Tab menu rows shown at rest; every other row waits behind "More…" in its usual order, and Close stays last. */
 const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "unsnooze"]);
@@ -196,25 +200,29 @@ export const TabStrip = memo(function TabStrip() {
     const nextWidth = el.clientWidth || 1200;
     setScrollWindow((prev) => (prev.left === nextLeft && prev.width === nextWidth ? prev : { left: nextLeft, width: nextWidth }));
   }, [virtualized]);
+  // Asks for a tab's new name (the menu's "Rename tab…", a double-click, or F2). `keyboardOpener` is where focus returns afterwards.
+  const askRename = (id: string, keyboardOpener?: HTMLElement) => {
+    const t = currentStripTab(id);
+    if (t && !t.private && !t.agent) {
+      const opener = keyboardOpener;
+      const { account, org, workspace, project } = mini.context ?? {};
+      const returnFocus = opener && (() => {
+        const now = mini.context;
+        const here = currentStripTab(t.id);
+        const doc = opener.ownerDocument;
+        if (!here || here.private || here.agent || opener.dataset.tabId !== t.id || !stripRef.current?.contains(opener) ||
+            opener.closest("[hidden], [inert]") || now?.account !== account || now?.org !== org ||
+            now?.workspace !== workspace || now?.project !== project) return;
+        if (doc.activeElement === doc.body) opener.focus({ preventScroll: true });
+      });
+      setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name, returnFocus });
+    }
+  };
   const runMenuAction = (menu: StripMenu, action: string) => {
     if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
     if (action === RENAME_ACTION) {
       // The name is asked for first; nothing is sent until Save.
-      const t = currentStripTab(menu.id);
-      if (t && !t.private && !t.agent) {
-        const opener = menu.keyboardOpener;
-        const { account, org, workspace, project } = mini.context ?? {};
-        const returnFocus = opener && (() => {
-          const now = mini.context;
-          const here = currentStripTab(t.id);
-          const doc = opener.ownerDocument;
-          if (!here || here.private || here.agent || opener.dataset.tabId !== t.id || !stripRef.current?.contains(opener) ||
-              opener.closest("[hidden], [inert]") || now?.account !== account || now?.org !== org ||
-              now?.workspace !== workspace || now?.project !== project) return;
-          if (doc.activeElement === doc.body) opener.focus({ preventScroll: true });
-        });
-        setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name, returnFocus });
-      }
+      askRename(menu.id, menu.keyboardOpener);
       return;
     }
     const from = stripRef.current;
@@ -300,13 +308,13 @@ export const TabStrip = memo(function TabStrip() {
           const t = shown[index];
           return <Fragment key={t.id}>
             {gap(index - (mounted[i - 1] ?? -1) - 1)}
-            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} onMoveFocus={moveFocus} />
+            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} onMoveFocus={moveFocus} onRename={askRename} />
           </Fragment>;
         })}
         {gap(shown.length - (mounted.at(-1) ?? -1) - 1)}
         {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       </div>
-      <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
+      <IconButton icon="plus" label="New tab" title={`New tab (${ALT}-click: in a split)`} onClick={(e) => (e.altKey ? newTabInSplit() : void newTab())} />
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
           {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. "Rename group…" is the sidebar's alone for now: it needs a name. */}
@@ -317,17 +325,22 @@ export const TabStrip = memo(function TabStrip() {
             const sounding = audible.value.has(mt.id);
             const daily = all.filter((a) => dailyTabRow(a.id, mt, sounding));
             const rest = all.filter((a) => !dailyTabRow(a.id, mt, sounding));
+            // The keys act on the tab in front, so only its menu shows them.
+            const keyOf = (id: string): string | undefined => {
+              const chord = mt.id === active?.id ? tabMenuKey(id, isApplePlatform()) : undefined;
+              return chord ? formatShortcut(chord) : undefined;
+            };
             return <>
-              {daily.map((a) => <MenuItem key={a.id} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>)}
+              {daily.map((a) => <MenuItem key={a.id} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>)}
               {rest.length > 0 && (menuMore
                 ? rest.map((a, i) => (
                   <div key={a.id} ref={i === 0 ? firstRevealed : undefined}>
                     {i > 0 && rest[i - 1]!.id.startsWith("snooze:") !== a.id.startsWith("snooze:") && <MenuSep />}
-                    <MenuItem danger={a.destructive} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
+                    <MenuItem danger={a.destructive} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
                   </div>
                 ))
                 : <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMenuMore(true); }}>More…</MenuItem>)}
-              {close && <><MenuSep /><MenuItem danger onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
+              {close && <><MenuSep /><MenuItem danger shortcut={keyOf(close.id)} onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
             </>;
           })()}
         </Popup>
@@ -344,7 +357,7 @@ export const TabStrip = memo(function TabStrip() {
   );
 });
 
-const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
+const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
   const tabIndex = inTabOrder ? 0 : -1;
   return (
     <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
@@ -362,14 +375,27 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
           if (!e.repeat) onMenu({ id: t.id, ...anchorBelow(e.currentTarget, TAB_MENU_WIDTH), keyboardOpener: e.currentTarget });
           return;
         }
+        if (e.key === "F2") {
+          // F2 renames, as in a file list; a private or agent tab has no name to change.
+          if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || t.private || t.agent) return;
+          e.preventDefault();
+          if (!e.repeat) onRename(t.id, e.currentTarget);
+          return;
+        }
         if (e.key !== "Enter" && e.key !== " ") return;
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         e.preventDefault();
         if (!e.repeat) activateStripTab(t.id);
       }}
+      onDblClick={(e: MouseEvent) => {
+        // Double-clicking the tab's own face renames it; the close and sound buttons keep their own meaning.
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || t.private || t.agent || (e.target as HTMLElement).closest("button")) return;
+        e.preventDefault();
+        onRename(t.id);
+      }}
       onAuxClick={(e: MouseEvent) => { if (e.button === 1) closeStripTab(t.id); }}>
       {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
-      {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
+      <TabMark tab={t} />
       <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
       {t.sleeping && <span class="br-chip-zz" role="img" aria-label={SLEEP_MARK} title={SLEEP_TITLE} data-asleep="">ᶻᶻ</span>}
       {asking && <AskMark line={asking} />}
@@ -379,6 +405,17 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
     </div>
   );
 });
+
+/**
+ * The mark at the start of a tab. While the tab's page shares the screen it is the share glyph in the accent colour, in
+ * place of the site icon (or the private eye), so a person who looks away from a call can still tell. It is not a button.
+ * Only this mark redraws when sharing starts or stops.
+ */
+function TabMark({ tab: t }: { tab: Tab }) {
+  const shares = useComputed(() => sharing.value.has(t.id));
+  if (shares.value) return <span class="br-chip-share" role="img" aria-label="Sharing your screen" title="Sharing your screen" data-sharing=""><Icon name="present" size={14} /></span>;
+  return t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />;
+}
 
 /**
  * Labs, Ask from where it asked, round forty-six: a calm shield mark on a tab that is not in front while its page waits for the

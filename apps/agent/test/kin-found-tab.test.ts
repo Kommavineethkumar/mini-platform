@@ -186,3 +186,16 @@ describe("a run's navigate carries its chat", () => {
     expect(p.invocations[0].input).toMatchObject({ url: "https://a.example/", kinFrom: r.conversation.id });
   });
 });
+
+describe("RunGuard.scope fills in kinFrom on the tab a web search opens", () => {
+  const search: ActionInfo = { ...action("browser.search.v1", "external", "browser"), input: { type: "object", properties: { query: { type: "string" }, newTab: { type: "boolean" }, tabId: { type: "string" }, runId: { type: "string" }, kinFrom: { type: "string", maxLength: 200 } } } };
+
+  it("is one of the actions whose kinFrom the guard fills in", () => {
+    expect(KIN_FROM_ACTIONS.has("browser.search.v1")).toBe(true);
+  });
+
+  it("puts the chat on the search over anything the model wrote", () => {
+    const out = new RunGuard("full", undefined).scope(search, { query: "q", kinFrom: "someone-else" }, "run1", "Task", "c1") as Record<string, unknown>;
+    expect(out).toMatchObject({ query: "q", kinFrom: "c1", runId: "run1" });
+  });
+});

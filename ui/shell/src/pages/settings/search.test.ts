@@ -25,6 +25,10 @@ describe("searchSettings", () => {
     expect(searchSettings(all, "how mini browses")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     for (const w of ["Clear caches", "Open cache folder", "Show as table", "Measure disk", "Technical details", "Event loop lag"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "diagnostics", row: "system-monitor" });
   });
+  it("settings search finds the row by \"slow\", \"lag\" and \"record\"", () => {
+    const all = [...SECTIONS, { value: "diagnostics", label: "Diagnostics", icon: "cpu" }];
+    for (const w of ["slow", "lag", "record", "record a slow moment", "performance recording"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "diagnostics", row: "slow-moment" });
+  });
   it("finds sections by name", () => {
     expect(searchSettings(SECTIONS, "priv")[0]).toMatchObject({ value: "privacy", match: undefined });
   });
@@ -83,6 +87,10 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "routing")[0]).toMatchObject({ value: "models", row: "routing" });
     expect(searchSettings(SECTIONS, "passwords")[0]).toMatchObject({ value: "vault", row: "vault-items" });
   });
+  it("finds the Add server row from Slack and Figma", () => {
+    const tools = [{ value: "mcp-servers", label: "Tools for the agent", icon: "server" }];
+    for (const w of ["slack", "figma", "connect slack", "connect figma"]) expect(searchSettings(tools, w)[0], w).toMatchObject({ value: "mcp-servers", row: "add-server" });
+  });
   it("jumps to the site engine rules and the engine rows (ENG-07, ENG-08)", () => {
     const engine = [{ value: "engine", label: "Browser engine", icon: "globe" }];
     expect(searchSettings(engine, "engine per site")[0]).toMatchObject({ value: "engine", row: "engine-sites" });
@@ -106,7 +114,7 @@ describe("searchSettings", () => {
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
   appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background", "PalettePins", "LinkApps"], shortcuts: ["Shortcuts"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
-  workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
+  workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary", "SlowMomentRow"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
   models: ["Models", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard"],
 };
@@ -152,5 +160,26 @@ describe("stepIndex", () => {
     expect(stepIndex(2, 3, 1)).toBe(0);
     expect(stepIndex(0, 3, -1)).toBe(2);
     expect(stepIndex(0, 0, 1)).toBe(-1);
+  });
+});
+
+describe("the Tidy line setting", () => {
+  const all = [...SECTIONS, { value: "tabs", label: "Tabs", icon: "tabs" }];
+  it("is found by the words a person would try, on its own row in Tabs", () => {
+    for (const q of ["offer to tidy untouched tabs", "tidy offer", "untouched tabs", "untouched"]) {
+      expect(searchSettings(all, q)[0], q).toMatchObject({ value: "tabs", row: "tab-tidy-offer" });
+    }
+  });
+  it("leaves 'tidy inactive tabs' on the automatic tidy row", () => {
+    expect(searchSettings(all, "tidy inactive tabs automatically")[0]).toMatchObject({ value: "tabs", row: "tab-tidy-auto" });
+  });
+});
+
+describe("the tips switch covers the first-week steps", () => {
+  it("is found by the words for the command bar's suggestions", () => {
+    const all = [...SECTIONS];
+    for (const q of ["first week", "suggested steps", "command bar suggestions"]) {
+      expect(searchSettings(all, q)[0], q).toMatchObject({ value: "general", row: "tips" });
+    }
   });
 });

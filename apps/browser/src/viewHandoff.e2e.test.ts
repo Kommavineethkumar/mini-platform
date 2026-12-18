@@ -27,9 +27,12 @@ const takePage = vi.fn(async (id: string, o?: { txn?: { commit(): Promise<boolea
   pages.value = { ...pages.value, [id]: { wvId: `wv_${id}` } }; // this view now holds the page
 });
 const openBrowserView = vi.fn();
+/** What the Browser says to the person (main.tsx passes its quiet toast). */
+const say = vi.fn();
 vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
 vi.mock("./state", () => ({ tabs, refreshTabs: async () => {} }));
-vi.mock("./tabActions", () => ({ activate: vi.fn(async () => {}), openTab: vi.fn(async () => {}) }));
+const activate = vi.fn(async (_id: string) => {});
+vi.mock("./tabActions", () => ({ activate, openTab: vi.fn(async () => {}), switchableTabs: () => tabs.value.tabs }));
 /** While set, app KV fails (storage offline). */
 let kvDown = false;
 const kvGet = async (k: string) => {
@@ -139,7 +142,7 @@ function popWindow(cold: unknown, store = memoryStore()) {
     const { handleViewParams } = await import("./viewHandoff");
     const mini = createMini({ bridge, fetch: (async () => new Response("{}")) as typeof fetch, root } as never);
     flushLive = flush;
-    const consume = (p: Record<string, unknown>, ho: ViewHandoff) => handleViewParams(p, { resume: ho.resume, id: ho.id, redelivered: ho.redelivered });
+    const consume = (p: Record<string, unknown>, ho: ViewHandoff) => handleViewParams(p, { resume: ho.resume, id: ho.id, redelivered: ho.redelivered, say });
     // As main.tsx wires it: the completion consumer subscribes before the handshake, so the hello advertises it.
     if (!o.legacy && !o.late && !o.receiptOnly) mini.onViewParams(consume);
     await mini.ready();
@@ -372,4 +375,102 @@ it("an app with only a params listener is receipt-only: a move is refused at int
   expect(w.h.unanswered).toBe(0); // received: best effort, and no move rides on it
   expect(taken).toEqual([]);
   expect(ownerOfTab("b")).toBe("main");
+});
+
+// Reopen closed window (reopenClosedWindow in tabActions.ts): a new pop-out window takes the front tab of the window that
+// closed, naming that window (which no longer runs) as `adoptFrom`. The move is the one "Move to new window" uses.
+it("a_window_reopened_for_a_tab_nobody_holds_takes_it", async () => {
+  delete owners.value.a; owners.value = { ...owners.value }; // the closed window's claim has run out
+  const w = popWindow({ tabId: "a", adoptFrom: "pop_win_1", moveTab: true, reportMissingMove: true });
+  await w.load();
+  expect(w.inits[0]).toMatchObject({ resume: false, handoff: expect.any(String) });
+  expect(taken).toEqual(["a"]);
+  expect(ownerOfTab("a")).toBe(ME);
+  expect(w.h.stateApplied).toBe(true);
+  expect(ownerOfTab("b")).toBe("main"); // the others stay where they are
+});
+
+it("a_dead_adoptFrom_is_accepted_as_a_holder_that_is_not_running", async () => {
+  // Closed a moment ago: its claim on the tab has not run out yet, and it is the window the move names.
+  owners.value = { ...owners.value, a: { instance: "pop_win_1", at: Date.now() - 1000 } };
+  const w = popWindow({ tabId: "a", adoptFrom: "pop_win_1", moveTab: true, reportMissingMove: true });
+  await w.load();
+  expect(taken).toEqual(["a"]);
+  expect(ownerOfTab("a")).toBe(ME);
+  expect(w.h.stateApplied).toBe(true);
+});
+
+it("a reopened window does not take a tab another window opened since", async () => {
+  // The closed window's tab was moved on to a running window: the reopen finds it held by someone else and leaves it there.
+  owners.value = { ...owners.value, a: { instance: "pop_win_3", at: Date.now() } };
+  const w = popWindow({ tabId: "a", adoptFrom: "pop_win_1", moveTab: true, reportMissingMove: true });
+  await w.load();
+  expect(taken).toEqual([]);
+  expect(ownerOfTab("a")).toBe("pop_win_3");
+});
+
+// A link clicked outside Mini (Raycast, `open mini://open?app=dev.mini.browser&view=main&tab=<id>`): the shell lets only `tab` through,
+// and the Browser (core/outsideTab.ts) turns it into the plain `{ tabId }` hand-off, or says why it will not.
+it("an_outside_tab_link_activates_the_tab_it_names", async () => {
+  const w = popWindow({ tab: "b" });
+  await w.load();
+  expect(activate).toHaveBeenCalledTimes(1);
+  expect(activate).toHaveBeenCalledWith("b");
+  expect(say).not.toHaveBeenCalled();
+  expect(w.h.stateApplied).toBe(true);
+});
+
+it("an_outside_tab_link_for_a_tab_another_window_holds_is_routed_to_that_window", async () => {
+  owners.value = { ...owners.value, b: { instance: "pop_win_3", at: Date.now() } };
+  const w = popWindow({ tab: "b" });
+  await w.load();
+  expect(openBrowserView).toHaveBeenCalledWith({ view: "main", params: { tabId: "b", routedTo: "pop_win_3" }, instance: "pop_win_3" });
+  expect(taken).toEqual([]);
+  expect(ownerOfTab("b")).toBe("pop_win_3");
+});
+
+it("the_closed_tab_notice_offers_the_tab_the_person_was_in_before_this_one", async () => {
+  const before = tabs.peek();
+  // "c" is open now; "a" was in front a minute ago and "b" an hour ago.
+  tabs.value = { activeId: "c", tabs: [["a", 60_000], ["b", 3_600_000], ["c", 0]].map(([id, ago]) => ({ id, url: `https://${id}.example/`, lastActive: Date.now() - (ago as number) })) };
+  try {
+    const w = popWindow({ tab: "t_closed" });
+    await w.load();
+    expect(say).toHaveBeenCalledTimes(1);
+    say.mock.calls[0][1].run();
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(activate).toHaveBeenCalledWith("a"); // never the tab that is already open
+  } finally { tabs.value = before; }
+});
+
+it("an_outside_tab_link_for_a_closed_tab_says_so_and_still_answers_the_hand_off", async () => {
+  const w = popWindow({ tab: "t_closed" });
+  await w.load();
+  expect(say).toHaveBeenCalledTimes(1);
+  expect(say).toHaveBeenCalledWith("That tab is closed.", expect.objectContaining({ label: "Go to my last tab" }));
+  say.mock.calls[0][1].run(); // the one next step goes to the tab the person was last in
+  expect(activate).toHaveBeenCalledTimes(1);
+  expect(activate).not.toHaveBeenCalledWith("t_closed");
+  expect(w.h.stateApplied).toBe(true); // answered, so the shell does not hand it over again
+  await w.load();
+  expect(w.inits[1]).toMatchObject({ resume: true });
+  expect(say).toHaveBeenCalledTimes(1);
+});
+
+it("an_outside_tab_link_on_resume_does_not_say_it_again", async () => {
+  const w = popWindow({ tab: "t_closed" });
+  await w.load();
+  await w.load();
+  await w.load();
+  expect(w.inits[2]).toMatchObject({ resume: true });
+  expect(say).toHaveBeenCalledTimes(1);
+});
+
+it("moveTab_and_adoptFrom_sent_beside_tab_do_not_move_anything", async () => {
+  const w = popWindow({ tab: "a", moveTab: true, adoptFrom: "main", reportMissingMove: true, url: "https://elsewhere.example/" });
+  await w.load();
+  expect(taken).toEqual([]);
+  expect(ownerOfTab("a")).toBe("main");
+  expect(activate).toHaveBeenCalledWith("a");
+  expect(openBrowserView).toHaveBeenCalledWith({ view: "main", params: { tabId: "a", routedTo: "main" }, instance: "main" });
 });

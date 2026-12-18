@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyDownload, MAX_DOWNLOADS, canOpenInReader, downloadOpenData, statusLine, storable, type Download } from "./downloads";
+import { applyDownload, MAX_DOWNLOADS, canOpenInReader, cleanName, downloadOpenData, nameWarning, sourceLine, statusLine, storable, type Download } from "./downloads";
 
 it("updates one Chromium download through progress and completion with its PDF filename", () => {
   let list: Download[] = [];
@@ -110,4 +110,58 @@ it("a size just under a megabyte is never shown as 1000.0 KB", () => {
   expect(statusLine(row(999_950), 0)).toBe("1.0 MB");
   expect(statusLine(row(999_999), 0)).toBe("1.0 MB");
   expect(statusLine(row(1_000_000), 0)).toBe("1.0 MB");
+});
+
+const RLO = "\u202e";
+
+it("shows the name a download is saved under: hidden and right-to-left characters are taken out", () => {
+  const ctx = { now: 1, id: () => "row", wvId: "cr-page" };
+  const rows = applyDownload([], { downloadId: "d", state: "started", url: "https://files.example/x", suggestedFilename: `photo${RLO}gpj.exe` }, ctx);
+  expect(rows[0]?.name).toBe("photogpj.exe");
+  expect(cleanName("in\u200bvoice\ufeff.pdf")).toBe("invoice.pdf");
+  expect(cleanName("a\u2066b\u2069c\u0007")).toBe("abc");
+  // joiners stay (emoji need them); other scripts are untouched
+  expect(cleanName("👨\u200d👩 résumé.pdf")).toBe("👨\u200d👩 résumé.pdf");
+  // a name that is only hidden characters falls back to the path, then the address, then a plain word
+  expect(applyDownload([], { state: "started", url: "https://x.example/files/tax%20form.pdf", suggestedFilename: `${RLO}\u200b` }, ctx)[0]?.name).toBe("tax form.pdf");
+  expect(applyDownload([], { state: "started", suggestedFilename: RLO }, ctx)[0]?.name).toBe("Download");
+});
+
+it("says so when a name hid characters, and when a program is dressed as a document", () => {
+  const row = (name: string, suggestedFilename?: string) => ({ name, ...(suggestedFilename ? { suggestedFilename } : {}) });
+  expect(nameWarning(row("report.pdf"))).toBe("");
+  expect(nameWarning(row("archive.tar.gz"))).toBe("");
+  expect(nameWarning(row("setup.exe"))).toBe("");
+  expect(nameWarning(row("invoice.pdf.exe"))).toBe("Looks like a .pdf file, but it is a .exe program.");
+  expect(nameWarning(row("Holiday.JPG.SCR"))).toBe("Looks like a .jpg file, but it is a .scr program.");
+  expect(nameWarning(row("invoice.pdf  .exe"))).toContain(".exe program");
+  expect(nameWarning(row("invoice.pdf (1).exe"))).toContain(".exe program");
+  expect(nameWarning(row("notes.exe.pdf"))).toBe("");
+  expect(nameWarning(row("photogpj.exe", `photo${RLO}gpj.exe`))).toBe("Hidden characters were taken out of the name.");
+  expect(nameWarning(row("doc.pdf.exe", `doc.pdf${RLO}.exe`))).toBe("Hidden characters were taken out of the name. Looks like a .pdf file, but it is a .exe program.");
+});
+
+it("keeps the desktop's word that it took hidden characters out of a name, to the finished row", () => {
+  const ctx = { now: 1, id: () => "row", wvId: "webkit" };
+  const path = "/Users/me/Downloads/photogpj.exe";
+  // The system engine sends only the clean name, so the flag is what tells the row characters were taken out.
+  let rows = applyDownload([], { state: "started", url: "https://files.example/x", path, filename: "photogpj.exe", nameCleaned: true }, ctx);
+  rows = applyDownload(rows, { state: "completed", url: "https://files.example/x", path }, ctx);
+  expect(rows[0]).toMatchObject({ name: "photogpj.exe", state: "completed" });
+  expect(nameWarning({ ...rows[0], name: rows[0]?.name ?? "" })).toBe("Hidden characters were taken out of the name.");
+  const plain = applyDownload([], { state: "started", url: "https://files.example/y", path: "/Users/me/Downloads/y.jpg", filename: "y.jpg" }, ctx);
+  expect(nameWarning({ ...plain[0], name: plain[0]?.name ?? "" })).toBe("");
+});
+
+it("says which host a download came from, never for a private one", () => {
+  expect(sourceLine({ url: "https://files.example/a.pdf", pageUrl: "https://files.example/list" })).toBe("From files.example");
+  expect(sourceLine({ url: "https://www.files.example:8443/a.pdf" })).toBe("From files.example:8443");
+  expect(sourceLine({ url: "https://cdn.example/a.zip", pageUrl: "https://news.example/story" })).toBe("From cdn.example, found on news.example");
+  // a blob or data link has no host of its own: the page it was made on, or the blob's own origin
+  expect(sourceLine({ url: "blob:https://app.example/1234", pageUrl: "https://app.example/export" })).toBe("From app.example");
+  expect(sourceLine({ url: "blob:https://app.example/1234" })).toBe("From app.example");
+  expect(sourceLine({ url: "data:text/plain,hi", pageUrl: "https://notes.example/p" })).toBe("From notes.example");
+  expect(sourceLine({ url: "data:text/plain,hi" })).toBe("");
+  expect(sourceLine({ url: "" })).toBe("");
+  expect(sourceLine({ url: "https://files.example/a.pdf", private: true })).toBe("");
 });

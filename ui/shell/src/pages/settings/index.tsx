@@ -26,6 +26,7 @@ import { SECTIONS, SETTINGS_NAV, firstSection, navItemById, navItemOf, sectionEn
 import { McpServers } from "./McpServers";
 import { Labs } from "./Labs";
 import { Shortcuts } from "./Shortcuts";
+import { TabsSettings } from "./Tabs";
 import { Handoff } from "./Handoff";
 import { labCairn } from "../../state/labs";
 import { Notifications } from "./Notifications";
@@ -225,7 +226,7 @@ export function SettingsPage(props: PageProps) {
   const partRow = partF ? currentPartRow(partF, section, jump && jump.section === section ? jump.row : routeRow || undefined) : undefined;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
-  const View = { appearance: Appearance, general: General, shortcuts: Shortcuts, menubar: MenuBarSettings, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, channels: ChannelsPanel, handoff: Handoff, labs: Labs }[(picked ? "general" : section) as Section];
+  const View = { appearance: Appearance, general: General, tabs: TabsSettings, shortcuts: Shortcuts, menubar: MenuBarSettings, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, channels: ChannelsPanel, handoff: Handoff, labs: Labs }[(picked ? "general" : section) as Section];
   return (
     <Page>
       <div class="set-responsive" data-drill={drill}>

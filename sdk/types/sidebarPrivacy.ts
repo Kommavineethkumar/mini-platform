@@ -46,7 +46,7 @@ function redactedRow(e: Json): Json {
   o.redacted = true;
   if (isObj(e.state)) {
     const st: Json = {};
-    for (const k of ["active", "loading", "audible", "agent", "unread"]) if (typeof e.state[k] === "boolean") st[k] = e.state[k];
+    for (const k of ["active", "loading", "audible", "sharing", "agent", "unread"]) if (typeof e.state[k] === "boolean") st[k] = e.state[k];
     if (typeof e.state.badge === "number") st.badge = e.state.badge; // a count is structure; text in a badge is words
     o.state = st;
   }

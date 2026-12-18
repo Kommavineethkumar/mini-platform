@@ -32,8 +32,9 @@ import {
 } from "./overlays";
 import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
-import { remindersOn } from "./reminders";
+import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
+import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
@@ -372,7 +373,16 @@ export function App() {
     if (remindSynced.current === key) return;
     remindSynced.current = key;
     try {
-      void (mini.call("schedule.reminder.sync.v1", selfId ? { me: selfId } : {}) as Promise<{ problem?: string } | undefined>)
+      // The worker reads who the person is from storage, so it is saved here first (only while reminders are on) and the action itself takes no input.
+      const saveMe = async () => {
+        if (!remind || !selfId) return;
+        const got = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: ME_KEY });
+        const next = withMe(readMeIds(got?.value), selfId);
+        if (next) await mini.cap("storage.kv", "set", { key: ME_KEY, value: next });
+      };
+      void saveMe()
+        .catch(() => { /* not remembered: the check still turns on, it just cannot tell which events are theirs yet */ })
+        .then(() => mini.call("schedule.reminder.sync.v1", {}) as Promise<{ problem?: string } | undefined>)
         .then((r) => { if (r?.problem) setNotice(r.problem); })
         .catch(() => { /* the check could not be changed; reminders stay as they were */ });
     } catch { /* not hosted yet */ }
@@ -567,6 +577,14 @@ export function App() {
     };
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
+  }, []);
+
+  // "Add an event" from Chat (askedEvent.ts): bound the same way, and only once the room it would write to has been read.
+  const creator = useRef<((input: unknown) => Promise<CreateAnswer | null>) | null>(null);
+  creator.current = null;
+  useEffect(() => {
+    bindCreator((input) => (creator.current ? creator.current(input) : Promise.resolve(null)));
+    return () => bindCreator(null);
   }, []);
 
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
@@ -864,6 +882,16 @@ export function App() {
   // A planned block stays on this device: the Only me room, or the schedule itself only when it is a local one. It has
   // nobody else on it, so nobody is invited or told, and the River never changes an event that is already there.
   const planWhere = planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly });
+
+  // "Add an event" from Chat (askedEvent.ts): an Only me event for this person, in the room planned blocks go to, never a team schedule.
+  // Not ready while that room is still being read, so a repeated ask finds the event the first one wrote.
+  creator.current = async (input) => {
+    if ((planWhere === "private" ? ps.status : rs.status) === "loading") return null;
+    return createAsked(input, {
+      me, now: Date.now(), remindersOn: remind, newId: () => crypto.randomUUID(), inScope: ownsOverlayRoom, roomFor,
+      plan: { hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly },
+    });
+  };
   const riverDay = days[0]!;
   const currentRiverDay = useRef(riverDay);
   currentRiverDay.current = riverDay;

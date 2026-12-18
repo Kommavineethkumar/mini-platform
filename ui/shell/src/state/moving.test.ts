@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  answerVisit, boxCount, boxOf, boxStatus, dropCookieSite, finishBox, fromStored, moving, newMove, NO_READERS, pickCookieSite, plan, pressMoveIn,
-  setCount, setSealedSites, siteOf, stillSealed, summary, toggleBox, toStored, undoable, undoBox, visitAsk, type Readers,
+  answerVisit, bookmarksHow, boxCount, boxOf, boxStatus, dropCookieSite, finishBox, fromStored, moving, newMove, NO_READERS, pickCookieSite, plan, pressMoveIn,
+  setCount, setSealedSites, siteOf, stillSealed, summary, toggleBox, toStored, undoable, undoBox, unreadableFile, visitAsk, type Readers,
 } from "./moving";
 
 const FILE_OK: Readers = { ...NO_READERS, bookmarksFile: true };
@@ -191,5 +191,39 @@ describe("sites and storage", () => {
     expect(fromStored(null)).toBeNull();
     expect(fromStored({ source: "netscape", boxes: [] })).toBeNull();
     expect(fromStored({ source: "chrome", boxes: [{ kind: "bookmarks", state: "unpacked", count: -3 }, 7, { kind: "tabs" }] })!.boxes[0]).toMatchObject({ state: "unpacked", count: null });
+  });
+});
+
+describe("a browser whose profile Mini cannot read yet", () => {
+  it("brings bookmarks from a chosen file; history, passwords and cookies stay disabled with their reason", () => {
+    for (const id of ["chrome", "firefox", "safari"] as const) {
+      const m = newMove(id, FILE_OK);
+      expect(boxOf(m, "bookmarks")).toMatchObject({ available: true, viaFile: true, state: "packed", count: null });
+      for (const kind of ["history", "passwords", "cookies"] as const) expect(boxOf(m, kind)).toMatchObject({ available: false, viaFile: false });
+      expect(boxOf(m, "history")?.why).toContain("Needs Mini's desktop app");
+      expect(summary(m)).toBe("Choose the file your old browser exported.");
+    }
+  });
+  it("says why the bookmarks box is off when the Browser app is missing, and reads the profile once a host can", () => {
+    expect(boxOf(newMove("chrome"), "bookmarks")).toMatchObject({ available: false, viaFile: false });
+    expect(boxOf(newMove("chrome", { ...NO_READERS, bookmarksWhy: "Needs a newer Browser app." }), "bookmarks")?.why).toBe("Needs a newer Browser app.");
+    expect(boxOf(newMove("chrome", ALL), "bookmarks")).toMatchObject({ available: true, viaFile: false });
+  });
+  it("a counted file box moves like the file source and stores no file flag", () => {
+    const m = pressMoveIn(setCount(newMove("chrome", FILE_OK), "bookmarks", 12));
+    expect(boxOf(m, "bookmarks")?.state).toBe("moving");
+    expect(JSON.stringify(toStored(m))).not.toContain("viaFile");
+  });
+  it("has one line on getting the file for each browser, none for a file source", () => {
+    expect(bookmarksHow("chrome")).toContain("Export bookmarks");
+    expect(bookmarksHow("firefox")).toContain("Export Bookmarks to HTML");
+    expect(bookmarksHow("safari")).toContain("File, then Export, then Bookmarks");
+    expect(bookmarksHow("file")).toBeNull();
+  });
+  it("recognises Safari's plist and Firefox's compressed backup by their first bytes", () => {
+    expect(unreadableFile("bplist00")).toMatch(/^That is Safari's own bookmarks file/);
+    expect(unreadableFile("mozLz40\u0000")).toMatch(/^That is a compressed Firefox backup/);
+    expect(unreadableFile("<!DOCTYP")).toBeNull();
+    expect(unreadableFile('{"roots"')).toBeNull();
   });
 });

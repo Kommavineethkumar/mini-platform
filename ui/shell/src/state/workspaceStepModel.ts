@@ -45,3 +45,17 @@ export function switchedWords(label: string, delta: -1 | 1, backKey: string | nu
 
 /** The command that undoes a step of `delta`: a step forward goes back with Previous, a step back with Next. */
 export const backCommand = (delta: -1 | 1): "workspacePrev" | "workspaceNext" => (delta > 0 ? "workspacePrev" : "workspaceNext");
+
+/** The toast after a jump by number: the workspace now open and its place in the switcher ("Atlas · Workspace 2."). */
+export function jumpedWords(label: string, n: number): string {
+  return `${label.trim() || "Workspace"} · Workspace ${n}.`;
+}
+
+/** What a jump to a workspace that is not there says. */
+export const noWorkspaceWords = (n: number, count: number): string => `There is no workspace ${n} yet. You have ${count}.`;
+
+/** The number in `workspaceGo.<1-9>`, or null for any other command. */
+export function workspaceGoNumber(cmd: string): number | null {
+  const m = /^workspaceGo\.([1-9])$/.exec(cmd);
+  return m ? Number(m[1]) : null;
+}

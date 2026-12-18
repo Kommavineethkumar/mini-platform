@@ -55,6 +55,22 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
+/// Characters that make a file name read differently from what it is: control characters, soft hyphen, zero-width and
+/// bidirectional marks, overrides and isolates (a right-to-left override turns "photo<RLO>gpj.exe" into "photoexe.jpg"),
+/// word joiner and invisible operators, the byte order mark, interlinear marks and the invisible tag characters. Joiners
+/// (U+200C, U+200D) stay: emoji and several scripts need them. The browser's name check (`core/downloads.ts`) drops the same set.
+fn is_hidden_name_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}' | '\u{200E}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
+}
+
+/// A downloaded file's name without its hidden characters, so the name on disk is the one a person is shown.
+pub fn clean_download_name(name: &str) -> String {
+    name.chars().filter(|c| !is_hidden_name_char(*c)).collect()
+}
+
 pub const SETTING: &str = "browser.engine";
 pub const SYSTEM: &str = "system";
 pub const CEF_ENGINE_ID: &str = "cef";
@@ -3476,6 +3492,63 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].op, "data.clear");
         assert_eq!(seen[0].args, json!({ "store": "project-acme", "kinds": ["storage", "cookies"], "origins": ["https://a.test"], "since": 1_700_000_000_000u64 }));
+    }
+
+    /// H2 (engine-pack-updates): an update to an engine pack brings a new engine version that is not on disk yet. The pack
+    /// does not start (`not_downloaded`), new tabs fall back to the built-in engine, and the person's `browser.engine`
+    /// setting is left exactly as it was, so the pack is the default again the moment the download finishes.
+    #[test]
+    fn a_pack_whose_new_version_is_not_downloaded_does_not_start_and_the_default_engine_falls_back_without_rewriting_the_setting() {
+        const PACK: &str = "dev.mini.engine.chromium";
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        let user = mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None };
+        let bytes = crate::apps::local_package_bytes(PACK).expect("the bundled catalogue has the Chromium engine pack");
+        match crate::apps::begin_install(&state, bytes, user.clone(), "local", false, true).unwrap() {
+            crate::apps::InstallOutcome::Installed(_) => {}
+            crate::apps::InstallOutcome::Review(r) => {
+                let caps: Vec<String> = r["capabilities"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(String::from)).collect();
+                crate::apps::confirm_install(&state, r["id"].as_str().unwrap_or_default(), &caps).unwrap();
+            }
+        }
+        // The bundled pack's build date is only so many days from refusal; this test is about the download, not the date.
+        let mut app = state.store.app_get(PACK, &user).unwrap().unwrap();
+        app.manifest.engine.as_mut().and_then(Value::as_object_mut).expect("an engine block").remove("minUpstream");
+        state.store.app_upsert(&app).unwrap();
+
+        // The current version is on disk, so the pack starts and is the default.
+        let (_, spec, _) = match usable(&state, PACK) {
+            Err(e) if e.detail.as_ref().is_some_and(|d| d["reason"] == "not_downloaded") => {
+                let spec = find_pack(&state, PACK).unwrap().1;
+                let entry = spec.artifact().expect("a build for this computer").entry.clone();
+                let root = version_dir(&state.profile, PACK, &spec.version);
+                std::fs::create_dir_all(root.join(&entry).parent().unwrap()).unwrap();
+                std::fs::write(root.join(&entry), b"#!/bin/sh\n").unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(root.join(&entry), std::fs::Permissions::from_mode(0o755)).unwrap();
+                }
+                std::fs::write(root.join(MARKER), b"{}").unwrap();
+                usable(&state, PACK).expect("downloaded now")
+            }
+            other => other.expect("not downloaded yet at first"),
+        };
+        state.store.setting_set(SETTING, &json!(PACK)).unwrap();
+        let router = WebviewRouter(Engines::new(&state.profile, None));
+        assert_eq!(router.pick(&state, &json!({})).unwrap().map(|l| l.version), Some(spec.version.clone()), "the downloaded pack is the default");
+
+        // An update lands with a new engine version that has not been downloaded.
+        let mut app = state.store.app_get(PACK, &user).unwrap().unwrap();
+        app.manifest.engine.as_mut().and_then(Value::as_object_mut).unwrap().insert("version".into(), json!("999.0.0.1"));
+        state.store.app_upsert(&app).unwrap();
+
+        let err = usable(&state, PACK).expect_err("the new version is not on disk");
+        assert_eq!(err.detail.as_ref().map(|d| d["reason"].clone()), Some(json!("not_downloaded")), "{err:?}");
+        assert!(router.pick(&state, &json!({})).unwrap().is_none(), "new tabs use the built-in engine");
+        assert_eq!(current(&state), PACK, "the setting was not rewritten");
+        assert_eq!(state.store.setting_get(SETTING).unwrap(), Some(json!(PACK)));
+        assert!(router.pick(&state, &json!({ "engine": PACK })).is_err(), "asking for the pack by name still says it is not ready");
     }
 
 }

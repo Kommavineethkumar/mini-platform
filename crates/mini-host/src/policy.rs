@@ -121,6 +121,89 @@ pub fn desktop_control_allowed_on_device(state: &HostState, ctx: &Context) -> mi
     Ok(true)
 }
 
+/// What one `models.allowedClaudeAccounts` entry names.
+enum ClaudeEntry {
+    /// `acme.com` or `@acme.com`: every address at exactly that domain.
+    Domain(String),
+    /// `ana@acme.com`: that one address.
+    Address(String),
+    /// A Claude organization id (UUID shape).
+    Organization(String),
+}
+
+fn is_domain(text: &str) -> bool {
+    let labels: Vec<&str> = text.split('.').collect();
+    labels.len() >= 2
+        && labels.iter().all(|l| {
+            !l.is_empty() && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
+}
+
+/// Reads one entry: trimmed and ASCII lower-cased. `None` for anything that is not a domain, an address or an id.
+fn claude_entry(raw: &str) -> Option<ClaudeEntry> {
+    let text = raw.trim().to_ascii_lowercase();
+    if is_uuid(&text) {
+        return Some(ClaudeEntry::Organization(text));
+    }
+    match text.rsplit_once('@') {
+        Some(("", domain)) => is_domain(domain).then(|| ClaudeEntry::Domain(domain.into())),
+        Some((local, domain)) => (!local.contains('@') && is_domain(domain)).then_some(ClaudeEntry::Address(text.clone())),
+        None => is_domain(&text).then_some(ClaudeEntry::Domain(text)),
+    }
+}
+
+/// `models.allowedClaudeAccounts`: the Claude accounts this organisation approves for Claude Code. Absent, `null` and `[]`
+/// mean no rule (banning Claude outright is `models.allowedProviders`' job). Anything else is a rule, and a value that
+/// names no usable account (a typo, the wrong type) is an empty list that matches nobody: it locks Claude out instead of
+/// letting everyone in. The entries come back trimmed and lower-cased, invalid ones dropped.
+pub fn claude_accounts_rule(eff: &Effective) -> Option<Vec<String>> {
+    let value = eff.area("models")?.get("allowedClaudeAccounts")?;
+    let entries: Vec<&str> = match value {
+        Value::Null => return None,
+        Value::Array(list) if list.is_empty() => return None,
+        Value::Array(list) => list.iter().filter_map(Value::as_str).collect(),
+        Value::String(one) => vec![one.as_str()],
+        _ => Vec::new(),
+    };
+    Some(entries.into_iter().filter(|e| claude_entry(e).is_some()).map(|e| e.trim().to_ascii_lowercase()).collect())
+}
+
+/// The Claude account rules that apply on this computer. Claude Code's login belongs to the computer, not to a workspace,
+/// so the list of every organisation any account on this profile belongs to counts, personal workspaces included: the
+/// signed-in Claude account has to be on each of them. Sorted and without repeats, so the same rules always read the same.
+pub fn claude_account_rules_on_device(state: &HostState) -> mini_contract::MiniResult<Vec<Vec<String>>> {
+    let mut rules = Vec::new();
+    for account in state.cached_accounts()?.iter() {
+        let orgs = account.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str());
+        for org in orgs {
+            let there = Context { account: Some(account.id.clone()), org: Some(org.into()), ..Default::default() };
+            rules.extend(claude_accounts_rule(&effective(state, &there)));
+        }
+    }
+    rules.sort();
+    rules.dedup();
+    Ok(rules)
+}
+
+/// Whether the signed-in Claude account is on `list`: its address, the whole domain of its address, or its organization
+/// id. Domains match exactly (no subdomains, no wildcards, no suffixes) and the domain is what follows the LAST `@`.
+/// An organization name never counts: anyone can create an organization with any name.
+pub fn claude_account_listed(list: &[String], email: Option<&str>, org_id: Option<&str>) -> bool {
+    let email = email.map(|e| e.trim().to_ascii_lowercase());
+    let domain = email.as_deref().and_then(|e| e.rsplit_once('@')).filter(|(local, _)| !local.is_empty()).map(|(_, d)| d);
+    let org_id = org_id.map(|o| o.trim().to_ascii_lowercase());
+    list.iter().filter_map(|entry| claude_entry(entry)).any(|entry| match entry {
+        ClaudeEntry::Domain(d) => domain == Some(d.as_str()),
+        ClaudeEntry::Address(a) => email.as_deref() == Some(a.as_str()),
+        ClaudeEntry::Organization(id) => org_id.as_deref() == Some(id.as_str()),
+    })
+}
+
 /// `apps.autoUpdate` (AK6): how apps in this org update. `person` (or no key) leaves it to each person; `click`, `auto-safe` and
 /// `off` decide for every app (D28: click-to-update is the default, auto-safe never installs new permissions).
 pub fn apps_auto_update(eff: &Effective) -> Option<String> {
@@ -702,6 +785,138 @@ mod tests {
         // only a real boolean locks it: a mistyped value never silently locks people out
         assert!(developer_mode_allowed(&devices(json!({"allowDeveloperMode": "no"}))));
         assert!(ENFORCEMENT.contains(&("devices.allowDeveloperMode", "host")));
+    }
+
+    fn claude_rule_in(v: Value) -> Effective {
+        let mut areas = Map::new();
+        areas.insert("models".into(), json!({ "allowedClaudeAccounts": v }));
+        Effective { org: Some("o".into()), areas, ..Default::default() }
+    }
+
+    fn list(entries: &[&str]) -> Vec<String> {
+        entries.iter().map(|e| e.to_string()).collect()
+    }
+
+    #[test]
+    fn claude_accounts_rule_is_unset_for_absent_null_and_empty_list() {
+        assert_eq!(claude_accounts_rule(&Effective::default()), None, "outside an org nothing is enforced");
+        assert_eq!(claude_accounts_rule(&Effective { org: Some("o".into()), ..Default::default() }), None);
+        let mut areas = Map::new();
+        areas.insert("models".into(), json!({ "allowedProviders": ["local"] }));
+        assert_eq!(claude_accounts_rule(&Effective { areas, ..Default::default() }), None, "an unpublished key is not enforced");
+        assert_eq!(claude_accounts_rule(&claude_rule_in(Value::Null)), None);
+        assert_eq!(claude_accounts_rule(&claude_rule_in(json!([]))), None, "an empty list is not set, it does not mean nobody");
+        assert_eq!(claude_accounts_rule(&claude_rule_in(json!(["acme.com"]))), Some(list(&["acme.com"])));
+    }
+
+    #[test]
+    fn a_bare_string_is_one_entry() {
+        assert_eq!(claude_accounts_rule(&claude_rule_in(json!(" ACME.com "))), Some(list(&["acme.com"])));
+    }
+
+    #[test]
+    fn a_malformed_rule_refuses_every_account() {
+        for bad in [json!(7), json!({"acme.com": true}), json!([1, 2]), json!(["acme,com"]), json!([""]), json!(["acme"]), json!(true)] {
+            let rule = claude_accounts_rule(&claude_rule_in(bad.clone()));
+            assert_eq!(rule, Some(Vec::new()), "{bad} is a rule that matches nobody");
+            assert!(!claude_account_listed(&rule.unwrap(), Some("ana@acme.com"), Some("9d1f3c1e-2b4a-4c6d-8e0f-123456789abc")));
+        }
+        assert_eq!(claude_accounts_rule(&claude_rule_in(json!(["acme,com", "acme.com", 3]))), Some(list(&["acme.com"])), "valid entries are kept");
+    }
+
+    #[test]
+    fn a_domain_entry_matches_that_whole_domain_only() {
+        let rule = list(&["acme.com"]);
+        assert!(claude_account_listed(&rule, Some("ana@acme.com"), None));
+        assert!(claude_account_listed(&rule, Some("  Ana@ACME.com "), None), "case and padding do not matter");
+        for other in ["ana@evil-acme.com", "ana@acme.com.evil.io", "ana@sub.acme.com", "ana@acme.co", "ana@xacme.com", "ana@acme.com."] {
+            assert!(!claude_account_listed(&rule, Some(other), None), "{other}");
+        }
+        assert!(claude_account_listed(&list(&["ACME.com"]), Some("ana@acme.com"), None));
+        assert!(claude_account_listed(&list(&["@acme.com"]), Some("ana@acme.com"), None), "a leading @ is allowed");
+        assert!(!claude_account_listed(&list(&["acme.com."]), Some("ana@acme.com"), None), "a trailing dot is not a domain");
+        assert!(!claude_account_listed(&rule, Some("acme.com"), None), "a bare domain is not an address");
+        assert!(!claude_account_listed(&rule, Some("@acme.com"), None), "an address needs something before the @");
+    }
+
+    #[test]
+    fn an_address_entry_matches_that_address_only() {
+        let rule = list(&["ana@acme.com"]);
+        assert!(claude_account_listed(&rule, Some("ana@acme.com"), None));
+        assert!(claude_account_listed(&rule, Some("ANA@Acme.com"), None));
+        assert!(!claude_account_listed(&rule, Some("bo@acme.com"), None));
+        assert!(!claude_account_listed(&rule, Some("xana@acme.com"), None));
+        assert!(!claude_account_listed(&rule, Some("ana@acme.com.evil.io"), None));
+    }
+
+    #[test]
+    fn an_organization_id_entry_matches_only_that_id_and_a_name_never_matches() {
+        let id = "9d1f3c1e-2b4a-4c6d-8e0f-123456789abc";
+        let rule = list(&[id]);
+        assert!(claude_account_listed(&rule, None, Some(id)));
+        assert!(claude_account_listed(&rule, None, Some(&id.to_uppercase())));
+        assert!(claude_account_listed(&rule, Some("anyone@else.io"), Some(id)), "the id alone is enough");
+        assert!(!claude_account_listed(&rule, Some("anyone@else.io"), Some("00000000-0000-4000-8000-000000000000")));
+        assert!(!claude_account_listed(&rule, Some("anyone@else.io"), None));
+        // A name is not an entry at all: "Acme Inc" is dropped, and a name-shaped domain matches nothing but that domain.
+        assert_eq!(claude_accounts_rule(&claude_rule_in(json!(["Acme Inc"]))), Some(Vec::new()));
+        assert!(!claude_account_listed(&list(&["acme"]), Some("ana@acme.com"), None));
+    }
+
+    #[test]
+    fn an_email_with_two_at_signs_is_judged_by_its_last_domain() {
+        assert!(!claude_account_listed(&list(&["acme.com"]), Some("x@acme.com@evil.io"), None));
+        assert!(claude_account_listed(&list(&["evil.io"]), Some("x@acme.com@evil.io"), None));
+        assert!(!claude_account_listed(&list(&["x@acme.com@evil.io"]), Some("x@acme.com@evil.io"), None), "such an entry is not valid");
+    }
+
+    #[test]
+    fn nothing_is_listed_on_an_empty_list_or_without_an_account() {
+        assert!(!claude_account_listed(&[], Some("ana@acme.com"), Some("9d1f3c1e-2b4a-4c6d-8e0f-123456789abc")));
+        assert!(!claude_account_listed(&list(&["acme.com"]), None, None));
+        assert!(!claude_account_listed(&list(&["acme.com"]), Some(""), None));
+    }
+
+    #[test]
+    fn every_organization_on_the_device_must_list_the_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        assert_eq!(claude_account_rules_on_device(&state).unwrap(), Vec::<Vec<String>>::new(), "no account, no rule");
+        let account = |id: &str, orgs: &[&str]| mini_store::AccountRow {
+            id: id.into(),
+            portal_url: "http://portal.test".into(),
+            user: json!({"id": "u", "email": "u@x.test", "name": "U"}),
+            me: json!({"orgs": orgs.iter().map(|o| json!({"id": o, "role": "member"})).collect::<Vec<_>>()}),
+            status: "online".into(),
+            token_item: None,
+            created_at: 1,
+            updated_at: 1,
+        };
+        let publish = |acct: &str, org: &str, area: Option<Value>| {
+            let mut entry = orgdata::OrgEntry::default();
+            if let Some(json) = area {
+                entry.policies.insert("models".into(), json!({"version": 1, "publishedAt": 1, "json": json}));
+            }
+            orgdata::put(&state, acct, org, entry);
+        };
+        state.store.account_upsert(&account("acct_1", &["org_a", "org_b"])).unwrap();
+        state.store.account_upsert(&account("acct_2", &["org_c"])).unwrap();
+        publish("acct_1", "org_a", Some(json!({"allowedClaudeAccounts": ["acme.com"]})));
+        publish("acct_1", "org_b", None);
+        publish("acct_2", "org_c", Some(json!({"allowedClaudeAccounts": ["beta.io", "acme.com"]})));
+        let rules = claude_account_rules_on_device(&state).unwrap();
+        assert_eq!(rules, vec![list(&["acme.com"]), list(&["beta.io", "acme.com"])], "one list per organization that sets one, whatever workspace is open");
+        assert!(rules.iter().all(|r| claude_account_listed(r, Some("ana@acme.com"), None)));
+        assert!(!rules.iter().all(|r| claude_account_listed(r, Some("bo@beta.io"), None)), "the strictest list wins");
+        // An organization that never published the key, or has no cached policy yet, adds nothing.
+        publish("acct_2", "org_c", Some(json!({"allowedProviders": ["local"]})));
+        assert_eq!(claude_account_rules_on_device(&state).unwrap(), vec![list(&["acme.com"])]);
+    }
+
+    #[test]
+    fn the_claude_accounts_key_is_not_in_the_enforcement_table() {
+        // The Portal's policy-enforcement test would then demand an admin form row for it; that is a follow-up.
+        assert!(!ENFORCEMENT.iter().any(|(key, _)| *key == "models.allowedClaudeAccounts"));
     }
 
     #[test]

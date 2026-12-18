@@ -20,6 +20,7 @@ const EXPECTED = {
   "agent.run.steer.v1": /no run/i,
   "agent.run.board.v1": /no run/i,
   "agent.chat.fork.v1": /chat does not exist/i,
+  "agent.conversations.read.v1": /no longer there/i,
   "agent.skill.read.v1": /no such skill/i,
   "checkin.check.preview.v1": /organisation workspace/i,
   "checkin.check.save.v1": /depends on/i,
@@ -79,6 +80,7 @@ const PLAN = [
   ["notes.create", { text: "Exercise note\nbody" }],
   ["notes.list", {}],
   ["notes.search", { query: "Exercise" }],
+  ["notes.get", (m) => (idIn(m["notes.create"]) ? { id: idIn(m["notes.create"]) } : undefined)],
   ["notes.update", (m) => (idIn(m["notes.create"]) ? { id: idIn(m["notes.create"]), text: "Exercise note\nchanged", pinned: true } : undefined)],
   ["notes.revisions.list", (m) => (idIn(m["notes.create"]) ? { id: idIn(m["notes.create"]) } : undefined)],
   ["notes.revisions.restore", (m) => {
@@ -107,6 +109,7 @@ const PLAN = [
   ["agent.runs.list", {}],
   ["agent.conversations.list", {}],
   ["agent.conversations.search", { q: "exercise" }],
+  ["agent.conversations.read", { id: "conv_does_not_exist" }],
   ["agent.run.get", { task: "run_does_not_exist" }],
   ["agent.run.cancel", { task: "run_does_not_exist" }],
   ["agent.run.pause", { task: "run_does_not_exist" }],
@@ -119,10 +122,12 @@ const PLAN = [
   ["agent.widget.bots", {}],
   // ---- browser (stored data only; page actions need a view)
   ["browser.tabs.list", {}],
-  ["browser.tabs.group", { groups: [] }],
+  // edit and dissolve ride on the same call (one row per action): the host must accept the widened input.
+  ["browser.tabs.group", { groups: [], edit: [], dissolve: [] }],
   ["browser.history.search", { q: "example" }],
   ["browser.bookmark.add", { url: "https://example.com/", title: "Example" }],
   ["browser.bookmarks.list", {}],
+  ["browser.icons", { urls: ["https://example.com/"] }],
   ["browser.bookmarks.import", { html: '<DL><DT><A HREF="https://example.org/">Example Org</A></DL>', dryRun: false }],
   ["browser.bookmarks.import.undo", (m) => {
     const o = m["browser.bookmarks.import"];
@@ -229,6 +234,7 @@ const PLAN = [
   ["remote.widget.status", {}],
   ["remote.pin", { appId: "dev.mini.notes", actionId: "notes.list.v1", pinned: false }],
   ["schedule.widget.next", {}],
+  ["schedule.events.list", {}],
   ["sysmon.snapshot", {}],
   ["sysmon.report", {}],
   ["sysmon.widget.summary", {}],

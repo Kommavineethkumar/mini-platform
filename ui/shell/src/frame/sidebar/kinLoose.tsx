@@ -98,6 +98,16 @@ export function undoNotNowLoose(id: string, label: string): void {
 const pullKey = (t: LooseThread) => keyOf(t.anchor);
 
 /**
+ * The sets the offer lines show now: none with Kin off, and none the person said Not now to. The quiet Tidy offer
+ * (TidyOffer.tsx) stays away while any of these shows, so the tray never carries two offers at once.
+ */
+export function shownLooseThreads(loose: readonly SbEntry[], given?: readonly LooseThread[]): readonly LooseThread[] {
+  if (!labKin.value) return [];
+  const hidden = looseNotNow.value;
+  return (given ?? looseThreads(loose, kinGraph(entries.value, rooms.value, undefined, kinSeenNames.value))).filter((t) => !hidden.has(t.id));
+}
+
+/**
  * The offer lines. The loose tray passes its loose tabs; the Rooms hallway (Rooms.tsx), which has no tray, passes the sets the
  * palette offers (`threads`, frame/roomsCommands.ts `kinLooseTargets`) and its own bar (`home`), so its lines are the
  * palette's rows, in the tray's order, and a Not now in one hides it in all.
@@ -105,9 +115,7 @@ const pullKey = (t: LooseThread) => keyOf(t.anchor);
 export function KinLooseOffers({ loose, threads: given, canShow = true, home = ".sb-loose button" }: {
   loose: readonly SbEntry[]; threads?: readonly LooseThread[]; canShow?: boolean; home?: string;
 }) {
-  if (!labKin.value) return null;
-  const hidden = looseNotNow.value;
-  const threads = (given ?? looseThreads(loose, kinGraph(entries.value, rooms.value, undefined, kinSeenNames.value))).filter((t) => !hidden.has(t.id));
+  const threads = shownLooseThreads(loose, given);
   if (!threads.length) return null;
   /** The offer goes once pressed: the keyboard moves to the next offer (after Not now) or to the bar above (`home`). */
   const focusAfter = (from: EventTarget | null, nextOffer: boolean) => {

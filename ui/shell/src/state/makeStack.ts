@@ -28,6 +28,10 @@ export function togglePicked(e: SbEntry): void {
   pickedRows.value = next;
 }
 export function clearPicked(): void { if (pickedRows.peek().size) pickedRows.value = new Set(); }
+/** A menu opened on a row that is not one of the picked ones is about that row alone, so the picks let go. */
+export function dropPicksOutside(e: SbEntry): void {
+  if (pickedRows.peek().size && !pickedRows.peek().has(keyOf(e))) clearPicked();
+}
 
 /** The dialog, when it is up: the row it was asked from and the tabs that start picked (keys). */
 export interface MakeStackAsk { anchor: SbEntry; picked: string[] }
@@ -91,3 +95,11 @@ export function madeStack(v: unknown): { groupId: string; ids: string[] } | null
 
 /** What the toast says: `Made the stack "Trip" with 3 tabs.` */
 export const madeWords = (name: string, n: number) => `Made the stack “${name}” with ${n} ${n === 1 ? "tab" : "tabs"}.`;
+
+/** What the Make a stack key says when fewer than two tabs are picked. */
+export const pickMoreWords = (os: "mac" | "windows" | "linux"): string =>
+  `Pick two or more tabs first: hold ${os === "mac" ? "⌘" : "Ctrl"} and click them in the sidebar.`;
+
+/** Does the key do what the row's menu item says: only when the row is one of two or more picked tabs. */
+export const stackKeyShown = (e: SbEntry, list: readonly SbEntry[], picked: ReadonlySet<string>): boolean =>
+  picked.has(keyOf(e)) && pickedTabs(list, picked).length >= 2;

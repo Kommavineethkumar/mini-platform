@@ -8,10 +8,12 @@ import { closedToday } from "../../state/sidebarHistory";
 import { ClosedToday } from "./ClosedTabs";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, tileLabel, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
+import { GroupMenuHost } from "./GroupMenu";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
 import { askingOf } from "../../state/askPulse";
+import { pinAccent } from "../../state/pinAccent";
 import { openPlace, PlacesSection } from "./Places";
 import { TilePage, tileSpotOf } from "./PinSpot";
 import "./places.css";
@@ -28,15 +30,17 @@ function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
   const dropKey = `folder:${appId}:${f.id}`;
   return (
     <>
-      <div class="sb-item sb-folder" data-drop={sbDrop.value?.key === dropKey ? "into" : undefined}
-        onDragOver={(ev) => overFolder(appId, f.id, ev)} onDragLeave={(ev) => leave(dropKey, ev)} onDrop={(ev) => dropOnFolder(appId, f.id, f.title, ev)}>
-        <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, folder, ${f.count} ${f.count === 1 ? "tab" : "tabs"}`}>
-          <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
-          <span style={{ display: "flex", color: folderInk(TAG[f.color?.toLowerCase() ?? ""] ?? f.color) }}><Icon name="folder" size={15} /></span>
-          <span class="t">{f.title}</span>
-          <span class="sb-right"><span class="sb-meta num">{f.count}</span></span>
-        </button>
-      </div>
+      <GroupMenuHost rows={flatten(f.nodes)} fold={{ key, open }}>{(menu) => (
+        <div class="sb-item sb-folder" data-drop={sbDrop.value?.key === dropKey ? "into" : undefined} {...menu}
+          onDragOver={(ev) => overFolder(appId, f.id, ev)} onDragLeave={(ev) => leave(dropKey, ev)} onDrop={(ev) => dropOnFolder(appId, f.id, f.title, ev)}>
+          <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, folder, ${f.count} ${f.count === 1 ? "tab" : "tabs"}`}>
+            <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
+            <span style={{ display: "flex", color: folderInk(TAG[f.color?.toLowerCase() ?? ""] ?? f.color) }}><Icon name="folder" size={15} /></span>
+            <span class="t">{f.title}</span>
+            <span class="sb-right"><span class="sb-meta num">{f.count}</span></span>
+          </button>
+        </div>
+      )}</GroupMenuHost>
       {open ? f.nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} sibs={dropKey} />)
         : active && <EntryRow node={{ entry: active, children: [] }} level={1} onMenu={onMenu} sibs={dropKey} />}
     </>
@@ -137,8 +141,11 @@ export function PinButton({ e, tab }: { e: ReturnType<typeof usePins>[number]; t
   const name = tileLabel(e, { ...rowShow.value, badge: true, agent: true }, { asking: ask, meta: meta || undefined });
   const tip = away ? `${e.title}\nAway from ${away.place}` : e.title;
   const wrapped = !!(away || spot);
+  // The site's colour on the tile you are on: a soft tint and a thin ring, only while it is selected and only when the site has one.
+  const acc = e.selected && !e.private && !e.redacted ? pinAccent(e.accent) : null;
+  const ringColours = acc ? { "--pin-a-l": acc.light, "--pin-a-d": acc.dark } : undefined; // style-ok: two measured colours from state/pinAccent.ts, not literals
   const tile = (
-    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={name} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}
+    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} data-accent={acc ? "" : undefined} style={ringColours} aria-label={name} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}
       tabIndex={tab} data-grid-focus="" data-grid-cell={wrapped ? undefined : ""}>
       <EntryIcon e={e} size={22} />
       {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num" aria-hidden="true">{badge}</span>}

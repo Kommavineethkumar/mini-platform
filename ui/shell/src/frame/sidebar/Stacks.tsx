@@ -3,6 +3,7 @@
 import { Icon } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { buildStacks, keyOf, pileSubtitle, type Pile } from "../../state/sidebarModel";
+import { GroupMenuHost } from "./GroupMenu";
 import { appName, choosePile, chosenPile, now } from "../../state/sidebar";
 import { liftGroups, liftRows } from "../../state/attention";
 import { attendedEntries, attentionLookup } from "../../state/attentionStore";
@@ -11,6 +12,7 @@ import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { KinLooseOffers } from "./kinLoose";
 import { openTidy } from "./tidyApply";
+import { TidyOffer, tidyOfferTabs } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 
 /** The Tidy button's words for a screen reader. */
@@ -55,7 +57,10 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const first = [...p.entries].sort((a, b) => (b.lastActiveAt ?? b.openedAt ?? 0) - (a.lastActiveAt ?? a.openedAt ?? 0))[0];
     if (first && p.id.startsWith("g:")) void sidebarCommand(first, "activate");
   };
-  const tidy = () => openTidy(s.loose, [...(s.active ? [s.active] : []), ...s.piles]);
+  const tidyPiles = [...(s.active ? [s.active] : []), ...s.piles];
+  const tidy = () => openTidy(s.loose, tidyPiles);
+  // While the quiet offer line is up it holds the one Tidy button.
+  const offered = s.loose.length > 0 && tidyOfferTabs(s.loose) !== null;
   const top = showLoose && s.loose.length ? null : s.active;
   const piles = liftGroups(top ? s.piles : [...(s.active ? [s.active] : []), ...s.piles], (p) => p.entries, att);
   const topEntries = liftRows(top ? top.entries : s.loose, (e) => e, att);
@@ -75,23 +80,26 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <>
           <div class="sb-secrow"><div class="sb-sechead static"><span class="grow">Stacks</span><span class="sb-meta num">{piles.length}</span></div></div>
           {piles.map((p) => (
-            <button type="button" key={p.id} class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show stack`}
-              {...pileDrop(p)}>
-              <PileThumbs p={p} />
-              <span class="tx"><span class="nm" data-cut-tip="">{p.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(p)}</span></span>
-            </button>
+            <GroupMenuHost key={p.id} rows={p.entries}>{(menu) => (
+              <button type="button" class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show stack`}
+                {...menu} {...pileDrop(p)}>
+                <PileThumbs p={p} />
+                <span class="tx"><span class="nm" data-cut-tip="">{p.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(p)}</span></span>
+              </button>
+            )}</GroupMenuHost>
           ))}
         </>
       )}
+      {s.loose.length > 0 && <TidyOffer loose={s.loose} piles={tidyPiles} />}
       {top && s.loose.length > 0 && (
         <div class="sb-loose">
           <span class="sb-fstack">{s.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
           <button type="button" class="t" onClick={() => setShowLoose(true)} title="Show the loose tabs">{s.loose.length} loose {s.loose.length === 1 ? "tab" : "tabs"}</button>
-          <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>
+          {!offered && <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
         </div>
       )}
       {s.loose.length > 1 && <KinLooseOffers loose={s.loose} canShow={false} />}
-      {!top && s.loose.length > 1 && (
+      {!top && s.loose.length > 1 && !offered && (
         <div class="sb-loose">
           <span class="t">Sort these into piles by task</span>
           <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>

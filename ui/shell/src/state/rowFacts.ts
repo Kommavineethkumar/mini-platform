@@ -22,6 +22,8 @@ export interface RowFacts {
   agent: boolean;
   loading: boolean;
   audible: boolean;
+  /** The page shares the screen (`state.sharing`). A safety signal: no Row details toggle hides it. */
+  sharing: boolean;
   unread: boolean;
   /** `state.badge`; null when there is none to draw (absent, 0 or ""). */
   badge: string | number | null;
@@ -84,6 +86,7 @@ export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: n
     agent: !!s.agent,
     loading: !!s.loading,
     audible: !!s.audible,
+    sharing: !!s.sharing,
     unread: !!s.unread,
     badge: badge === undefined || badge === null || badge === 0 || badge === "" ? null : badge,
     asking: ctx.asking ?? null,
@@ -104,6 +107,8 @@ export interface RowView {
   /** The spinner takes the agent colour; follows the fact, not the Agent mark toggle. */
   spinnerAgent: boolean;
   audible: boolean;
+  /** Drawn whatever the toggles say, like the Ask mark. */
+  sharing: boolean;
   /** The Ask mark's sentence; null when none or when the row is selected. Never hidden by a toggle. */
   ask: string | null;
   badge: string | number | null;
@@ -122,6 +127,7 @@ export function rowView(f: RowFacts, show: RowShow, pane?: PaneName | null): Row
     spinner: show.activity && f.loading && (f.agent || f.kind !== "tab" || f.appId !== "dev.mini.browser"),
     spinnerAgent: f.agent,
     audible: show.audio && f.audible,
+    sharing: f.sharing,
     // A waiting permission stays visible whatever the toggles say; only the tab in front (its card is in view) has no mark.
     ask: f.selected ? null : f.asking,
     badge: show.badge && f.asking === null ? f.badge : null,
@@ -165,6 +171,7 @@ export function rowLabel(f: RowFacts, show: RowShow, extra: { pane?: string; met
     show.engine ? f.engine : "",
     f.selected ? "" : f.asking,
     show.agent && f.agent ? "agent" : "",
+    f.sharing ? "sharing your screen" : "",
     show.audio && f.audible ? "playing audio" : "",
     show.activity && f.loading ? "loading" : "",
     show.unread && f.unread ? "unread" : "",

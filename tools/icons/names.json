@@ -100,5 +100,6 @@
   "sun": "sun",
   "moon": "moon",
   "sunmoon": "sun-moon",
-  "image": "image"
+  "image": "image",
+  "present": "screen-share"
 }

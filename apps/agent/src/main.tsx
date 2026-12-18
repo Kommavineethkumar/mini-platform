@@ -1,6 +1,6 @@
 import { Empty, Spinner } from "@mini/kit";
 import { CABLE_IN, CABLE_UNDO } from "./core/cable";
-import { PALETTE_SKILL, PALETTE_SKILLS, skillNameOf, skillsForPalette } from "./core/paletteSkills";
+import { PALETTE_SKILL, PALETTE_SKILLS, PALETTE_SKILLS_BROWSE, skillNameOf, skillRunOf, skillsForPalette } from "./core/paletteSkills";
 import { mini } from "@mini/sdk";
 import "./ui/agent.css";
 import "./ui/look.css";
@@ -13,6 +13,7 @@ import { keptMemoryParam } from "./core/kept";
 import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
+import { installLinkOpen } from "./ui/openLink";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
@@ -81,6 +82,8 @@ async function boot() {
   const c = new Controller(mini, init);
   // Every view writes what it has unsent when hidden and lets go of it when the page goes (reload, close, a pane removed).
   bindViewLifecycle(c);
+  // A link in an answer, a source chip or a tool result opens in the Browser (Shift: as a preview), in every view that has a chat.
+  installLinkOpen(c);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
   // twenty-two), and the SDK keeps no command for a listener that comes later. It answers whether it followed each, so the
@@ -171,6 +174,8 @@ async function boot() {
   // Opened from a memory row on Notes' shelf (`kept.items`, view param `memory`): the Memory sheet, at that note.
   const keptNote = keptMemoryParam(init.view?.params);
   if (keptNote) void c.openMemory(keptNote);
+  // Opened by the bar's "Browse skills" when no Agent was open (view param `skills`): the Skills sheet.
+  if ((init.view?.params as { skills?: unknown } | undefined)?.skills === true) void c.openSkills();
   c.watchHandoffs();
   publishSidebar(mini, c, { kinMoves });
   // Top-bar action "New chat" (AK17).
@@ -178,7 +183,9 @@ async function boot() {
   // Skills as palette rows (SRC-21, core/paletteSkills.ts): only the shell sends these. The list is what "/" lists here;
   // starting one puts `/name ` at the start of the message box, as "/" does. Nothing is sent.
   mini.handle(PALETTE_SKILLS, async () => skillsForPalette(await c.paletteSkills()));
-  mini.handle(PALETTE_SKILL, async (input: unknown) => c.startSkill(skillNameOf(input)));
+  mini.handle(PALETTE_SKILL, async (input: unknown) => c.runSkillFromPalette(skillNameOf(input), skillRunOf(input)));
+  // "Browse skills" in the shell's bar: the Skills sheet, where each skill can be tried on the page being viewed.
+  mini.handle(PALETTE_SKILLS_BROWSE, async () => { await c.openSkills(); return { ok: true }; });
   // Patch cables (labs, core/cable.ts): only the shell sends these; a cable's text is a draft in the message box, never sent.
   mini.handle(CABLE_IN, async (input: unknown) => c.cableIn(input));
   mini.handle(CABLE_UNDO, async (input: unknown) => c.cableUndo(input));

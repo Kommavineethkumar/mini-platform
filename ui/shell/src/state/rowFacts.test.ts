@@ -48,7 +48,7 @@ describe("rowFacts", () => {
   it("is a closed record: every field is present for the barest entry", () => {
     const e: SbEntry = { appId: "a", id: "1", kind: "item", title: "Bare" };
     expect(rowFacts(e)).toEqual({
-      key: keyOf(e), appId: "a", kind: "item", title: "Bare", detail: "", engine: null, agent: false, loading: false, audible: false,
+      key: keyOf(e), appId: "a", kind: "item", title: "Bare", detail: "", engine: null, agent: false, loading: false, audible: false, sharing: false,
       unread: false, badge: null, asking: null, spark: null, children: 0, selected: false, redacted: false,
     });
   });
@@ -125,10 +125,10 @@ describe("rowView with the default toggles draws what rows always drew", () => {
   it("everything else is drawn but the engine chip and the live chart, the spinner in the Agent's colour only on an Agent row", () => {
     const e = tab({ badge: "Chromium", spark: SPARK, state: { agent: true, loading: true, audible: true } });
     expect(rowView(facts(e), DEFAULT_ROW_SHOW, "left")).toEqual({
-      detail: "", engine: null, agentMark: true, spinner: true, spinnerAgent: true, audible: true, ask: null, badge: null, unreadDot: false, spark: null, pane: "left",
+      detail: "", engine: null, agentMark: true, spinner: true, spinnerAgent: true, audible: true, sharing: false, ask: null, badge: null, unreadDot: false, spark: null, pane: "left",
     });
     expect(rowView(facts(e), { ...DEFAULT_ROW_SHOW, engine: true, spark: true }, "left")).toEqual({
-      detail: "", engine: "Chromium", agentMark: true, spinner: true, spinnerAgent: true, audible: true, ask: null, badge: null, unreadDot: false, spark: SPARK, pane: "left",
+      detail: "", engine: "Chromium", agentMark: true, spinner: true, spinnerAgent: true, audible: true, sharing: false, ask: null, badge: null, unreadDot: false, spark: SPARK, pane: "left",
     });
     expect(rowView(facts(session({ state: { loading: true } })), DEFAULT_ROW_SHOW)).toMatchObject({ spinner: true, spinnerAgent: false, agentMark: false, pane: null });
     expect(rowView(facts(tab()), DEFAULT_ROW_SHOW, null).pane).toBeNull();
@@ -176,7 +176,7 @@ describe("rowView toggles", () => {
 
   it("no toggle hides a waiting permission", () => {
     expect(rowView(facts(asking()), ALL_OFF)).toEqual({
-      detail: "", engine: null, agentMark: false, spinner: false, spinnerAgent: false, audible: false, ask: ASK, badge: null, unreadDot: false, spark: null, pane: null,
+      detail: "", engine: null, agentMark: false, spinner: false, spinnerAgent: false, audible: false, sharing: false, ask: ASK, badge: null, unreadDot: false, spark: null, pane: null,
     });
   });
 });
@@ -205,7 +205,7 @@ describe("rowView.detail", () => {
 });
 
 describe("primaryMark", () => {
-  const none: RowView = { detail: "", engine: null, agentMark: false, spinner: false, spinnerAgent: false, audible: false, ask: null, badge: null, unreadDot: false, spark: null, pane: null };
+  const none: RowView = { detail: "", engine: null, agentMark: false, spinner: false, spinnerAgent: false, audible: false, sharing: false, ask: null, badge: null, unreadDot: false, spark: null, pane: null };
   const all: RowView = { ...none, ask: ASK, spinner: true, unreadDot: true, audible: true, badge: 3 };
 
   it("draws one mark at rest: needs, then activity, then unread, then audio, then the badge", () => {
@@ -301,5 +301,24 @@ describe("rowLabel", () => {
   it("a waiting permission is said whatever the toggles, except on the tab in front", () => {
     expect(rowLabel(facts(asking()), ALL_OFF)).toBe(`Watch, news.example, ${ASK}`);
     expect(rowLabel(facts(asking({ selected: true })), ALL_OFF)).toBe("Watch, news.example");
+  });
+});
+
+describe("a row whose page shares the screen", () => {
+  const sharer = () => tab({ state: { sharing: true } });
+  it("says so in its facts, its drawn row and its spoken name, whatever the Row details say", () => {
+    expect(facts(tab()).sharing).toBe(false);
+    expect(facts(sharer()).sharing).toBe(true);
+    expect(rowView(facts(sharer()), ALL_OFF).sharing).toBe(true);
+    expect(rowView(facts(sharer()), DEFAULT_ROW_SHOW).sharing).toBe(true);
+    expect(rowLabel(facts(sharer()), ALL_OFF)).toContain("sharing your screen");
+    expect(rowLabel(facts(tab()), DEFAULT_ROW_SHOW)).not.toContain("sharing");
+  });
+
+  it("leaves every other mark as it was, and the facts version at one", () => {
+    const a = rowView(facts(tab({ state: { audible: true, loading: true } })), DEFAULT_ROW_SHOW);
+    const b = rowView(facts(tab({ state: { audible: true, loading: true, sharing: true } })), DEFAULT_ROW_SHOW);
+    expect({ ...b, sharing: false }).toEqual(a);
+    expect(ROW_FACTS_VERSION).toBe(1);
   });
 });

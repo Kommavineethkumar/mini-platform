@@ -71,7 +71,7 @@ export function General(props: PageProps) {
           {/* Flow BRW-24: which app a link sent from another app opens in, per kind of link, as chosen in the link chooser. */}
           <LinkApps get={cs.get} save={(k, v) => act.run(() => cs.save(k, v))} busy={act.busy} />
           {/* Worded positively so on means tips show; the stored value stays `tipsOff` (and the id "tips"), so it is inverted here. */}
-          <Setting id="tips" title="Show tips" sub="The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device."
+          <Setting id="tips" title="Show tips" sub="Tips show a key the first time you use the sidebar, a split or search, and the command bar suggests a step or two in your first week."
             control={<Toggle label="Show tips" on={!tipsOff.value} onChange={(v) => setTipsOff(!v)} />} />
           {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
           <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, palette and agent, in first run's steps. Nothing is changed or reinstalled."

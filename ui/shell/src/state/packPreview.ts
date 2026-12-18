@@ -2,6 +2,7 @@
 // `:root`, a real `document.documentElement` and its real width, so no frame stylesheet is rescoped. The page shares the
 // person's origin and so their localStorage: nothing here may write it (the store checks `PREVIEW` before it persists).
 import { PACK_ID, ROOT_MARKS, paintPack, type ThemePack } from "./themePack";
+import type { PackStrength } from "./packStrength";
 
 export const PREVIEW_STYLE_ID = "mini-pack-preview";
 /** The preview id of Mini's own drawing (no pack): a valid id that no built-in pack carries. */
@@ -17,6 +18,12 @@ export function previewPackId(search: string): string | null {
 /** The mode named by `?mode=`; light unless it says dark. */
 export function previewMode(search: string): PreviewMode {
   return new URLSearchParams(search).get("mode") === "dark" ? "dark" : "light";
+}
+
+/** The strength named by `?strength=`; medium unless it says low or high. */
+export function previewStrength(search: string): PackStrength {
+  const v = new URLSearchParams(search).get("strength");
+  return v === "low" || v === "high" ? v : "medium";
 }
 
 /** This page was loaded as a preview. Read once, when the module loads: a page does not turn into a preview. */
@@ -51,6 +58,18 @@ export function watchPreviewMode(win: Window, apply: (mode: PreviewMode) => void
     const d = e.data as { type?: unknown; mode?: unknown } | null;
     if (d?.type !== "mini-preview-mode" || (d.mode !== "light" && d.mode !== "dark")) return;
     apply(d.mode);
+  };
+  win.addEventListener("message", on);
+  return () => win.removeEventListener("message", on);
+}
+
+/** Listen for `{ type: "mini-preview-strength", strength }` from the parent page, same origin only. Returns the function that stops it. */
+export function watchPreviewStrength(win: Window, apply: (strength: PackStrength) => void): () => void {
+  const on = (e: MessageEvent) => {
+    if (e.source !== win.parent || e.origin !== win.location.origin) return;
+    const d = e.data as { type?: unknown; strength?: unknown } | null;
+    if (d?.type !== "mini-preview-strength" || (d.strength !== "low" && d.strength !== "medium" && d.strength !== "high")) return;
+    apply(d.strength);
   };
   win.addEventListener("message", on);
   return () => win.removeEventListener("message", on);

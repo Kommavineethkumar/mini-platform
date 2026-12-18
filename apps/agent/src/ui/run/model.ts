@@ -77,13 +77,15 @@ export function exploreCounts(steps: readonly Step[]): string {
   let files = 0;
   let searches = 0;
   let pages = 0;
+  let chats = 0;
   for (const s of steps) {
     const a = shortAction(s.action);
-    if (a.startsWith("browser.") || typeof rec(s.input).url === "string") pages++;
+    if (/^agent\.conversations\.read(\.v\d+)?$/.test(a)) chats++;
+    else if (a.startsWith("browser.") || typeof rec(s.input).url === "string") pages++;
     else if (SEARCH_ACTION.test(a)) searches++;
     else files++;
   }
-  return [files ? plural(files, "file") : "", searches ? plural(searches, "search", "searches") : "", pages ? plural(pages, "page") : ""].filter(Boolean).join(", ");
+  return [files ? plural(files, "file") : "", chats ? plural(chats, "chat") : "", searches ? plural(searches, "search", "searches") : "", pages ? plural(pages, "page") : ""].filter(Boolean).join(", ");
 }
 
 /** How long a set of steps took, from the first start to the last end (`now` for one still going). */

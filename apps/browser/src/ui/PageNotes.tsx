@@ -4,6 +4,7 @@ import { CRASHED, pageFailure, type PageFailureButton } from "../core/pageFailur
 import { policyBlockCard } from "../core/policyBlock";
 import type { Blocked } from "../orgPolicy";
 import { premendedOn } from "../premended";
+import type { Warned } from "../linkWarn";
 
 /** A card over the page area: the page failed to open, or another Browser view holds it. */
 export function PageNote({ icon, title, children, action, secondary, also }: { icon: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void }; also?: { label: string; run(): void } }) {
@@ -101,6 +102,23 @@ export function BlockedNote({ blocked, agent, onOpen }: { blocked: Blocked; agen
     <PageNote icon="shield" title={blocked.title}
       action={upgrade ? { label: "Open the https address", run: () => onOpen(upgrade) } : undefined}>
       {blocked.text} {agent ? "The agent was told." : "If you need this site, ask your administrator."}
+    </PageNote>
+  );
+}
+
+/** An address the Browser holds on before opening (linkWarn.ts): what it saw in plain words, never the engine's. Go back is the way
+ *  out; Open anyway is the person's choice for this tab only. An agent gets no Open anyway: only the person opens such an address. */
+const LINK_WHY: Record<Warned["why"], string> = {
+  mixed_script: "The address mixes letters from different alphabets, a common way to pass one site off as another.",
+  brand_in_host: "The address uses the name of another site but belongs to someone else.",
+  ip_login: "The address is a bare number, not a name, and it asks you to sign in.",
+  known_bad: "This address is on a short list of sites known to be harmful.",
+};
+export function LinkWarnNote({ warned, agent, onBack, onOpenAnyway }: { warned: Warned; agent: boolean; onBack(): void; onOpenAnyway(): void }) {
+  return (
+    <PageNote icon="shield" title="This address may be a fake"
+      action={{ label: "Go back", run: onBack }} secondary={agent ? undefined : { label: "Open anyway", run: onOpenAnyway }}>
+      {LINK_WHY[warned.why]} Nothing was sent to {warned.shown}.{agent ? " Only you can open it anyway." : ""}
     </PageNote>
   );
 }

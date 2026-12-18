@@ -159,8 +159,8 @@ describe("@tab: mentionItems", () => {
 // ---------------------------------------------------------------- the composer
 
 const sources = [
-  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1" },
-  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true },
+  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1", hint: "The page you have open" },
+  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" },
 ];
 const base = (o: Record<string, unknown> = {}) => ({ conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", runs: {}, ...o });
 
@@ -281,6 +281,12 @@ describe("@tab: the composer", () => {
       expect(root.textContent).not.toContain("say yes in the Browser");
       await act(async () => { vi.advanceTimersByTime(3500); });
       expect(root.textContent).toContain("say yes in the Browser");
+      const openView = vi.fn();
+      (c.mini as unknown as { ui: Record<string, unknown> }).ui.openView = openView;
+      const go = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open the Browser");
+      expect(go).toBeTruthy();
+      await act(async () => { go?.click(); });
+      expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.browser", view: "main" }));
       await act(async () => { done(); });
       await show(c, base());
       expect(root.textContent).not.toContain("Reading that tab");
@@ -312,7 +318,7 @@ function make(invoke: Invoke, actions: unknown[] = ACTIONS) {
   c.set({ actions: actions as never });
   return { c, inv };
 }
-const page = { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1" } as const;
+const page = { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1", hint: "The page you have open" } as const;
 const ok = (output: unknown) => ({ status: "ok", output, invocation: "i" });
 const readOf = (o: Record<string, unknown> = {}) => ok({ tabId: "t1", url: "https://news.example/a?token=secret", title: "Morning news", text: "Body", injection: null, untrusted: true, ...o });
 const chips = (c: Controller) => c.state.attachments;
@@ -386,16 +392,16 @@ describe("@tab: Controller.attach with a tab", () => {
     const { c } = start(async () => readOf({ tabId: "other" }));
     await c.attach(page, undefined, pick);
     expect(chips(c)).toEqual([]);
-    expect(c.state.error).toBe("Could not read that tab.");
+    expect(c.state.error).toBe("Could not read “Morning news”: it could not be read.");
     expect(c.state.attaching).toBeUndefined();
   });
 
   it.each([
-    ["not_found", "That tab was closed."],
-    ["request_expired", "There was no answer in time. Try again."],
-    ["request_denied", "That tab was not shared."],
-    ["forbidden", "That tab was not shared."],
-    ["internal", "Could not read that tab."],
+    ["not_found", "Could not read “Morning news”: it was closed."],
+    ["request_expired", "Could not read “Morning news”: there was no answer in time."],
+    ["request_denied", "Could not read “Morning news”: it was not shared."],
+    ["forbidden", "Could not read “Morning news”: it was not shared."],
+    ["internal", "Could not read “Morning news”: it could not be read."],
   ])("says %s in plain words and attaches nothing", async (code, words) => {
     const { c } = start(async () => ({ status: "denied", error: { code, message: "The person pressed Stop on the agent's tab (browser.read.v1)" }, invocation: "i" }));
     await c.attach(page, undefined, pick);
@@ -407,10 +413,10 @@ describe("@tab: Controller.attach with a tab", () => {
   it("says a pending answer and a thrown read in plain words", async () => {
     const pending = start(async () => ({ status: "pending", request: "r", expiresAt: 1, invocation: "i" }));
     await pending.c.attach(page, undefined, pick);
-    expect(pending.c.state.error).toBe("Waiting for an answer in the Browser.");
+    expect(pending.c.state.error).toBe("Waiting for an answer in the Browser to read “Morning news”.");
     const thrown = start(() => Promise.reject(new Error("browser.read.v1 timed out")));
     await thrown.c.attach(page, undefined, pick);
-    expect(thrown.c.state.error).toBe("Could not read that tab.");
+    expect(thrown.c.state.error).toBe("Could not read “Morning news”: it could not be read.");
     expect(chips(thrown.c)).toEqual([]);
     expect(thrown.c.state.attaching).toBeUndefined();
   });
@@ -468,7 +474,7 @@ describe("@tab: Controller.attach with a tab", () => {
     const seen: unknown[] = [];
     const { c } = start(async (_a, input) => { seen.push(input); return ok({ title: "Agent tab", text: "t" }); });
     await c.attach(page);
-    await c.attach({ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true }, "src/a.ts");
+    await c.attach({ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" }, "src/a.ts");
     expect(seen).toEqual([{}, { path: "src/a.ts" }]);
     expect(chips(c).map((x) => x.label)).toEqual(["Agent tab", "a.ts"]);
     expect(chips(c).every((x) => x.refId === undefined)).toBe(true);
@@ -519,7 +525,8 @@ describe("@tab: Controller.attachTabGroup", () => {
     const { c } = start(async (a, input) => ((input as { tabId: string }).tabId === "g1" ? Promise.reject(new Error("boom")) : byTab(a, input)));
     await c.attachTabGroup(page, group(3));
     expect(chips(c).map((x) => x.refId)).toEqual(["g0", "g2"]);
-    expect(c.state.error).toBe(tabReadError("failed"));
+    expect(c.state.error).toBe(tabReadError("failed", undefined, "G1"));
+    expect(c.state.attachRetry).toEqual({ tabs: [{ id: "g1", title: "G1" }], error: c.state.error });
   });
 });
 
@@ -539,7 +546,7 @@ describe("@tab: what the model is given", () => {
 
 describe("PDF chip: Controller.attach with a path", () => {
   const pdfActions = [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "none", appId: "dev.mini.reader" }];
-  const fileSrc = { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true } as const;
+  const fileSrc = { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" } as const;
   const pdfOf = (o: Record<string, unknown> = {}) => ok({ pages: [{ page: 1, label: "1", text: "First page words" }, { page: 2, label: "ii", text: "Second page" }], totalPages: 2, truncated: false, nextPage: null, chars: 27, ...o });
   const denied = (message: string) => ({ status: "denied", error: { code: "unreadable", message }, invocation: "i" });
 
@@ -782,4 +789,52 @@ describe("@chat: the composer", () => {
       } finally { fail(); }
     },
   );
+});
+
+describe("@tab: the project a tab belongs to", () => {
+  const inProject = (id: string, profile: string, group?: string): OpenTab => ({ ...tab(id, `Tab ${id}`, `${id}.example`), profile, ...(group ? { group } : {}) });
+
+  it("openTabsFrom keeps a cleaned profile name and drops an empty one", () => {
+    const out = openTabsFrom({ tabs: [
+      row({ id: "a", profile: "  Acme\u202e launch\u200b  ", lastActive: 3 }),
+      row({ id: "b", profile: "   ", lastActive: 2 }),
+      row({ id: "c", profile: 5, lastActive: 1 }),
+      row({ id: "d", profile: "x".repeat(100), lastActive: 0 }),
+    ] });
+    expect(out.find((t) => t.id === "a")?.profile).toBe("Acme launch");
+    expect("profile" in (out.find((t) => t.id === "b") ?? {})).toBe(false);
+    expect("profile" in (out.find((t) => t.id === "c") ?? {})).toBe(false);
+    expect(out.find((t) => t.id === "d")?.profile).toHaveLength(40);
+  });
+
+  it("a tab row shows the project after the site, and a plain tab row is unchanged", () => {
+    const rows = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch"), tab("t2")]);
+    expect(rows).toEqual([
+      { kind: "tab", id: "t1", label: "Tab t1", sub: "t1.example · Acme launch", icon: "window" },
+      { kind: "tab", id: "t2", label: "Tab t2", sub: "t2.example", icon: "window" },
+    ]);
+  });
+
+  it("a group row names the project only when all its tabs share it", () => {
+    const same = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch", "Research"), inProject("t2", "Acme launch", "Research"), inProject("t3", "Acme launch", "Research")]);
+    expect(same[0]?.sub).toBe("Tab group · 3 tabs · Acme launch");
+    const mixed = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch", "Research"), inProject("t2", "Bolt", "Research")]);
+    expect(mixed[0]?.sub).toBe("Tab group · 2 tabs");
+    const partly = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch", "Research"), { ...tab("t2"), group: "Research" }]);
+    expect(partly[0]?.sub).toBe("Tab group · 2 tabs");
+    const personal = mentionItems(st(), "@", at("@"), [], [{ ...tab("t1"), group: "Research" }, { ...tab("t2"), group: "Research" }]);
+    expect(personal[0]?.sub).toBe("Tab group · 2 tabs");
+  });
+
+  it("the profile text is not part of the attach and is not searched", () => {
+    const tabs = [inProject("t1", "Acme launch"), inProject("t2", "Acme launch", "Research"), inProject("t3", "Acme launch", "Research")];
+    expect(mentionItems(st(), "@acme", at("@acme"), [], tabs)).toEqual([]);
+    expect(mentionItems(st(), "@tab:launch", at("@tab:launch"), [], tabs)).toEqual([]);
+    const rows = mentionItems(st(), "@", at("@"), [], tabs);
+    for (const r of rows) {
+      expect(r.id).not.toContain("Acme");
+      expect(r.label).not.toContain("Acme");
+    }
+    expect(rows[0]?.tabs?.map((t) => ({ id: t.id, title: t.title, host: t.host }))).toEqual([{ id: "t2", title: "Tab t2", host: "t2.example" }, { id: "t3", title: "Tab t3", host: "t3.example" }]);
+  });
 });

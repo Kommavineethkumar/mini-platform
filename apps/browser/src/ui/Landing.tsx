@@ -5,7 +5,7 @@
 // it never covers a native page. With the Labs switch off it draws nothing.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
-import { canOpenInReader, type Download } from "../core/downloads";
+import { canOpenInReader, nameWarning, sourceLine, type Download } from "../core/downloads";
 import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
 import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfHistory, shelfOpen, takeOffShelf } from "../landing";
 import { openDownloadInReader, openingDownloads, reviewedDownload } from "../live";
@@ -103,7 +103,8 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
   // Labs, Ask from where it asked, round sixty-four (core/askDownload.ts `downloadOriginLine`): where the download came from, the
   // same line as its row in the Downloads list, for as long as that row is listed. Only shown; the drag never carries it.
   const origin = d.private ? undefined : downloadOriginOf(d.id);
-  const from = origin ? downloadOriginLine(origin) : "";
+  const from = origin ? downloadOriginLine(origin) : sourceLine(d);
+  const warning = nameWarning(d);
   return (
     <div class={`dll-card${fresh ? " fresh" : ""}`} role="listitem" draggable={!!payload} data-download={d.id}
       title={payload ? `Drag ${d.name} into another pane or app` : d.name}
@@ -121,6 +122,7 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
         <div class="dll-name">{d.name}</div>
         <div class="dll-sub">{fresh ? <><Icon name="check" size={11} /> Landed · </> : null}{cardLine(d)}</div>
         {from && <div class="dll-sub dll-from" data-download-from="" title={from}>{from}</div>}
+        {warning && <div class="dll-sub dll-from dll-warn" data-download-warning="" title={warning}>{warning}</div>}
       </div>
       <div class="dll-acts">
         {readable && <Button size="sm" kind="ghost" label={opening ? `Opening ${d.name} in Reader` : `Open ${d.name} in Reader`} disabled={opening} onClick={() => { if (currentCard()) void openDownloadInReader(d); }}>{opening ? "Opening…" : "Open"}</Button>}

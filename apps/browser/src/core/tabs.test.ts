@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { emptyTabs, sections, splitPrivate, tabsReducer as r, tabsToSleep } from "./tabs";
+import { blankToClear, emptyTabs, isUntouchedBlank, sections, splitPrivate, tabsReducer as r, tabsToSleep } from "./tabs";
 import type { TabAction } from "./tabs";
-import type { TabsState } from "./types";
+import type { Tab, TabsState } from "./types";
 
 const open = (s: TabsState, id: string, url = `https://${id}.example/`, extra: Partial<Extract<TabAction, { type: "open" }>> = {}, now = 1000) =>
   r(s, { type: "open", id, url, now, ...extra });
@@ -228,5 +228,86 @@ describe("opener and open time", () => {
     const s = open(open(emptyTabs(), "a", undefined, {}, 1000), "b", undefined, { parentId: "a" }, 2000);
     expect(s.tabs[1]).toMatchObject({ openedAt: 2000, parentId: "a" });
     expect(s.tabs[0]!.parentId).toBeUndefined();
+  });
+});
+
+describe("setGroupColor", () => {
+  const grouped = () => {
+    let s = open(open(emptyTabs(), "a"), "b");
+    s = r(s, { type: "createGroup", id: "g1", name: "One", tabId: "a", color: "#2f6fe4" });
+    return r(s, { type: "createGroup", id: "g2", name: "Two", tabId: "b", color: "#178542" });
+  };
+
+  it("setGroupColor changes only that group and bumps rev", () => {
+    const s = grouped();
+    const next = r(s, { type: "setGroupColor", id: "g1", color: "#c2477d" });
+    expect(next.groups.map((g) => g.color)).toEqual(["#c2477d", "#178542"]);
+    expect(next.rev).toBe(s.rev + 1);
+    expect(next.tabs).toBe(s.tabs);
+  });
+
+  it("setGroupColor on a missing group or the same colour returns the same state object", () => {
+    const s = grouped();
+    expect(r(s, { type: "setGroupColor", id: "nope", color: "#c2477d" })).toBe(s);
+    expect(r(s, { type: "setGroupColor", id: "g1", color: "#2f6fe4" })).toBe(s);
+  });
+});
+
+describe("isUntouchedBlank", () => {
+  const blank: Tab = { id: "b", url: "mini://newtab", title: "New Tab", pinned: false, private: false, agent: false, lastActive: 0 };
+  it("is true for a plain Start page", () => { expect(isUntouchedBlank(blank)).toBe(true); });
+  it("is false for a page with an address", () => { expect(isUntouchedBlank({ ...blank, url: "https://a.example/" })).toBe(false); });
+  it.each<[string, Partial<Tab>]>([
+    ["named", { name: "Reading" }],
+    ["pinned", { pinned: true }],
+    ["grouped", { group: "g1" }],
+    ["private", { private: true }],
+    ["agent", { agent: true }],
+    ["peek", { peek: true }],
+    ["snoozed", { snoozedUntil: 5 }],
+    ["opened from a link", { parentId: "x" }],
+    ["opened from another app", { openedBy: { appId: "dev.mini.notes", id: "n1" } }],
+    ["a copy", { forkedFrom: "x" }],
+  ])("is false for a %s Start page", (_name, extra) => { expect(isUntouchedBlank({ ...blank, ...extra })).toBe(false); });
+});
+
+describe("blankToClear", () => {
+  const mk = (extra: Partial<Tab> = {}): Tab => ({ id: "b", url: "mini://newtab", title: "New Tab", pinned: false, private: false, agent: false, lastActive: 0, ...extra });
+  const state = (tabs: Tab[], activeId: string): TabsState => ({ tabs, groups: [], activeId, rev: 0 });
+  const a: Tab = { id: "a", url: "https://a.example/", title: "a", pinned: false, private: false, agent: false, lastActive: 0 };
+  it("returns the blank page that was left", () => { expect(blankToClear(state([a, mk()], "a"), "b")).toBe("b"); });
+  it("returns null when the page is in front", () => { expect(blankToClear(state([a, mk()], "b"), "b")).toBeNull(); });
+  it("returns null for a missing id, no id, or a page with an address", () => {
+    expect(blankToClear(state([a, mk()], "a"), "gone")).toBeNull();
+    expect(blankToClear(state([a, mk()], "a"), null)).toBeNull();
+    expect(blankToClear(state([a, mk()], "b"), "a")).toBeNull();
+  });
+  it("returns null when it is pinned or named", () => {
+    expect(blankToClear(state([a, mk({ pinned: true })], "a"), "b")).toBeNull();
+    expect(blankToClear(state([a, mk({ name: "x" })], "a"), "b")).toBeNull();
+  });
+  it("returns null for an id in keep", () => { expect(blankToClear(state([a, mk()], "a"), "b", new Set(["b"]))).toBeNull(); });
+});
+
+describe("openMany for imported tabs", () => {
+  it("openMany with a profile puts that profile on each new tab and never on a private one", () => {
+    const s = r(emptyTabs(), { type: "openMany", items: [
+      { id: "a", url: "https://a.example/", profile: "work", now: 5 },
+      { id: "b", url: "https://b.example/", profile: "work", private: true, now: 5 },
+      { id: "c", url: "https://c.example/", now: 5 },
+    ] });
+    expect(s.tabs.map((t) => t.profile)).toEqual(["work", undefined, undefined]);
+  });
+
+  it("openMany with pinned and sleeping items puts pinned tabs in the pinned area and leaves the active tab alone", () => {
+    const base = open(emptyTabs(), "front");
+    const s = r(base, { type: "openMany", activateLast: false, items: [
+      { id: "p", url: "https://p.example/", pinned: true, sleeping: true, now: 9 },
+      { id: "o", url: "https://o.example/", sleeping: true, now: 9 },
+    ] });
+    expect(s.activeId).toBe("front");
+    expect(s.tabs.filter((t) => t.pinned).map((t) => t.id)).toEqual(["p"]);
+    expect(s.tabs.filter((t) => t.sleeping).map((t) => t.id)).toEqual(["p", "o"]);
+    expect(sections(s).pinned.map((t) => t.id)).toEqual(["p"]);
   });
 });

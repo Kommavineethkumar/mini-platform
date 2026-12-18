@@ -11,13 +11,18 @@ import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointComman
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { recordLabCommand } from "../state/labUse";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
+import { SLOW_MOMENT_COMMANDS, SLOW_MOMENT_PALETTE_COMMANDS } from "./slowMomentCommands";
 import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
 import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
+import { FULL_SCREEN_COMMANDS, FULL_SCREEN_PALETTE_COMMANDS } from "./fullScreenCommands";
 import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
+import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
+import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
+import { THEME_STRENGTH_COMMANDS, THEME_STRENGTH_PALETTE_COMMANDS } from "./themeStrengthCommands";
 import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
 import { switchTheme } from "../state/themeWipeShell";
 import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
@@ -54,21 +59,24 @@ import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from ".
 import { canOpenAsApp, openAsApp } from "../state/fledge";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
 import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, openRecipeSave, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
-import { toggleRuntimeSidebar } from "../state/sidebar";
+import { sidebarLayoutEntries, toggleRuntimeSidebar } from "../state/sidebar";
 import { notifyView } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { closeMainWindow } from "./closeMain";
 import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView } from "./focusReturn";
-import { orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
+import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
+import { goToWorkspace, orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
+import { askFor, makeStackAsk, pickMoreWords, pickedRows, pickedTabs } from "../state/makeStack";
+import { shortcutOs } from "../state/shortcuts";
 import { quickStyleBlocked, toggleQuickStyle } from "../state/quickStyle";
 import { kitBrowseOpen, kitPublishOpen, kitTeamInfo, kitUpdateFor } from "../state/kitUi";
 import { kitAdoptions } from "../state/kitActions";
 import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
-import { PANE_KEYS, paneFocusCommand } from "../state/shortcutsModel";
+import { PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
 import { announce } from "../state/announce";
 import { focusView } from "../state/store";
@@ -76,6 +84,7 @@ import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneR
 import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
+import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, firstWeekPaletteCommands, runFirstWeekCommand } from "./firstWeekCommands";
 import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } from "./nextThingCommands";
 import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./deskTabCommands";
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
@@ -110,6 +119,16 @@ function switchToWorkspace(id: string): boolean {
   if (!w) { toast("That workspace no longer exists.", { icon: "warn" }); return false; }
   void switchContext(w.context).then(() => { if (contexts.peek()?.active?.workspace === id) focusFrontView(); });
   return true;
+}
+
+/** "Make a stack from the picked tabs…": the name dialog for the tabs picked in the sidebar, or a hint to pick them first. */
+function makeStackFromPicked() {
+  if (makeStackAsk.peek()) return;
+  const list = sidebarLayoutEntries.peek();
+  const tabs = pickedTabs(list, pickedRows.peek());
+  const first = tabs[0];
+  if (!first || tabs.length < 2) { toast(pickMoreWords(shortcutOs), { icon: "layers" }); return; }
+  makeStackAsk.value = askFor(first, list, pickedRows.peek());
 }
 
 /** "Save this workspace as a recipe": asks for its name first, starting from the suggested one (flow ACC-14, RecipeSaveDialog). */
@@ -174,6 +193,16 @@ export const COMMANDS: Record<string, () => void> = {
     const f = frontBrowserView();
     if (f) notifyView(f.id, "browser.agentStorage");
   },
+  /** Reopen closed window (⌥⇧⌘T): the Browser opens a new window on the tab that was in front in the window closed last. Nothing happens when no Browser is in front. */
+  "browser.reopenWindow": () => {
+    const f = frontBrowserView();
+    if (f) notifyView(f.id, "browser.reopenWindow");
+  },
+  /** Print page or save as PDF: the Browser's own print entry (the print window, or a PDF in Downloads, by its engine). Nothing happens when no Browser is in front. */
+  "browser.savePdf": () => {
+    const f = frontBrowserView();
+    if (f) notifyView(f.id, "browser.savePdf");
+  },
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeMainWindow(),
   lockMini: () => {
@@ -206,8 +235,12 @@ export const COMMANDS: Record<string, () => void> = {
   reviewKitUpdate: () => { const w = activeWorkspaceId.value; if (w && kitAdoptions.value[w]) kitUpdateFor.value = w; },
   // Workspace search (P8, SRC-20): the palette, empty, scoped to the workspace in front; its results are grouped by app.
   workspaceSearch: () => { openWorkspaceSearch("", true); },
+  workspaceMenu: () => { workspaceMenuHost.value?.(); },
   workspacePrev: () => { stepWorkspace(-1); },
   workspaceNext: () => { stepWorkspace(1); },
+  // Jump to workspace 1..9 of the switcher's order (Ctrl+N on a Mac, Alt+N elsewhere; state/shortcutsModel.ts `platformKeys`).
+  ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), () => { void goToWorkspace(i + 1); }])),
+  makeStack: makeStackFromPicked,
   // The layout editor (docs/design/layout-editor/DESIGN.md): always reachable, whatever the layout looks like.
   "layoutEdit.start": () => { paletteOpen.value = false; startEdit(); },
   /** ⇧⌘E from the native menu (View › Edit Layout…), which reaches the shell even while a native page has the keyboard. */
@@ -237,13 +270,20 @@ export const COMMANDS: Record<string, () => void> = {
   ...CAIRN_COMMANDS,
   // The data receipt (labs.receipt; frame/receiptCommands.ts).
   ...RECEIPT_COMMANDS,
+  // Record a slow moment: opens its row in Settings › Diagnostics (frame/slowMomentCommands.ts).
+  ...SLOW_MOMENT_COMMANDS,
   // Glance-safe: who's looking (labs.glance; frame/glanceCommands.ts).
   ...GLANCE_COMMANDS,
   ...QUIET_COMMANDS,
+  // Full screen, and leaving it (frame/fullScreenCommands.ts).
+  ...FULL_SCREEN_COMMANDS,
   // Focus dims the world (labs.focusdim; frame/focusDimCommands.ts).
   ...FOCUS_DIM_COMMANDS,
   // The pane's Trust ledger sheet for the focused pane (labs.touch; frame/paneTrustCommands.ts).
   ...PANE_TRUST_COMMANDS,
+  // What sits beside the Chat: add it, or add a note beside (frame/besideCommands.ts).
+  ...BESIDE_COMMANDS,
+  ...SPLIT_ADD_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -251,6 +291,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...TAPE_COMMANDS,
   // Theme wipe: "Wipe to dark/light theme" (labs.wipe; frame/wipeCommands.ts).
   ...WIPE_COMMANDS,
+  // Theme strength: Low, Medium or High (frame/themeStrengthCommands.ts).
+  ...THEME_STRENGTH_COMMANDS,
   // Zoom out to the desk: every room at once (labs.zoomout; frame/zoomCommands.ts).
   ...ZOOM_COMMANDS,
   // Standing in the Commons: the panes around you, the one you face focused (labs.commons; frame/commonsCommands.ts).
@@ -283,6 +325,10 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "openAgentsInbox", title: "Agents", sub: "What your agents need, are doing and have finished", keywords: ["agents", "attention", "needs you", "working", "finished", "approvals", "requests", "inbox"], icon: "bell", available: () => true },
   // Agent storage (the Browser's view of what agents saved for the site in front): listed only while the Browser is in front, since it needs a tab.
   { name: "browser.agentStorage", title: "Agent storage", sub: "See what agents saved for this site", keywords: ["agents", "agent", "storage", "saved", "site", "notes", "remember", "memory", "data", "browser"], icon: "agent", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+K" },
+  // Reopen closed window: listed only while the Browser is in front, since the answer needs a Browser view.
+  { name: "browser.reopenWindow", title: "Reopen closed window", sub: "Bring back the window you just closed", keywords: ["window", "reopen", "closed", "restore", "undo", "browser"], icon: "window", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+Shift+T" },
+  // Print page or save as PDF: listed only while the Browser is in front. The Browser answers in plain words where its engine cannot print (no key is shown: ⌘P only reaches the Browser while its own view has focus).
+  { name: "browser.savePdf", title: "Print page or save as PDF", sub: "Open the print window, or keep the page as a PDF", keywords: ["print", "pdf", "save", "page", "paper", "export", "browser"], icon: "download", available: () => !!frontBrowserView() },
   { name: "openInbox", title: "Open inbox", sub: "Mentions, assignments and requests from your team", keywords: ["inbox", "notifications", "mentions", "assigned", "review", "team", "unread"], icon: "bell", available: () => true },
   { name: "openBuilder", title: "Open visual Builder", sub: "Make or change an app", keywords: ["builder", "visual builder", "build", "make", "create", "app", "widget", "compose"], icon: "box", available: builderInstalled },
   { name: "buildWithAgent", title: "Build an app with the Agent", sub: "Start a chat that follows the Mini app skill", keywords: ["agent", "build", "make", "create", "app", "skill", "claude", "code"], icon: "box", available: agentInstalled },
@@ -327,8 +373,12 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...PANE_COMMANDS.map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
   // One toggle whose title says what it does now (the getter reads the signal each time the palette builds its list).
   { name: "layoutEdit.toggleMine", get title() { return layoutEditSaved.value.enabled ? "My layout: on (turn off)" : "My layout: off (turn on)"; }, get sub() { return layoutEditSaved.value.enabled ? "Turn off your saved edits; they are kept" : "Turn your saved layout back on"; }, keywords: ["my layout", "layout", "custom", "restore", "edits", "revert", "original", "reset", "default", "toggle", "on", "off"], icon: "layers", available: () => hasSavedEdits.value },
+  { name: "workspaceMenu", title: "Go to workspace…", sub: "Pick a workspace from the list", keywords: ["workspace", "profile", "space", "switch", "go", "jump", "1", "2", "3"], icon: "layers", available: () => workspaceMenuHost.value !== null && orderedWorkspaces(contexts.value).length > 1 },
   { name: "workspacePrev", title: "Previous workspace", sub: "Switch to the previous workspace", keywords: ["workspace", "profile", "space", "previous", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+[" },
+  { name: "makeStack", title: "Make a stack from the picked tabs…", sub: "Group the tabs you picked in the sidebar", keywords: ["stack", "group", "tabs", "picked", "selected", "folder"], icon: "layers", available: () => pickedTabs(sidebarLayoutEntries.value, pickedRows.value).length >= 2 },
   { name: "workspaceNext", title: "Next workspace", sub: "Switch to the next workspace", keywords: ["workspace", "profile", "space", "next", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+]" },
+  // "Workspace 1".."Workspace 9": jump straight to the nth workspace in the switcher's order (same rule as the keys).
+  ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => ({ name: workspaceGoCommand(i + 1), title: `Workspace ${i + 1}`, sub: `Switch to workspace ${i + 1} in the switcher`, keywords: ["workspace", "profile", "space", "switch", "jump", "go to", "number", String(i + 1)], icon: "layers", available: () => orderedWorkspaces(contexts.value).length >= i + 1 && orderedWorkspaces(contexts.value).length > 1 })),
   // Handled by the palette itself when it is open (it clears the field and stays, in the "All" scope).
   { name: "workspaceSearch", title: "Search this workspace…", sub: "Open tabs, Editor files and Agent chats in the workspace in front", keywords: ["search", "find", "workspace", "tab", "tabs", "file", "files", "chat", "chats", "conversation"], icon: "search", available: () => !isRuntimeWindow },
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
@@ -339,8 +389,10 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...POINT_PALETTE_COMMANDS,
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,
+  ...SLOW_MOMENT_PALETTE_COMMANDS,
   ...TAPE_PALETTE_COMMANDS,
   ...WIPE_PALETTE_COMMANDS,
+  ...THEME_STRENGTH_PALETTE_COMMANDS,
   ...ZOOM_PALETTE_COMMANDS,
   ...COMMONS_PALETTE_COMMANDS,
   ...CUESHEET_PALETTE_COMMANDS,
@@ -355,8 +407,11 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
 
   ...GLANCE_PALETTE_COMMANDS,
   ...QUIET_PALETTE_COMMANDS,
+  ...FULL_SCREEN_PALETTE_COMMANDS,
   ...FOCUS_DIM_PALETTE_COMMANDS,
   ...PANE_TRUST_PALETTE_COMMANDS,
+  ...BESIDE_PALETTE_COMMANDS,
+  ...SPLIT_ADD_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,
@@ -385,6 +440,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...misePaletteCommands(),
     // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.
     ...nextThingPaletteCommands(),
+    // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts): the one step to take now, and Not now.
+    ...firstWeekPaletteCommands(),
     // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
     ...intentTilePaletteCommands(),
     // Seasons (labs.seasons; frame/seasonsCommands.ts): change season, go back one step, edit seasons.
@@ -443,6 +500,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
   // The next thing (labs.nextthing; frame/nextThingCommands.ts).
   if (name === NEXT_DO || name === NEXT_NOT_NOW) return runNextThingCommand(name);
+  // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
+  if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
   // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): arrange for the words typed, or undo that.
   if (name.startsWith(TILE_PREFIX) || name === TILE_UNDO || name === TILE_OPEN) return runIntentTileCommand(name);
   // Seasons (labs.seasons; frame/seasonsCommands.ts).

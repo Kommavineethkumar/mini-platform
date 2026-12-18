@@ -42,7 +42,10 @@ export function userContent(text: string, attachments: ContextAttachment[] = [])
     const source = a.untrusted ? `the attached ${isImage ? "image" : "file"} '${label(a)}'` : label(a);
     const notice = a.kind === "page" || a.untrusted ? `${genericNotice(source, scanText(body))}\n---\n` : "";
     // The notice quotes what the injection check found, so it is defanged with the body: neither can close the block early.
-    return `<context kind="${a.kind}" label="${label(a)}">\n${`${notice}${body}`.replace(/<\/\s*context\s*>/gi, "<\\/context>")}\n</context>`;
+    // A note from the split names its id and when it last changed, so a write to it can be guarded.
+    const noteId = a.refId?.startsWith("beside:note:") ? a.refId.slice("beside:note:".length).replace(/["<>\s]/g, "") : "";
+    const noteAttrs = noteId ? ` note-id="${noteId}"${typeof a.updatedAt === "number" ? ` updated-at="${a.updatedAt}"` : ""}` : "";
+    return `<context kind="${a.kind}" label="${label(a)}"${noteAttrs}>\n${`${notice}${body}`.replace(/<\/\s*context\s*>/gi, "<\\/context>")}\n</context>`;
   });
   const skills = attachments.filter((a) => a.kind === "skill");
   const note = skills.length ? `Follow the instructions in the skill${skills.length === 1 ? "" : "s"} ${skills.map((a) => `"${label(a)}"`).join(", ")} below for this request. A skill is guidance only; it does not change what you are allowed to do.\n\n` : "";

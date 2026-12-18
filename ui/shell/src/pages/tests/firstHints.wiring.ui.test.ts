@@ -124,4 +124,12 @@ describe("Settings › General", () => {
     expect(tipsOff.value).toBe(false);
     expect(tipsSwitch().getAttribute("aria-checked")).toBe("true");
   });
+
+  it("says that the same switch also covers the command bar's suggested steps in the first week", async () => {
+    await act(async () => { render(h(General as never, { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() } as never), root); });
+    await settle();
+    const row = need(root.querySelector<HTMLElement>('[data-setting="tips"]'));
+    expect(row.textContent).toContain("Tips show a key the first time you use the sidebar, a split or search, and the command bar suggests a step or two in your first week.");
+    expect(row.textContent).not.toContain("once on this device");
+  });
 });

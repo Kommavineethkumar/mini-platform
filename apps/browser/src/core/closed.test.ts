@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLOSED_CAP, closedEntry, closedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosedById, type ClosedTab } from "./closed";
+import { CLOSED_CAP, closedEntry, closedGroupRows, closedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosedById, type ClosedTab } from "./closed";
 import { active, allowed, grant, prune, revoke, revokeAll, RUN_IDLE_MS, runKey, SESSION_RUN, touch } from "./access";
 
 const tab = (over: Record<string, unknown> = {}) => ({ url: "https://a.example/x", title: "A", private: false, agent: false, pinned: false, group: null as string | null, ...over });
@@ -223,5 +223,21 @@ describe("a batch of closes", () => {
     expect(back.map((e) => e.url)).toEqual(out.list.map((e) => e.url));
     expect(closedIds(back)).toEqual(closedIds(out.list));
     expect(takeClosedById(back, out.ids).taken).toHaveLength(3);
+  });
+});
+
+describe("closedGroupRows", () => {
+  const row = (id: string, closedAt: number, group?: { id: string; name: string; color: string }, pinned = false) =>
+    ({ id, tab: { url: `https://${id}.example/`, title: id, closedAt, ...(group ? { group } : {}), ...(pinned ? { pinned } : {}) } });
+  const trip = { id: "g1", name: "Trip", color: "#111111" };
+
+  it("gives one row per group with 2 or more closed tabs: name, colour, tab count, and when its newest tab closed", () => {
+    const rows = [row("a", 90, trip), row("b", 80, { id: "g2", name: "One", color: "#222222" }), row("c", 70, trip), row("d", 60, trip)];
+    expect(closedGroupRows(rows)).toEqual([{ id: "g1", name: "Trip", color: "#111111", count: 3, closedAt: 90 }]);
+  });
+
+  it("leaves out pinned records and groups with fewer than 2 tabs left", () => {
+    expect(closedGroupRows([row("a", 9, trip), row("b", 8, trip, true)])).toEqual([]);
+    expect(closedGroupRows([])).toEqual([]);
   });
 });

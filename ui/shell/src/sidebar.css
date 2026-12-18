@@ -115,6 +115,15 @@
 .sb-pin:hover { background: var(--sb-fill2); }
 .sb-pin:active { transform: scale(var(--press-scale)); }
 .sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+/* The site's colour on the selected pinned tile: a soft tint and a thin ring (Arc.tsx `pinAccent`). Scheme is picked here, not in script. */
+.sb-pin[data-accent] { --pin-a: var(--pin-a-l); }
+.dark .sb-pin[data-accent] { --pin-a: var(--pin-a-d); }
+@media not (forced-colors: active) {
+  :root:not([data-contrast="more"]) .sb-pin[data-accent] {
+    background: color-mix(in srgb, var(--pin-a) 18%, var(--sb-sel));
+    box-shadow: inset 0 0 0 1.5px var(--pin-a); /* style-ok: the thin ring is the accent's whole look */
+  }
+}
 .sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--c-badge-r, var(--r-md)); background: var(--sb-red); color: var(--on-badge, #fff); font-size: var(--fs-meta); font-weight: var(--fw-semibold); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
 
 /* small app buttons (rail, Day and Stacks) */
@@ -132,6 +141,17 @@
 
 /* the list */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); contain: layout style; }
+/* The list and its "Current tab" chip: the chip sits beside the scroller, because the scroller's fade mask would fade it. */
+.sb-listwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sb-curtab { position: absolute; left: 50%; z-index: 2; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: calc(100% - var(--sp-4)); min-height: var(--hit, 28px); padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--sb-label); transform: translateX(-50%); animation: sb-curtab-in var(--dur-fast) var(--ease); } /* style-ok: one step above the list inside its own wrapper; no token is needed for a local stack of two */
+.sb-curtab.above { top: var(--sp-1); }
+.sb-curtab.below { bottom: var(--sp-1); }
+.sb-curtab .sb-fw { flex: none; }
+.sb-curtab .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); }
+.sb-curtab.rail { padding: 0 var(--sp-2); }
+@keyframes sb-curtab-in { from { opacity: 0; } to { opacity: 1; } }
+:root[data-motion="reduced"] .sb-curtab { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-curtab { animation: none; } }
 .sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(36px, var(--row, 28px)); margin: 0 var(--sp-2) var(--sp-05); border-radius: var(--c-row-r, var(--r-lg)); color: var(--sb-label); white-space: nowrap; flex: none; contain: layout style; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .sb-item:hover { background: var(--c-row-hov-c, var(--sb-fill)); }
 .sb-item.sel { background: var(--c-row-sel-c, var(--sb-sel)); box-shadow: var(--sb-selshadow); }
@@ -180,6 +200,7 @@
 .sb-item[data-kind="tab"] .sb-x { width: max(28px, var(--hit-sm, 24px)); height: max(28px, var(--hit-sm, 24px)); }
 .sb-x:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sb-fw { position: relative; flex: none; display: block; color: var(--sb-label); }
+.sb-fw > .sb-share { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--accent); }
 .sb-fw > img, .sb-fw > svg, .sb-fw > span { display: block; width: 100%; height: 100%; border-radius: var(--r-xs); object-fit: contain; }
 .sb-fb { position: absolute; right: -4px; bottom: -3px; width: 10px; height: 10px; border-radius: var(--r-round); /* style-ok: deepens the brand orange so the white bolt holds 4.5:1 */ background: color-mix(in srgb, var(--agent) 70%, black); box-shadow: 0 0 0 1.5px var(--sb-ring); display: grid; place-items: center; }
 /* In the dark theme the brand orange is bright enough on its own, so the fill stays bright and the bolt goes dark (8:1); in light the fill is deepened so the white bolt holds. */

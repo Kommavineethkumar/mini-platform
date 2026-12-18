@@ -2368,3 +2368,97 @@ async fn an_engine_that_cannot_hold_says_so() {
     let bad=json!({"url":"about:blank","bounds":{"x":0,"y":0,"w":10,"h":10},"viewInstance":"pane-1","holdDownloads":"yes"});
     assert_eq!(f.route(Actor::App{app_id:"app".into()},"app","create",bad).await.unwrap_err().code,ErrorCode::InvalidInput);
 }
+
+fn media_report(session: &str, ctx: i64, bind: &str, payload: Value) -> CdpEvent {
+    CdpEvent{received_at:Instant::now(),method:"Runtime.bindingCalled".into(),session_id:Some(session.into()),
+        params:json!({"name":format!("{bind}_media"),"payload":payload.to_string(),"executionContextId":ctx}),raw_frame:None}
+}
+
+/// The `sharing` events the page has sent so far, as their values.
+fn sharing_events(events: &mut tokio::sync::broadcast::Receiver<Arc<mini_contract::Event>>) -> Vec<Value> {
+    std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e.payload["event"]=="sharing").map(|e| e.payload["sharing"].clone()).collect()
+}
+
+/// A page with one reported document (context 4) and a subscription to its events.
+async fn sharing_page() -> (Fixture,String,Tab,tokio::sync::broadcast::Receiver<Arc<mini_contract::Event>>) {
+    let f=Fixture::new().await;
+    let events=f.host.state.events.subscribe();
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    f.cr.auto_event("test-engine",Store::Personal,&context_created(&tab.session,4,"main",""));
+    (f,id,tab,events)
+}
+
+#[tokio::test]
+async fn a_sharing_report_marks_the_page_and_a_clear_unmarks_it_one_event_each_way() {
+    let (f,id,tab,mut events)=sharing_page().await;
+    let bind=tab.auto.bind.clone();
+    let report=|ctx,on:bool| f.cr.auto_event("test-engine",Store::Personal,&media_report(&tab.session,ctx,&bind,json!({"sharing":on})));
+    assert!(report(4,true));
+    assert!(report(4,true), "a repeated report is answered too");
+    assert_eq!(sharing_events(&mut events),vec![json!(true)], "one event, not two");
+    assert!(report(4,false));
+    assert_eq!(sharing_events(&mut events),vec![json!(false)]);
+    assert!(report(4,false));
+    assert!(sharing_events(&mut events).is_empty(), "no event when the state did not change");
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_page_stays_marked_while_another_document_still_shares() {
+    let (f,id,tab,mut events)=sharing_page().await;
+    let bind=tab.auto.bind.clone();
+    for ctx in [4,5] { f.cr.auto_event("test-engine",Store::Personal,&media_report(&tab.session,ctx,&bind,json!({"sharing":true}))); }
+    assert_eq!(sharing_events(&mut events),vec![json!(true)], "the second document changes nothing");
+    f.cr.auto_event("test-engine",Store::Personal,&media_report(&tab.session,4,&bind,json!({"sharing":false})));
+    assert!(sharing_events(&mut events).is_empty(), "still shared by the other document");
+    f.cr.auto_event("test-engine",Store::Personal,&media_report(&tab.session,5,&bind,json!({"sharing":false})));
+    assert_eq!(sharing_events(&mut events),vec![json!(false)]);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_destroyed_context_a_cleared_session_or_a_detached_child_clears_its_share() {
+    let (f,id,tab,mut events)=sharing_page().await;
+    let bind=tab.auto.bind.clone();
+    let share=|session:&str,ctx| f.cr.auto_event("test-engine",Store::Personal,&media_report(session,ctx,&bind,json!({"sharing":true})));
+    let event=|method:&str,session:&str,params:Value| CdpEvent{received_at:Instant::now(),method:method.into(),session_id:Some(session.into()),params,raw_frame:None};
+    share(&tab.session,4);
+    f.cr.auto_event("test-engine",Store::Personal,&event("Runtime.executionContextDestroyed",&tab.session,json!({"executionContextId":4})));
+    assert_eq!(sharing_events(&mut events),vec![json!(true),json!(false)], "a navigating document stops sharing with its context");
+    share(&tab.session,4);
+    f.cr.auto_event("test-engine",Store::Personal,&event("Runtime.executionContextsCleared",&tab.session,json!({})));
+    assert_eq!(sharing_events(&mut events),vec![json!(true),json!(false)], "a reload clears every context");
+    // An out-of-process iframe's session that goes away takes its share with it.
+    f.cr.auto_event("test-engine",Store::Personal,&event("Target.attachedToTarget",&tab.session,json!({"sessionId":"child","targetInfo":{"targetId":"t-child","type":"iframe"},"waitingForDebugger":false})));
+    share("child",9);
+    f.cr.auto_event("test-engine",Store::Personal,&event("Target.detachedFromTarget",&tab.session,json!({"sessionId":"child"})));
+    assert_eq!(sharing_events(&mut events),vec![json!(true),json!(false)]);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_report_without_a_known_context_or_with_a_non_boolean_value_changes_nothing() {
+    let (f,id,tab,mut events)=sharing_page().await;
+    let bind=tab.auto.bind.clone();
+    for payload in [json!({"sharing":"yes"}),json!({"sharing":1}),json!({"sharing":null}),json!({})] {
+        f.cr.auto_event("test-engine",Store::Personal,&media_report(&tab.session,4,&bind,payload));
+    }
+    let mut no_context=media_report(&tab.session,4,&bind,json!({"sharing":true}));
+    no_context.params["executionContextId"]=Value::Null;
+    assert!(f.cr.auto_event("test-engine",Store::Personal,&no_context), "still answered, so it is not taken for an app's binding");
+    assert!(sharing_events(&mut events).is_empty());
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_audible_report_still_works_beside_the_sharing_state() {
+    let (f,id,tab,mut events)=sharing_page().await;
+    let bind=tab.auto.bind.clone();
+    f.cr.auto_event("test-engine",Store::Personal,&media_report(&tab.session,4,&bind,json!({"audible":true})));
+    let heard:Vec<Value>=std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e.payload["event"]=="audible").map(|e| e.payload["audible"].clone()).collect();
+    assert_eq!(heard,vec![json!(true)]);
+    f.cr.auto_event("test-engine",Store::Personal,&media_report(&tab.session,4,&bind,json!({"sharing":true})));
+    assert_eq!(sharing_events(&mut events),vec![json!(true)], "sharing leaves the audible state alone");
+    f.lifecycle("close",&id,None).await.unwrap();
+}

@@ -3,14 +3,14 @@
 // (answered in the shell's review, as from the card in the thread), what came of it for a moment after, dictation where
 // the device offers speech recognition, Research and Ensemble as removable chips, and where the run works under the box.
 // The pure part is shades.ts. Nothing here lets the agent do more: a request is reviewed exactly as before.
-import { Button, Chip, Icon } from "@mini/kit";
+import { Button, Chip, Icon, shortcutTitle } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { RiskPill } from "./AskCard";
 import { answerQuestion, inShell, reviewRequest } from "./askBridge";
 import { openRequests } from "./common";
 import type { Controller, UiState } from "./controller";
 import { crewColor, crewOn } from "../core/crew";
-import { afterword, crewLine, dictationError, elapsed, endLine, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, withDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shadesModel";
+import { DICTATE_CHORD, afterword, crewLine, dictationEndNote, dictationError, elapsed, endLine, joinDictation, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, tidyDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shadesModel";
 
 /** The lab's switch, followed live (a fake controller in a test, or an older SDK, reads as off). */
 export function useShades(c: Controller): boolean {
@@ -256,23 +256,41 @@ export interface Dictation {
   listening: boolean;
   seconds: number;
   error?: string;
+  /** Words said once listening stopped by itself (the person did not stop it), until they start again. */
+  note?: string;
+  /** Whether any words have been heard since it started: until then the line asks for some. */
+  heard: boolean;
   start(): void;
   stop(): void;
   /** Stop and drop anything still to come (the message was sent: late words must not refill the box). */
   abort(): void;
+  /**
+   * The box's text changed by something other than dictation (typing, a pick, a paste): later words go after it, and the
+   * phrase still being recognised, already on screen, is not added a second time. Ignores the text dictation itself wrote.
+   */
+  edited(value: string): void;
+  /** Shows what was heard while `onText` held it back (it answered `false`), once the box can take it. */
+  release(): void;
 }
 
 /**
  * Dictation into the box with the device's speech recognition. `base` is the box's text when it starts; every word
  * heard so far is shown after it through `onText`, and stop keeps them. Where the device has no speech recognition,
- * `supported` is false and nothing is offered.
+ * `supported` is false and nothing is offered. `onText` answers `false` to hold a result back (the box is mid-composition
+ * of an input method); `release` shows it later.
  */
-export function useDictation(onText: (text: string) => void, ctor: RecognitionCtor | null = recognitionCtor(), target?: object): Dictation & { begin(base: string): void } {
+export function useDictation(onText: (text: string) => unknown, ctor: RecognitionCtor | null = recognitionCtor(), target?: object): Dictation & { begin(base: string): void } {
   const [listening, setListening] = useState(false);
   const [started, setStarted] = useState(0);
   const [now, setNow] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [note, setNote] = useState<string | undefined>(undefined);
+  const [heard, setHeard] = useState(false);
+  /** Set when the person ends this session (Stop, Escape, the chord): then the device's end is no news. */
+  const byPerson = useRef(false);
   const rec = useRef<Recognition | null>(null);
+  /** The running session's way to take a person's edit and to show a held result; nothing when not listening. */
+  const session = useRef<{ edited(value: string): void; release(): void } | null>(null);
   const live = useRef(onText);
   live.current = onText;
   useEffect(() => {
@@ -285,11 +303,13 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
   const drop = () => {
     const r = rec.current;
     rec.current = null;
+    session.current = null;
     try { r?.abort(); } catch { /* not started */ }
   };
   useLayoutEffect(() => {
     setListening(false);
     setError(undefined);
+    setNote(undefined);
     return drop;
   }, [target, !!ctor]);
   const begin = (base: string) => {
@@ -301,16 +321,49 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
     r.interimResults = true;
     r.maxAlternatives = 1;
     let finals = "";
+    let interim = "";
     let code = "";
+    /** The text dictation last put in the box, and the part of it that is still a guess, so an edit can tell them apart. */
+    let shown = base;
+    let shownInterim = "";
+    let held = false;
+    let anyWords = false;
+    const show = () => {
+      // Only the display is tidied: `finals` and `interim` stay as heard, so marks never compound between updates.
+      const full = tidyDictation(finals + interim, base, r.lang);
+      const settled = tidyDictation(finals, base, r.lang);
+      const text = joinDictation(base, full);
+      if (live.current(text) === false) { held = true; return; }
+      held = false;
+      shown = text;
+      // The part of the box that is still a guess, as the box now spells it (empty when tidying changed the words before it).
+      shownInterim = full.startsWith(settled) ? full.slice(settled.length).trim() : "";
+    };
     r.onresult = (e) => {
       if (rec.current !== r) return;
-      let interim = "";
+      interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         if (!res) continue;
         if (res.isFinal) finals += `${res[0].transcript} `; else interim += res[0].transcript;
       }
-      live.current(withDictation(base, finals + interim));
+      if (!anyWords && (finals + interim).trim()) { anyWords = true; setHeard(true); }
+      show();
+    };
+    session.current = {
+      edited: (value) => {
+        if (rec.current !== r || value === shown) return;
+        // What is in the box now is the new start: the words heard so far are in it, except the guess still on screen.
+        const at = shownInterim ? value.lastIndexOf(shownInterim) : -1;
+        const head = at >= 0 ? value.slice(0, at) : value;
+        const tail = at >= 0 ? value.slice(at + shownInterim.length) : "";
+        base = head + (/\s$/.test(head) ? tail.replace(/^\s+/, "") : tail);
+        finals = "";
+        shown = value;
+        shownInterim = "";
+        if (held) show();
+      },
+      release: () => { if (rec.current === r && held) show(); },
     };
     r.onerror = (e) => { if (e.error !== "aborted") code = e.error; };
     r.onend = () => {
@@ -318,40 +371,53 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
       rec.current = null;
       setListening(false);
       if (code && code !== "no-speech") setError(dictationError(code));
+      else setNote(dictationEndNote(anyWords, byPerson.current));
     };
     rec.current = r;
+    byPerson.current = false;
     setError(undefined);
+    setNote(undefined);
+    setHeard(false);
     setStarted(Date.now());
     setNow(Date.now());
     setListening(true);
     try { r.start(); } catch { rec.current = null; setListening(false); setError(dictationError("")); }
   };
-  const stop = () => { try { rec.current?.stop(); } catch { /* not started */ } };
-  const abort = () => { drop(); setListening(false); };
-  return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, begin, start: () => begin(""), stop, abort };
+  const stop = () => { byPerson.current = true; try { rec.current?.stop(); } catch { /* not started */ } };
+  const abort = () => { drop(); setListening(false); setNote(undefined); };
+  const edited = (value: string) => session.current?.edited(value);
+  const release = () => session.current?.release();
+  return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, note, heard, begin, start: () => begin(""), stop, abort, edited, release };
 }
 
-/** The microphone in the box's toolbar, and while it listens a moving line with the time in place of the toolbar's pickers. */
-export function DictateButton({ d, onStart }: { d: Dictation; onStart: () => void }) {
+/** The microphone in the box's toolbar (`onEscape` is where the focus goes when Escape stops it), and while it listens a moving line with the time in place of the toolbar's pickers. */
+export function DictateButton({ d, onStart, onEscape }: { d: Dictation; onStart: () => void; onEscape?: () => void }) {
   if (!d.supported) return null;
   return d.listening ? (
-    <button type="button" class="pick ag-shade-mic on" aria-pressed="true" aria-label="Stop dictation" title="Stop dictation" onClick={() => d.stop()}>
+    <button type="button" class="pick ag-shade-mic on" aria-pressed="true" aria-label="Stop dictation" title={shortcutTitle("Stop dictation", DICTATE_CHORD)} onClick={() => d.stop()}
+      // A tap on the microphone leaves the focus here, not in the box: Escape stops listening from here too, and the words stay.
+      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); d.stop(); onEscape?.(); } }}>
       <Icon name="mic" size={13} />
     </button>
   ) : (
-    <button type="button" class="pick ag-shade-mic" aria-pressed="false" aria-label="Dictate" title="Dictate: speak, and your words go into the box" onClick={onStart}>
+    <button type="button" class="pick ag-shade-mic" aria-pressed="false" aria-label="Dictate" title={shortcutTitle("Dictate: speak, and your words go into the box", DICTATE_CHORD)} onClick={onStart}>
       <Icon name="mic" size={13} />
     </button>
   );
 }
 
-/** What the toolbar shows while dictation listens. */
+/** How long without a word before the line says nothing has been heard yet. */
+export const SILENT_MS = 8_000;
+
+/** What the toolbar shows while dictation listens: the time, and until words arrive a line asking for some. */
 export function Listening({ d }: { d: Dictation }) {
   const m = Math.floor(d.seconds / 60);
   const sec = String(d.seconds % 60).padStart(2, "0");
+  const say = d.heard ? undefined : d.seconds * 1000 >= SILENT_MS ? "Nothing heard yet" : "Say something";
   return (
     <span class="ag-shade-listen" role="status" aria-label={`Listening, ${m}:${sec}`}>
-      <span class="ag-shade-wave" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i style={{ animationDelay: `${(i % 6) * 90}ms` }} />)}</span>
+      <span class={d.heard ? "ag-shade-wave" : "ag-shade-wave ag-shade-quiet"} aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i style={{ animationDelay: `${(i % 6) * 90}ms` }} />)}</span>
+      {say && <span class="ag-shade-say">{say}</span>}
       <span class="ag-shade-time">{m}:{sec}</span>
     </span>
   );

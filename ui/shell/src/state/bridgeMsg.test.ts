@@ -28,6 +28,14 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.dismiss", by: "key" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.dismiss" })).toBeNull();
   });
+  it("accepts a forwarded run key only as a short name: a default key or the name of a chord the person moved", () => {
+    expect(ok({ mini: 1, type: "shell.run", key: "Alt+3" })).toEqual({ type: "shell.run", key: "Alt+3" });
+    expect(ok({ mini: 1, type: "shell.run", key: "Mod+Shift+Y", code: "KeyY", ctrlKey: true })).toEqual({ type: "shell.run", key: "Mod+Shift+Y" });
+    expect(ok({ mini: 1, type: "shell.run", key: "" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.run", key: "x".repeat(41) })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.run", key: 3 })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.run" })).toBeNull();
+  });
   it("accepts a forwarded lab key only by its name (the cue sheet's and the Commons' keys)", () => {
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+G" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+G" });
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+H", key: "h", code: "KeyH" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+H" });

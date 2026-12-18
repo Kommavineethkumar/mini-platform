@@ -10,6 +10,7 @@ import { UNSAVED_MOVE_NOTE } from "../core/worktree";
 import type { ChatFilter, Controller, UiState } from "./controller";
 import { pageStarters, type PageStarter } from "./composerAdd";
 import { foreignRunWords } from "./uiState";
+import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
@@ -64,6 +65,7 @@ const LazyRecoveryBanner = lazyModule(() => import("./BotStudio").then((m) => m.
 const LazyResponsibilities = lazyModule(() => import("./BotStudio").then((m) => m.Responsibilities));
 const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspector));
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
+const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
 const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
 const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
@@ -966,7 +968,9 @@ export function Chat({ c }: { c: Controller }) {
   // The chat list has its own Tasks button (with the count); while it is closed, Tasks is a row of More, and More carries the count.
   const runningChats = Object.values(s.sessions).filter((x) => x.running).length;
   const moreAttention = !listOpen && runningChats > 1 ? `${runningChats} tasks running` : undefined;
+  const pause = page === "chat" ? runPauseState(s) : undefined;
   const moreItems: BarItem[] = [
+    ...(pause ? [{ icon: runPauseWords[pause.kind].icon, label: runPauseWords[pause.kind].label, onPick: () => pickRunPause(c, pause) }] : []),
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
     { icon: "book", label: "Playbooks", on: page === "playbooks", onPick: () => togglePage("playbooks") },
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
@@ -1115,6 +1119,7 @@ export function Chat({ c }: { c: Controller }) {
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
+        {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
         {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}
         <AgentBarDryRun c={c} />

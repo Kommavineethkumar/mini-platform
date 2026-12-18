@@ -224,6 +224,19 @@ impl Native {
         let _ = w.main.evaluate_script(&scripts::full_screen_script(on));
     }
 
+    /// Put window `id` into full screen, or back, when the shell asks (`{type:"window", op:"fullscreen", value}`). The window
+    /// then reports the change as it does for the View menu, and the shell follows that report (`push_full_screen`), never the
+    /// request, so a refused request leaves the shell telling the truth. Entering is refused for a window that is hidden,
+    /// minimized or shrunk to the launcher strip; leaving is always allowed.
+    pub fn set_full_screen(&mut self, id: &str, on: bool) {
+        let Some(w) = self.windows.get(id) else { return };
+        let visible = id != MAIN_WINDOW || self.main_visible();
+        let now = Current::full_screen(&w.window);
+        if full_screen_change(on, now, visible && w.window.is_visible(), w.window.is_minimized(), w.full_width.is_some()) {
+            Current::set_full_screen(&w.window, on);
+        }
+    }
+
     /// Tell window `id`'s shell whether the window is key (`key`), so it dims its chrome while the window is not. macOS
     /// only: the shells of other platforms are never told, and keep their chrome as it is. Windows without a shell of
     /// their own (palette, menu bar popover, island) are not in the table and are skipped.
@@ -246,4 +259,38 @@ impl Native {
         let _ = id;
     }
 
+}
+
+/// Whether a full-screen request changes the window: only when it differs from what the window is now, and entering needs a
+/// window that is showing, not minimized and not shrunk to the launcher strip (native full screen does not take those well).
+fn full_screen_change(want: bool, now: bool, showing: bool, minimized: bool, in_strip: bool) -> bool {
+    if want == now {
+        return false;
+    }
+    !want || (showing && !minimized && !in_strip)
+}
+
+#[cfg(test)]
+mod full_screen_tests {
+    use super::full_screen_change;
+
+    #[test]
+    fn a_request_that_matches_the_window_does_nothing() {
+        assert!(!full_screen_change(true, true, true, false, false));
+        assert!(!full_screen_change(false, false, true, false, false));
+    }
+
+    #[test]
+    fn entering_needs_a_window_that_is_showing() {
+        assert!(full_screen_change(true, false, true, false, false));
+        assert!(!full_screen_change(true, false, false, false, false), "hidden");
+        assert!(!full_screen_change(true, false, true, true, false), "minimized");
+        assert!(!full_screen_change(true, false, true, false, true), "the launcher strip");
+    }
+
+    #[test]
+    fn leaving_is_always_allowed() {
+        assert!(full_screen_change(false, true, true, false, false));
+        assert!(full_screen_change(false, true, false, true, true));
+    }
 }

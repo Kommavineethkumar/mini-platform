@@ -1,4 +1,4 @@
-import { runCard } from "./core/run-card";
+import { runCard, runWasPrivate } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
@@ -54,8 +54,11 @@ import { botInScope } from "./core/handoff";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { companionEntryRoom } from "./core/customs-companions";
+import { memoryEnabled } from "./core/memory/switch";
 import { MemoryEngine, webHostsSeen, files as memoryFiles, forget, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { OWN_TOOLS } from "./core/tools";
+import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
+import { localDay } from "./core/prompt";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
 import {
@@ -508,11 +511,14 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
     runId,
     chatId: run?.conversationId,
     flagged: !!run?.guard?.flagged,
+    ...(run && runWasPrivate(run) ? { private: true } : {}),
     ...(web?.length ? { web } : {}),
     ...(tools?.length ? { tools } : {}),
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
   const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context) ?? await backgroundRoom(platform.store)) };
+  // The person's own sheet always works; everyone else (the agent, another app, a bot) stops where the person turned memory off here.
+  if (who.author !== "person" && !(await memoryEnabled(platform.store, { project: mctx.project }))) throw invalid("Memory is off here.");
   // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
   const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
   const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
@@ -3018,16 +3024,50 @@ export default {
 
   /**
    * Full-text search of chats for other apps (the shell's palette): every word of `q` (or `query`) in the title or the
-   * messages. Title hits first, then newest first. `results` is the same list, for readers that expect that name.
+   * messages, in chats last updated between `since` and `until` when those are given (a date or a time; a window with no
+   * words lists every chat in it). Title hits first, then newest first. `results` is the same list, for readers that expect
+   * that name. The model gets the same search as a tool, walled the way `@chat` is (`modelRecall`): never a bot, mail or
+   * task chat, never the chat it is in, never a chat with a run that may not share.
    */
-  async "agent.conversations.search.v1"(input: { q?: string; query?: string; limit?: number; includeBots?: boolean }, ctx: WorkerCtx) {
+  async "agent.conversations.search.v1"(input: { q?: string; query?: string; limit?: number; includeBots?: boolean; since?: string; until?: string }, ctx: WorkerCtx) {
     const q = searchQuery(input);
     if (input?.includeBots !== undefined && typeof input.includeBots !== "boolean") throw invalid("includeBots must be true or false");
-    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const kv = createWorkerPlatform(ctx).store;
+    const store = new AgentStore(kv);
+    const offset = await personOffsetMinutes(kv);
+    const window = windowOf(input, offset);
     // The host's index narrows chat reads when it has an answer. A scan can recheck a cold index as it goes.
     const candidateKeys = (words: readonly string[]) => indexedSearchKeys(ctx, "conversations", words);
-    const conversations = q ? await store.fullTextSearch(q, { limit: clampInt(input?.limit, 1, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT), includeBots: input?.includeBots !== false, candidateKeys }) : [];
+    const asked = !!q || window.since !== undefined || window.until !== undefined;
+    const model = await modelRecall(ctx, store);
+    if (model) {
+      if (!asked) throw invalid("give words to find in q, or a window of dates in since and until");
+      const hits = await recallSearch(store, { query: q, ...window, limit: clampInt(input?.limit, 1, RECALL_LIMIT, RECALL_LIMIT), currentId: model.currentId, candidateKeys });
+      // Each hit says its day in the person's words: a model cannot read a day off a timestamp.
+      const conversations = hits.map((h) => ({ ...h, date: localDay(h.updatedAt, offset) }));
+      return { conversations, results: conversations, ...(conversations.length ? untrustedChats(conversations.map((c) => `${c.title}\n${c.preview}`).join("\n")) : {}) };
+    }
+    const conversations = asked ? await store.fullTextSearch(q, { limit: clampInt(input?.limit, 1, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT), includeBots: input?.includeBots !== false, candidateKeys, ...window }) : [];
     return { conversations, results: conversations };
+  },
+
+  /**
+   * One earlier chat for the model: its newest turns as 'You: …' and 'Mini: …', the same words `@chat` brings, and refused
+   * the same way, in the same plain sentences (a bot, mail or task chat, the chat it is in, a chat that was private or in a
+   * Room, a chat that is gone). Reads only. The words come back as untrusted data.
+   */
+  async "agent.conversations.read.v1"(input: { id?: string; conversationId?: string }, ctx: WorkerCtx) {
+    const id = trimmed(input?.id ?? input?.conversationId, 200);
+    if (!id) throw invalid("id is required (a chat id from agent.conversations.search.v1)");
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const model = await modelRecall(ctx, store);
+    const read = await recallRead(store, id, model?.currentId);
+    if (!read.ok) {
+      const missing = read.why === "gone" || read.why === "missing" || read.why === "empty";
+      throw Object.assign(new Error(read.message), { code: missing ? "not_found" : "forbidden", detail: { reason: read.why, conversation: id } });
+    }
+    const offset = await personOffsetMinutes(createWorkerPlatform(ctx).store);
+    return { id: read.id, title: read.title, date: localDay(read.updatedAt, offset), text: read.text, cut: read.cut, ...untrustedChats(read.text) };
   },
 
   /** The workspace's bots with their health: circuit, failures in a row, open dead letters, triggers. Most recently updated first. */
@@ -3095,6 +3135,39 @@ async function botAvatars(kv: KvStore): Promise<AvatarLookup> {
     if (face) faces.set(b.id, face);
   }
   return (id) => faces.get(id);
+}
+
+/** Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. */
+async function personOffsetMinutes(kv: { get<T>(key: string): Promise<T | undefined> }): Promise<number> {
+  const v = await kv.get<unknown>(DEVICE_TZ_KEY).catch(() => undefined);
+  return typeof v === "number" && Number.isFinite(v) ? v : -new Date().getTimezoneOffset();
+}
+
+/** `since` and `until` of a chat search, read in the person's zone; a date that is not one is an invalid input. */
+function windowOf(input: { since?: unknown; until?: unknown } | undefined, offsetMinutes: number): { since?: number; until?: number } {
+  try {
+    return parseWindow(input ?? {}, offsetMinutes);
+  } catch (e) {
+    if (e instanceof WhenError) throw invalid(e.message);
+    throw e;
+  }
+}
+
+/**
+ * Whether the model is the one calling an earlier-chat action (the actor is an agent run), and the chat that run is in, so it
+ * is never its own earlier chat. Only the person's own chats look back: a bot's, mail or task run is refused, and so is a chat
+ * with memory off, as a tool the model is not offered there. A run whose record cannot be found cannot be placed, so it is
+ * refused rather than trusted. Everyone else (the person's palette, another app) is `undefined`: no run, no chat to leave out.
+ */
+async function modelRecall(ctx: WorkerCtx, store: AgentStore): Promise<{ currentId: string } | undefined> {
+  if (ctx.actor?.kind !== "agent") return undefined;
+  const run = typeof ctx.task === "string" && ctx.task ? await store.getRun(ctx.task, { readOnly: true }) : undefined;
+  if (!run) throw Object.assign(new Error("Mini can't tell which chat this call is for, so it can't look at earlier chats."), { code: "forbidden" });
+  const conv = await store.getConversation(run.conversationId);
+  if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
+  if (!(await memoryEnabled(store.kv, { project: conv?.projectId ?? ctx.context?.project }))) throw invalid("Memory is off here.");
+  if (conv?.bot || conv?.mailOf || conv?.workOf) throw Object.assign(new Error("A bot's, mail or task run can't look at the person's earlier chats."), { code: "forbidden" });
+  return { currentId: run.conversationId };
 }
 
 /** The search text of a `q` / `query` input (`q` wins); empty when neither is given. */

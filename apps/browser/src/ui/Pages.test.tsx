@@ -23,7 +23,7 @@ vi.mock("../mini", () => ({
       return () => { frameContextListeners.delete(receive); };
     },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
-    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
+    ui: { toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
       if (useAtomicBookmarks && capability === "storage.kv" && op === "compareExchange" && args?.key === "browser.bookmarks") {
         if (JSON.stringify(store.get(args.key)) !== JSON.stringify(args.expected.value)) return { swapped: false };
         store.set(args.key, structuredClone(args.replacement.value));
@@ -578,7 +578,7 @@ describe("StartPage", () => {
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeTruthy();
     expect(byLabel("Open Wikipedia")).toBeTruthy();
     expect(byLabel("Add GitHub to bookmarks")).toBeTruthy();
-    expect(btn("Import bookmarks…")).toBeTruthy();
+    expect(btn("Import bookmarks or tabs…")).toBeTruthy();
     expect(q('[role="status"][aria-live="polite"]')).toBeTruthy();
     await act(() => { byLabel("Open Wikipedia")!.click(); });
     expect(onOpen).toHaveBeenCalledWith("https://en.wikipedia.org/");
@@ -861,7 +861,7 @@ describe("StartPage", () => {
     await mount();
     expect(root.querySelector('section[aria-label="Recently visited"]')!.textContent).toContain("A site");
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
-    expect(btn("Import bookmarks…")).toBeUndefined();
+    expect(btn("Import bookmarks or tabs…")).toBeUndefined();
   });
 
   it("does not retarget a Start recent tile when a newer visit reorders the list", async () => {
@@ -984,7 +984,7 @@ describe("StartPage", () => {
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
-    expect(input.accept).toBe(".html,.htm,text/html");
+    expect(input.accept).toBe(".html,.htm,.json,.txt,text/html,application/json,text/plain");
     const file = new File([CHROME], "bookmarks.html", { type: "text/html" });
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -994,6 +994,27 @@ describe("StartPage", () => {
     expect(S.bookmarks.value.items.length).toBe(4);
     expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work", "Recipes"]);
     await vi.waitFor(() => expect(q('.imp-status[aria-live="polite"]')!.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+  });
+
+  it("imports a Chrome Bookmarks file, and says so for a JSON file that is not one", async () => {
+    await mount();
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    const choose = async (text: string, name: string) => {
+      Object.defineProperty(input, "files", { value: [new File([text], name, { type: "application/json" })], configurable: true });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    };
+    await choose('{"hello":"world"}', "notes.json");
+    await flush();
+    expect(q(".imp-status")?.textContent).toBe("No bookmarks or tabs found in that file");
+    const chrome = JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", children: [
+      { type: "url", name: "Chrome one", url: "https://chrome-one.example/" },
+      { type: "folder", name: "Trips", children: [{ type: "url", name: "Chrome two", url: "https://chrome-two.example/" }] },
+    ] } } });
+    await choose(chrome, "Bookmarks.json");
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    await importNow();
+    expect(S.bookmarks.value.items.map((b) => b.title)).toEqual(["Chrome one", "Chrome two"]);
+    expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Trips"]);
   });
 
   it("previews the file's folders first: an unticked folder stays out, Cancel imports nothing (ONB-18)", async () => {
@@ -1028,7 +1049,7 @@ describe("StartPage", () => {
     Object.defineProperty(input, "files", { value: [new File(["<p>hi</p>"], "x.html")], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
-    expect(q(".imp-status")!.textContent).toBe("No bookmarks found in that file");
+    expect(q(".imp-status")!.textContent).toBe("No bookmarks or tabs found in that file");
     expect(S.bookmarks.value.items).toEqual([]);
   });
 
@@ -1044,7 +1065,7 @@ describe("StartPage", () => {
     expect(shield.textContent).toContain("Kept from the agent");
     expect(q("form.start-search.private")).toBeTruthy();
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
-    expect(btn("Import bookmarks…")).toBeUndefined();
+    expect(btn("Import bookmarks or tabs…")).toBeUndefined();
     await type("example.org");
     expect(onOpen).toHaveBeenCalledWith("https://example.org/");
   });
@@ -1155,7 +1176,7 @@ describe("StartPage", () => {
         reviewed.click();
       });
       expect(bg).not.toHaveBeenCalled();
-      expect(q("[role=alert]")?.textContent).toContain("This folder changed");
+      expect(q("[role=alert]")?.textContent).toBe("This folder changed. Review Open all again before opening tabs.");
       await act(async () => { must(openAllBtn()).click(); });
       expect(document.body.textContent).toContain("Open 20 of 24 bookmarks?");
       await act(async () => { must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement).click(); });
@@ -1182,6 +1203,140 @@ describe("StartPage", () => {
       expect(openAllBtn()).toBeUndefined();
     });
 
+    describe("open as a group", () => {
+      const groupBtn = () => [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === "Open as a group") as HTMLButtonElement | undefined;
+      const mountGroup = async (og: ReturnType<typeof vi.fn> | undefined, bg: ReturnType<typeof vi.fn> | undefined = vi.fn(async (u: string) => u)) => {
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={bg} onOpenGroup={og} />, root); });
+      };
+      const okGroup = () => vi.fn(async (name: string, urls: string[]) => ({ opened: urls.length, name }));
+
+      it("offers a second button for a folder of two or more pages and opens them as one group named after the folder", async () => {
+        folderOf(3);
+        const og = okGroup();
+        await mountGroup(og); await showFolder();
+        expect(must(openAllBtn()).textContent).toBe("Open all 3");
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(og).toHaveBeenCalledTimes(1));
+        expect(og).toHaveBeenCalledWith("Reading", ["https://p0.fixture.invalid/", "https://p1.fixture.invalid/", "https://p2.fixture.invalid/"]);
+        await vi.waitFor(() => expect(root.textContent).toContain("Opened 3 tabs as a group “Reading”"));
+        expect(onOpen).not.toHaveBeenCalled();
+      });
+
+      it("drops the group status when Open all runs afterwards", async () => {
+        folderOf(3);
+        await mountGroup(okGroup()); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(root.textContent).toContain("Opened 3 tabs as a group"));
+        await act(async () => { must(openAllBtn()).click(); });
+        await vi.waitFor(() => expect(root.textContent).not.toContain("Opened 3 tabs as a group"));
+      });
+
+      it("says which name the group got when the folder name was taken", async () => {
+        folderOf(2);
+        const og = vi.fn(async (_n: string, urls: string[]) => ({ opened: urls.length, name: "Reading 2" }));
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(root.textContent).toContain("as a group “Reading 2”"));
+      });
+
+      it("is not offered for a one-page folder", async () => {
+        folderOf(1);
+        await mountGroup(okGroup()); await showFolder();
+        expect(groupBtn()).toBeUndefined();
+      });
+
+      it("is not offered on All bookmarks or without a group opener", async () => {
+        folderOf(3);
+        await mountGroup(okGroup());
+        expect(groupBtn()).toBeUndefined();
+        await showFolder();
+        expect(groupBtn()).toBeDefined();
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={vi.fn(async (u: string) => u)} />, root); });
+        expect(groupBtn()).toBeUndefined();
+      });
+
+      it("hides the button while a search is typed", async () => {
+        folderOf(3);
+        await mountGroup(okGroup()); await showFolder();
+        expect(groupBtn()).toBeDefined();
+        const box = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'));
+        await act(async () => { box.value = "page"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+        expect(groupBtn()).toBeUndefined();
+      });
+
+      it("asks first for a folder of more than 20 pages and then opens the first 20 as a group", async () => {
+        folderOf(25);
+        const og = okGroup();
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        expect(og).not.toHaveBeenCalled();
+        expect(document.body.textContent).toContain("Open 20 of 25 bookmarks as a group?");
+        await act(async () => { must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement).click(); });
+        await vi.waitFor(() => expect(og).toHaveBeenCalledTimes(1));
+        expect(og.mock.calls[0][1]).toHaveLength(20);
+        expect(og.mock.calls[0][1][0]).toBe("https://p0.fixture.invalid/");
+      });
+
+      it("opens nothing when the ask is cancelled", async () => {
+        folderOf(25);
+        const og = okGroup();
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await act(async () => { must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Cancel") as HTMLElement).click(); });
+        expect(og).not.toHaveBeenCalled();
+      });
+
+      it("asks for a fresh review when the folder changed while the ask was open", async () => {
+        folderOf(25);
+        const og = okGroup();
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await act(async () => {
+          const current = S.bookmarks.peek();
+          S.bookmarks.value = { ...current, items: current.items.filter(x => x.url !== "https://p0.fixture.invalid/") };
+          must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement).click();
+        });
+        expect(og).not.toHaveBeenCalled();
+        expect(q("[role=alert]")?.textContent).toBe("This folder changed. Review Open as a group again before opening tabs.");
+      });
+
+      it("says so and lets the person try again when opening fails", async () => {
+        folderOf(3);
+        const og = vi.fn(async () => { throw new Error("write failed"); });
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(q("[role=alert]")?.textContent).toContain("Could not open this folder as a group"));
+        expect(must(groupBtn()).disabled).toBe(false);
+        expect(must(openAllBtn()).disabled).toBe(false);
+      });
+
+      it("says so when no page could be opened", async () => {
+        folderOf(3);
+        const og = vi.fn(async () => ({ opened: 0, name: "" }));
+        await mountGroup(og); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(q("[role=alert]")?.textContent).toContain("Nothing opened"));
+        expect(root.textContent).not.toContain("tabs as a group");
+      });
+
+      it("keeps both buttons off while the group opens, so a second press opens nothing more", async () => {
+        folderOf(3);
+        let release: () => void = () => {};
+        const og = vi.fn((_n: string, urls: string[]) => new Promise<{ opened: number; name: string }>(r => { release = () => r({ opened: urls.length, name: "Reading" }); }));
+        const bg = vi.fn(async (u: string) => u);
+        await mountGroup(og, bg); await showFolder();
+        await act(async () => { must(groupBtn()).click(); });
+        await vi.waitFor(() => expect(og).toHaveBeenCalledTimes(1));
+        expect(must(groupBtn()).disabled).toBe(true);
+        expect(must(openAllBtn()).disabled).toBe(true);
+        await act(async () => { must(groupBtn()).click(); must(openAllBtn()).click(); });
+        expect(og).toHaveBeenCalledTimes(1);
+        expect(bg).not.toHaveBeenCalled();
+        await act(async () => { release(); });
+        await vi.waitFor(() => expect(must(groupBtn()).disabled).toBe(false));
+      });
+    });
+
     it("middle-click opens one bookmark in the background and not in the current tab", async () => {
       folderOf(2);
       const bg = vi.fn(async (u: string) => u);
@@ -1190,6 +1345,60 @@ describe("StartPage", () => {
       await act(async () => { row.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true })); });
       expect(bg).toHaveBeenCalledWith("https://p1.fixture.invalid/");
       expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    describe("a modified click on a bookmark", () => {
+      const row = () => must(q<HTMLElement>('[data-bookmark-id="b1"]'));
+      const clickRow = (init: MouseEventInit) => act(async () => { row().dispatchEvent(new MouseEvent("click", { button: 0, bubbles: true, cancelable: true, ...init })); });
+      const mountWays = async (bg: ReturnType<typeof vi.fn>, beside: ReturnType<typeof vi.fn>) => {
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={bg} onOpenBeside={beside} />, root); });
+      };
+
+      it.each([["Cmd", { metaKey: true }], ["Ctrl", { ctrlKey: true }]])("%s-click opens it in a new tab behind this one and leaves this tab alone", async (_name, init) => {
+        folderOf(2);
+        const bg = vi.fn(async (u: string) => u), beside = vi.fn();
+        await mountWays(bg, beside);
+        await clickRow(init);
+        expect(bg).toHaveBeenCalledExactlyOnceWith("https://p1.fixture.invalid/");
+        expect(beside).not.toHaveBeenCalled();
+        expect(onOpen).not.toHaveBeenCalled();
+      });
+
+      it("Option-click opens it beside this tab, and a plain click still opens it here", async () => {
+        folderOf(2);
+        const bg = vi.fn(async (u: string) => u), beside = vi.fn();
+        await mountWays(bg, beside);
+        await clickRow({ altKey: true });
+        expect(beside).toHaveBeenCalledExactlyOnceWith("https://p1.fixture.invalid/");
+        expect(bg).not.toHaveBeenCalled();
+        expect(onOpen).not.toHaveBeenCalled();
+        await clickRow({});
+        expect(onOpen).toHaveBeenCalledExactlyOnceWith("https://p1.fixture.invalid/");
+        expect(beside).toHaveBeenCalledTimes(1);
+      });
+
+      it("says what they do in the row's hover text, and only for what this page can do", async () => {
+        folderOf(2);
+        await mountWays(vi.fn(async (u: string) => u), vi.fn());
+        expect(row().title).toBe("https://p1.fixture.invalid/\nCmd- or Ctrl-click opens it in a new tab behind this one. Option-click opens it beside this tab.");
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+        expect(row().title).toBe("https://p1.fixture.invalid/");
+      });
+
+      it("opens it here as before when the page has no way to open another tab", async () => {
+        folderOf(2);
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+        await clickRow({ metaKey: true });
+        await clickRow({ altKey: true });
+        expect(onOpen.mock.calls).toEqual([["https://p1.fixture.invalid/"], ["https://p1.fixture.invalid/"]]);
+      });
+
+      it("says so when the new tab could not be opened", async () => {
+        folderOf(2);
+        await mountWays(vi.fn(async () => { throw new Error("no tab"); }), vi.fn());
+        await clickRow({ metaKey: true });
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Could not open that bookmark in the background."));
+      });
     });
   });
 
@@ -1408,9 +1617,123 @@ describe("StartPage", () => {
     } finally { refuse(new Error("Cleanup")); void held.catch(() => {}); write.mockRestore(); }
   });
 
-  it("puts Import bookmarks… in the Bookmarks page header", async () => {
+  describe("removing a bookmark, and a bookmark's own menu", () => {
+    const three = () => ({
+      folders: [{ id: "f1", name: "Reading" }],
+      items: [
+        { id: "b0", url: "https://zero.test/", title: "Zero", folder: null, addedAt: 1 },
+        { id: "b1", url: "https://one.test/", title: "One", folder: "f1", addedAt: 2 },
+        { id: "b2", url: "https://two.test/", title: "Two", folder: null, addedAt: 3 },
+      ],
+    });
+    const seedThree = async () => { const saved = three(); S.bookmarks.value = saved; await mini.kv.set("browser.bookmarks", saved); return saved; };
+    const status = () => [...root.querySelectorAll('[role="status"]')].map((x) => x.textContent).join(" ");
+    const menuItem = (text: string) => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes(text));
+    const clipboard = (writeText: (t: string) => Promise<void>) => Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    afterEach(() => { Reflect.deleteProperty(navigator, "clipboard"); vi.mocked(mini.ui.toast).mockClear(); });
+
+    it("offers Undo after Remove, and Undo puts the bookmark back in its place and folder", async () => {
+      const saved = await seedThree();
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      await act(() => must(byLabel("Remove bookmark One"), "remove").click());
+      await vi.waitFor(() => expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b0", "b2"]));
+      await vi.waitFor(() => expect(status()).toContain("Removed “One”."));
+      await act(() => must(btn("Undo"), "Undo").click());
+      await vi.waitFor(() => expect(S.bookmarks.value).toEqual(saved));
+      expect(status()).not.toContain("Removed");
+      expect(await mini.kv.get("browser.bookmarks")).toEqual(saved);
+    });
+
+    it("keeps Undo, and says so, when putting the bookmark back is refused", async () => {
+      await seedThree();
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      await act(() => must(byLabel("Remove bookmark Zero"), "remove").click());
+      await vi.waitFor(() => expect(status()).toContain("Removed “Zero”."));
+      const write = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture refused the write"));
+      try {
+        await act(() => must(btn("Undo"), "Undo").click());
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Could not bring the bookmark back"));
+        expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b1", "b2"]);
+        expect(btn("Undo")).toBeDefined();
+      } finally { write.mockRestore(); }
+      await act(() => must(btn("Undo"), "Undo").click());
+      await vi.waitFor(() => expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b0", "b1", "b2"]));
+    });
+
+    it("lets go of Undo when the page is saved again meanwhile, without a second copy", async () => {
+      await seedThree();
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      await act(() => must(byLabel("Remove bookmark Two"), "remove").click());
+      await vi.waitFor(() => expect(status()).toContain("Removed “Two”."));
+      await S.mutateBookmarks((s) => addBookmark(s, { id: "again", url: "https://two.test/", title: "Two again", at: 9 }));
+      await act(() => must(btn("Undo"), "Undo").click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("That page is already in your bookmarks."));
+      expect(S.bookmarks.value.items.filter((x) => x.url === "https://two.test/").map((x) => x.id)).toEqual(["again"]);
+      expect(btn("Undo")).toBeUndefined();
+    });
+
+    it("right-click opens the bookmark's menu: new tab, beside this tab, and copy address", async () => {
+      await seedThree();
+      const bg = vi.fn(async (u: string) => u), beside = vi.fn();
+      const written: string[] = [];
+      clipboard(async (t) => { written.push(t); });
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={bg} onOpenBeside={beside} />, root); });
+      const open = async (id: string) => {
+        const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 60 });
+        await act(async () => { must(q<HTMLElement>(`[data-bookmark-id="${id}"]`), id).dispatchEvent(ev); });
+        expect(ev.defaultPrevented).toBe(true);
+        await vi.waitFor(() => expect(menuItem("Copy address")).toBeDefined());
+      };
+      await open("b0");
+      expect([...document.body.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent)).toEqual(["Open in new tab", "Open beside this tab", "Copy address"]);
+      await act(async () => must(menuItem("Open in new tab")).click());
+      expect(bg).toHaveBeenCalledExactlyOnceWith("https://zero.test/");
+      await vi.waitFor(() => expect(menuItem("Copy address")).toBeUndefined());
+      await open("b1");
+      await act(async () => must(menuItem("Open beside this tab")).click());
+      expect(beside).toHaveBeenCalledExactlyOnceWith("https://one.test/");
+      await open("b2");
+      await act(async () => must(menuItem("Copy address")).click());
+      await vi.waitFor(() => expect(written).toEqual(["https://two.test/"]));
+      expect(mini.ui.toast).toHaveBeenCalledWith("Address copied");
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it("reaches the same menu from the row's More button, with Copy address alone where the page opens no other tab", async () => {
+      await seedThree();
+      const written: string[] = [];
+      clipboard(async (t) => { written.push(t); });
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      const more = must(byLabel("More for One"), "More");
+      await act(async () => more.click());
+      await vi.waitFor(() => expect(menuItem("Copy address")).toBeDefined());
+      expect([...document.body.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent)).toEqual(["Copy address"]);
+      await act(async () => must(menuItem("Copy address")).click());
+      await vi.waitFor(() => expect(written).toEqual(["https://one.test/"]));
+      expect(document.activeElement).toBe(more);
+    });
+
+    it("says so, in plain words, when the address cannot be copied", async () => {
+      await seedThree();
+      clipboard(async () => { throw new Error("refused"); });
+      const exec = document.execCommand;
+      document.execCommand = () => false;
+      const toastError = vi.fn();
+      Object.assign(mini.ui, { toastError });
+      try {
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+        await act(async () => must(byLabel("More for Zero"), "More").click());
+        await vi.waitFor(() => expect(menuItem("Copy address")).toBeDefined());
+        await act(async () => must(menuItem("Copy address")).click());
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not copy the address"));
+        expect(mini.ui.toast).not.toHaveBeenCalled();
+      } finally { document.execCommand = exec; Reflect.deleteProperty(mini.ui, "toastError"); }
+    });
+  });
+
+  it("puts Import bookmarks or tabs… in the Bookmarks page header", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
-    expect(btn("Import bookmarks…")).toBeTruthy();
+    expect(btn("Import bookmarks or tabs…")).toBeTruthy();
   });
 });
 
@@ -1440,7 +1763,7 @@ it("finishes the selected bookmarks import before accepting another file", async
     await act(() => { pick(first); pick(second); });
     expect(readFirst).toHaveBeenCalledTimes(1);
     expect(readSecond).not.toHaveBeenCalled();
-    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(btn("Import bookmarks or tabs…")?.disabled).toBe(true);
     expect(q(".imp-status")?.textContent).toBe("Reading the file…");
     expect(S.bookmarks.value.items).toEqual([]);
   } finally { await act(async () => { finish(CHROME); await held; }); }
@@ -1527,7 +1850,7 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
     await vi.waitFor(() => expect(preview()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t confirm the bookmark import"));
     expect(store.get(key)).toEqual(saved);
     expect(recipes.checked).toBe(false);
-    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(btn("Import bookmarks or tabs…")?.disabled).toBe(true);
     spy.mockRestore();
     await importNow();
     expect(preview()).toBeNull();
@@ -3203,5 +3526,120 @@ describe("Clear browsing data on the History page (PAR10)", () => {
         await act(() => { render(null, root); });
       }
     } finally { request.mockRestore(); }
+  });
+});
+
+// ---------------------------------------------------------------- importing open tabs
+
+const live = await import("../live");
+const tabsMod = await import("../core/tabs");
+const arcFile = (urls: { pinned: string[]; other: string[] }) => JSON.stringify({ sidebar: { containers: [{
+  topAppsContainerIDs: ["fav"],
+  spaces: [{ id: "s", containerIDs: ["unpinned", "unpin"] }],
+  items: [
+    ...urls.pinned.flatMap((u, i) => [`f${i}`, { id: `f${i}`, parentID: "fav", data: { tab: { savedURL: u, savedTitle: `Pinned ${i}` } } }]),
+    ...urls.other.flatMap((u, i) => [`u${i}`, { id: `u${i}`, parentID: "unpin", data: { tab: { savedURL: u, savedTitle: `Other ${i}` } } }]),
+  ],
+} ] } });
+const ARC = arcFile({ pinned: ["https://pin-a.example/", "https://pin-b.example/"], other: ["https://other-a.example/"] });
+
+describe("Import bookmarks or tabs…: open tabs", () => {
+  const pickFile = async (text: string, name = "StorableSidebar.json") => {
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    Object.defineProperty(input, "files", { value: [new File([text], name, { type: "application/json" })], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+  };
+  const tick = async (name: string) => {
+    const box = must([...must(preview(), "the window").querySelectorAll<HTMLLabelElement>("label.mini-check")].find((l) => l.textContent?.startsWith(`${name} `))?.querySelector("input"), name);
+    await act(async () => { box.click(); });
+  };
+  const urls = () => S.tabs.value.tabs.map((t) => t.url);
+  beforeEach(() => {
+    S.tabs.value = tabsMod.emptyTabs();
+    live.toasts.value = [];
+  });
+
+  it("Import bookmarks or tabs… opens the tabs window for an Arc file and opens the ticked tabs on Import", async () => {
+    await mount();
+    await pickFile(ARC);
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    expect(preview()?.getAttribute("aria-label")).toBe("Import from “StorableSidebar.json”");
+    expect(preview()?.textContent).toContain("Pinned tabs (2)");
+    expect(preview()?.textContent).toContain("Other open tabs (1)");
+    await importNow();
+    await vi.waitFor(() => expect(preview()).toBeNull());
+    expect(urls()).toEqual(["https://pin-a.example/", "https://pin-b.example/"]);
+    expect(S.tabs.value.tabs.every((t) => t.pinned && t.sleeping)).toBe(true);
+    expect(q(".imp-status")?.textContent).toBe("Opened 2 tabs");
+    expect(live.toasts.value.at(-1)?.text).toBe("Opened 2 tabs");
+    expect(live.toasts.value.at(-1)?.action?.label).toBe("Undo");
+  });
+
+  it.each([
+    { kind: "tabs", name: "StorableSidebar.json", text: () => ARC },
+    { kind: "bookmarks", name: "bookmarks.html", text: () => CHROME },
+  ])("Escape on the $kind window puts focus back on the Import button", async ({ name, text }) => {
+    await mount();
+    const opener = must(btn("Import bookmarks or tabs…"), "the Import button");
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+    await pickFile(text(), name);
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    // Chrome drops focus from a button the moment it becomes disabled; the window then opens with focus on the page body.
+    if (document.activeElement === opener) opener.blur();
+    await act(async () => { must(preview(), "the window").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await vi.waitFor(() => expect(preview()).toBeNull());
+    expect(opener.disabled).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("a bookmarks file still opens the folder window (unchanged)", async () => {
+    await mount();
+    await pickFile(CHROME, "bookmarks.html");
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    expect(preview()?.querySelector(".imp-tree")?.getAttribute("aria-label")).toBe("Folders in the file");
+    expect(preview()?.textContent).not.toContain("Pinned tabs");
+  });
+
+  it('an unrecognised file says "No bookmarks or tabs found in that file"', async () => {
+    await mount();
+    await pickFile("just some words\nand more words", "notes.txt");
+    expect(q(".imp-status")?.textContent).toBe("No bookmarks or tabs found in that file");
+    expect(preview()).toBeNull();
+  });
+
+  it('all tabs already open says "Those tabs are already open"', async () => {
+    S.tabs.value = { ...tabsMod.emptyTabs(), tabs: [{ id: "x", url: "https://other-a.example/", title: "", group: null, pinned: false, private: false, agent: false, lastActive: 1, openedAt: 1 }] };
+    await mount();
+    await pickFile("https://other-a.example/\n", "list.txt");
+    expect(q(".imp-status")?.textContent).toBe("Those tabs are already open");
+    expect(preview()).toBeNull();
+  });
+
+  it("Undo in the toast closes exactly the imported tabs", async () => {
+    const mine = await (await import("../tabActions")).openTab("https://mine.example/");
+    await mount();
+    await pickFile(ARC);
+    await tick("Other open tabs");
+    await importNow();
+    await vi.waitFor(() => expect(urls()).toHaveLength(4));
+    await vi.waitFor(() => expect(live.toasts.value.at(-1)?.action).toBeTruthy());
+    const undo = must(live.toasts.value.at(-1)?.action, "Undo");
+    await act(async () => { undo.run(); });
+    await vi.waitFor(() => expect(urls()).toEqual(["https://mine.example/"]));
+    expect(S.tabs.value.tabs[0]?.id).toBe(mine);
+  });
+
+  it("a workspace change between choosing the file and pressing Import opens nothing", async () => {
+    context.workspace = "one";
+    await mount();
+    await pickFile(ARC);
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    context.workspace = "two"; announceFrameContext();
+    await flush();
+    expect(preview()).toBeNull();
+    expect(urls()).toEqual([]);
+    expect(q(".imp-status")?.textContent).toBe("The bookmarks workspace changed. Choose the bookmark file again.");
   });
 });

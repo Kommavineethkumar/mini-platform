@@ -162,6 +162,23 @@ try {
     assert.deepEqual(h.body.output.entries, []);
   });
 
+  // Preview mode has no native webview, so a results page cannot be read here: the action must say so plainly, never invent results.
+  await check("agent action browser.search.v1: refuses empty words, opens the engine's results in an agent tab and says it could not read them", async () => {
+    const bad = await invoke("browser.search.v1", { query: "   " });
+    assert.equal(bad.status, 400); assert.equal(bad.body.error.code, "invalid_input"); assert.equal(bad.body.error.message, "Say what to search for.");
+    const r = await invoke("browser.search.v1", { query: "mini e2e search", limit: 3 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const out = r.body.output;
+    assert.equal(out.query, "mini e2e search");
+    assert.equal(typeof out.engine, "string");
+    assert.equal(out.ok, false, JSON.stringify(out));
+    assert.ok(["unreadable", "no_results", "blocked"].includes(out.reason), out.reason);
+    assert.equal(out.injection.flagged, false);
+    assert.ok(out.untrusted && out.tabId, JSON.stringify(out));
+    const listed = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    assert.ok(listed.some((x) => x.id === out.tabId && /mini(\+|%20)e2e(\+|%20)search/.test(x.url)), JSON.stringify(listed.map((x) => x.url)));
+  });
+
   await check("tab.new action opens a fresh start-page tab in the open view", async () => {
     const n = (await tabs(frame)).length;
     assert.equal((await invoke("browser.tab.new.v1")).body.output.opened, true); await settle(frame, 800);
@@ -196,6 +213,32 @@ try {
     await frame.getByRole("menuitem", { name: /github\.com/ }).click(); await settle(frame, 700);
     assert.equal((await tabs(frame)).length, before);
     assert.equal((await invoke("browser.tabs.list.v1")).body.output.tabs.filter((x) => x.snoozedUntil).length, 0);
+  });
+
+  await check("the agent renames, recolours and dissolves a tab group", async () => {
+    // Checked through the actions the agent calls: the preview shell has no way to read the sidebar's group titles here.
+    const listed = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    const free = listed.filter((x) => !x.pinned && !x.agent && !x.snoozedUntil && !x.group).slice(0, 2);
+    assert.equal(free.length, 2);
+    const made = await invoke("browser.tabs.group.v1", { groups: [{ name: "E2E reading", tabIds: free.map((x) => x.id) }] });
+    assert.equal(made.status, 200); assert.equal(made.body.output.applied.grouped, 2);
+    assert.equal("edited" in made.body.output.applied, false);
+    const edited = await invoke("browser.tabs.group.v1", { edit: [{ group: "e2e READING", name: "Trip planning", color: "green" }] });
+    assert.equal(edited.status, 200);
+    assert.deepEqual(edited.body.output.applied.edited, { renamed: [{ from: "E2E reading", to: "Trip planning" }], recoloured: [{ group: "Trip planning", color: "green" }], dissolved: [] });
+    assert.deepEqual(edited.body.output.applied.skippedGroups, []);
+    const renamed = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    for (const x of free) assert.equal(renamed.find((y) => y.id === x.id)?.group, "Trip planning");
+    const miss = await invoke("browser.tabs.group.v1", { edit: [{ group: "No such group", name: "X" }] });
+    assert.deepEqual(miss.body.output.applied.skippedGroups, [{ group: "No such group", reason: "no_such_group" }]);
+    const bad = await invoke("browser.tabs.group.v1", { edit: [{ group: "Trip planning" }] });
+    assert.equal(bad.status, 400); assert.equal(bad.body.error.code, "invalid_input");
+    const gone = await invoke("browser.tabs.group.v1", { dissolve: ["trip planning"] });
+    assert.deepEqual(gone.body.output.applied.edited.dissolved, [{ group: "Trip planning", tabs: 2 }]);
+    const after = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    assert.equal(after.length, listed.length);
+    for (const x of free) assert.equal(after.find((y) => y.id === x.id)?.group, null);
+    assert.equal((await invoke("browser.tabs.group.v1")).body.output.groups.some((g) => g.name === "Trip planning"), false);
   });
 
   await check("find in page and reader mode say plainly when the preview frame cannot be read", async () => {

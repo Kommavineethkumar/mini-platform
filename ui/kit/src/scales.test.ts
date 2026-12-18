@@ -133,6 +133,8 @@ describe("nothing declared before the scales has changed", () => {
       "--sel-strong: rgba(0,0,0,.08)", "--sel-strong: rgba(255,255,255,.115)",
       // The system font is the default text face; Google Sans is an explicit choice (textFont.ts), so --sans no longer starts with it.
       '--sans: "Google Sans", "Product Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
+      // --mono gained the CJK faces (var(--cjk)) ahead of the generic family, like --sans (textFont.ts, tokens.css).
+      '--mono: "Google Sans Code", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace',
       // White on the dark badge red was 3.6:1; the dark badge now uses the light red so its count reads at 4.5:1
       // (tokens.test.ts "badge" holds the floor).
       "--badge-red: #ff453a",

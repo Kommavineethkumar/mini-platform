@@ -102,12 +102,42 @@ pub(crate) async fn inspect(
     })
 }
 
-/// Readies a started process for its turns.
+/// Shown when the signed-in Claude account is not one of the accounts an organization approves.
+pub(crate) const ACCOUNT_NOT_ALLOWED: &str = "Your organization only allows Claude accounts it has approved, and the one signed in isn't on its list. Sign in to Claude with an approved account, then try again.";
+
+/// Shown when an organization limits Claude accounts and the signed-in one cannot be read.
+pub(crate) const ACCOUNT_NOT_READABLE: &str = "Your organization only allows approved Claude accounts, and Mini couldn't tell which account is signed in. Sign in to Claude with an approved account, then try again.";
+
+/// Whether `error` is one of the two account refusals above (the process is still running then, unlike for a failed start).
+pub(crate) fn is_account_refusal(error: &str) -> bool {
+    error == ACCOUNT_NOT_ALLOWED || error == ACCOUNT_NOT_READABLE
+}
+
+/// Judges the account in Claude's `initialize` answer against every organization's list on this computer (`rules`, none
+/// when no organization limits accounts: then the answer is not looked at). The address and the organization id are read
+/// here and nowhere else, and neither can reach the returned text.
+fn check_account(initialize: &Value, rules: &[Vec<String>]) -> Result<(), &'static str> {
+    if rules.is_empty() {
+        return Ok(());
+    }
+    let account = &initialize["account"];
+    // Only a Claude login (`firstParty`) has an address that says who is signed in; an API key, Bedrock or Vertex does not.
+    let email = account["email"].as_str().filter(|e| !e.trim().is_empty() && account["apiProvider"] == "firstParty");
+    let organization = initialize["stored_login_organization_uuid"].as_str();
+    if !rules.iter().all(|list| crate::policy::claude_account_listed(list, email, organization)) {
+        return Err(if email.is_some() { ACCOUNT_NOT_ALLOWED } else { ACCOUNT_NOT_READABLE });
+    }
+    Ok(())
+}
+
+/// Readies a started process for its turns. When `rules` is not empty the signed-in account has to be on each list in it.
 pub(crate) async fn open(
     input: &mut ChildStdin,
     output: &mut (impl AsyncBufRead + Unpin),
+    rules: &[Vec<String>],
 ) -> Result<(), &'static str> {
-    control(input, output, "initialize").await.map(|_| ())
+    let initialize = control(input, output, "initialize").await?;
+    check_account(&initialize, rules)
 }
 
 /// The frame that gives Claude Code `text` as the person's next message.
@@ -366,6 +396,70 @@ mod tests {
             label("Bash", &json!({"command":"echo hello"}), 9),
             "Bash: ech"
         );
+    }
+
+    const ORG: &str = "9d1f3c1e-2b4a-4c6d-8e0f-123456789abc";
+
+    fn answer(email: Value, provider: &str) -> Value {
+        json!({
+            "models": [],
+            "account": {"email": email, "organization": "Acme Inc", "subscriptionType": "team", "apiProvider": provider},
+            "stored_login_organization_uuid": ORG,
+        })
+    }
+
+    fn rules(lists: &[&[&str]]) -> Vec<Vec<String>> {
+        lists.iter().map(|l| l.iter().map(|e| e.to_string()).collect()).collect()
+    }
+
+    #[test]
+    fn no_rule_means_the_account_is_never_looked_at() {
+        assert_eq!(check_account(&json!({"models": []}), &[]), Ok(()), "no account in the answer, no rule");
+        assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &[]), Ok(()));
+        assert_eq!(check_account(&answer(json!(null), "bedrock"), &[]), Ok(()));
+    }
+
+    #[test]
+    fn a_listed_account_passes_and_an_unlisted_one_is_refused_in_plain_words() {
+        let acme = rules(&[&["acme.com"]]);
+        assert_eq!(check_account(&answer(json!("ana@acme.com"), "firstParty"), &acme), Ok(()));
+        assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &acme), Err(ACCOUNT_NOT_ALLOWED));
+        assert_eq!(check_account(&answer(json!("ana@acme.com"), "firstParty"), &rules(&[&["acme.com"], &["beta.io"]])), Err(ACCOUNT_NOT_ALLOWED), "every list must have it");
+        assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &rules(&[&[ORG]])), Ok(()), "an organization id on the list is enough");
+        assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &rules(&[&[]])), Err(ACCOUNT_NOT_ALLOWED), "a list that names nobody refuses everyone");
+    }
+
+    #[test]
+    fn an_unreadable_account_is_refused_only_when_a_rule_is_set() {
+        let acme = rules(&[&["acme.com"]]);
+        for missing in [json!({"models": []}), json!({"account": null}), json!({"account": {}}), json!({"account": {"email": ""}}), json!({"account": {"email": "  ", "apiProvider": "firstParty"}}), json!({"account": {"email": 7}})] {
+            assert_eq!(check_account(&missing, &acme), Err(ACCOUNT_NOT_READABLE), "{missing}");
+            assert_eq!(check_account(&missing, &[]), Ok(()), "{missing}");
+        }
+    }
+
+    #[test]
+    fn an_api_provider_login_without_an_email_is_refused_under_a_rule() {
+        let acme = rules(&[&["acme.com"]]);
+        for provider in ["bedrock", "vertex", "apiKey", ""] {
+            assert_eq!(check_account(&answer(json!(null), provider), &acme), Err(ACCOUNT_NOT_READABLE), "{provider}");
+            // An address that comes with anything but a Claude login is not taken as proof of who is signed in.
+            assert_eq!(check_account(&answer(json!("ana@acme.com"), provider), &acme), Err(ACCOUNT_NOT_READABLE), "{provider}");
+        }
+        assert_eq!(check_account(&answer(json!(null), "bedrock"), &rules(&[&[ORG]])), Ok(()), "unless its organization is on the list");
+    }
+
+    #[test]
+    fn the_refusal_sentences_name_no_account() {
+        for sentence in [ACCOUNT_NOT_ALLOWED, ACCOUNT_NOT_READABLE] {
+            assert!(!sentence.contains('@') && !sentence.contains(ORG) && !sentence.contains("Acme"), "{sentence}");
+            assert!(is_account_refusal(sentence));
+        }
+        assert!(!is_account_refusal("Claude rejected the request. Check sign-in and CLI compatibility."));
+        for refusal in [check_account(&answer(json!("bo@evil.io"), "firstParty"), &rules(&[&["acme.com"]])), check_account(&json!({}), &rules(&[&["acme.com"]]))] {
+            let text = refusal.unwrap_err();
+            assert!(!text.contains("bo@evil.io") && !text.contains(ORG));
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import { cardMasked, numberKind, numberMasked, numbersMasked } from "./stainNumber";
+import { mcpStart, type McpStart } from "./mcpConsentWords";
 
 // ---------------------------------------------------------------- types (spec 5.2)
 
@@ -334,6 +335,19 @@ export const UNDO_TONE: Record<UndoState, "ok" | "warn" | "danger" | "neutral"> 
 
 // ---------------------------------------------------------------- the card from a request
 
+/** An action on the person's own tabs (Browser: tidy tabs into groups) is about no one site. */
+export const isTabAction = (action?: string): boolean => /^browser\.tabs\./.test(action ?? "");
+
+/** The kind's words for the review dialog: a tab action is not "Open site". */
+export const kindTitleFor = (kind: ActionKind, action?: string): string => (kind === "site" && isTabAction(action) ? "Your tabs" : KIND_TITLE[kind]);
+
+const tabUndo = (action: string): UndoCell | undefined => {
+  if (!isTabAction(action)) return undefined;
+  if (/\.close\./.test(action)) return undoCell("no", "Can't be undone");
+  if (/\.(group|tidy)\./.test(action)) return undoCell("partly", "Ungroup by hand", "The tabs stay open");
+  return undoCell("readonly", "Read only");
+};
+
 export const KIND_TITLE: Record<ActionKind, string> = {
   send: "Send message", pay: "Pay", delete: "Delete", edit: "Edit file", run: "Run command", site: "Open site", share: "Share data",
   install: "Install", guest: "Guest enters a pane", credential: "Use a saved login", connect: "Connect an agent", update: "Update", other: "Action",
@@ -423,6 +437,8 @@ function whoOf(r: Pick<ApprovalRequest, "actor" | "via">, appName?: string): App
 export function cardFromLegacy(r: ApprovalRequest): ApprovalCard {
   const s = seenOf(r);
   const place = s.where && s.where !== "*" ? s.where : undefined;
+  const mcp = mcpStart(r);
+  if (mcp) return mcpStartCard(r, mcp, s.app);
   return {
     v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || "Allow an action"), 60),
     who: whoOf(r, s.app),
@@ -431,6 +447,28 @@ export function cardFromLegacy(r: ApprovalRequest): ApprovalCard {
     cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
     undo: NO_UNDO(),
     offers: offersFor("other", r.risk, { task: !!r.task }),
+    flags: [], routedTo: r.routedTo, expiresAt: r.expiresAt,
+    ...(r.via ? { via: r.via } : {}),
+  };
+}
+
+/**
+ * The card for the request that asks to start a tool the person set up (an MCP server): the exact command or address in the
+ * preview (the same words as Settings' "Allow and start"), where it runs, and how to stop it. Once and Don't allow only: the
+ * host asks once per tool and does not take a lasting yes for it.
+ */
+function mcpStartCard(r: ApprovalRequest, m: McpStart, app?: string): ApprovalCard {
+  const stdio = m.transport === "stdio";
+  const text = (stdio ? m.command : m.url) ?? "";
+  return {
+    v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || `Start the ${m.server} tool`), 60),
+    who: whoOf(r, app),
+    what: cell(`Start the ${m.server} tool`, stdio ? "Runs a program on this Mac" : m.host ? `Connects to ${m.host}` : "Connects over the network", {}, 60),
+    where: cell(stdio ? "On this Mac" : m.host ?? "Over the network"),
+    cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
+    undo: undoCell("undoable", "Stop it in Settings"),
+    preview: { kind: "command", text: visibleControls(linesMasked(safeText(text))) },
+    offers: withPrimary(offersFor("other", r.risk, { task: false }).filter((o) => o.id === "once" || o.id === "deny")),
     flags: [], routedTo: r.routedTo, expiresAt: r.expiresAt,
     ...(r.via ? { via: r.via } : {}),
   };
@@ -731,6 +769,11 @@ function hostShown(c: ApprovalCard): ApprovalCard {
   };
 }
 
+/** The Where of a web search, which has no site yet. */
+export const SEARCH_WHERE = "Browser · your search engine";
+/** The dialog's line for what kind of action a card is: a search is not "Open site". */
+export const kindLabel = (c: Pick<ApprovalCard, "kind" | "where">, action?: string): string => (c.kind === "site" && c.where.text === SEARCH_WHERE ? "Search the web" : kindTitleFor(c.kind, action));
+
 function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
   const s = seenOf(r);
   const app = s.app ?? (r.action ? r.action.split(".")[0] : undefined);
@@ -813,10 +856,17 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
         // An older host without detail.bind binds a task yes to a site only for an action whose `where` is that site
         // (allow_task_site, H6b).
         if (!bind && s.whereKind === "site" && s.where) { bound = s.where; boundIsSite = true; }
+      } else if (isTabAction(r.action)) {
+        // An action on the person's own tabs (tidy them into groups) is about no one site, so nothing is missing from the card.
+        where = cell("Browser · your open tabs");
+        narrow = true;
+      } else if (wordsOf(r.action ?? "").slice(1).includes("search")) {
+        // A search has no site yet: it goes to the person's own search engine, so that is a place, not a gap.
+        where = cell(SEARCH_WHERE, undefined, {}, 60); narrow = true;
       } else { where = cell("Browser · site not shown", undefined, { unknown: true }); narrow = true; }
       const verbs = wordsOf(r.action ?? "").slice(1);
       const submits = verbs.some((w) => w === "submit" || w === "click" || w === "type" || w === "fill");
-      undo = submits ? undoCell("no", "Can't be undone") : undoCell("undoable", "Close the tab");
+      undo = tabUndo(r.action ?? "") ?? (submits ? undoCell("no", "Can't be undone") : undoCell("undoable", "Close the tab"));
       mapped = submits ? "medium" : "low";
       break;
     }

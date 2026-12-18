@@ -4,7 +4,8 @@
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
-import { MAX_GROUP_NAME } from "./groupName";
+import { MAX_GROUP_NAME, suggestGroupNameFor } from "./groupName";
+import { isWebUrl } from "./url";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
 
@@ -206,6 +207,22 @@ export function findTabIndex(tabs: readonly Tab[], id: string | null | undefined
   return -1;
 }
 
+/**
+ * A Start page nothing has happened to: no name, not pinned, grouped, private, agent, Peek, snoozed, and not opened from a link,
+ * a Kin row or a copy. Naming a Start tab makes it a deliberate destination, so it is no longer untouched.
+ */
+export function isUntouchedBlank(t: Tab): boolean {
+  return t.url === "mini://newtab" && !t.name && !t.private && !t.agent && !t.peek && !t.pinned &&
+    !t.group && !t.parentId && !t.openedBy && !t.forkedFrom && !t.snoozedUntil;
+}
+
+/** The blank page the person just left, when it may be closed: still there, untouched, not in front, not held by `keep`. */
+export function blankToClear(s: TabsState, left: string | null, keep: ReadonlySet<string> = new Set()): string | null {
+  if (!left || left === s.activeId || keep.has(left)) return null;
+  const t = findTab(s.tabs, left);
+  return t && isUntouchedBlank(t) ? left : null;
+}
+
 /** O(1) tab lookup by id. */
 export function findTab(tabs: readonly Tab[], id: string | null | undefined): Tab | undefined {
   const idx = findTabIndex(tabs, id);
@@ -295,7 +312,7 @@ function restoreTab(raw: unknown): Tab | null {
 }
 
 const restoreGroup = (raw: unknown): Group | null =>
-  isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true } : null;
+  isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true, ...(raw.autoNamed === true ? { autoNamed: true as const } : {}) } : null;
 
 // UTF-8 takes at most three bytes per UTF-16 code unit. Only allocate a byte buffer near the host limit.
 function fitsStorage(raw: unknown): boolean {
@@ -373,8 +390,9 @@ export type TabAction =
   | { type: "placeForget"; id: string; placeId: string; now: number }
   | { type: "placeRestore"; id: string; placeId: string; now: number }
   | { type: "setGroup"; id: string; group: string | null }
-  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true }
+  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true; autoNamed?: true }
   | { type: "renameGroup"; id: string; name: string }
+  | { type: "setGroupColor"; id: string; color: string }
   | { type: "toggleGroup"; id: string }
   | { type: "removeGroup"; id: string }
   | { type: "move"; id: string; beforeId: string | null }
@@ -387,9 +405,9 @@ export type TabAction =
   | { type: "unsnooze"; id: string; now: number; expected?: SnoozeReview }
   | { type: "wakeDue"; now: number }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
-  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; now?: number }
+  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; autoNamed?: true; now?: number }
   | { type: "closePrivate" }
-  | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; now: number }[]; activateLast?: boolean }
+  | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; profile?: string; now: number }[]; activateLast?: boolean }
   | { type: "replace"; state: TabsState };
 
 const bump = (s: TabsState, patch: Partial<TabsState>): TabsState => ({ ...s, ...patch, rev: s.rev + 1 });
@@ -522,6 +540,60 @@ function pinnedFirst(tabs: readonly Tab[]): Tab[] {
  * returns the same state.
  */
 export function tabsReducer(s: TabsState, a: TabAction): TabsState {
+  const after = reduceAndSettle(s, a);
+  return after === s ? s : settleGroupNames(s, after);
+}
+
+/**
+ * What a group's tabs say about its name: each member's id, and whether its title can speak for it yet (a web page with a title).
+ * A group is renamed only when this changes: a tab joined or left, or a member's first title arrived. A later title change or a
+ * navigation does not rename it, so a name never flickers as a page reloads.
+ */
+function nameSignature(members: readonly Tab[]): string {
+  let sig = "";
+  for (const t of members) sig += `${t.id}${t.title.trim() && isWebUrl(t.url) ? 1 : 0},`;
+  return sig;
+}
+
+/** The tabs of each group named from its tabs, in strip order; nothing when no group is. */
+function autoNamedMembers(state: TabsState): Map<string, Tab[]> | null {
+  const found = new Map<string, Tab[]>();
+  for (const g of state.groups) if (g.autoNamed) found.set(g.id, []);
+  if (found.size === 0) return null;
+  for (const t of state.tabs) if (t.group) found.get(t.group)?.push(t);
+  return found;
+}
+
+/**
+ * Groups the Browser named itself follow their tabs: after any change, a group named from its tabs whose members changed (see
+ * `nameSignature`) is named again from them. A group the person renamed, or made by Tidy, a stack or the agent, has no `autoNamed`
+ * mark and is never touched. Pure: the same before and after give the same names, so replay on another base converges.
+ */
+function settleGroupNames(before: TabsState, after: TabsState): TabsState {
+  if (before.tabs === after.tabs) return after;
+  const now = autoNamedMembers(after);
+  if (!now) return after;
+  const was = autoNamedMembers(before);
+  let groups: Group[] | null = null;
+  const names = after.groups.map((g) => g.name);
+  for (let i = 0; i < after.groups.length; i++) {
+    const g = nth(after.groups, i);
+    const members = now.get(g.id);
+    const had = was?.get(g.id);
+    // A group made by this very change keeps the name its action carried (the planner's, the same on every base).
+    if (!g.autoNamed || !members || members.length === 0 || !had) continue;
+    if (nameSignature(members) === nameSignature(had)) continue;
+    const others = names.filter((_, j) => j !== i);
+    const name = suggestGroupNameFor(members, others, g.name);
+    if (name === g.name) continue;
+    groups ??= after.groups.slice();
+    groups[i] = { ...g, name };
+    names[i] = name;
+  }
+  return groups ? { ...after, groups } : after;
+}
+
+function reduceAndSettle(s: TabsState, a: TabAction): TabsState {
   const next = reduce(s, a);
   let settled: TabsState;
   if (next === s) {
@@ -587,10 +659,8 @@ export function groupOpens(actions: TabAction[], on: boolean, s: TabsState): Tab
   if (!on || !actions.some(plain)) return actions;
   const active = s.activeId ? findTab(s.tabs, s.activeId) : undefined;
   const group = active && !active.private && !active.agent ? active.group : null;
-  if (!group || !s.groups.some((g) => g.id === group)) return actions;
-  let last: Tab | undefined;
-  for (const t of s.tabs) if (t.group === group) last = t;
-  if (!last || last.private) return actions;
+  const last = group ? groupTail(s, group) : undefined;
+  if (!last) return actions;
   let after = last.id;
   return actions.map((a): TabAction => {
     if (!plain(a) || a.type !== "open") return a;
@@ -598,6 +668,17 @@ export function groupOpens(actions: TabAction[], on: boolean, s: TabsState): Tab
     after = a.id;
     return placed;
   });
+}
+
+/**
+ * The tab a new tab of `group` follows: the group's last tab, or nothing when the group is not in `s` or its last tab is private
+ * (a private tab never has an ordinary tab placed after it).
+ */
+export function groupTail(s: TabsState, group: string): Tab | undefined {
+  if (!s.groups.some((g) => g.id === group)) return undefined;
+  let last: Tab | undefined;
+  for (const t of s.tabs) if (t.group === group) last = t;
+  return last && !last.private ? last : undefined;
 }
 
 function reduce(s: TabsState, a: TabAction): TabsState {
@@ -627,6 +708,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         };
         if (it.agent) tab.control = "agent";
         if (it.sleeping) tab.sleeping = true;
+        if (it.profile && !tab.private && !tab.agent) tab.profile = it.profile;
         added.push(settleHome(tab));
       }
       if (added.length === 0) return s;
@@ -843,7 +925,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     }
     case "createGroup": {
       if (a.ifMissing && s.groups.some(g => g.id === a.id)) return s;
-      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? nth(GROUP_COLORS, s.groups.length % GROUP_COLORS.length), collapsed: false };
+      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? nth(GROUP_COLORS, s.groups.length % GROUP_COLORS.length), collapsed: false, ...(a.autoNamed ? { autoNamed: true as const } : {}) };
       let tabs = s.tabs;
       if (a.tabId) {
         const idx = findTabIndex(s.tabs, a.tabId);
@@ -852,7 +934,12 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       return bump(s, { groups: [...s.groups, g], tabs });
     }
     case "renameGroup":
-      return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, name: a.name.trim() || g.name } : g)) });
+      // A name the person gives is theirs: the group stops following its tabs, even when the text is the same.
+      return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.id) return g; const { autoNamed: _, ...rest } = g; return { ...rest, name: a.name.trim() || g.name }; }) });
+    case "setGroupColor": {
+      const g = s.groups.find((x) => x.id === a.id);
+      return !g || g.color === a.color ? s : bump(s, { groups: s.groups.map((x) => (x.id === a.id ? { ...x, color: a.color } : x)) });
+    }
     case "toggleGroup":
       return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, collapsed: !g.collapsed } : g)) });
     case "removeGroup":
@@ -939,7 +1026,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (a.groupId !== undefined) {
         if (a.groupId === null) moved = { ...t, group: null };
         else {
-          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: a.name?.trim().slice(0, MAX_GROUP_NAME).trimEnd() || "Group", color: nth(GROUP_COLORS, groups.length % GROUP_COLORS.length), collapsed: false }];
+          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: a.name?.trim().slice(0, MAX_GROUP_NAME).trimEnd() || "Group", color: nth(GROUP_COLORS, groups.length % GROUP_COLORS.length), collapsed: false, ...(a.autoNamed ? { autoNamed: true as const } : {}) }];
           moved = { ...t, group: a.groupId, pinned: false };
         }
       }

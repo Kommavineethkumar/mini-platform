@@ -3,13 +3,46 @@
 
 const lit = (v: unknown) => JSON.stringify(v).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
-/** Text and links of the page, bounded. */
+/**
+ * Text and links of the page, bounded. `body.innerText` comes first, exactly as the engine lays it out. It never looks inside a web
+ * component's open shadow root or another document, so those follow it: each open shadow root's own text, and each same-origin frame's
+ * text under a `Frame: <host>` line (a frame of another origin, a sandboxed one, a hidden or invisible one and a closed shadow root cannot or should
+ * not be read and are left out). Links are taken from the same places. All of it shares the one `maxText` cap, and the walk stops
+ * after a fixed number of elements, roots and nested frames, so a huge page cannot hold the tab.
+ */
 export const readScript = (maxText = 60000) => `(function(){
+var max=${maxText},LIMIT=200000,ROOTS=2000;
+var SKIP={SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,svg:1,SVG:1};
 var t=(document.body?document.body.innerText:'')||'';
-var out=[];var as=document.querySelectorAll('a[href]');
+var out=[],size=t.length,seen=0,roots=0;
+function links(root){var as=root.querySelectorAll('a[href]');
 for(var i=0;i<as.length&&out.length<100;i++){var a=as[i];var h=a.href;if(!/^https?:/i.test(h))continue;
-var s=(a.innerText||a.getAttribute('aria-label')||a.title||'').replace(/\\s+/g,' ').trim();if(!s)continue;out.push({text:s.slice(0,200),href:h});}
-return {url:location.href,title:document.title||'',text:t.length>${maxText}?t.slice(0,${maxText}):t,links:out};
+var s=(a.innerText||a.getAttribute('aria-label')||a.title||'').replace(/\\s+/g,' ').trim();if(!s)continue;out.push({text:s.slice(0,200),href:h});}}
+function put(into,s){s=(s||'').trim();if(s){into.push(s);size+=s.length+2;}}
+function hidden(n){for(var g=0;n&&g<300;g++){if(n.nodeType===1){try{if(getComputedStyle(n).display==='none')return true;}catch(e){}}n=n.parentNode||n.host||null;}return false;}
+function veiled(n){try{return getComputedStyle(n).visibility==='hidden';}catch(e){return false;}}
+function shadowText(sr){var parts=[];for(var c=sr.firstChild;c;c=c.nextSibling){
+if(c.nodeType===3){parts.push(c.textContent);continue;}
+if(c.nodeType!==1||SKIP[c.tagName])continue;
+if(c.tagName==='SLOT'&&c.assignedNodes&&c.assignedNodes().length)continue;
+try{if(getComputedStyle(c).display==='none')continue;}catch(e){}
+parts.push(c.innerText!==undefined?c.innerText:c.textContent);}
+return parts.filter(function(p){return p&&p.trim();}).join('\\n');}
+function frame(el,into,fd){var d=null;try{d=el.contentDocument;}catch(e){}
+if(!d||!d.body||hidden(el)||veiled(el))return;
+var sub=[];put(sub,d.body.innerText);links(d);walk(d,sub,0,fd+1);
+if(!sub.length)return;
+var h='';try{h=new URL(d.location.href).hostname;}catch(e){}
+if(!h){try{h=new URL(el.src).hostname;}catch(e){}}
+var head='Frame: '+(h||'this page')+'\\n';sub[0]=head+sub[0];size+=head.length;for(var i=0;i<sub.length;i++)into.push(sub[i]);}
+function walk(root,into,sd,fd){var els=root.querySelectorAll('*');
+for(var i=0;i<els.length&&seen<LIMIT&&(size<max||out.length<100);i++){seen++;var el=els[i];var sr=el.shadowRoot;
+if(sr){if(roots<ROOTS&&sd<8&&!hidden(el)){roots++;links(sr);put(into,shadowText(sr));walk(sr,into,sd+1,fd);}continue;}
+if((el.tagName==='IFRAME'||el.tagName==='FRAME')&&fd<3)frame(el,into,fd);}}
+links(document);
+var more=[];try{walk(document,more,0,0);}catch(e){}
+var text=more.length?(t?t+'\\n\\n':'')+more.join('\\n\\n'):t;
+return {url:location.href,title:document.title||'',text:text.length>max?text.slice(0,max):text,links:out};
 })()`;
 
 /** Highlight overlay in the agent's colour, used by click/type so the person sees where it acts. */
@@ -148,10 +181,95 @@ return typeof data==='string'&&data.length<=8192?data:null;
 })()`;
 
 /**
- * The page's own colour for the card's strip (design brief D3): a `meta[name=theme-color]` whose `media` matches, else the computed
- * background of `body`, then `html`. Gives opaque `rgb(r, g, b)` text, or null: nothing set, fully transparent, an image or gradient
- * in the way, a colour the engine could not resolve to rgb, or another origin than the one asked for (a page that navigated while the
- * read was on its way). A see-through colour is given as it looks painted: over the layer under it (`html` under `body`), then over
+ * What captions a video page offers, read synchronously (the page's own data, no network). On YouTube the player's own record is
+ * used, and only when it belongs to the video in the address bar (the page's first record goes stale after an in-page navigation);
+ * on any other page the `<video>` element's own `<track>` list. Gives `{state, videoId, title, durationSeconds, spoken, tracks}` with
+ * `state` one of ok, loading (the player has not caught up with the address), not_video and none (no captions). Addresses of
+ * captions are only given when the page itself can fetch them: on YouTube the same site, elsewhere the same origin.
+ */
+export const captionTracksScript = String.raw`(function(){
+var MAX=40,host=location.hostname.toLowerCase(),yt=/(^|\.)youtube\.com$/.test(host);
+function out(state,extra){var r={state:state,videoId:null,title:'',durationSeconds:null,spoken:null,tracks:[]};for(var k in extra)r[k]=extra[k];return r;}
+function text(v){if(!v)return '';if(typeof v.simpleText==='string')return v.simpleText;if(Array.isArray(v.runs))return v.runs.map(function(x){return x&&x.text||'';}).join('');return '';}
+if(yt){
+  var u=new URL(location.href),p=u.pathname,id=null,m;
+  if(p==='/watch')id=u.searchParams.get('v');else{m=/^\/(?:shorts|live|embed)\/([^\/]+)/.exec(p);id=m&&m[1];}
+  if(!id||!/^[A-Za-z0-9_-]{11}$/.test(id))return out('not_video');
+  var cands=[];
+  try{var pl=document.querySelector('#movie_player');if(pl&&typeof pl.getPlayerResponse==='function')cands.push(pl.getPlayerResponse());}catch(e){}
+  try{if(window.ytInitialPlayerResponse)cands.push(window.ytInitialPlayerResponse);}catch(e){}
+  var rec=null;
+  for(var i=0;i<cands.length;i++){var c=cands[i];if(c&&c.videoDetails&&c.videoDetails.videoId===id){rec=c;break;}}
+  if(!rec)return out('loading',{videoId:id});
+  var d=rec.videoDetails,list=rec.captions&&rec.captions.playerCaptionsTracklistRenderer&&rec.captions.playerCaptionsTracklistRenderer.captionTracks;
+  var dur=Number(d.lengthSeconds),title=typeof d.title==='string'?d.title:'';
+  var base={videoId:id,title:title,durationSeconds:isFinite(dur)&&dur>0?dur:null};
+  if(!Array.isArray(list)||!list.length)return out('none',base);
+  var tracks=[],spoken=null;
+  for(var j=0;j<list.length&&tracks.length<MAX;j++){
+    var t=list[j];if(!t||typeof t.baseUrl!=='string'||typeof t.languageCode!=='string')continue;
+    var a;try{a=new URL(t.baseUrl,location.href);}catch(e){continue;}
+    if(!/(^|\.)youtube\.com$/.test(a.hostname.toLowerCase()))continue;
+    a.protocol=location.protocol;a.host=location.host;a.searchParams.set('fmt','json3');
+    var auto=t.kind==='asr';if(auto&&!spoken)spoken=t.languageCode;
+    tracks.push({lang:t.languageCode,name:text(t.name)||t.languageCode,auto:auto,src:a.href});
+  }
+  if(!tracks.length)return out('none',base);
+  return out('ok',{videoId:id,title:title,durationSeconds:base.durationSeconds,spoken:spoken||tracks[0].lang,tracks:tracks});
+}
+var v=document.querySelector('video');
+if(!v)return out('not_video');
+var found=[],els=v.querySelectorAll('track[kind="captions"],track[kind="subtitles"]');
+for(var k=0;k<els.length&&found.length<MAX;k++){
+  var e=els[k],s=e.src;if(!s)continue;
+  var b;try{b=new URL(s,location.href);}catch(x){continue;}
+  if(b.origin!==location.origin)continue;
+  found.push({lang:e.srclang||'',name:e.label||e.srclang||'',auto:false,src:b.href});
+}
+var dd=v.duration;
+var info={title:document.title||'',durationSeconds:isFinite(dd)&&dd>0?dd:null};
+if(!found.length)return out('none',info);
+var dflt=null;for(var n=0;n<els.length;n++){if(els[n].default&&els[n].srclang){dflt=els[n].srclang;break;}}
+return out('ok',{title:info.title,durationSeconds:info.durationSeconds,spoken:dflt,tracks:found});
+})()`;
+
+/**
+ * Starts fetching one caption file in the page (the same origin only, 6 s, 2 MB) and returns at once: the native eval serializes
+ * immediately, so the body is left on `window[key]` for `takeTranscriptScript`. Gives false when the address is not the page's own.
+ */
+export const transcriptScript = (key: string, src: string) => `(function(){
+var key=${lit(key)},u;
+try{u=new URL(${lit(src)},location.href);}catch(e){return false;}
+if(u.origin!==location.origin)return false;
+var limit=2*1024*1024,c=new AbortController();
+window[key]='pending';
+var timer=setTimeout(function(){c.abort();},6000);
+setTimeout(function(){try{delete window[key];}catch(e){}},12000);
+function done(v){clearTimeout(timer);if(window[key]==='pending')window[key]=v;}
+fetch(u.href,{signal:c.signal,credentials:'same-origin',referrerPolicy:'no-referrer'}).then(async function(r){
+  if(!r.ok||!r.body||new URL(r.url).origin!==location.origin)return done({ok:false});
+  var reader=r.body.getReader(),parts=[],bytes=0;
+  for(;;){var x=await reader.read();if(x.done)break;bytes+=x.value.byteLength;if(bytes>limit){c.abort();return done({ok:false});}parts.push(x.value);}
+  var all=new Uint8Array(bytes),at=0;for(var i=0;i<parts.length;i++){all.set(parts[i],at);at+=parts[i].byteLength;}
+  done({ok:true,body:new TextDecoder().decode(all)});
+}).catch(function(){done({ok:false});});
+return true;
+})()`;
+
+export const takeTranscriptScript = (key: string) => `(function(){
+var key=${lit(key)},data=window[key];
+if(data==='pending')return data;
+delete window[key];
+return data&&typeof data==='object'&&typeof data.ok==='boolean'?data:null;
+})()`;
+
+/**
+ * The page's own colour for the card's strip (design brief D3): a `meta[name=theme-color]` whose `media` matches, else the colour of
+ * a sticky or fixed header drawn at the top centre of the view (the first opaque background from the element there up to it; this
+ * runs before the `body` check, which gives up on a background image, so a page whose `body` carries an image can still give its
+ * header's colour), else the computed background of `body`, then `html`. Gives opaque `rgb(r, g, b)` text, or null: nothing set,
+ * fully transparent, an image or gradient in the way, a colour the engine could not resolve to rgb, or another origin than the one
+ * asked for (a page that navigated while the read was on its way). A see-through colour is given as it looks painted: over the layer under it (`html` under `body`), then over
  * the page's canvas colour, so a faint tint on white stays near white instead of becoming its solid hue. The shell treats the text
  * as untrusted all the same, and turns away anything that still carries alpha (ui/shell/src/state/cardInk.ts).
  */
@@ -183,6 +301,24 @@ for(var i=0;i<metas.length;i++){
   var c=parse(m.getAttribute('content'));
   if(c)return paint([c]);
 }
+var sticky=function(){
+  var w=window.innerWidth||0;if(w<2||!document.elementFromPoint)return null;
+  var n=document.elementFromPoint(w/2,2);
+  for(var g=0;n&&g<8&&n.shadowRoot&&n.shadowRoot.elementFromPoint;g++){var d=n.shadowRoot.elementFromPoint(w/2,2);if(!d||d===n)break;n=d;}
+  var chain=[];
+  for(var h=0;n&&h<64;h++){chain.push(n);n=n.parentElement||(n.getRootNode&&n.getRootNode().host)||null;}
+  var stack=[],end=-1;
+  for(var k=0;k<chain.length&&end<0;k++){
+    var st=getComputedStyle(chain[k]);
+    if(st.backgroundImage&&st.backgroundImage!=='none')return null;
+    var bg=parse(st.backgroundColor);
+    if(bg){stack.push(bg);if(bg[3]>=1)end=k;}
+  }
+  if(end<0)return null;
+  for(var f=end;f<chain.length;f++){var pos=getComputedStyle(chain[f]).position;if(pos==='sticky'||pos==='fixed')return paint(stack);}
+  return null;
+};
+var sc=sticky();if(sc)return sc;
 var els=[document.body,document.documentElement],layers=[];
 for(var j=0;j<els.length;j++){
   var el=els[j];if(!el)continue;
@@ -202,3 +338,67 @@ export const hasTextScript = (text: string) => `(function(){var t=${lit(text)}.t
 
 /** The size of the visible page in CSS pixels, to scroll its middle. */
 export const viewportScript = `({w:window.innerWidth||0,h:window.innerHeight||0})`;
+
+/**
+ * Pause or resume the playing sound of the top document's first 50 `video` and `audio` elements, or report whether any plays.
+ * Answers `{found, changed, playing}`:
+ * - "state": `found` counts the elements, `playing` is true when one is neither paused nor ended; nothing is changed.
+ * - "pause": pauses every element `audibleScript` would count (playing, unmuted, volume above 0); `found` is how many,
+ *   `changed` how many were paused, `playing` whether one of them still plays.
+ * - "play": starts ONE paused element that can sound: the one that was being watched (it has a position), else the
+ *   largest on screen, else the first. `found` is how many could be started, `changed` is 1 once `play()` was called
+ *   (its refusal is caught: whether the page played is asked afterwards with "state"), `playing` is always false.
+ */
+export const mediaScript = (op: "pause" | "play" | "state") => `(function(){try{var op=${lit(op)};var m=document.querySelectorAll('video,audio');var n=Math.min(m.length,50);
+var found=0,changed=0,playing=false,i,e;
+if(op==='state'){for(i=0;i<n;i++){e=m[i];found++;if(!e.paused&&!e.ended)playing=true;}return {found:found,changed:0,playing:playing};}
+if(op==='pause'){var on=[];for(i=0;i<n;i++){e=m[i];if(!e.paused&&!e.ended&&!e.muted&&e.volume>0&&e.readyState>2)on.push(e);}
+found=on.length;for(i=0;i<on.length;i++){try{on[i].pause();changed++;}catch(x){}}
+for(i=0;i<on.length;i++){if(!on[i].paused)playing=true;}return {found:found,changed:changed,playing:playing};}
+var can=[];for(i=0;i<n;i++){e=m[i];if(e.paused&&!e.ended&&e.readyState>=1&&!e.muted&&e.volume>0)can.push(e);}
+found=can.length;if(!found)return {found:0,changed:0,playing:false};
+var area=function(el){var r=el.getBoundingClientRect();var w=Math.max(0,Math.min(r.right,window.innerWidth||r.right)-Math.max(r.left,0));var h=Math.max(0,Math.min(r.bottom,window.innerHeight||r.bottom)-Math.max(r.top,0));return w*h;};
+var best=can[0],bw=best.currentTime>0,ba=area(best);
+for(i=1;i<can.length;i++){var c=can[i],cw=c.currentTime>0,ca=area(c);if((cw&&!bw)||(cw===bw&&ca>ba)){best=c;bw=cw;ba=ca;}}
+var p=best.play();if(p&&typeof p.catch==='function')p.catch(function(){});
+return {found:found,changed:1,playing:false};
+}catch(e){return {found:0,changed:0,playing:false};}})()`;
+
+/**
+ * The results a search page shows, for browser.search.v1: every visible link that holds a heading (or sits in one) and does not
+ * lead back to the page's own site, in page order, with the text near it as the snippet. The three built-in engines' own
+ * layouts only help to find the block and the snippet; a custom engine works from the heading rule alone. It reads the top
+ * document, never runs the page's code and never clicks. It returns at once: the caller polls while a page fills late.
+ * `reg` is `registrableHost` in core/searchResults.ts (a test keeps them equal); the engines' own redirect addresses
+ * (Google /url, DuckDuckGo /l/, Bing /ck/a) stand for another site, so they pass.
+ */
+export const searchScript = (limit = 8) => {
+  const n = Number.isFinite(limit) ? Math.min(10, Math.max(1, Math.floor(limit))) : 8;
+  return `(function(){
+var MAX=${Math.min(40, n * 3)},HEAD='h1,h2,h3,h4,[role=heading]',INSIDE='h1 a,h2 a,h3 a,h4 a,[role=heading] a,a h1,a h2,a h3,a h4,a [role=heading]';
+function reg(h){var p=String(h||'').toLowerCase().split('.').filter(Boolean);if(p.length<=2)return p.join('.');
+var l=p[p.length-1],s=p[p.length-2];return p.slice(l.length===2&&s.length<=3?-3:-2).join('.');}
+var host=location.hostname,mine=reg(host);
+function hidden(n){for(var g=0;n&&g<300;g++){if(n.nodeType===1){try{var c=getComputedStyle(n);if(c.display==='none'||c.visibility==='hidden')return true;}catch(e){}}n=n.parentNode||n.host||null;}return false;}
+function txt(n){return String((n.innerText!==undefined?n.innerText:n.textContent)||'').replace(/\\s+/g,' ').trim();}
+function leaves(a){var u;try{u=new URL(a.href);}catch(e){return false;}
+if(!/^https?:$/.test(u.protocol))return false;
+if(reg(u.hostname)!==mine)return true;
+return u.pathname==='/url'||/^\\/l\\/?$/.test(u.pathname)||u.pathname==='/ck/a';}
+function snippet(a,head,title){var from=a.contains(head)?a:head;
+var box=a.closest('article[data-testid=result],li.b_algo');
+for(var k=0;!box&&k<4;k++){from=from.parentElement;if(!from)break;
+if(from.querySelectorAll(INSIDE).length>1)break;
+if(txt(from).length>title.length+10)box=from;}
+if(!box)return '';
+var hint=box.querySelector('[data-result=snippet],.b_caption p,[data-sncf]');
+var t=hint&&txt(hint)?txt(hint):txt(box).replace(title,' ').replace(/\\s+/g,' ').trim();
+return t.slice(0,400);}
+var as=document.querySelectorAll('a[href]'),out=[];
+for(var i=0;i<as.length&&i<2000&&out.length<MAX;i++){var a=as[i];
+var head=a.querySelector(HEAD)||a.closest(HEAD);if(!head||!leaves(a)||hidden(a))continue;
+var title=txt(head)||txt(a);if(!title)continue;
+out.push({title:title.slice(0,300),href:a.href,snippet:snippet(a,head,title)});}
+return {host:host,candidates:out,text:txt(document.body||document.documentElement).slice(0,600)};
+})()`;
+};

@@ -9,7 +9,7 @@ import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
-import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type ChromeAct, type DismissBy, type GlideAct, type ShellKey, isLabKey, type LabKey } from "@mini/types/shellKeys";
+import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type ChromeAct, type DismissBy, type GlideAct, type ShellKey, isLabKey, isRunName, type LabKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
@@ -61,6 +61,7 @@ export type AppMessage =
   | { type: "shell.hyper"; code: string }
   // A lab key (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H) pressed in the frame while the shell keeps it there; the name only (@mini/types/shellKeys).
   | { type: "shell.labkey"; combo: LabKey }
+  | { type: "shell.run"; key: string }
   // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
   | { type: "shell.glide"; act: GlideAct }
   // Escape pressed in the frame, or its page pressed, while the shell asked (`shell.chords {dismiss: true}`): the kind only.
@@ -153,6 +154,11 @@ export type AppMessage =
   // Customs (labs), a paste from another Room's pane: the Agent asks whether a paste matches text selected while the window was
   // in another Room (state/roomPaste.ts). Answered with `room.paste.result {re, here?, room?}`, never the selected words.
   | { type: "room.paste"; id: string; text: string }
+  // What sits beside the Agent's view (state/besideViews.ts): the Agent asks which pages and notes are on screen next to it, answered
+  // with `beside.list.result {re, views}` (ids, titles and a host, no text). A Notes view tells the shell its open note's id and title
+  // (`beside.note`, null when none); the shell keeps it in memory only.
+  | { type: "beside.list"; id: string }
+  | { type: "beside.note"; note: { id: string; title: string } | null }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -344,6 +350,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return isHyperCode(d.code) ? { type: "shell.hyper", code: d.code } : null;
     case "shell.labkey": // read only while the key's lab is on and the shell keeps it in that app (frame/labKeys.ts)
       return isLabKey(d.combo) ? { type: "shell.labkey", combo: d.combo } : null;
+    case "shell.run": // a name only; read for a key the shell kept in that app, and only while that frame has the keyboard (frame/runKeys.ts)
+      return isRunName(d.key) ? { type: "shell.run", key: d.key } : null;
     case "shell.glide":
       return isGlideAct(d.act) ? { type: "shell.glide", act: d.act } : null;
     case "shell.dismiss":
@@ -554,6 +562,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "room.paste": { // Customs (labs): needs an id (the answer is `room.paste.result {re}`) and a bounded paste
       const text = str(d.text, ROOM_PASTE_TEXT_MAX);
       return id && text ? { type: "room.paste", id, text } : null;
+    }
+    case "beside.list": return id ? { type: "beside.list", id } : null; // the answer is `beside.list.result {re}`
+    case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
+      if (d.note === null) return { type: "beside.note", note: null };
+      if (!isObj(d.note)) return null;
+      const nid = str(d.note.id, 200), title = str(d.note.title, 400);
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+      return nid && !/[\u0000-\u001f\u007f]/.test(nid) && title !== undefined ? { type: "beside.note", note: { id: nid, title } } : null;
     }
     case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
       const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);

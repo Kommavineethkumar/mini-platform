@@ -13,6 +13,7 @@ import { walledInstructions } from "./customs-instructions";
 import { DEFAULT_MEMORY_CONFIG } from "./memory/config";
 import type { MemoryContext } from "./memory/types";
 import { roomFields, roomOfContext } from "./memory/rooms";
+import { memoryEnabled } from "./memory/switch";
 import { stricterMode } from "./guard";
 import { K } from "./store";
 import type { ActionInfo, AgentPlatform, ContextAttachment, Conversation, RunOptions } from "./types";
@@ -42,7 +43,7 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
   const mode = readOnly ? stricterMode(opts.mode, "read") : opts.mode;
 
   let memory: MemorySelection = NO_MEMORY;
-  if (scope.workspace === opts.context?.workspace && opts.memory !== false && !conv.memoryOff) {
+  if (scope.workspace === opts.context?.workspace && opts.memory !== false && !conv.memoryOff && (await memoryEnabled(p.store, { project: scope.project }))) {
     const cfg = opts.memoryConfig ?? DEFAULT_MEMORY_CONFIG;
     const ctx: MemoryContext = {
       workspace: opts.context?.workspace,

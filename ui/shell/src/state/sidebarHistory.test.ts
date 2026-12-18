@@ -2,7 +2,7 @@
 // the ribbon is scrubbed by key and by pointer.
 import { describe, expect, it } from "vitest";
 import { buildThread } from "./threadModel";
-import { clockLabel, closedToday, hourSpan, isClosedRow, openAtHour, scrubAtPoint, scrubKey } from "./sidebarHistory";
+import { clockLabel, closedRowsGrouped, closedToday, hourSpan, isClosedRow, openAtHour, scrubAtPoint, scrubKey } from "./sidebarHistory";
 import type { SbEntry } from "./sidebarModel";
 
 const t = (h: number, m = 0, day = 10) => new Date(2026, 11, day, h, m).getTime();
@@ -97,5 +97,41 @@ describe("scrubbing", () => {
     expect(scrubAtPoint(150, 100, 120, 6)).toBe(2);
     expect(scrubAtPoint(10, 0, 0, 6)).toBeNull();
     expect(scrubAtPoint(10, 0, 120, 1)).toBeNull();
+  });
+});
+
+describe("closedRowsGrouped", () => {
+  const g = (id: string, closedAt: number, group?: { id: string; title: string; color?: string }, extra: Partial<SbEntry> = {}) =>
+    gone(id, undefined, closedAt, { ...(group ? { group } : {}), ...extra });
+  const trip = { id: "g1", title: "Trip", color: "teal" };
+
+  it("turns 2 or more closed tabs of one group into one group row at the place of the newest, members newest first", () => {
+    const list = [g("a", t(14), trip), g("b", t(13)), g("c", t(12), trip), g("d", t(11), trip)];
+    const items = closedRowsGrouped(list);
+    expect(items.map((i) => (i.kind === "tab" ? i.e.title : `group ${i.title}`))).toEqual(["group Trip", "b"]);
+    const first = items[0];
+    expect(first?.kind === "group" && first.members.map((e) => e.title)).toEqual(["a", "c", "d"]);
+    expect(first?.kind === "group" && first.color).toBe("teal");
+  });
+
+  it("keeps a group with a single closed tab as a plain tab row, and tabs with no group", () => {
+    const items = closedRowsGrouped([g("a", t(14), trip), g("b", t(13), { id: "g2", title: "Solo" }), g("c", t(12))]);
+    expect(items.every((i) => i.kind === "tab")).toBe(true);
+    expect(items).toHaveLength(3);
+  });
+
+  it("never merges groups across apps, or two groups that share a name", () => {
+    const items = closedRowsGrouped([
+      g("a", t(14), trip), g("b", t(13), trip, { appId: "other" }),
+      g("c", t(12), { id: "g9", title: "Trip" }), g("d", t(11), { id: "g8", title: "Trip" }),
+    ]);
+    expect(items.every((i) => i.kind === "tab")).toBe(true);
+  });
+
+  it("lists two groups in the order their newest tab closed, and returns nothing for nothing", () => {
+    const other = { id: "g2", title: "Other" };
+    const items = closedRowsGrouped([g("a", t(14), other), g("b", t(13), trip), g("c", t(12), other), g("d", t(11), trip)]);
+    expect(items.map((i) => (i.kind === "group" ? i.id : "tab"))).toEqual(["g2", "g1"]);
+    expect(closedRowsGrouped([])).toEqual([]);
   });
 });

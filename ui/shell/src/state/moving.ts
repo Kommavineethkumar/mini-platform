@@ -3,6 +3,7 @@
 //
 // The rules:
 //   - Each source browser gives boxes: bookmarks, history, passwords and cookies. A bookmarks file gives one box.
+//     Until a host reads a browser's profile, that browser's bookmarks box works from a file the person chooses.
 //   - Nothing moves without a press: a box only starts moving through pressMoveIn, and only if it is chosen and counted.
 //   - Bookmarks and history unpack at once. Passwords move as one sealed box: each login unpacks the first time you visit
 //     its site, and only on your yes there; a no keeps it sealed and that site does not ask again.
@@ -35,6 +36,8 @@ export interface Box {
   bring: boolean;
   /** Mini can read this box today. */
   available: boolean;
+  /** The box reads a bookmarks file the person chooses (a file source, or a browser whose profile Mini cannot read yet). */
+  viaFile: boolean;
   /** Why a box cannot be read yet, in a sentence. */
   why?: string;
   /** Passwords: the sites with a login in the sealed box. Cookies: the sites picked to bring theirs. Host names only. */
@@ -66,22 +69,23 @@ export const NO_READERS: Readers = { bookmarksFile: false, profile: {}, sealedBo
 
 const UNITS: Record<BoxKind, [string, string]> = { bookmarks: ["Bookmarks", "bookmark"], history: ["History", "visit"], passwords: ["Passwords", "login"], cookies: ["Cookies", "site"] };
 
-function box(kind: BoxKind, available: boolean, why?: string): Box {
+function box(kind: BoxKind, available: boolean, why?: string, viaFile = false): Box {
   const [label, unit] = UNITS[kind];
-  return { kind, label, unit, count: null, state: "packed", bring: kind !== "cookies", available, ...(available || !why ? {} : { why }), sites: [], opened: [], kept: [] };
+  return { kind, label, unit, count: null, state: "packed", bring: kind !== "cookies", available, viaFile: available && viaFile, ...(available || !why ? {} : { why }), sites: [], opened: [], kept: [] };
 }
 
 /** A fresh move from `source`: every box packed, bookmarks, history and passwords chosen, cookies left until a site is picked. */
 export function newMove(source: SourceId, readers: Readers = NO_READERS): Move {
   const s = sourceOf(source);
-  if (s.kind === "file") return { source: s.id, boxes: [box("bookmarks", readers.bookmarksFile, readers.bookmarksWhy ?? "Needs the Browser app. Add it from the Library.")] };
+  if (s.kind === "file") return { source: s.id, boxes: [box("bookmarks", readers.bookmarksFile, readers.bookmarksWhy ?? "Needs the Browser app. Add it from the Library.", true)] };
   const can = readers.profile[s.id] === true;
   const needs = `Needs Mini's desktop app to read ${s.name}'s profile.`;
   const pw = !can ? (s.id === "safari" ? `Safari keeps logins in iCloud Keychain. ${needs}` : needs)
     : !readers.sealedBox ? "Needs Vault's sealed box, which is not built yet." : undefined;
   return {
     source: s.id,
-    boxes: [box("bookmarks", can, needs), box("history", can, needs), box("passwords", can && readers.sealedBox, pw), box("cookies", can, needs)],
+    // Bookmarks can come from a file today; the rest wait for a host that reads the profile.
+    boxes: [can ? box("bookmarks", true) : box("bookmarks", readers.bookmarksFile, readers.bookmarksWhy ?? needs, true), box("history", can, needs), box("passwords", can && readers.sealedBox, pw), box("cookies", can, needs)],
   };
 }
 
@@ -228,8 +232,8 @@ export function summary(m: Move): string {
   if (!p.length) {
     const file = sourceOf(m.source).kind === "file";
     if (!m.boxes.some((b) => b.available)) return file ? "Nothing can move from a file yet." : "Mini can't read this browser yet.";
-    // A file source whose box is ready but has no file yet: the next step is the file, not a choice of boxes.
-    if (file && m.boxes.every((b) => b.count === null)) return "Choose the file your old browser exported.";
+    // A box that reads a file, ready but with no file yet: the next step is the file, not a choice of boxes.
+    if (m.boxes.some((b) => b.viaFile) && m.boxes.every((b) => b.count === null)) return "Choose the file your old browser exported.";
     return "Nothing is chosen to move yet.";
   }
   return `Ready to move ${p.map((b) => (b.kind === "cookies" ? `cookies for ${plural(b.sites.length, "site")}` : plural(b.count ?? 0, b.unit))).join(", ")}. Nothing has moved yet.`;
@@ -273,5 +277,24 @@ export function fromStored(raw: unknown, readers: Readers = NO_READERS): Move | 
 
 /** What is kept between visits: no reasons (they are worked out again), nothing but counts, states, sites and handles. */
 export function toStored(m: Move): unknown {
-  return { source: m.source, boxes: m.boxes.map(({ why: _w, available: _a, label: _l, unit: _u, ...b }) => b) };
+  return { source: m.source, boxes: m.boxes.map(({ why: _w, available: _a, viaFile: _f, label: _l, unit: _u, ...b }) => b) };
+}
+
+// ---------------------------------------------------------------- the bookmarks file a person chooses
+
+/** The one plain line on how to get a bookmarks file out of this browser. Null for a file source (nothing to say). */
+export function bookmarksHow(source: SourceId): string | null {
+  switch (source) {
+    case "chrome": return "In Chrome, open the Bookmark manager, choose the three dots, then Export bookmarks. Choose that file here.";
+    case "firefox": return "In Firefox, open Library, choose Import and Backup, then Export Bookmarks to HTML. Choose that file here.";
+    case "safari": return "In Safari, choose File, then Export, then Bookmarks. Choose that file here.";
+    default: return null;
+  }
+}
+
+/** The first bytes of a chosen file: a plain message when it is a kind Mini cannot read, null when it may be fine. */
+export function unreadableFile(head: string): string | null {
+  if (head.startsWith("bplist00")) return "That is Safari's own bookmarks file, which Mini can't read. In Safari choose File, then Export, then Bookmarks, and choose that file.";
+  if (head.startsWith("mozLz40")) return "That is a compressed Firefox backup, which Mini can't read. In Firefox choose Export Bookmarks to HTML, or use a backup that ends in .json.";
+  return null;
 }

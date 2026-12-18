@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assign, bindingOf, bindings, buildCatalog, canonical, checkChord, chordFromEvent, chordKeys, conflicts, DEFAULT_KEYS, dispatchFor, findActions,
-  formatChord, groupCatalog, HYPER_DEFAULTS, mapLabels, parseChord, parsePrefs, resetTo, reservedChords, serializePrefs, spokenChord, type Overrides,
+  formatChord, groupCatalog, HYPER_DEFAULTS, mapLabels, parseChord, parsePrefs, resetTo, reservedChords, runChordOf, serializePrefs, spokenChord, type Overrides,
 } from "./shortcutsModel";
 
 const ev = (code: string, key: string, m: Partial<Record<"ctrlKey" | "altKey" | "shiftKey" | "metaKey", boolean>> = {}) =>
@@ -126,6 +126,31 @@ describe("bindings and dispatch", () => {
   });
 });
 
+describe("the Browser's fixed chords", () => {
+  const owned = (os: "mac" | "windows" | "linux") => new Map(reservedChords(os).map((r) => [r.chord, r.owner]));
+  it("reserves reopen window, back to the pinned page and copy as Markdown on every system", () => {
+    for (const os of ["mac", "windows", "linux"] as const) {
+      const map = owned(os);
+      for (const c of ["Mod+Alt+Shift+T", "Mod+Enter", "Mod+Alt+Shift+C"]) expect(map.get(String(canonical(c, os))), `${os} ${c}`).toMatch(/Browser/);
+    }
+  });
+  it("reserves New Tab in Group (Mod+Alt+T) for the Browser on a Mac only; Linux keeps it for the terminal", () => {
+    expect(owned("mac").get(String(canonical("Mod+Alt+T", "mac")))).toMatch(/Browser/);
+    expect(owned("linux").get(String(canonical("Mod+Alt+T", "linux")))).toBe("your desktop");
+    expect(owned("windows").has(String(canonical("Mod+Alt+T", "windows")))).toBe(false);
+  });
+});
+
+describe("Linux's Unicode entry", () => {
+  it("reserves Ctrl+Shift+U on Linux (GTK and IBus start a code-point entry with it) and nowhere else", () => {
+    const has = (os: "mac" | "windows" | "linux") => reservedChords(os).find((r) => r.chord === canonical("Mod+Shift+U", os));
+    expect(has("linux")?.owner).toBe("your desktop");
+    expect(has("linux")?.note).toMatch(/Unicode/);
+    expect(has("mac")).toBeUndefined();
+    expect(has("windows")).toBeUndefined();
+  });
+});
+
 describe("recording", () => {
   it("accepts a free chord and says when it is already the key", () => {
     expect(checkChord("Mod+Shift+J", "closeView", "key", {}, mac)).toEqual({ kind: "ok", chord: "Mod+Shift+J" });
@@ -214,5 +239,24 @@ describe("catalog and map", () => {
     const own = mapLabels(bindings(assign({}, "openInbox", "key", "Hyper+J", mac), macH), cat, 1);
     expect(own.find((l) => l.chord === "Hyper+J")?.title).toBe("Open inbox");
     expect(mapLabels(bindings({}, mac), cat, 3)).toEqual([]);
+  });
+});
+
+describe("runChordOf: a moved chord as what its press looks like", () => {
+  it("reads the physical key and the four modifiers for the platform", () => {
+    expect(runChordOf("Mod+Shift+Y", "windows")).toEqual({ key: "Mod+Shift+Y", code: "KeyY", ctrl: true, alt: false, shift: true, meta: false });
+    expect(runChordOf("Mod+Shift+Y", "mac")).toEqual({ key: "Mod+Shift+Y", code: "KeyY", ctrl: false, alt: false, shift: true, meta: true });
+    expect(runChordOf("Mod+Ctrl+7", "mac")).toEqual({ key: "Mod+Ctrl+7", code: "Digit7", ctrl: true, alt: false, shift: false, meta: true });
+    expect(runChordOf("Alt+4", "linux")).toEqual({ key: "Alt+4", code: "Digit4", ctrl: false, alt: true, shift: false, meta: false });
+    expect(runChordOf("Mod+Super+,", "linux")).toEqual({ key: "Mod+Super+,", code: "Comma", ctrl: true, alt: false, shift: false, meta: true });
+    expect(runChordOf("Mod+ArrowRight", "mac")?.code).toBe("ArrowRight");
+    expect(runChordOf("Mod+F5", "mac")?.code).toBe("F5");
+    expect(runChordOf("Mod+/", "mac")?.code).toBe("Slash");
+  });
+  it("is null for a chord a frame must not take: no command key, Hyper (its own path), a bare or shifted key, Alt on a Mac", () => {
+    for (const c of ["G", "Shift+G", "F5", "Hyper+G", "Alt+G", "Alt+Shift+G", "Mod+", "nonsense"]) expect(runChordOf(c, "mac"), c).toBeNull();
+    for (const c of ["G", "Shift+G", "F5", "Hyper+G", "Shift+Alt+" , "nonsense"]) expect(runChordOf(c, "windows"), c).toBeNull();
+    expect(runChordOf("Alt+4", "windows")).not.toBeNull();
+    expect(runChordOf("Mod+Alt+G", "mac")).not.toBeNull();
   });
 });

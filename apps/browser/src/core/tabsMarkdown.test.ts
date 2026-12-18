@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./tabsMarkdown";
 import type { Bookmark, BookmarkFolder, Group, Tab } from "./types";
+import type { ProjectProfile } from "./identity";
 
 const NOW = 1_000_000;
 const tab = (title: string, url: string, over: Partial<Tab> = {}): Tab => ({ id: url, url, title, group: null, pinned: false, private: false, agent: false, lastActive: 1, ...over });
@@ -270,5 +271,122 @@ describe("tabsMarkdown", () => {
       "## Folder", "",
       "- [m.example](https://m.example/)",
     ));
+  });
+});
+
+describe("tabsMarkdown with project profiles", () => {
+  const acme: ProjectProfile = { key: "acme-1", projectId: "prj_acme", name: "Acme launch", createdAt: 1 };
+  const bolt: ProjectProfile = { key: "bolt-2", projectId: "prj_bolt", name: "Bolt", createdAt: 2 };
+  const inProject = (key: string) => ({ profile: `project-${key}` });
+  const withProfiles = (profiles: ProjectProfile[] | null, tabs: Tab[], items: Bookmark[] = [], groups: Group[] = []) =>
+    tabsMarkdown({ tabs, groups }, { folders: [], items }, { now: NOW, profiles });
+
+  it("without profiles the output is the same as before", () => {
+    const tabs = [tab("Plain", "https://plain.example/"), tab("Work", "https://work.example/", inProject("acme-1"))];
+    const before = run(tabs);
+    expect(tabsMarkdown({ tabs, groups: [] }, { folders: [], items: [] }, { now: NOW, profiles: null })).toEqual(before);
+    expect(tabsMarkdown({ tabs, groups: [] }, { folders: [], items: [] }, { now: NOW })).toEqual(before);
+    expect(before.markdown).toContain("## Other tabs");
+    expect(before.markdown).toContain("[Work](https://work.example/)");
+  });
+
+  it("lists a project's tabs under the project name, its pinned tabs and its groups under Project · Pinned and Project · Group", () => {
+    const out = withProfiles(
+      [acme],
+      [
+        tab("Loose", "https://loose.example/", inProject("acme-1")),
+        tab("Brief", "https://brief.example/", { ...inProject("acme-1"), group: "g1" }),
+        tab("Board", "https://board.example/", { ...inProject("acme-1"), pinned: true }),
+      ],
+      [], [group("g1", "Research")],
+    );
+    expect(out.markdown).toBe(lines(
+      "# Open tabs", "",
+      "## Acme launch · Pinned", "",
+      "- [Board](https://board.example/)", "",
+      "## Acme launch · Research", "",
+      "- [Brief](https://brief.example/)", "",
+      "## Acme launch", "",
+      "- [Loose](https://loose.example/)",
+    ));
+    expect(out).toMatchObject({ tabs: 3, cut: 0 });
+  });
+
+  it("personal tabs keep Pinned, the group headings and Other tabs", () => {
+    const out = withProfiles(
+      [acme, bolt],
+      [
+        tab("Mine", "https://mine.example/"),
+        tab("Mail", "https://mail.example/", { pinned: true }),
+        tab("Notes", "https://notes.example/", { group: "g1" }),
+        tab("Bolt page", "https://bolt.example/", inProject("bolt-2")),
+        tab("Acme page", "https://acme.example/", inProject("acme-1")),
+      ],
+      [], [group("g1", "Research")],
+    );
+    expect(out.markdown).toBe(lines(
+      "# Open tabs", "",
+      "## Pinned", "",
+      "- [Mail](https://mail.example/)", "",
+      "## Research", "",
+      "- [Notes](https://notes.example/)", "",
+      "## Other tabs", "",
+      "- [Mine](https://mine.example/)", "",
+      "## Acme launch", "",
+      "- [Acme page](https://acme.example/)", "",
+      "## Bolt", "",
+      "- [Bolt page](https://bolt.example/)",
+    ));
+  });
+
+  it("puts a missing profile's tabs under Missing project profile", () => {
+    const out = withProfiles(
+      [acme],
+      [tab("Gone", "https://gone.example/", inProject("old-9")), tab("Gone too", "https://gone2.example/", { ...inProject("older-3"), pinned: true })],
+    );
+    expect(out.markdown).toBe(lines(
+      "# Open tabs", "",
+      "## Missing project profile · Pinned", "",
+      "- [Gone too](https://gone2.example/)", "",
+      "## Missing project profile", "",
+      "- [Gone](https://gone.example/)",
+    ));
+  });
+
+  it("writes a project heading only when the project has a tab", () => {
+    const out = withProfiles([acme, bolt], [tab("Only Bolt", "https://b.example/", inProject("bolt-2"))]);
+    expect(out.markdown).not.toContain("Acme launch");
+    expect(out.markdown).toContain("## Bolt");
+  });
+
+  it("project names are cleaned like group names", () => {
+    const messy: ProjectProfile = { ...acme, name: "Acme\u202E\u200B #1 *big*" };
+    const out = withProfiles([messy], [tab("Page", "https://p.example/", inProject("acme-1"))]);
+    expect(out.markdown).toContain("## Acme \\#1 \\*big\\*\n");
+    expect(out.markdown).not.toMatch(/[\u202e\u200b]/);
+    const long: ProjectProfile = { ...acme, name: "x".repeat(300) };
+    const heading = withProfiles([long], [tab("Page", "https://p.example/", inProject("acme-1"))]).markdown.split("\n").find((l) => l.startsWith("## ")) ?? "";
+    expect(heading.length).toBeLessThanOrEqual(3 + 100);
+  });
+
+  it("project tabs come before bookmarks and win the budget", () => {
+    const tabs = [tab("Work", "https://work.example/", inProject("acme-1"))];
+    const items = [mark("Saved", "https://saved.example/")];
+    const full = withProfiles([acme], tabs, items);
+    expect(full.markdown.indexOf("## Acme launch")).toBeGreaterThan(-1);
+    expect(full.markdown.indexOf("## Acme launch")).toBeLessThan(full.markdown.indexOf("# Bookmarks"));
+    const tight = tabsMarkdown({ tabs, groups: [] }, { folders: [], items }, { now: NOW, profiles: [acme], max: "# Open tabs\n\n## Acme launch\n\n- [Work](https://work.example/)".length });
+    expect(tight).toMatchObject({ tabs: 1, bookmarks: 0, cut: 1 });
+  });
+
+  it("private, agent and snoozed tabs of a project stay out", () => {
+    const out = withProfiles([acme], [
+      tab("Private", "https://private.example/", { ...inProject("acme-1"), private: true }),
+      tab("Agent", "https://agent.example/", { ...inProject("acme-1"), agent: true }),
+      tab("Asleep", "https://asleep.example/", { ...inProject("acme-1"), snoozedUntil: NOW + 1000 }),
+      tab("Open", "https://open.example/", inProject("acme-1")),
+    ]);
+    expect(out.markdown).toBe(lines("# Open tabs", "", "## Acme launch", "", "- [Open](https://open.example/)"));
+    expect(out.tabs).toBe(1);
   });
 });

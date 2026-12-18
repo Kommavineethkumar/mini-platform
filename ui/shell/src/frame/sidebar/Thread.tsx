@@ -11,6 +11,7 @@ import "./thread.css";
 import { Fragment, type ComponentChildren, type RenderableProps } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { addToSplit } from "../../state/splitAdd";
 import { toolbarCall, toolbarStates } from "../../state/toolbar";
 import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../../api/client";
@@ -34,7 +35,7 @@ import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, 
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, splitEarlierEntries, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { activeWorkspaceId, appById, focusView, focused, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
+import { activeWorkspaceId, appById, focusView, focused, isRuntimeWindow, layout, resolvedTheme, sidebarFocused, sidebarSheet, sidebarWidth, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -48,7 +49,9 @@ import { KinLooseOffers } from "./kinLoose";
 import { GravitySank, sankNotice } from "./GravitySank";
 import { newlySunk } from "../../state/gravitySank";
 import { PileThumbs, pileDrop, TIDY_LABEL } from "./Stacks";
+import { GroupMenuHost } from "./GroupMenu";
 import { openTidy } from "./tidyApply";
+import { TidyOffer, tidyOfferTabs } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 import { ClosedRow, ClosedToday, reopenClosedRows } from "./ClosedTabs";
 
@@ -62,6 +65,8 @@ interface View {
 }
 
 /** A pane's name in the pane map: a core page goes by its own title ("Settings"), never "core". */
+/** Option on a Mac, Alt elsewhere: the key that makes New tab open in a split. */
+const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
 
 /** The focused app, which apps are in front and the split. Reads signals: call it while rendering. */
@@ -83,6 +88,8 @@ const accentVar = (appId: string | null) => accentOf(appId) ?? "var(--sb-accent)
 const isOpen = (id: string, defaultOpen: boolean) => (defaultOpen ? !folded.value.has(id) : folded.value.has(`open:${id}`));
 const flip = (id: string, defaultOpen: boolean) => toggleFold(defaultOpen ? id : `open:${id}`);
 /** The stacks that keep their newest few rows in sight and fold the rest into "Earlier", by what one of their rows is called. */
+/** Below this sidebar width (px) a tab row leaves out its group name so the tab title keeps room: the title needs about 90 px. */
+const GROUP_NAME_MIN_SIDEBAR = 240;
 const FOLDING_PILES: Readonly<Partial<Record<string, string>>> = { "k:chat": "chat", "k:task": "task", "k:session": "session" };
 
 // ---------------------------------------------------------------- header: app, lens, pane map
@@ -186,8 +193,9 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
       {compact && !v.appId && <div class="th-app" aria-hidden={corePage ? undefined : "true"}>{corePage && <span class="nm" data-cut-tip="">{corePage}</span>}</div>}
       {toolbar && create ? (
         <div class="th-tab-actions" role="toolbar" aria-label="Tab actions">
-          <button type="button" class="sb-allapps" disabled={create.disabled} onClick={() => press(create.id)}
-            title={create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}>
+          <button type="button" class="sb-allapps" disabled={create.disabled}
+            onClick={(e) => { if (e.altKey && !isRuntimeWindow) { sidebarSheet.value = false; addToSplit("page"); } else press(create.id); }}
+            title={`${create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}${isRuntimeWindow ? "" : ` · ${ALT}-click: in a split`}`}>
             <Icon name={create.icon} size={15} /><span class="t">{create.title}</span>
           </button>
           {children}
@@ -626,10 +634,11 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const open = isOpen("thread:loose", active);
     return (
       <div class="th-tray">
+        <TidyOffer loose={loose} piles={piles} />
         <div class="sb-loose">
           <span class="sb-fstack">{loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
           <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} loose {loose.length === 1 ? "tab" : "tabs"}</button>
-          <button type="button" class="sb-tidy" onClick={() => openTidy(loose, piles)} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>
+          {tidyOfferTabs(loose) === null && <button type="button" class="sb-tidy" onClick={() => openTidy(loose, piles)} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
         </div>
         <TidyReview />
         <KinLooseOffers loose={loose} />
@@ -640,12 +649,14 @@ export function ThreadList({ onMenu, tabScope, search }: {
 
   // ---- Day: the thread
   const card = (b: Bead) => (
-    <button type="button" class="th-card" aria-expanded={b.open} aria-label={`${b.pile.title}, ${pileSubtitle(b.pile)}${b.live ? ", agent working" : ""}`}
-      onClick={() => setPick({ sel, id: b.open ? NO_PILE : b.id })} {...pileDrop(b.pile)}>
-      {!b.open && <PileThumbs p={b.pile} />}
-      <span class="tx"><span class="nm" data-cut-tip="">{b.pile.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(b.pile)}</span></span>
-      <Icon name="right" size={10} stroke={2} />
-    </button>
+    <GroupMenuHost rows={b.pile.entries}>{(menu) => (
+      <button type="button" class="th-card" aria-expanded={b.open} aria-label={`${b.pile.title}, ${pileSubtitle(b.pile)}${b.live ? ", agent working" : ""}`}
+        onClick={() => setPick({ sel, id: b.open ? NO_PILE : b.id })} {...menu} {...pileDrop(b.pile)}>
+        {!b.open && <PileThumbs p={b.pile} />}
+        <span class="tx"><span class="nm" data-cut-tip="">{b.pile.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(b.pile)}</span></span>
+        <Icon name="right" size={10} stroke={2} />
+      </button>
+    )}</GroupMenuHost>
   );
   const bead = (b: Bead) => (
     <div class="sb-slot th-bead" key={b.id} style={{ "--c": b.color }}
@@ -841,9 +852,12 @@ export function ThreadList({ onMenu, tabScope, search }: {
 
   // ---- Tabs: one list, newest first, a dot for the stack
   const tabsView = (m: NonNullable<typeof tabs>) => {
+    const narrow = sidebarWidth.value < GROUP_NAME_MIN_SIDEBAR;
     const earlierOpen = m.earlier || closed.length ? isOpen("thread:earlier", false) : false;
     const stackDot = (r: { color: string | null; stack: string | null }) => ({
-      meta: r.color ? <span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /> : undefined,
+      // The Tabs lens has no group header row, so the row names its group: the name, then the colour dot. In a narrow sidebar the
+      // title matters more, so the name steps aside (the dot stays, and the row still says "in <group>" to a screen reader).
+      meta: r.color ? <>{r.stack && !narrow && <span class="th-gname" aria-hidden="true">{r.stack}</span>}<span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /></> : undefined,
       metaLabel: r.stack ? `in ${r.stack}` : undefined,
     });
     const dot = (r: { entry: SbEntry; color: string | null; stack: string | null }) => {

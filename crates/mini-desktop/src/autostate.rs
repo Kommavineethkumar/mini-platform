@@ -375,7 +375,24 @@ pub enum HookEvent {
     /// The person pressed one of the shell's shortcuts in a Browser page (`assets/automation/page-peek.js`), one of
     /// [`PAGE_SHELL_KEYS`].
     ShellKey(&'static str),
+    /// The person pressed Ctrl+Tab, let go of Control or pressed Escape in a Browser page with the recent-tabs list in play
+    /// (`page-peek.js`), one of [`PAGE_RECENT_ACTS`].
+    RecentTabs(&'static str),
+    /// The person pressed one of the shell's run keys in a Browser page, one of [`PAGE_RUN_KEYS`].
+    ShellRun(&'static str),
 }
+
+/// What a native page may say of the Browser's Ctrl+Tab list: `RECENT_ACTS` of `sdk/types/shellKeys.ts`.
+pub const PAGE_RECENT_ACTS: [&str; 4] = ["next", "back", "release", "cancel"];
+
+/// The run keys a native page may hand to the shell on this platform, in the shell's chord spelling: the macOS window's
+/// jumps are Ctrl+1..9 and Ctrl+Cmd+N; elsewhere Alt+1..9, Ctrl+Shift+S and F11 (`RUN_KEYS` of `sdk/types/shellKeys.ts`). The
+/// page names what it sees by modifiers alone and the other platform's names are dropped here.
+#[cfg(target_os = "macos")]
+pub const PAGE_RUN_KEYS: [&str; 10] = ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+Mod+N"];
+#[cfg(not(target_os = "macos"))]
+pub const PAGE_RUN_KEYS: [&str; 11] =
+    ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9", "Mod+Shift+S", "F11"];
 
 /// The shell shortcuts a native page may hand to the shell, in the shell's shortcut-table spelling: `SHELL_KEYS` and
 /// `LAB_KEYS` of `sdk/types/shellKeys.ts`. A page names one of these and nothing else, so no other keystroke leaves it.
@@ -442,6 +459,16 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
             Some("shellKey") if batch.len() == 1 => {
                 if let Some(combo) = ev["combo"].as_str().and_then(|c| PAGE_SHELL_KEYS.iter().copied().find(|k| *k == c)) {
                     out.push(HookEvent::ShellKey(combo));
+                }
+            }
+            Some("recentTabs") if batch.len() == 1 => {
+                if let Some(act) = ev["act"].as_str().and_then(|a| PAGE_RECENT_ACTS.iter().copied().find(|k| *k == a)) {
+                    out.push(HookEvent::RecentTabs(act));
+                }
+            }
+            Some("shellRun") if batch.len() == 1 => {
+                if let Some(key) = ev["key"].as_str().and_then(|c| PAGE_RUN_KEYS.iter().copied().find(|k| *k == c)) {
+                    out.push(HookEvent::ShellRun(key));
                 }
             }
             // One per message counts: a batch of them says no more than one.
@@ -922,6 +949,49 @@ mod tests {
         }
         let two = json!({"n": "secret", "b": [{"k": "shellKey", "combo": "Mod+K"}, {"k": "shellKey", "combo": "Mod+,"}]});
         assert!(parse_hook_message(&two.to_string(), "secret").is_empty(), "one press, one message");
+    }
+
+    #[test]
+    fn a_page_names_only_a_known_recent_tabs_step_or_run_key_alone_and_with_the_nonce() {
+        let msg = |k: &str, field: &str, v: &Value| json!({"n": "secret", "b": [{"k": k, field: v}]}).to_string();
+        for act in PAGE_RECENT_ACTS {
+            assert_eq!(parse_hook_message(&msg("recentTabs", "act", &json!(act)), "secret"), vec![HookEvent::RecentTabs(act)]);
+        }
+        for key in PAGE_RUN_KEYS {
+            assert_eq!(parse_hook_message(&msg("shellRun", "key", &json!(key)), "secret"), vec![HookEvent::ShellRun(key)]);
+        }
+        assert!(parse_hook_message(&msg("recentTabs", "act", &json!("next")), "guess").is_empty());
+        for act in [json!("open"), json!("Next"), json!(""), json!(1), Value::Null] {
+            assert!(parse_hook_message(&msg("recentTabs", "act", &act), "secret").is_empty(), "{act}");
+        }
+        // The other platform's keys, a key that is no run key, and a number are dropped.
+        let other = if cfg!(target_os = "macos") { ["Alt+3", "Mod+Shift+S", "F11"] } else { ["Ctrl+3", "Ctrl+Mod+N", "Mod+K"] };
+        for key in other.iter().map(|k| json!(k)).chain([json!("Alt+0"), json!(""), json!(3), Value::Null]) {
+            assert!(parse_hook_message(&msg("shellRun", "key", &key), "secret").is_empty(), "{key}");
+        }
+        let two = json!({"n": "secret", "b": [{"k": "recentTabs", "act": "next"}, {"k": "recentTabs", "act": "release"}]});
+        assert!(parse_hook_message(&two.to_string(), "secret").is_empty(), "one press, one message");
+    }
+
+    #[test]
+    fn the_page_run_keys_and_steps_are_the_sdk_tables_and_page_peek_names_each() {
+        let sdk = include_str!("../../../sdk/types/shellKeys.ts");
+        for key in PAGE_RUN_KEYS {
+            // Digit keys are generated in the SDK from 1..9; the others are written out.
+            let named = sdk.contains(&format!("\"{key}\""));
+            let digit = key.rsplit_once('+').is_some_and(|(m, d)| d.len() == 1 && d != "N" && d != "S" && sdk.contains(&format!("`{m}+${{n}}`")));
+            assert!(named || digit, "{key}");
+        }
+        let acts = PAGE_RECENT_ACTS.map(|a| json!(a).to_string()).join(", ");
+        assert!(sdk.contains(&format!("export const RECENT_ACTS = [{acts}] as const;")), "RECENT_ACTS");
+        let peek = include_str!("../../../assets/automation/page-peek.js");
+        for act in PAGE_RECENT_ACTS {
+            assert!(peek.contains(&format!("'{act}'")), "{act}");
+        }
+        for key in PAGE_RUN_KEYS.iter().filter(|k| !k.chars().last().is_some_and(|c| c.is_ascii_digit())) {
+            assert!(peek.contains(&format!("'{key}'")), "{key}");
+        }
+        assert!(peek.contains("`Alt+${") && peek.contains("`Ctrl+${"), "the digit jumps");
     }
 
     #[test]

@@ -36,9 +36,22 @@ export function unresolvedSteps(steps: readonly Step[], readOnly: (action: strin
 
 const UNKNOWN = "(outcome unknown)";
 
-/** One label per step, for the person's notice and for a parent agent's report: `Send mail (denied)`. */
+const REASON_MAX = 240;
+
+/** Why a step failed, as one short line: the error the action gave, with its whitespace collapsed. Empty when it gave none. */
+function failureReason(s: Step): string {
+  const line = (s.error ?? "").replace(/\s+/g, " ").replace(/\.$/, "").trim();
+  return line.length > REASON_MAX ? `${line.slice(0, REASON_MAX).trimEnd()}…` : line;
+}
+
+/** One label per step, for the person's notice and for a parent agent's report: `Send mail (denied)`, `Close tabs (failed: why)`. */
 export function unresolvedLabels(steps: readonly Step[]): string[] {
-  return steps.map((s) => `${s.title} ${s.status === "denied" ? "(denied)" : s.status === "ok" ? UNKNOWN : "(failed)"}`);
+  return steps.map((s) => {
+    if (s.status === "denied") return `${s.title} (denied)`;
+    if (s.status === "ok") return `${s.title} ${UNKNOWN}`;
+    const why = failureReason(s);
+    return why ? `${s.title} (failed: ${why})` : `${s.title} (failed)`;
+  });
 }
 
 /** The labels as sentences: what did not happen, then what may or may not have. Empty when there is nothing to say. */

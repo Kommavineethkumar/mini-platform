@@ -8,7 +8,9 @@ import { act } from "preact/test-utils";
 import { blendOver, contrastRatio, parseColor, type Rgb } from "@mini/kit";
 import { choosePack } from "../../state/packLayout";
 import { closeView, layout, openCore } from "../../state/store";
-import { BUILTIN_PACKS, themePackPref } from "../../state/themePack";
+import { BUILTIN_PACKS, installedPacks, themePackPref } from "../../state/themePack";
+import { PACK_STRENGTH_LS, packStrength, setPackStrength } from "../../state/packStrength";
+import { lookPref, setGlassSupported } from "../../state/glass";
 import { ThemePackSetting } from "../settings/ThemePacks";
 import { ThemesPage } from "./index";
 
@@ -32,6 +34,7 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.appendChild(root);
   themePackPref.value = null;
+  localStorage.clear(); packStrength.value = "medium";
   vi.mocked(choosePack).mockReset().mockImplementation((id) => { themePackPref.value = id; return true; });
   vi.mocked(openCore).mockClear();
   toast.mockClear();
@@ -242,9 +245,10 @@ describe("the keyboard on the desk", () => {
   });
 
   it("wraps Tab from the last control to the first and back", () => {
+    themePackPref.value = "night";
     page();
     const all = stops();
-    expect(all.map((b) => b.textContent)).toEqual(["Light", "Dark", "Done", "Mini"]);
+    expect(all.map((b) => b.textContent)).toEqual(["Light", "Dark", "Low", "Medium", "High", "Done", "Night"]);
     act(() => must(all[all.length - 1]).focus());
     expect(press("Tab").defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(all[0]);
@@ -314,5 +318,83 @@ describe("the header beside macOS's window buttons", () => {
     expect(css).toContain(".shell.traffic .th-top { padding-left: calc(var(--traffic-w) + var(--sp-3)); }");
     // The windows keep their place: the row still starts where the taller, unshared header ends.
     expect(px(/\.th-row \{ position: absolute; top: (\d+)px;/.exec(css), "the row's top")).toBe(px(/\.th-top \{[^}]*height: (\d+)px;/.exec(css), "the header's height"));
+  });
+});
+
+describe("Strength", () => {
+  const group = () => must(root.querySelector<HTMLFieldSetElement>('fieldset[aria-label="Strength"]'), "Strength group");
+  const choices = () => [...group().querySelectorAll<HTMLButtonElement>("button")];
+  const pressed = () => choices().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+  const press = (name: string) => act(() => must(choices().find((b) => b.textContent === name), name).click());
+  beforeEach(() => { themePackPref.value = "night"; }); // the group is for a theme in use; Mini's own look has nothing to tint
+
+  it("sits in the header as Low, Medium and High, with Medium chosen by default", () => {
+    page();
+    expect(choices().map((b) => b.textContent)).toEqual(["Low", "Medium", "High"]);
+    expect(pressed()).toEqual(["Medium"]);
+    expect(group().closest(".th-top")).not.toBeNull();
+  });
+
+  it("pressing High or Low chooses it, saves it for this device, and Medium takes the saved choice away", () => {
+    page();
+    press("High");
+    expect(packStrength.value).toBe("high");
+    expect(pressed()).toEqual(["High"]);
+    expect(localStorage.getItem(PACK_STRENGTH_LS)).toBe('"high"');
+    press("Low");
+    expect(localStorage.getItem(PACK_STRENGTH_LS)).toBe('"low"');
+    press("Medium");
+    expect(localStorage.getItem(PACK_STRENGTH_LS)).toBeNull();
+    expect(pressed()).toEqual(["Medium"]);
+  });
+
+  it("does not move the chosen theme, and Use still works", () => {
+    page();
+    press("High");
+    expect(themePackPref.value).toBe("night");
+    focusSelected(); key("ArrowRight");
+    act(() => useButton().click());
+    expect(themePackPref.value).not.toBe("night");
+    expect(themePackPref.value).not.toBeNull();
+  });
+
+  it("is not shown for Mini's own look, and the saved choice waits for the next theme", () => {
+    setPackStrength("high");
+    themePackPref.value = null;
+    page();
+    expect(root.querySelector('fieldset[aria-label="Strength"]')).toBeNull();
+    expect(packStrength.value).toBe("high");
+    expect(localStorage.getItem(PACK_STRENGTH_LS)).toBe('"high"');
+  });
+
+  it("shows the choice made elsewhere, such as the command bar", () => {
+    page();
+    act(() => setPackStrength("low"));
+    expect(pressed()).toEqual(["Low"]);
+  });
+
+  it("stays usable under Liquid Glass for a solid theme", () => {
+    setGlassSupported(true); lookPref.value = "liquid";
+    themePackPref.value = "night";
+    page();
+    expect(group().disabled).toBe(false);
+    expect(root.querySelector("#th-strength-why")).toBeNull();
+    act(() => { lookPref.value = "classic"; });
+  });
+
+  it("is dimmed with a plain reason under Liquid Glass for a theme that leaves its surfaces to the glass, and back in classic", () => {
+    const night = must(BUILTIN_PACKS.find((p) => p.id === "night"));
+    installedPacks.value = [{ ...night, id: "glassy", name: "Glassy", material: "any" }];
+    try {
+      setGlassSupported(true); lookPref.value = "liquid";
+      themePackPref.value = "glassy";
+      page();
+      expect(group().disabled).toBe(true);
+      expect(root.querySelector("#th-strength-why")?.textContent).toBe("Liquid Glass draws its own colour under this theme.");
+      expect(group().getAttribute("aria-describedby")).toBe("th-strength-why");
+      act(() => { lookPref.value = "classic"; });
+      expect(group().disabled).toBe(false);
+      expect(root.querySelector("#th-strength-why")).toBeNull();
+    } finally { installedPacks.value = []; lookPref.value = "classic"; }
   });
 });

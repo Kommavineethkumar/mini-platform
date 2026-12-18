@@ -49,7 +49,7 @@ export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
-import type { ChromeAct, DismissBy, GlideAct, ShellKey, LabKey } from "./shellKeys";
+import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
@@ -270,7 +270,7 @@ export interface IntentDataMap {
   "share.text": { text: string; title?: string };
   "share.url": { url: string; title?: string; excerpt?: string };
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
-  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string };
+  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
   "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
@@ -862,6 +862,11 @@ export type BridgeMessage =
   // desktop window can move the page in step with the shell's own layout; `clear` when no native page is shown. Sent on the desktop only.
   | { mini: 1; type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { mini: 1; type: "webview.bounds.clear"; pageId?: string }
+  // What sits beside the Agent view: app → shell `beside.list` asks which pages and notes are on screen next to it; shell → app
+  // `beside.list.result` answers (ids, titles and a host, no text). A Notes view says its open note with `beside.note` (null when none). Optional.
+  | { mini: 1; type: "beside.list"; id: string }
+  | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string })[] }
+  | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
@@ -912,6 +917,15 @@ export type BridgeMessage =
   | { mini: 1; type: "shell.keys"; keys: LabKey[] }
   // One of those lab keys (./shellKeys `labKeyOf`) pressed while this frame had keyboard focus and not taken by the app: its name only.
   | { mini: 1; type: "shell.labkey"; combo: LabKey }
+  // Shell → app: which run keys (./shellKeys `RUN_KEYS`: a workspace jump, Make a stack, full screen) the shell keeps in this frame right
+  // now, less any this app uses itself. Sent after `init` and whenever the list changes (an empty list: none). `keys` are the default
+  // names still on their default chord; `chords` are the ones the person moved (Settings › Shortcuts), each as what its press looks like.
+  | { mini: 1; type: "shell.runkeys"; keys: RunKey[]; chords?: RunChord[] }
+  // One of those run keys (./shellKeys `runKeyOf`, or the `key` of a chord above) pressed while this frame had keyboard focus and not
+  // taken by the app: its name only. The shell runs it only if it is on the list it sent this frame and the frame has the keyboard.
+  | { mini: 1; type: "shell.run"; key: string }
+  // Shell → the Browser: a step of its Ctrl+Tab list pressed where the Browser's own window does not hear it (the shell, a native page).
+  | { mini: 1; type: "shell.recents"; act: RecentAct }
   // The Glide chord (./shellKeys `isGlideChord`) while this frame had keyboard focus: a Tab, a Shift+Tab, or Control let go.
   | { mini: 1; type: "shell.glide"; act: GlideAct }
   // Shell → app: Chrome on demand (the lab `labs.chromeond`) wants to hear when the person types or reads in this frame;

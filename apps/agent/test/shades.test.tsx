@@ -220,14 +220,14 @@ describe("Shades in the composer", () => {
     if (!first) throw new Error("dictation did not start");
     const abort = vi.spyOn(first, "abort").mockImplementation(() => {}); // end arrives later
     await act(() => { first.say("keep"); });
-    expect(input.value).toBe("keep");
+    expect(input.value).toBe("Keep");
     saves.mockClear();
     await act(() => { for (const l of listeners) l({ labsShades: false }); });
     expect(abort).toHaveBeenCalledTimes(1);
     expect(root.querySelector(".ag-shade-mic")).toBeNull();
     await act(() => { first.say("late", true); });
     expect(saves).not.toHaveBeenCalled();
-    expect(input.value).toBe("keep");
+    expect(input.value).toBe("Keep");
     await act(() => { for (const l of listeners) l({ labsShades: true }); });
     await begin();
     const second = FakeRecognition.last;
@@ -236,8 +236,8 @@ describe("Shades in the composer", () => {
     expect(root.querySelector('[aria-label="Stop dictation"]')).not.toBeNull();
     expect(root.textContent).not.toContain(dictationError("network"));
     await act(() => { second.say("going"); });
-    expect(input.value).toBe("keep going");
-    expect(saves).toHaveBeenCalledWith("a", "keep going");
+    expect(input.value).toBe("Keep going");
+    expect(saves).toHaveBeenCalledWith("a", "Keep going");
   });
 
   it("keeps listening for the independent Dictation setting but aborts when the model becomes unavailable", async () => {
@@ -287,7 +287,7 @@ describe("Shades in the composer", () => {
       await act(() => { (root.querySelector('[aria-label="Dictate"]') as HTMLButtonElement).click(); });
       expect(root.querySelector(".ag-shade-listen")).not.toBeNull();
       await act(() => { FakeRecognition.last?.say("hello"); });
-      expect((root.querySelector("textarea") as HTMLTextAreaElement).value).toBe("hello");
+      expect((root.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Hello");
     } finally {
       await act(() => { applyLook({}); });
     }

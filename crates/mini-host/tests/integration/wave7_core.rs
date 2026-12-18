@@ -818,6 +818,29 @@ async fn mcp_tools_round_trip_with_consent_wrapping_secrets_rules_and_cleanup() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mcp_server_that_adds_a_tool_shows_it_without_a_restart() {
+    let t = T::start().await;
+    t.sh("PUT", "/api/v1/mcp/servers/fake", Some(json!({"command": "python3", "args": [fixture()]}))).await;
+    let (_, s) = t.sh("POST", "/api/v1/mcp/servers/fake/start", None).await;
+    assert_eq!(s["status"], "running", "{s}");
+    let listed = |acts: &Value| acts.as_array().unwrap().iter().any(|a| a["id"] == "mcp.fake.later");
+    let (_, acts) = t.sh("GET", "/api/v1/actions", None).await;
+    assert!(!listed(&acts), "not there yet: {acts}");
+    let (_, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "mcp.fake.grow", "input": {}}))).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    let mut seen = false;
+    for _ in 0..50 {
+        let (_, acts) = t.sh("GET", "/api/v1/actions", None).await;
+        if listed(&acts) {
+            seen = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(seen, "the new tool is listed after the server said its tools changed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn mcp_servers_can_be_disabled_and_removed() {
     let t = T::start().await;
     t.sh("PUT", "/api/v1/mcp/servers/fake", Some(json!({"command": "python3", "args": [fixture()]}))).await;

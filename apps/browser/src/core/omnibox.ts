@@ -1,7 +1,7 @@
 // What pressing Return in the address field does. One definition for the Browser's own field (ui/Omnibox.tsx) and for the field the
 // shell draws in the top band (toolbar.commit), so both go where the person means. Paste and go (`pasteAndGo`) sends clipboard text down the same parser.
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
-import { displayHost, displayUrl, hostOf, isWebUrl, parseInput } from "./url";
+import { displayHost, displayUrl, hostOf, isWebUrl, parseInput, searchUrl } from "./url";
 import { historyUrlKey } from "./history";
 import { suggest, type Suggestion, type SuggestInput } from "./suggest";
 import type { SearchChoice, Tab } from "./types";
@@ -106,17 +106,18 @@ export function enterPick(text: string, rows: readonly Suggestion[], sel: number
 export type Commit =
   | { kind: "ask"; query: string }
   | { kind: "switch"; tabId: string }
-  | { kind: "open"; url: string; beside: boolean };
+  | { kind: "open"; url: string; beside: boolean; /** The person forced a search (Shift+Enter): never open it as a change. */ forced?: true };
 
 /**
- * Where a pick leads: ⌘↵ or the "Ask Mini" row asks the agent, a tab row switches, anything else opens (⌥↵ beside). Null when there
- * is nothing to do.
+ * Where a pick leads: ⌘↵ or the "Ask Mini" row asks the agent, a tab row switches, anything else opens (⌥↵ beside). ⇧↵ searches the
+ * text itself with the engine, even when it looks like an address, and ignores the highlighted row. Null when there is nothing to do.
  */
-export function resolveCommit(text: string, row: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }, engine: SearchChoice, currentTabId?: string | null): Commit | null {
+export function resolveCommit(text: string, row: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean; shift?: boolean }, engine: SearchChoice, currentTabId?: string | null): Commit | null {
   const raw = text.trim();
   if (TAB_SEARCH_PREFIX.test(raw)) return row?.kind === "tab" && row.tabId && row.tabId !== currentTabId ? { kind: "switch", tabId: row.tabId } : null;
   if ((mods.meta || row?.kind === "ask") && raw) return { kind: "ask", query: raw };
   if (row?.kind === "ask") return null;
+  if (mods.shift && raw) return { kind: "open", url: searchUrl(raw, engine), beside: !!mods.alt, forced: true };
   if (row?.kind === "tab" && row.tabId && row.tabId !== currentTabId) return { kind: "switch", tabId: row.tabId };
   const target = row?.url ?? (() => { const p = parseInput(raw, engine); return p.kind === "empty" ? "" : p.url; })();
   if (!target) return null;

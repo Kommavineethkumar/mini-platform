@@ -2,7 +2,7 @@
 import { useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { contexts, mcpTick } from "../../state";
+import { contexts, mcpTick, vaultLocked, vaultTick } from "../../state";
 import { askConfirm } from "../../state/store";
 import { labAgentIds, labPremended } from "../../state/labSignals";
 import { AgentIds } from "./AgentIds";
@@ -13,7 +13,7 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
-import { EFFECT_TEXT, STATUS_META, bodyOf, consentText, draftOfServer, emptyMcpDraft, primaryAction, validateMcp, type McpDraft, type McpServer } from "./mcpServersModel";
+import { EFFECT_TEXT, MCP_PRESETS, STATUS_META, bodyOf, consentText, draftOfServer, emptyMcpDraft, envWithToken, presetDraft, presetProblems, primaryAction, validateMcp, type McpDraft, type McpPreset, type McpPresetId, type McpServer } from "./mcpServersModel";
 
 export function McpServers(props: PageProps) {
   const list = useLoad(() => api.mcpServers(), []);
@@ -55,7 +55,7 @@ export function McpServers(props: PageProps) {
           : list.loading && !list.data ? <Loading rows={2} />
           : (
             <Table<McpServer> rows={servers}
-              empty={<Empty icon="server" title="No MCP servers" sub="Add one to give the agent more tools. Mini starts it only when it is needed." />}
+              empty={<Empty icon="server" title="No MCP servers" sub="Add one to give the agent more tools, like Slack or Figma. Mini starts it only when it is needed." />}
               columns={[
                 { key: "n", title: "Server", render: (s) => <span><b>{s.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
                 { key: "t", title: "Tools", render: (s) => (s.tools.length ? `${s.tools.length}` : <span class="muted">Not listed yet</span>) },
@@ -92,19 +92,34 @@ export function McpServers(props: PageProps) {
         </Dialog>
       )}
       {editing && <ServerDialog {...editing} others={servers.map((s) => s.name)} onClose={() => setEditing(undefined)}
+        onOpenVault={() => { setEditing(undefined); props.navigate("settings", { section: "vault" }); }}
         onSaved={(name) => { setEditing(undefined); props.toast(editing.editing ? `${name} updated` : `${name} added`); void list.reload(); }} />}
     </>
   );
 }
 
-function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: boolean; draft: McpDraft; others: string[]; onClose: () => void; onSaved: (name: string) => void }) {
+function ServerDialog({ editing, draft, others, onClose, onOpenVault, onSaved }: { editing: boolean; draft: McpDraft; others: string[]; onClose: () => void; onOpenVault: () => void; onSaved: (name: string) => void }) {
   const [d, setD] = useState<McpDraft>(draft);
   // Decided once, so clearing a field while typing does not fold it away; a save error in it opens it again.
   const [moreOpen] = useState(!!(draft.cwd || draft.env));
   const [errs, setErrs] = useState<Record<string, string>>({});
   const act = useAction();
+  // Start from (adding only): a preset fills the draft; `generated` is what it filled, so a later edit by hand is noticed.
+  const [presetId, setPresetId] = useState<McpPresetId | "">("");
+  const [tokenId, setTokenId] = useState("");
+  const [generated, setGenerated] = useState<McpDraft>(draft);
+  const preset = MCP_PRESETS.find((p) => p.id === presetId);
+  const choosePreset = (id: McpPresetId | "") => {
+    const apply = () => {
+      const p = MCP_PRESETS.find((x) => x.id === id);
+      const next = p ? presetDraft(p, "", others) : draft;
+      setPresetId(id); setTokenId(""); setGenerated(next); setD(next); setErrs({});
+    };
+    if (JSON.stringify(d) === JSON.stringify(generated)) apply();
+    else askConfirm({ title: "Replace what you typed?", body: "Picking another starting point replaces the fields you have filled in.", confirm: "Replace", run: apply });
+  };
   const save = async () => {
-    const e = validateMcp(d, others, editing);
+    const e = { ...validateMcp(d, others, editing), ...(preset ? presetProblems(preset, d) : {}) };
     setErrs(e);
     if (Object.keys(e).length) return;
     const ok = await act.run(() => api.mcpPut(d.name, bodyOf(d)));
@@ -113,6 +128,16 @@ function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: b
   return (
     <Dialog title={editing ? `Edit ${d.name}` : "Add MCP server"} width={520} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
+      {!editing && (
+        <>
+          <Select label="Start from" value={presetId} onChange={choosePreset}
+            options={[{ value: "", label: "By hand" }, ...MCP_PRESETS.map((p) => ({ value: p.id, label: p.name }))]} />
+          {preset && (
+            <PresetGuide preset={preset} value={tokenId} error={errs.token} onOpenVault={onOpenVault}
+              onPick={(id) => { const next = { ...d, env: envWithToken(preset, d.env, id) }; setTokenId(id); setD(next); if (JSON.stringify(d) === JSON.stringify(generated)) setGenerated(next); setErrs({ ...errs, token: "" }); }} />
+          )}
+        </>
+      )}
       <Field label="Name" value={d.name} onInput={(v) => setD({ ...d, name: v })} placeholder="files" mono error={errs.name} disabled={editing} autoFocus hint="Its tools become mcp.<name>.<tool>." />
       <Select label="How Mini reaches it" value={d.transport} onChange={(v) => setD({ ...d, transport: v })} options={[{ value: "stdio", label: "Run a program on this computer" }, { value: "http", label: "Connect to a web address" }]} />
       {d.transport === "stdio" ? (
@@ -155,6 +180,28 @@ function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: b
 }
 
 /** Agent IDs: which workspaces' agents may get an ID for this server. None ticked means any workspace. */
+/** What a starting point does, the steps to take, and the picker for the Vault item that holds its token. */
+function PresetGuide({ preset, value, error, onPick, onOpenVault }: { preset: McpPreset; value: string; error?: string; onPick: (id: string) => void; onOpenVault: () => void }) {
+  const items = useLoad(async () => (vaultLocked.value === true ? [] : (await api.vaultItems()).filter((i) => i.kind === "api_key" || i.kind === "login").sort((a, b) => a.title.localeCompare(b.title))), [vaultTick.value, vaultLocked.value]);
+  const locked = vaultLocked.value === true;
+  return (
+    <div style={{ marginBottom: "var(--sp-3)" }}>
+      <div class="muted" style={{ fontSize: textPx(12.5) }}>{preset.blurb}</div>
+      <ol class="set-sub">{preset.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+      {locked ? (
+        <div class="muted" style={{ fontSize: textPx(12.5) }}>Unlock your Vault to pick your {preset.tokenLabel}. <Button onClick={onOpenVault}>Open Vault</Button>{error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}</div>
+      ) : items.error && !items.data ? (
+        <><ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot read your Vault" safe="Nothing was changed." />{error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}</>
+      ) : items.data && items.data.length === 0 ? (
+        <div class="muted" style={{ fontSize: textPx(12.5) }}>Your Vault has no keys or logins yet. Save your {preset.tokenLabel} there first. <Button onClick={onOpenVault}>Open Vault</Button>{error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}</div>
+      ) : (
+        <Select label={preset.tokenLabel} value={value} onChange={onPick} invalid={!!error} hint={error || undefined}
+          options={[{ value: "", label: "Choose an item" }, ...(items.data ?? []).map((i) => ({ value: i.id, label: i.title }))]} />
+      )}
+    </div>
+  );
+}
+
 function WorkspaceFence({ picked, onChange }: { picked: string[]; onChange: (ids: string[]) => void }) {
   const choices = workspaceChoices(contexts.value);
   if (!choices.length && !picked.length) return null;

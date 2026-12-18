@@ -28,6 +28,8 @@ export interface Source {
    * opened, another app's answer. Provenance only, like `web`; with the lab on, such a note waits for the person.
    */
   tools?: string[];
+  /** Pasted by the person from another assistant (an import author, kind `migration`); shown as provenance. */
+  via?: "paste";
 }
 
 export interface Origin {
@@ -141,10 +143,14 @@ export interface Who {
   flagged?: boolean;
   /** Sites the run read. */
   web?: string[];
+  /** The run used a private tab or ran Incognito: nothing is saved from it, whoever asks (not a person typing). */
+  private?: boolean;
   /** Notebook (labs): other tools whose results the run read (see `Source.tools`). */
   tools?: string[];
   /** Save it as a proposal whatever the settings say, with this as the reason shown (a Dream pass that only proposes). */
   hold?: string;
+  /** The text was pasted from another assistant (see `MemoryEngine.importNotes`). */
+  via?: "paste";
 }
 
 export interface SaveRequest {
@@ -173,7 +179,7 @@ export interface SaveResult {
   conflicts?: MemoryItem[];
   /** The id of the change, for an Undo chip. */
   undo?: string;
-  code?: "credential" | "sensitive" | "injection" | "limit" | "invalid" | "unavailable" | "declined";
+  code?: "credential" | "sensitive" | "injection" | "limit" | "invalid" | "unavailable" | "declined" | "off";
   reason?: string;
 }
 
@@ -235,4 +241,16 @@ export interface Shard {
   page?: Page;
   /** Tasks before `day` and daily digests before `week` have been rolled into digests, so each is rolled once. */
   rolled?: { day: number; week: number };
+}
+
+/** What one pasted import did, in counts only: the text of a note that was left out is never carried here. */
+export interface ImportSummary {
+  added: number;
+  already: number;
+  leftOut: { credential: number; sensitive: number; injection: number; declined: number; tooLong: number; other: number };
+  /** Notes past the per-paste cap that were not read. */
+  moreNotRead: number;
+  /** Notes that were read but not tried because the import stopped (memory off, or the scope is full). */
+  notDone: number;
+  stopped?: "off" | "limit" | "too_long" | "empty";
 }

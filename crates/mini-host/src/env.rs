@@ -178,6 +178,12 @@ impl HostEnv for HostEnvImpl {
             if !registration.allow_turns {
                 return Err(MiniError::invalid("Enable this runtime for model use in Settings → Models."));
             }
+            // Claude Code's login is on this computer, not in a workspace, so every organisation's list counts.
+            let accounts = if registration.protocol() == crate::acp_registration::Protocol::Claude {
+                crate::policy::claude_account_rules_on_device(&state)?
+            } else {
+                Vec::new()
+            };
             let (tx, rx) = tokio::sync::mpsc::channel(64);
             // When the agent asks before one of its own tool calls, the person answers it as a Mini request.
             let permit: crate::acp_turn::Permit = {
@@ -189,7 +195,7 @@ impl HostEnv for HostEnvImpl {
             };
             tokio::spawn(async move {
                 // The turn watches `tx` itself, so an agent that can be told it was stopped is told.
-                let work = crate::acp_turn::run(&state.acp_sessions, &id, registration, &model, &turn, &tx, Some(permit));
+                let work = crate::acp_turn::run(&state.acp_sessions, &id, registration, &model, &turn, &tx, Some(permit), &accounts);
                 let result = match work.await {
                     Ok(done) => {
                         if done["usage"].is_object() {
@@ -255,6 +261,14 @@ impl HostEnv for HostEnvImpl {
             dispatch::wait_request(&state, &r.id, wait_ms).await
         })
     }
+}
+
+/// Like [`list_actions`], plus the "connect" action of every MCP server that is set up but not started. Only the
+/// Agent app asks for these (see `McpHub::connect_actions`); everything else lists without them.
+pub fn list_actions_with_connect(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
+    let mut out = list_actions(state, ctx)?;
+    out.extend(state.mcp.connect_actions(state));
+    Ok(out)
 }
 
 pub fn list_actions(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {

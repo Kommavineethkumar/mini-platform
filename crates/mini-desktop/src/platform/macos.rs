@@ -64,4 +64,7 @@ impl Backend for Mac {
     fn full_screen(window: &Window) -> bool {
         appkit::is_full_screen(window)
     }
+    fn set_full_screen(window: &Window, on: bool) {
+        appkit::set_full_screen(window, on);
+    }
 }

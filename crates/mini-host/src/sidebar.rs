@@ -29,6 +29,8 @@ const MAX_ID: usize = 200;
 const MAX_TITLE: usize = 300;
 const MAX_URL: usize = 4096;
 const MAX_ACTIONS: usize = 32;
+/// An action's `hint` (the key shown beside it), in characters, at most (`hint` in sdk/types/sidebar.ts).
+const MAX_ACTION_HINT: usize = 24;
 /// Points in an entry's `spark` line (a live mini-chart on a row, § 3.4).
 pub const MAX_SPARK_POINTS: usize = 60;
 pub const KINDS: &[&str] = &["tab", "task", "session", "chat", "run", "item"];
@@ -132,6 +134,13 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     if let Some(s) = opt_text(o, "subtitle", MAX_TITLE)? {
         out.insert("subtitle".into(), json!(s));
     }
+    // `accent`: the site's colour for a pinned tile, exactly `#` and six hex digits (any case is folded to lower); anything else is dropped, not an error.
+    if let Some(Value::String(a)) = o.get("accent") {
+        let hex = a.strip_prefix('#').unwrap_or("");
+        if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            out.insert("accent".into(), json!(a.to_ascii_lowercase()));
+        }
+    }
     for (key, max) in [("badge", 32), ("ownerInstance", 128)] {
         match o.get(key) {
             None | Some(Value::Null) => {}
@@ -212,7 +221,7 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         None | Some(Value::Null) => {}
         Some(Value::Object(s)) => {
             let mut sm = Map::new();
-            for k in ["active", "loading", "audible", "agent", "unread", "asks"] {
+            for k in ["active", "loading", "audible", "sharing", "agent", "unread", "asks"] {
                 if let Some(b) = opt_bool(s, k)? {
                     sm.insert(k.into(), json!(b));
                 }
@@ -271,6 +280,12 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
                 am.insert("label".into(), json!(label));
                 if opt_bool(a, "destructive")? == Some(true) {
                     am.insert("destructive".into(), json!(true));
+                }
+                if let Some(Value::String(h)) = a.get("hint") {
+                    let h = clip(h, MAX_ACTION_HINT);
+                    if !h.is_empty() {
+                        am.insert("hint".into(), json!(h));
+                    }
                 }
                 acts.push(Value::Object(am));
             }
@@ -854,6 +869,31 @@ mod kin_tests {
             tab["thumbnail"] = Value::Null;
             tab["icon"] = json!(format!("{icon}{}", "A".repeat(MAX_ICON_BYTES)));
             assert!(normalize(&tab).is_err());
+        }
+    }
+
+    #[test]
+    fn an_action_hint_is_kept_only_as_short_plain_text() {
+        let with = |h: Value| {
+            normalize(&json!({"id":"t", "kind":"tab", "title":"T", "actions":[{"id":"pin", "label":"Pin tab", "hint":h}]})).unwrap()["actions"][0].clone()
+        };
+        assert_eq!(with(json!("⌘D"))["hint"], "⌘D");
+        assert_eq!(with(json!("  Ctrl+Shift+T "))["hint"], "Ctrl+Shift+T");
+        assert_eq!(with(json!("x".repeat(40)))["hint"].as_str().unwrap().chars().count(), MAX_ACTION_HINT);
+        for bad in [json!(""), json!("   "), json!(7), json!(true), json!(null), json!({"a":1})] {
+            assert!(with(bad.clone()).get("hint").is_none(), "{bad}");
+        }
+        let none = normalize(&json!({"id":"t", "kind":"tab", "title":"T", "actions":[{"id":"pin", "label":"Pin tab"}]})).unwrap();
+        assert!(none["actions"][0].get("hint").is_none());
+    }
+
+    #[test]
+    fn accent_is_kept_only_as_a_hex_colour() {
+        let with = |a: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"T", "pinned":true, "accent":a})).unwrap();
+        assert_eq!(with(json!("#1a2b3c"))["accent"], "#1a2b3c");
+        assert_eq!(with(json!("#1A2B3C"))["accent"], "#1a2b3c");
+        for bad in [json!("red"), json!("#abc"), json!("#12345g"), json!("#1234567"), json!("1a2b3c"), json!(7), json!(null)] {
+            assert!(with(bad.clone()).get("accent").is_none(), "{bad}");
         }
     }
 

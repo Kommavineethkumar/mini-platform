@@ -12,10 +12,14 @@
 // written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
 import type { KvStore } from "../types";
 import { KEY } from "./keys";
+import { memoryEnabled } from "./switch";
 import { dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
+import { PASTE_HOLD, splitPaste } from "./importText";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
 import { DEFAULT_MEMORY_CONFIG, DAY, webHostsSeen, hostIsNever, type MemoryConfig } from "./config";
+import { IMPORT_MAX_CHARS } from "./limits";
+import { SENSITIVE_WORD, firstSensitiveSite } from "./sensitiveHosts";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
 import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
@@ -26,7 +30,7 @@ import { HALLWAY_REFUSAL, inRoom, isHallway, roomTag, sameRoom } from "./rooms";
 import { stopFor, stopOf, wordMatch, type CustomsStop } from "./customs";
 import { PASTE_MIN_WORDS, PasteProbe, matchSources, type PasteMatches, type PasteSource } from "../customs-paste";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
-import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
+import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type ImportSummary, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
 const PAGE_SCOPES: readonly PageScope[] = ["person", "workspace", "project"];
 
@@ -493,10 +497,20 @@ export class MemoryEngine {
   }
 
   /**
+   * The "remember here" switch (workspace and project), read from the workspace's own store every time so the engine
+   * obeys it for every caller: the loop, bots, channel runs, other apps and imports. A read that fails counts as off.
+   * The person's own edits and forgetting never ask.
+   */
+  async off(ctx: MemoryContext): Promise<boolean> {
+    return !(await memoryEnabled(this.kv, { project: ctx.project }));
+  }
+
+  /**
    * What a run's prompt is built from, in one read: the active notes, the ones `query` recalls (ranked, at most
    * `limit`), and the written one-pagers when `pages` asks for them.
    */
   async select(query: string, ctx: MemoryContext, o: { limit?: number; pages?: boolean } = {}): Promise<{ items: MemoryItem[]; hits: Hit[]; pages: ScopedPage[] }> {
+    if (await this.off(ctx)) return { items: [], hits: [], pages: [] };
     const view = await this.view(ctx);
     const items = this.itemsOf(view, ctx);
     return { items, hits: this.rank(query, items, {}, recallLimit(o.limit)), pages: o.pages === false ? [] : this.pagesOf(view) };
@@ -548,6 +562,7 @@ export class MemoryEngine {
 
   /** Ranked recall: BM25 on the words, nudged by recency, importance and how specific the scope is. */
   async recall(query: string, ctx: MemoryContext, o: RecallOptions = {}): Promise<Hit[]> {
+    if (await this.off(ctx)) return [];
     const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => (i.status === "active" || (o.includeDormant && i.status === "dormant")) && this.usable(i));
     return this.rank(query, pool, o, recallLimit(o.limit));
   }
@@ -799,8 +814,47 @@ export class MemoryEngine {
     return { loc: { scope: "workspace" } };
   }
 
+  /**
+   * Import notes the person pasted from another assistant. No model and no network: the text is split by rules, then each
+   * note goes through `save` as the import author, so it is screened like anything an agent writes and always waits in
+   * Suggested for a yes. Everything lands in the workspace (the person can Move it afterwards). Counts only come back;
+   * the text of a note that was left out is never carried.
+   */
+  async importNotes(raw: string, ctx: MemoryContext): Promise<ImportSummary> {
+    const out: ImportSummary = { added: 0, already: 0, leftOut: { credential: 0, sensitive: 0, injection: 0, declined: 0, tooLong: 0, other: 0 }, moreNotRead: 0, notDone: 0 };
+    if (await this.off(ctx)) return { ...out, stopped: "off" };
+    if (raw.length > IMPORT_MAX_CHARS) return { ...out, stopped: "too_long" };
+    const parts = splitPaste(raw);
+    out.already = parts.duplicatesInPaste;
+    out.moreNotRead = parts.moreNotRead;
+    out.leftOut.tooLong = parts.tooLong;
+    if (!parts.notes.length && !parts.tooLong && !parts.moreNotRead) return { ...out, stopped: "empty" };
+    await this.migrate();
+    // `save` only de-duplicates against active and dormant notes; a second paste of the same list must not stack a second copy of every proposal.
+    const have = new Set((await this.load({ scope: "workspace" })).items.filter((i) => i.status !== "superseded").map((i) => normalize(i.text)));
+    const todo: string[] = [];
+    for (const t of parts.notes) {
+      if (have.has(normalize(t))) out.already++;
+      else todo.push(t);
+    }
+    const who: Who = { author: "import", ...(ctx.chatId ? { chatId: ctx.chatId } : {}), hold: PASTE_HOLD, via: "paste" };
+    for (let i = 0; i < todo.length; i++) {
+      const r = await this.save({ text: todo[i], scope: "workspace" }, ctx, who);
+      if (r.status === "proposed" || r.status === "saved") out.added++;
+      else if (r.status === "duplicate") out.already++;
+      else if (r.code === "credential" || r.code === "sensitive" || r.code === "injection" || r.code === "declined") out.leftOut[r.code]++;
+      else if (r.code === "limit" || r.code === "off") {
+        out.stopped = r.code;
+        out.notDone = todo.length - i;
+        break;
+      } else out.leftOut.other++;
+    }
+    return out;
+  }
+
   /** Save one item through every safeguard. Never throws for a refusal; read `status`. */
   async save(req: SaveRequest, ctx: MemoryContext, who: Who): Promise<SaveResult> {
+    if (who.author !== "person" && (await this.off(ctx))) return { status: "refused", code: "off", reason: "Memory is off here, so nothing was saved." };
     await this.migrate();
     return this.serial(async () => {
       const cfg = this.cfg;
@@ -827,9 +881,15 @@ export class MemoryEngine {
       const nt = normalize(text);
       if (!typed && shard.declined?.some(([t, until]) => t === nt && until > now)) return { status: "refused", code: "declined", reason: "You declined that earlier, so it was not suggested again." };
 
-      // A site the person listed as never to be remembered: nothing from a run that read it is saved, quietly or as a proposal.
+      // A site the person listed as never to be remembered (their own words come first): nothing from a run that read it is saved, quietly or as a proposal.
       const never = !typed ? who.web?.find((h) => hostIsNever(h, cfg.neverRememberHosts)) : undefined;
       if (never) return { status: "refused", code: "declined", reason: `You asked Mini never to remember anything from ${never}, so nothing was saved.` };
+
+      // A private run (an Incognito task) leaves nothing behind, and neither does a run that read a bank, a health portal, a tax
+      // or insurance account or a government sign-in. Only what the person types themself is saved.
+      if (!typed && who.private) return { status: "refused", code: "declined", reason: "That task ran in Incognito, so nothing from it was saved." };
+      const sensitive = !typed ? firstSensitiveSite(who.web) : undefined;
+      if (sensitive) return { status: "refused", code: "declined", reason: `That task read a ${SENSITIVE_WORD[sensitive.kind]} site (${sensitive.host}), so nothing from it was saved.` };
 
       // Status: who may save quietly (D17).
       let status: MemoryItem["status"] = "active";
@@ -839,6 +899,7 @@ export class MemoryEngine {
         why ??= reason;
       };
       if (who.author === "external") ask("Suggested by another tool through the CLI or MCP.");
+      else if (who.author === "import") ask(who.hold ?? PASTE_HOLD);
       else if (who.author === "agent" || who.author === "dream") {
         if (who.hold) ask(who.hold);
         else if (who.flagged) ask("A page this task read tried to give the agent instructions, so nothing was saved on its own.");
@@ -922,6 +983,7 @@ export class MemoryEngine {
         kind: who.author === "person" ? "sheet" : who.author === "external" ? "external" : who.author === "import" ? "migration" : "run",
         at: now, ...(who.runId ? { runId: who.runId } : {}), ...(who.chatId ? { chatId: who.chatId } : {}), ...(who.web?.length ? { web: who.web.slice(0, 3) } : {}), ...(who.flagged ? { flagged: true } : {}),
         ...(who.tools?.length ? { tools: who.tools.slice(0, 3) } : {}),
+        ...(who.via ? { via: who.via } : {}),
       };
       const item = this.make({ type, text, detail, scope: loc.scope, scopeId: loc.id, author: who.author, source, chats: who.chatId ? [who.chatId] : [], status, now, ctx, importance: clampInt(req.importance, 1, 5, 3), aliases, about });
       if (why) item.why = why;
@@ -975,7 +1037,7 @@ export class MemoryEngine {
   }
 
   /** A finished task as an episode (30 days, 90 when kept). A run the guard flagged only proposes it. */
-  async recordTask(r: { prompt: string; outcome: string; runId?: string; chatId?: string; kept?: boolean; flagged?: boolean; web?: string[] }, ctx: MemoryContext): Promise<SaveResult> {
+  async recordTask(r: { prompt: string; outcome: string; runId?: string; chatId?: string; kept?: boolean; flagged?: boolean; web?: string[]; private?: boolean }, ctx: MemoryContext): Promise<SaveResult> {
     const clip = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
     let prompt = clip(r.prompt, 200) || "(task)";
     let outcome = clip(r.outcome, 400);
@@ -983,7 +1045,7 @@ export class MemoryEngine {
     if (!v.ok) prompt = "(hidden: looked like a credential)";
     const o = screen(outcome);
     if (!o.ok && o.code !== "sensitive") outcome = o.code === "credential" ? "(hidden: looked like a credential)" : "(hidden: looked like an instruction)";
-    const res = await this.save({ text: prompt, detail: outcome || undefined, type: "episode", kept: r.kept }, ctx, { author: "agent", runId: r.runId, chatId: r.chatId ?? ctx.chatId, flagged: r.flagged, web: r.web });
+    const res = await this.save({ text: prompt, detail: outcome || undefined, type: "episode", kept: r.kept }, ctx, { author: "agent", runId: r.runId, chatId: r.chatId ?? ctx.chatId, flagged: r.flagged, web: r.web, private: r.private });
     return res;
   }
 
@@ -1262,9 +1324,10 @@ export class MemoryEngine {
    * no wording and are applied either way; nothing is retired. Every change carries `run`, so `undoRun` takes back the pass.
    */
   async dreamApply(plan: DreamPlan, ctx: MemoryContext, o: { run: string; shown?: string[]; mode?: "apply" | "propose" }): Promise<DreamResult> {
+    const res: DreamResult = { run: o.run, applied: [], proposed: [], dropped: [], pages: [] };
+    if (await this.off(ctx)) return res;
     await this.migrate();
     const mode = o.mode ?? "apply";
-    const res: DreamResult = { run: o.run, applied: [], proposed: [], dropped: [], pages: [] };
     const later: Extract<DreamOp, { op: "generalise" }>[] = [];
     const pool = new Map<string, MemoryItem>();
 

@@ -104,6 +104,9 @@ try {
   const viewMenu = async () => {
     await page.getByRole("button", { name: "View options" }).first().click();
     await page.locator("button.mi").first().waitFor();
+    // A long pane menu keeps the less-used rows (Pass this pane…, What crossed…) behind one More… row: open it, as a person would.
+    const more = page.locator("button.mi", { hasText: /^More…$/ });
+    if (await more.count()) await more.first().click();
     return page.locator("button.mi").allTextContents();
   };
   const sidebarLayout = async (name) => {

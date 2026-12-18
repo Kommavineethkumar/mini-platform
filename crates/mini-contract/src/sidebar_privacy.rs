@@ -88,7 +88,7 @@ fn redacted_row(e: &Value) -> Value {
     o.insert("redacted".into(), json!(true));
     if let Some(s) = e.get("state").and_then(Value::as_object) {
         let mut st = Map::new();
-        for k in ["active", "loading", "audible", "agent", "unread"] {
+        for k in ["active", "loading", "audible", "sharing", "agent", "unread"] {
             if let Some(v) = s.get(k).filter(|v| v.is_boolean()) {
                 st.insert(k.into(), v.clone());
             }
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn rows_match_the_shared_cases() {
         let all = cases();
-        assert!(all.len() >= 17, "the fixture has {} cases", all.len());
+        assert!(all.len() >= 24, "the fixture has {} cases", all.len());
         for c in &all {
             let name = c["name"].as_str().unwrap();
             let ctx = AudienceContext::from_json(&c["ctx"]);

@@ -22,6 +22,7 @@ const BROWSER_TAB_ACTIONS: NonNullable<SbEntry["actions"]> = [
   { id: "group:new", label: "Add to new group" },
   { id: "copyLink", label: "Copy link" },
   { id: "copyMarkdownLink", label: "Copy as Markdown link" },
+  { id: "bookmarkTabs:window", label: "Bookmark all tabs" },
   { id: "splitTab", label: "Open in Split Pane" },
   { id: "windowTab", label: "Open in New Window" },
   { id: "mute", label: "Mute Tab" },
@@ -131,5 +132,14 @@ describe("a row's marks", () => {
     const item = root.querySelector(".sb-item");
     expect(item?.hasAttribute("data-rest-scope")).toBe(true);
     expect([...root.querySelectorAll(".sb-hov .sb-x")].map((b) => [b.getAttribute("aria-label"), b.getAttribute("data-rest")])).toEqual([["Snooze Design doc", "hover"], ["Close Design doc", "hover"]]);
+  });
+});
+
+describe("a key hint on an app's own row", () => {
+  it("draws the key the app sent beside its row, and nothing beside a row without one", () => {
+    open(tab({ actions: [{ id: "pin", label: "Pin tab", hint: "⌘D" }, { id: "copyLink", label: "Copy link" }] }));
+    act(() => { (row(MORE_LABEL) as HTMLElement | undefined)?.click(); });
+    expect(row("Pin tab")?.textContent).toContain("⌘D");
+    expect(row("Copy link")?.textContent).not.toContain("⌘");
   });
 });

@@ -3,10 +3,12 @@ import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell, textPx } from "@mini/kit";
+import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, PageHead, Pill, Segmented, Select, inShell, textPx } from "@mini/kit";
 import { occlude } from "../shell";
-import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
-import { ImportPreviewDialog } from "./ImportPreview";
+import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, type BookmarkImport } from "../core/bookmarkImport";
+import { ImportPreviewDialog, ImportTabsDialog } from "./ImportPreview";
+import { TAB_IMPORT_MAX, parseTabFile, selectTabs, type TabImport } from "../core/tabImport";
+import { quietToast } from "../live";
 import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
 import { Fragment } from "preact";
@@ -17,11 +19,14 @@ import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls, readBookmarkOrd
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
-import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, uid } from "../state";
-import { SiteBadge, SiteTile } from "./common";
+import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
+import { Popup, SiteBadge, SiteTile, anchorBelow } from "./common";
+import { copyText } from "../clipboard";
 import { StartWidgets } from "./StartWidgets";
 import { ClearDataPanel } from "./ClearData";
 import { LookAgainForget } from "./LookAgainForget";
+import { ClosedGroupsList } from "./ClosedGroupsList";
+import type { ClosedGroupRow } from "../core/closed";
 import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
 import { lookAgainOn, snapshots } from "../lookAgain";
 import { historyChipText, historyOpensAtChange, historyRowTitle } from "../core/lookAgainHistory";
@@ -283,16 +288,17 @@ function PrivateNote() {
 }
 
 /**
- * "Import bookmarks…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox), see its folders and untick
+ * "Import bookmarks or tabs…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox), see its folders and untick
  * any to leave out (ImportPreview.tsx, flow ONB-18), then merge in what is ticked. Read here as text; nothing is sent.
  */
-export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks…" }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
+export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks or tabs…" }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
   type Pick = { workspace: string | undefined };
   const activePick = useRef<Pick>();
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ file: string; imp: BookmarkImport; pick: Pick } | null>(null);
+  const [tabPreview, setTabPreview] = useState<{ file: string; imp: TabImport; pick: Pick } | null>(null);
   // Keep the workspace from the file pick through the preview; a new workspace requires a fresh pick.
   const previewing = useRef(false);
   const current = (pick: Pick) => activePick.current === pick && mini.context?.workspace === pick.workspace;
@@ -301,11 +307,24 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     activePick.current = undefined;
     previewing.current = false;
     setPreview(null);
+    setTabPreview(null);
     setBusy(false);
     setStatus(message);
     if (input.current) input.current.value = "";
   };
   const changed = (pick: Pick) => finishPick(pick, "The bookmarks workspace changed. Choose the bookmark file again.");
+  // The button is disabled while the file is read and the window is up, and a disabled button loses focus, so the window cannot
+  // remember it as the place to return to. When the window closes and focus has landed on the page body, put it back on the button.
+  const root = useRef<HTMLSpanElement>(null);
+  const windowOpen = !!preview || !!tabPreview;
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    const closed = wasOpen.current && !windowOpen;
+    wasOpen.current = windowOpen;
+    const at = document.activeElement;
+    const opener = root.current?.querySelector<HTMLButtonElement>(":scope > button");
+    if (closed && (!at || at === document.body) && opener && !opener.disabled) opener.focus({ preventScroll: true });
+  }, [windowOpen]);
   useLayoutEffect(() => {
     const off = mini.on("context", () => {
       const pick = activePick.current;
@@ -324,8 +343,19 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       const html = await file.text();
       if (!current(pick)) { changed(pick); return; }
       // No cap yet: the preview counts every new bookmark, and the cap applies to what is left ticked (selectImport).
-      const imp = parseBookmarkHtml(html, { existing: bookmarks.value.items.map((b) => b.url), max: Number.POSITIVE_INFINITY });
-      if (!imp.recognized) { setStatus("No bookmarks found in that file"); return; }
+      const imp = parseBookmarkFile(html, { existing: bookmarks.value.items.map((b) => b.url), max: Number.POSITIVE_INFINITY });
+      if (!imp.recognized) {
+        // Not a bookmarks file: it may be open tabs (Arc's sidebar file, a tab list, or a list of addresses).
+        const found = parseTabFile(html, { existing: tabs.value.tabs.map((t) => t.url), max: Number.POSITIVE_INFINITY });
+        if (found.recognized && found.tabs.length) {
+          setStatus("");
+          previewing.current = true;
+          setTabPreview({ file: file.name || "tabs", imp: found, pick });
+        } else {
+          setStatus(found.recognized && found.skipped.duplicate ? "Those tabs are already open" : "No bookmarks or tabs found in that file");
+        }
+        return;
+      }
       if (!imp.items.length) { setStatus(importSummary(0, 0, imp.skipped.duplicate, 0)); return; }
       setStatus("");
       previewing.current = true;
@@ -347,17 +377,51 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     if (!current(pick)) { changed(pick); return; }
     finishPick(pick, importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
   };
+  const doImportTabs = async (pick: Pick, imp: TabImport, choice: { pinned: boolean; other: boolean }) => {
+    if (!current(pick)) { changed(pick); return; }
+    const { tabs: chosen, overCap } = selectTabs(imp, choice);
+    // Loaded when a person imports tabs, not with every page that draws this button.
+    const [{ openImportedTabs, closeImportedTabs }, { CLOSE_UNDO_MS }] = await Promise.all([import("../tabActions"), import("../closeUndo")]);
+    const { ids } = await openImportedTabs(chosen);
+    if (!current(pick)) { changed(pick); return; }
+    if (!ids.length) {
+      finishPick(pick, "No tabs were opened");
+      mini.ui.toastError("Browser could not open those tabs just now. Nothing was opened.");
+      return;
+    }
+    const summary = tabImportSummary(ids.length, imp.skipped.duplicate, overCap);
+    finishPick(pick, summary);
+    quietToast(summary, {
+      label: "Undo",
+      run: () => {
+        void closeImportedTabs(ids).then((r) => {
+          if (!r.closed.length) mini.ui.toastError("Those tabs can’t be closed now. They may already be closed.");
+        }, () => mini.ui.toastError("Those tabs can’t be closed now. They may already be closed."));
+      },
+    }, CLOSE_UNDO_MS);
+  };
   return (
-    <span class="imp">
-      <Button size={size} kind={kind} icon="upload" disabled={busy || !!preview} onClick={() => input.current?.click()}>{label}</Button>
-      <input ref={input} type="file" accept=".html,.htm,text/html" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+    <span class="imp" ref={root}>
+      <Button size={size} kind={kind} icon="upload" disabled={busy || !!preview || !!tabPreview} onClick={() => input.current?.click()}>{label}</Button>
+      <input ref={input} type="file" accept=".html,.htm,.json,.txt,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
       <span class="imp-status" role="status" aria-live="polite">{busy ? "Reading the file…" : status}</span>
       {/* On the page's body, not in here: a header can be a containing block that would trap a fixed dialog. */}
       {preview && createPortal(<ImportPreviewDialog file={preview.file} imp={preview.imp} onImport={(imp) => doImport(preview.pick, imp)} onClose={() => {
         if (current(preview.pick)) finishPick(preview.pick, "Nothing imported"); else changed(preview.pick);
       }} />, document.body)}
+      {tabPreview && createPortal(<ImportTabsDialog file={tabPreview.file} imp={tabPreview.imp} onImport={(choice) => doImportTabs(tabPreview.pick, tabPreview.imp, choice)} onClose={() => {
+        if (current(tabPreview.pick)) finishPick(tabPreview.pick, "Nothing imported"); else changed(tabPreview.pick);
+      }} />, document.body)}
     </span>
   );
+}
+
+export function tabImportSummary(opened: number, already: number, overCap: number): string {
+  const n = (k: number, w: string) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`;
+  let s = `Opened ${n(opened, "tab")}`;
+  if (already) s += ` · ${already.toLocaleString()} ${already === 1 ? "was" : "were"} already open`;
+  if (overCap) s += ` · ${overCap.toLocaleString()} more skipped (limit ${TAB_IMPORT_MAX.toLocaleString()})`;
+  return s;
 }
 
 export function importSummary(added: number, folders: number, duplicates: number, overCap: number): string {
@@ -466,18 +530,45 @@ function previewClick(e: MouseEvent, url: string, profile?: string | null) {
   return !!source && !!peekLink(source.id, url, profile);
 }
 
-/** A click on a page in one of Mini's own lists (Look again, Labs): at the change on a plain click when it wears a chip, else as it is now. */
-function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: MouseEvent, onOpen: (url: string) => void, onOpenAtChange?: (url: string) => void) {
+const ROW_MENU_WIDTH = 220;
+
+/** Copy a page's address, and say how it went. */
+async function copyAddress(url: string) {
+  if (await copyText(url)) mini.ui.toast("Address copied");
+  else mini.ui.toastError("Could not copy the address");
+}
+
+/** The other places a page in one of Mini's own lists can open: a new tab behind this one, and beside this tab. Each is there only where the Browser can do it. */
+interface OpenWays { background?(url: string): void; beside?(url: string): void }
+
+/**
+ * A click on a page in one of Mini's own lists (Look again, Labs): at the change on a plain click when it wears a chip, else as it
+ * is now. Cmd- or Ctrl-click opens it in a new tab behind this one (as Look again's links do); Option-click opens it beside this tab,
+ * except on a row wearing a chip, where Option-click keeps its meaning of "as it is now" in this tab.
+ */
+function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: MouseEvent, onOpen: (url: string) => void, onOpenAtChange?: (url: string) => void, ways: OpenWays = {}) {
   if (previewClick(e, url)) return;
+  if ((e.metaKey || e.ctrlKey) && ways.background) { ways.background(url); return; }
+  if (e.altKey && ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) { ways.beside(url); return; }
   if (onOpenAtChange && historyOpensAtChange(change, { alt: e.altKey, meta: e.metaKey, shift: e.shiftKey })) { resetTileChanges(); onOpenAtChange(url); }
   else onOpen(url);
 }
 
+/** A row's hover text: the address (and the chip's words), then what a Cmd-click and an Option-click do here. */
+function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFor>, now: number, ways: OpenWays, onOpenAtChange?: (url: string) => void): string {
+  const hints: string[] = [];
+  if (ways.background) hints.push("Cmd- or Ctrl-click opens it in a new tab behind this one");
+  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push("Option-click opens it beside this tab");
+  const title = historyRowTitle(url, change, now);
+  return hints.length ? `${title}\n${hints.join(". ")}.` : title;
+}
+
 /** A start page tile. With Look again on, a page holding changes not looked at yet wears "2 changes since Tue" in place of its host. */
-function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground }: { url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void }) {
+function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground, onOpenBeside }: { url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void }) {
   const ch = onOpenAtChange ? tileChangeFor(url, viewer) : undefined;
+  const ways = { background: onOpenBackground, beside: onOpenBeside };
   return (
-    <button type="button" class="qtile start-tile" {...middleOpens(onOpenBackground, url)} onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(url, ch, Date.now())}>
+    <button type="button" class="qtile start-tile" {...middleOpens(onOpenBackground, url)} onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange, ways)} title={pageRowTitle(url, ch, Date.now(), ways, onOpenAtChange)}>
       <SiteBadge url={url} title={title} />
       <span class="tx"><span class="n">{title || hostOf(url)}</span>{ch ? <Chip class="qtile-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip> : <span class="d">{hostOf(url) || url}</span>}</span>
     </button>
@@ -489,8 +580,8 @@ function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground
  * changes not looked at yet in that tab's profile wears the count, and a plain click opens it there at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. A private or Agent tab shows no counts.
  */
-export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, privateTab, viewer, searchDraft, onSearchDraftChange }: {
-  onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; privateTab: boolean; viewer?: ListViewer;
+export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, privateTab, viewer, searchDraft, onSearchDraftChange }: {
+  onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void; privateTab: boolean; viewer?: ListViewer;
   searchDraft?: StartSearchDraft; onSearchDraftChange?(patch: Partial<StartSearchDraft>): void;
 }) {
   useEffect(() => { void loadStartersHidden(); void loadStartPick(); }, []);
@@ -550,7 +641,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, privateTab
             <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>
           </div>
           <div class="start-tiles" role={both ? "tabpanel" : undefined}>
-            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} />)}
+            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} />)}
           </div>
         </section>
       )}
@@ -590,9 +681,14 @@ const historyRenderKey = (h: HistoryEntry) => h.id ? `host:${h.id}` : JSON.strin
  * page holds changes not looked at yet wears "2 changes since Tue", and a plain click opens it at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. `viewer` is the tab History is shown in: a private or Agent tab shows no counts.
  */
-export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }: { onOpen(url: string, profile?: string): void; onOpenAtChange?(url: string, profile?: string): void; onOpenBackground?(url: string, profile?: string): void; viewer?: HistoryViewer }) {
+export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, closedGroups, onReopenGroup, onShown }: { onOpen(url: string, profile?: string): void; onOpenAtChange?(url: string, profile?: string): void; onOpenBackground?(url: string, profile?: string): void; viewer?: HistoryViewer;
+  /** Groups closed today (2 or more tabs), newest first; shown above the days with a Reopen each. Never in a private or Agent tab, nor while searching. */
+  closedGroups?: readonly ClosedGroupRow[]; onReopenGroup?(id: string): Promise<void>;
+  /** Called once when the page opens: the host re-reads the closed tabs, which another Browser view may have changed since this one started. */
+  onShown?(): void }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
+  useEffect(() => { onShown?.(); }, []);
   // BRW-18: Clear history asks which range (the last hour, today, everything), then a confirm that names the count.
   type HistoryClearReview = { workspace: string | undefined; range: HistoryRange; since: number; count: number; more: boolean };
   const [choosing, setChoosing] = useState(false);
@@ -837,6 +933,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
         <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
       </div>
       {!rows.length && !status && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
+      {onReopenGroup && !viewer?.private && !viewer?.agent && !q && by === "all" && !choosing && !confirm &&
+        <ClosedGroupsList groups={closedGroups ?? []} onReopen={onReopenGroup} />}
       <div ref={list}>
       {groups.map((g) => (
         <section key={g.day} aria-label={g.label}>
@@ -869,12 +967,12 @@ const bookmarkSearchText = (value: string) => value.toLowerCase().replaceAll("ς
 const BOOKMARKS_PAGE_STEP = 200;
 
 /** Asks before "Open all" opens a big folder; only the first OPEN_ALL_CAP go, so the page never floods with tabs. */
-function OpenAllDialog({ name, total, onOpen, onClose }: { name: string; total: number; onOpen(): void; onClose(): void }) {
+function OpenAllDialog({ name, total, asGroup, onOpen, onClose }: { name: string; total: number; asGroup?: boolean; onOpen(): void; onClose(): void }) {
   useEffect(() => occlude("bookmark-open-all"), []);
   return (
-    <Dialog title={`Open ${OPEN_ALL_CAP} of ${total} bookmarks?`} sub={`“${name}” has ${total} bookmarks. Open the first ${OPEN_ALL_CAP} in new tabs.`} width={400} onClose={onClose}
+    <Dialog title={`Open ${OPEN_ALL_CAP} of ${total} bookmarks${asGroup ? " as a group" : ""}?`} sub={`“${name}” has ${total} bookmarks. Open the first ${OPEN_ALL_CAP} ${asGroup ? "as a new tab group" : "in new tabs"}.`} width={400} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={onOpen}>{`Open ${OPEN_ALL_CAP}`}</Button></>}>
-      <p class="muted">They open in the background, beside this tab.</p>
+      <p class="muted">{asGroup ? "They open in the background, at the end of your tabs." : "They open in the background, beside this tab."}</p>
     </Dialog>
   );
 }
@@ -884,11 +982,12 @@ function OpenAllDialog({ name, total, onOpen, onClose }: { name: string; total: 
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
  * opens it as it is now. A private or Agent tab shows no counts.
  */
-export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; viewer?: ListViewer }) {
+export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, onOpenGroup, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; onOpenBeside?(url: string): void; onOpenGroup?(name: string, urls: string[]): Promise<{ opened: number; name: string }>; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
   useEffect(() => { void loadBookmarkOrder(); }, []);
   const order = shownBookmarkOrder.value;
-  const [openAllAsk, setOpenAllAsk] = useState<{ id: string; name: string; urls: string[] } | null>(null);
+  const [openAllAsk, setOpenAllAsk] = useState<{ id: string; name: string; urls: string[]; asGroup?: true } | null>(null);
+  const [groupOpened, setGroupOpened] = useState("");
   const [openProblem, setOpenProblem] = useState("");
   const openingAll = useRef(false);
   const bulkOpenVisit = useRef<symbol>();
@@ -946,7 +1045,18 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   }, [viewer?.id]);
   useLayoutEffect(() => () => { renameDraft.current = null; }, []);
   const [renamed, setRenamed] = useState<Renamed | null>(null);
+  // The last bookmark removed, kept with its place in the list so Undo puts it back there. It stands until the next change, and
+  // not into another workspace's list.
+  type Removed = { item: Bookmark; index: number; workspace: string | undefined };
+  const [removed, setRemoved] = useState<Removed | null>(null);
+  useEffect(() => mini.on("context", () => setRemoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r))), []);
+  // A bookmark's own menu (right-click or its More button): Open in new tab, Open beside this tab, Copy address.
+  const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
+  const closeRowMenu = () => { const opener = rowMenu?.opener; setRowMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+  const openBackground = onOpenBackground && ((url: string) => { void onOpenBackground(url).catch(() => setOpenProblem("Could not open that bookmark in the background.")); });
+  const ways: OpenWays = { background: openBackground, beside: onOpenBeside };
   const b = bookmarks.value;
+  const menuRow = rowMenu ? b.items.find((item) => item.id === rowMenu.id) : undefined;
   const read = bookmarksRead.value;
   const readStatus = read?.workspace === mini.context?.workspace ? read?.kind : undefined;
   const showCounts = !readStatus;
@@ -960,7 +1070,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   };
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
   useEffect(() => { setVisibleLimit(BOOKMARKS_PAGE_STEP); }, [folder, search, order]);
-  useEffect(() => { setOpenAllAsk(null); setOpenProblem(""); }, [folder, search]);
+  useEffect(() => { setOpenAllAsk(null); setOpenProblem(""); setGroupOpened(""); }, [folder, search]);
   // Open all: each page opens in the background right after the one before it, so the folder keeps its order. Mini's live-tab
   // limit keeps the extra background pages asleep until they are visited, so nothing here loads them all at once.
   const openAll = async (urls: string[]) => {
@@ -971,6 +1081,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
     setOpening(true);
     setOpenAllAsk(null);
     setOpenProblem("");
+    setGroupOpened("");
     try {
       let after: string | undefined;
       for (const url of urls.slice(0, OPEN_ALL_CAP)) {
@@ -985,6 +1096,29 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
       if (bulkOpenVisit.current !== undefined) setOpening(false);
     }
   };
+  // Open as a group: the folder's pages become one new tab group in one write, so the folder keeps its order and nothing
+  // lands half-grouped. It shares Open all's guards: one open at a time, and nothing once this visit has ended.
+  const openGroup = async (name: string, urls: string[]) => {
+    const open = onOpenGroup, visit = bulkOpenVisit.current, scope = bulkOpenScope();
+    const current = () => visit !== undefined && bulkOpenVisit.current === visit && bulkOpenScope() === scope;
+    if (!open || openingAll.current || !current()) return;
+    openingAll.current = true;
+    setOpening(true);
+    setOpenAllAsk(null);
+    setOpenProblem("");
+    setGroupOpened("");
+    try {
+      const done = await open(name, urls.slice(0, OPEN_ALL_CAP));
+      if (!current()) return;
+      if (done.opened > 0) setGroupOpened(`Opened ${done.opened} tabs as a group “${done.name}”.`);
+      else setOpenProblem("Nothing opened. Those pages can’t be opened as a group.");
+    } catch {
+      if (current()) setOpenProblem("Could not open this folder as a group. Check your tabs, then try again.");
+    } finally {
+      openingAll.current = false;
+      if (bulkOpenVisit.current !== undefined) setOpening(false);
+    }
+  };
   const confirmOpenAll = () => {
     if (!openAllAsk) return;
     // The saved list may refresh while the confirmation is open, even before this pane repaints.
@@ -994,13 +1128,14 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
     if (reviewed?.name !== openAllAsk.name || urls.length !== openAllAsk.urls.length ||
         urls.slice(0, OPEN_ALL_CAP).some((url, index) => url !== openAllAsk.urls[index])) {
       setOpenAllAsk(null);
-      setOpenProblem("This folder changed. Review Open all again before opening tabs.");
+      setOpenProblem(`This folder changed. Review ${openAllAsk.asGroup ? "Open as a group" : "Open all"} again before opening tabs.`);
       return;
     }
-    void openAll(urls);
+    void (openAllAsk.asGroup ? openGroup(reviewed.name, urls) : openAll(urls));
   };
   const folderRecord = folder !== "all" && folder !== "none" ? b.folders.find(f => f.id === folder) : undefined;
   const openAllUrls = folderRecord && !search.trim() && onOpenBackground ? folderUrls(b, folderRecord.id) : [];
+  const groupUrls = folderRecord && !search.trim() && onOpenGroup ? folderUrls(b, folderRecord.id) : [];
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
   // Sorting is display only and follows the filter, so search, folders and Show more all page through the chosen order. It
   // re-runs only when the choice or the saved list changes; a rename draft is not in the list, so its row never jumps mid-edit.
@@ -1071,6 +1206,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
       if (now === undefined) { setRenamed(null); setFolderProblem(`That ${r.kind} is no longer there.`); return; }
       if (now !== r.to) { setFolderProblem(r.kind === "folder" ? "A folder with that name already exists." : "Couldn’t rename the bookmark."); return; }
       setRenamed(undoing ? null : r);
+      if (!undoing) setRemoved(null);
     } catch {
       if (draft) return currentRename(draft) ? "unconfirmed" : undefined;
       setFolderProblem(`Couldn’t rename the ${r.kind}. Check its name before retrying.`);
@@ -1134,9 +1270,31 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
     removalFlights.current.add(id);
     setRemoving(new Set(removalFlights.current));
     setFolderProblem("");
-    try { await mutateBookmarks(state => bm.remove(state, id)); }
+    try {
+      const taken: { item?: Bookmark; index: number } = { index: 0 };
+      const next = await mutateBookmarks(state => {
+        const index = state.items.findIndex(item => item.id === id);
+        taken.item = state.items[index];
+        taken.index = index;
+        return index < 0 ? state : bm.remove(state, id);
+      });
+      if (taken.item && !next.items.some(item => item.id === id)) {
+        setRenamed(null);
+        setRemoved({ item: taken.item, index: taken.index, workspace: mini.context?.workspace });
+      }
+    }
     catch { setFolderProblem("Couldn’t remove the bookmark. Check that it’s still there before retrying."); }
     finally { removalFlights.current.delete(id); setRemoving(new Set(removalFlights.current)); }
+  };
+  const undoRemove = async (r: Removed) => {
+    setFolderProblem("");
+    if (r.workspace !== mini.context?.workspace) { setRemoved(null); return; }
+    try {
+      const next = await mutateBookmarks(state => bm.restore(state, r.item, r.index));
+      setRemoved(null);
+      if (!next.items.some(item => item.id === r.item.id)) setFolderProblem("That page is already in your bookmarks.");
+    }
+    catch { setFolderProblem("Could not bring the bookmark back. Check the list, then try Undo again."); }
   };
   const moveToFolder = async (reviewed: Bookmark, destination: string | null) => {
     const itemIn = (state: typeof b) => state.items.find(item =>
@@ -1202,13 +1360,33 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
                 else void openAll(openAllUrls);
               }}>{`Open all ${openAllUrls.length}`}</Button>
             )}
+            {folderRecord && groupUrls.length > 1 && (
+              <Button size="sm" disabled={opening || !!openAllAsk} onClick={() => {
+                if (groupUrls.length > OPEN_ALL_CAP) setOpenAllAsk({ id: folderRecord.id, name: folderRecord.name, urls: groupUrls, asGroup: true });
+                else void openGroup(folderRecord.name, groupUrls);
+              }}>Open as a group</Button>
+            )}
           </div>
           {openProblem && <p role="alert">{openProblem}</p>}
-          {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
+          {groupOpened && <p role="status">{groupOpened}</p>}
+          {rowMenu && menuRow && (
+            <Popup x={rowMenu.x} y={rowMenu.y} width={ROW_MENU_WIDTH} label="Bookmark actions" onClose={closeRowMenu}>
+              {openBackground && <MenuItem icon="plus" onClick={() => { closeRowMenu(); openBackground(menuRow.url); }}>Open in new tab</MenuItem>}
+              {onOpenBeside && <MenuItem icon="split" onClick={() => { closeRowMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
+              <MenuItem icon="copy" onClick={() => { closeRowMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
+            </Popup>
+          )}
+          {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} asGroup={openAllAsk.asGroup} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
           {renamed && (
             <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               {`Renamed “${renamed.from}” to “${renamed.to}”.`}
               <Button size="sm" kind="ghost" onClick={() => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true)}>Undo</Button>
+            </p>
+          )}
+          {removed && (
+            <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+              {`Removed “${removed.item.title || hostOf(removed.item.url) || removed.item.url}”.`}
+              <Button size="sm" kind="ghost" onClick={() => void undoRemove(removed)}>Undo</Button>
             </p>
           )}
           {!items.length && !readStatus && (words.length
@@ -1220,12 +1398,15 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
               {renaming?.kind === "bookmark" && renaming.id === x.id
                 ? <>{renameInput(renaming)}{x === retainedDraft && <small class="muted">Rename draft outside these results</small>}</>
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
-                  <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)}
-                    onMouseDown={onOpenBackground ? (e) => { if (e.button === 1) e.preventDefault(); } : undefined}
-                    onAuxClick={onOpenBackground ? (e) => { if (e.button === 1) { e.preventDefault(); void onOpenBackground(x.url).catch(() => setOpenProblem("Couldn’t open that bookmark in the background.")); } } : undefined} title={historyRowTitle(x.url, ch, now)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+                  <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange, ways)}
+                    {...middleOpens(openBackground, x.url)}
+                    onContextMenu={(e) => { e.preventDefault(); setRowMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}
+                    title={pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
               <span class="row-acts">
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />
+              {x !== retainedDraft && <IconButton icon="more" label={`More for ${x.title || hostOf(x.url) || x.url}`} size={13} haspopup="menu" expanded={rowMenu?.id === x.id}
+                onClick={(e) => { const opener = e.currentTarget as HTMLElement; setRowMenu(rowMenu?.id === x.id ? null : { id: x.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />}
               {x !== retainedDraft && b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x, v || null)} options={folderOptions} /></div>
               )}

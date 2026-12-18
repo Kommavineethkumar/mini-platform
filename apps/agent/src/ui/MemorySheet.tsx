@@ -7,7 +7,7 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, ago, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, textPx } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
@@ -345,6 +345,21 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     return () => { exportFlight.current = undefined; };
   }, [c, exportScope]);
   const close = () => { exportFlight.current = undefined; c.closeMemory(); };
+  // The pasted list stays while the form is closed, so a Cancel does not lose it; it clears once the notes were read.
+  const [paste, setPaste] = useState("");
+  const formWasShown = useRef(false);
+  const returnToImport = useRef(false);
+  const importNow = async () => {
+    if (m.importBusy || !paste.trim()) return;
+    // The form closes as the notes are read, so the focus target is set first; a refused paste keeps the form and the cursor.
+    returnToImport.current = true;
+    const out = await c.importMemories(paste);
+    if (!out || out.stopped === "too_long" || out.stopped === "empty") { returnToImport.current = false; return; }
+    // Nothing was kept because memory is off or full: keep the text so the person does not have to paste it again.
+    if (out.added === 0 && out.stopped) return;
+    setPaste("");
+    if (out.added > 0) setTab("suggested");
+  };
   const exportFile = async (format: "markdown" | "json") => {
     if (exportFlight.current || !m.open || !available) return;
     const flight = Symbol();
@@ -380,13 +395,18 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const off = !cfg.memory;
   const dream = tidyChoice ?? cfg.memoryConfig.dream;
   const often = cfg.memoryConfig.dreamEveryHours === 24 ? "about once a day" : `at most every ${plural(cfg.memoryConfig.dreamEveryHours, "hour")}`;
+  const here = m.here;
+  const offHere = !!here && !(here.workspace && here.project);
   const tidy = off
     ? { can: false, line: "Memory is off, so nothing is tidied." }
+    : offHere || m.hereFailed
+      ? { can: false, line: "Memory is off here, so nothing is tidied." }
     : dream === "off"
       ? { can: false, line: "Tidying is off in the Agent's settings." }
       : dream === "propose"
         ? { can: true, line: `The agent suggests tidy-ups ${often} and waits for your yes under Suggested.` }
         : { can: true, line: `The agent tidies its notes ${often}: it merges repeats and drops what is stale. Each tidy can be undone.` };
+  const canImport = available && !off && !offHere && !m.hereFailed;
   const items = available ? m.items : [];
   const proposed = items.filter((i) => i.status === "proposed");
   const live = items.filter((i) => i.status === "active" && i.type !== "episode");
@@ -446,13 +466,51 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     { value: "files", label: "Files", shown: false },
     { value: "history", label: "History", shown: false },
   ];
+  // Picking a view leaves the paste form (the draft stays); while a paste is being read the form holds.
+  const pickTab = (t: Tab) => {
+    if (m.importing) {
+      if (m.importBusy) return;
+      c.closeMemoryImport();
+    }
+    setTab(t);
+  };
+  const formRef = useRef<HTMLDivElement>(null);
+  const footRef = useRef<HTMLDivElement>(null);
+  const leaveForm = () => { returnToImport.current = true; c.closeMemoryImport(); };
+  // Escape in the paste form leaves the form first (the draft stays); the next Escape closes the sheet. While a paste is being read
+  // the form holds. Listens on the window, before the sheet's own Escape, so the X button still closes the whole sheet.
+  const leavePasteOnEscape = m.importing && canImport && !moreAt;
+  useEffect(() => {
+    if (!leavePasteOnEscape) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (!m.importBusy) leaveForm();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [leavePasteOnEscape, m.importBusy, c]);
+  // Focus follows the form: the paste box when it opens, the Import button when Escape or Cancel leaves it (a tab pick keeps
+  // the focus the person chose). Without this the box disappears under the cursor and the keyboard falls back to the page.
+  const formShown = !!m.importing && canImport && !m.loading && !m.readFailed;
+  useEffect(() => {
+    const was = formWasShown.current;
+    formWasShown.current = formShown;
+    if (formShown && !was) formRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+    if (!formShown && was && returnToImport.current) {
+      const importBtn = [...(footRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Import");
+      importBtn?.focus();
+    }
+    if (!formShown) returnToImport.current = false;
+  }, [formShown]);
   const moreViews = views.filter((v) => !v.shown && v.value !== tab);
   return (
     <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
       {off && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Tabs<Tab> label="Memory" value={tab} onChange={setTab} items={views.filter((v) => v.shown || v.value === tab)} />
+          <Tabs<Tab> label="Memory" value={tab} onChange={pickTab} items={views.filter((v) => v.shown || v.value === tab)} />
         </div>
         {moreViews.length > 0 && (
           <IconButton icon="more" size={14} label="More memory views" haspopup="menu" expanded={!!moreAt}
@@ -463,13 +521,14 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         )}
         {moreAt && (
           <Popover x={moreAt.x} y={moreAt.y} width={MORE_VIEWS_WIDTH} label="More memory views" onClose={() => setMoreAt(null)}>
-            {moreViews.map((v) => <MenuItem key={v.value} onClick={() => { setMoreAt(null); setTab(v.value); }}>{v.label}</MenuItem>)}
+            {moreViews.map((v) => <MenuItem key={v.value} onClick={() => { setMoreAt(null); pickTab(v.value); }}>{v.label}</MenuItem>)}
           </Popover>
         )}
       </div>
       {m.readFailed && <Banner tone="warn" role="alert" action={<Button size="sm" disabled={m.loading} onClick={() => void c.retryMemoryRead()}>Retry memory</Button>}>
         Could not load memory.
       </Banner>}
+      {available && <HereSwitch c={c} s={s} />}
       {m.error && <ErrorNote error={m.error} />}
       {exportError && <ErrorNote error={exportError} />}
       {available && m.notice && (
@@ -480,15 +539,28 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       )}
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
-      ) : m.readFailed ? null : tab === "notebook" && notebookOn ? (
+      ) : m.readFailed ? null : m.importing && canImport ? (
+        <div ref={formRef} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          <TextArea label="Memories to import" value={paste} onInput={setPaste} rows={8} disabled={m.importBusy}
+            placeholder="Paste the list here, one note per line"
+            hint="In ChatGPT, ask: What do you remember about me? Copy the answer and paste it here. Mini adds each note to Suggested so you can keep or skip it." />
+          <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center" }}>
+            {m.importBusy && <Spinner size={14} />}
+            <Button kind="ghost" onClick={leaveForm} disabled={m.importBusy}>Cancel</Button>
+            <Button onClick={() => void importNow()} disabled={m.importBusy || !paste.trim()}>Add for review</Button>
+          </div>
+        </div>
+      ) : tab === "notebook" && notebookOn ? (
         <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} />
       ) : tab === "items" || tab === "notebook" ? (
         <>
-          <Field label="Add something" value={note} onInput={value => { noteText.current = value; noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
-          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-            <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
-            <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
-          </div>
+          {!offHere && !m.hereFailed && (<>
+            <Field label="Add something" value={note} onInput={value => { noteText.current = value; noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
+            <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+              <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
+              <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
+            </div>
+          </>)}
           {live.length > 0 && (
             <fieldset aria-label="Show items" class="mem-kinds">
               {KINDS.map((k) => {
@@ -521,14 +593,53 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       ) : (
         list(faded, "Faded", { title: "Nothing has faded", sub: "Items nobody uses fade out of the agent's view before they are deleted. They come back when you pin or edit them." })
       )}
-      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", paddingTop: "var(--sp-1)" }}>
+      <div ref={footRef} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", paddingTop: "var(--sp-1)" }}>
         <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
         <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
+        {canImport && <Button size="sm" kind="ghost" disabled={!!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>}
         <Button size="sm" kind="ghost" icon="download" disabled={exporting || !available} onClick={() => void exportFile("markdown")}>Export</Button>
         <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")}>JSON</Button>
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * "Remember here": whether the agent reads and saves memory in this workspace, and in the open chat's project. A row shows
+ * only where there is a real choice (more than one workspace, or more than one project in this one), and a switch that is
+ * already off always shows so it can be turned back on. Turning one off keeps every note.
+ */
+function HereSwitch({ c, s }: { c: Controller; s: UiState }) {
+  const m = s.memory;
+  const counts = s.contextCounts;
+  const here = m.here;
+  if (!here && !m.hereFailed) return null;
+  if (!here) {
+    return (
+      <Banner tone="warn" role="alert" action={<Button size="sm" disabled={m.loading} onClick={() => void c.retryMemoryRead()}>Retry</Button>}>
+        Could not check whether the agent remembers here, so it does not.
+      </Banner>
+    );
+  }
+  const project = m.ctx.project;
+  const showWorkspace = (counts?.workspaces ?? 0) > 1 || !here.workspace;
+  const showProject = !!project && ((counts?.projects ?? 0) > 1 || !here.project);
+  if (!showWorkspace && !showProject) return null;
+  const rows: { scope: "workspace" | "project"; label: string; on: boolean; title?: string }[] = [
+    ...(showWorkspace ? [{ scope: "workspace" as const, label: "Remember in this workspace", on: here.workspace, title: m.ctx.workspaceName }] : []),
+    ...(showProject ? [{ scope: "project" as const, label: "Remember in this project", on: here.project, title: m.ctx.projectName }] : []),
+  ];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+      {rows.map((r) => (
+        <div key={r.scope} title={r.title} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <span style={{ flex: 1, minWidth: 0 }}>{r.label}</span>
+          <Toggle on={r.on} label={r.label} onChange={(on) => void c.setMemoryHere(r.scope, on)} />
+        </div>
+      ))}
+      {(!here.workspace || !here.project) && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off here. The agent does not read or save anything. Your notes are kept.</div>}
+    </div>
   );
 }

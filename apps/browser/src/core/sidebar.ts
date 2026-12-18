@@ -2,6 +2,7 @@
 // Pure: no DOM, no host calls, so the UI, the headless worker and the tests share it.
 import type { KinLink } from "@mini/types";
 import { fallbackIcon, validIcon } from "./icon";
+import { accentHex } from "./pinAccent";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
@@ -9,7 +10,7 @@ import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, isWebUrl, pageTitle } from "./url";
 import { MAX_GROUP_NAME, suggestGroupName } from "./groupName";
 import { canMarkdownLink } from "./tabsMarkdown";
-import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf, linksText, type CopyLinkFlags, type CopyLinkRows } from "./tabLinks";
+import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf, linksText, shareableTabs, type CopyLinkFlags, type CopyLinkRows } from "./tabLinks";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
@@ -40,7 +41,7 @@ export const MORE_PLACE_RESTORE = "restorePlace:";
 export const ADD_PLACE = "addPlace";
 
 /**
- * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the two "copy links" rows go first, then the
+ * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the "bookmark" row and the two "copy links" rows go first, then the
  * moves to other groups (from the last), then the engine choices, the tidy row and "Reopen group", then the end of the list.
  */
 export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarAction[] {
@@ -50,7 +51,7 @@ export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarActi
     for (let i = next.length - 1; i >= 0 && next.length > max; i--) { const a = next[i]; if (a && pred(a)) next.splice(i, 1); }
     return next;
   };
-  let next = drop((a) => a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
+  let next = drop((a) => a.id === BOOKMARK_TABS_GROUP || a.id === BOOKMARK_TABS_WINDOW || a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
   next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", next);
   next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:") || a.id === TIDY_ACTION || a.id.startsWith(REOPEN_GROUP_PREFIX), next);
   return next.slice(0, max);
@@ -75,8 +76,10 @@ export interface SidebarEntry {
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; badge?: string };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; badge?: string };
   thumbnail?: string;
+  /** The page's colour as #rrggbb, pinned web tabs only; the shell draws it on the selected pinned tile. */
+  accent?: string;
   order?: number;
   actions?: SidebarAction[];
 }
@@ -99,13 +102,19 @@ export interface EntryEnv {
   activeId?: string | null;
   loading?: ReadonlySet<string>;
   audible?: ReadonlySet<string>;
+  /** tab id -> "playing" (its page makes sound) or "paused" (Mini paused it): the tab's menu offers Pause or Play (media.ts). */
+  media?: Readonly<Record<string, "playing" | "paused">>;
+  /** Tabs whose page shares its screen. */
+  sharing?: ReadonlySet<string>;
   /** host -> data URL the page gave as its icon */
   icons?: Readonly<Record<string, string>>;
   /** tab id -> JPEG data URL, ≤ 64 KB */
   thumbs?: Readonly<Record<string, string>>;
+  /** tab id -> the page's colour as #rrggbb; only pinned web tabs (not private, not the agent's) carry it into their entry. */
+  accents?: Readonly<Record<string, string>>;
   /** Engines, site rules and where each tab runs, for "Reopen in Chromium" and "Always open … in …". */
   engines?: EngineMenuCtx;
-  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }>;
+  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string }>;
   /**
    * Labs, Ask from where it asked: tab id -> "news.example is asking to use your camera" for a tab whose permission card waits for
    * the person (core/askPulse.ts). The holder's owner entry says it for a page held in another view.
@@ -176,13 +185,18 @@ export const RENAME_RESET_ACTION = "renameReset";
 export const TIDY_ACTION = "tidyInactive";
 /** The tab-menu row that closes every tab of the tab's group in one step (tabActions.ts `closableGroups`, `groupToClose`). */
 export const CLOSE_GROUP_ACTION = "closeGroup";
+/** "Ungroup" in a group's header menu: the group goes and its tabs stay open and loose (`sidebar.action {id, action: "ungroup"}` on one of its tabs). */
+export const UNGROUP_ACTION = "ungroup";
+/** The tab-menu rows that save the tab's group, or every tab, into a new bookmarks folder (apps/browser/src/sidebar.ts `bookmarkOpenTabs`). */
+export const BOOKMARK_TABS_GROUP = "bookmarkTabs:group";
+export const BOOKMARK_TABS_WINDOW = "bookmarkTabs:window";
 
 const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 /** What the sidebar says about an unsettled mute, next to any other subtitle. */
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction, media?: "playing" | "paused"): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -195,7 +209,10 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (withRename && !t.private && !t.agent) {
     out.push({ id: RENAME_ACTION, label: "Rename tab…" });
     if (t.name) out.push({ id: RENAME_RESET_ACTION, label: "Reset name" });
-    if (t.group && s.groups.some((g) => g.id === t.group)) out.push({ id: RENAME_GROUP_ACTION, label: "Rename group…" });
+    if (t.group && s.groups.some((g) => g.id === t.group)) {
+      out.push({ id: RENAME_GROUP_ACTION, label: "Rename group…" });
+      out.push({ id: UNGROUP_ACTION, label: "Ungroup" });
+    }
   }
   if (away) out.push({ id: "rehome", label: "Pin this page instead" });
   if (atPlace(t)) out.push({ id: "spot", label: "Remember this spot" });
@@ -223,6 +240,9 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
       const rows = copy ?? copyRowsOf(t, copyLinkFlags(s));
       if (rows.group) out.push({ id: COPY_LINKS_GROUP, label: "Copy links for this group" });
       if (rows.all) out.push({ id: COPY_LINKS_WINDOW, label: "Copy all tab links" });
+      // One row for the same condition as the copy rows: the group's for a grouped tab, every tab's otherwise.
+      if (rows.group) out.push({ id: BOOKMARK_TABS_GROUP, label: "Bookmark this group" });
+      else if (rows.all && !t.group) out.push({ id: BOOKMARK_TABS_WINDOW, label: "Bookmark all tabs" });
     }
   }
   if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
@@ -230,6 +250,9 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   out.push({ id: "splitTab", label: "Open in split pane" }, { id: "windowTab", label: "Open in new window" });
   // A refused (or never confirmed) request is offered again for the same state; the toggle stays to change one's mind.
   if (mute?.state === "failed") out.push({ id: "retryMute", label: mute.muted ? "Try muting again" : "Try unmuting again" });
+  // Pause or resume the sound, offered only for a page this view runs that plays sound or that Mini paused (media.ts).
+  if (media === "playing") out.push({ id: "pauseMedia", label: "Pause" });
+  else if (media === "paused") out.push({ id: "playMedia", label: "Play" });
   out.push({ id: t.muted ? "unmute" : "mute", label: t.muted ? "Unmute tab" : "Mute tab" });
   // `siteMute` is whether the tab's site is muted; the caller leaves it out for a page with no site, so no row then.
   if (siteMute !== undefined && !t.private && !t.agent) out.push({ id: siteMute ? "unmuteSite" : "muteSite", label: siteMute ? "Unmute this site" : "Mute this site" });
@@ -288,7 +311,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup)),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup), env.media?.[t.id]),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -336,6 +359,8 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   if (owner?.loading ?? env.loading?.has(t.id)) state.loading = true;
   // Hidden only once the mute is applied: a pending or failed mute still plays, and saying otherwise would mislead.
   if ((owner?.audible ?? env.audible?.has(t.id)) && !(t.muted && !mute)) state.audible = true;
+  // Sharing is a safety signal: the mute does not hide it.
+  if (owner?.sharing ?? env.sharing?.has(t.id)) state.sharing = true;
   if (t.agent) state.agent = true;
   // A permission card waits on this tab: the badge says so and the subtitle starts with who asks for what (CONTRACT § 3.4).
   const asking = owner ? owner.asking : env.asking?.[t.id];
@@ -354,6 +379,7 @@ interface CachedTabEntry {
   isStateActive: boolean;
   loading: boolean;
   audible: boolean;
+  sharing: boolean;
   asking: string | undefined;
   mute: TabMuteStatus | undefined;
   ownerInstance: string | undefined;
@@ -379,6 +405,7 @@ interface CachedTabEntry {
   copyAll: boolean;
   copyGroup: boolean;
   siteMute: boolean | undefined;
+  media: "playing" | "paused" | undefined;
   entry: SidebarEntry;
   thumb: string | undefined;
   withThumb: SidebarEntry | undefined;
@@ -397,6 +424,7 @@ interface HoistedEnv {
   readonly mute: EntryEnv["mute"];
   readonly loading: ReadonlySet<string> | undefined;
   readonly audible: ReadonlySet<string> | undefined;
+  readonly sharing: ReadonlySet<string> | undefined;
   readonly asking: EntryEnv["asking"];
   readonly inspect: EntryEnv["inspect"];
   readonly icons: EntryEnv["icons"];
@@ -410,6 +438,7 @@ interface HoistedEnv {
   readonly reopenGroup: string;
   readonly copy: CopyLinkFlags;
   readonly siteMuted: EntryEnv["siteMuted"];
+  readonly media: EntryEnv["media"];
 }
 
 const reopenGroupKey = (offer: EntryEnv["reopenGroup"]) => { const r = reopenGroupRow(offer); return r ? `${r.id}\n${r.label}` : ""; };
@@ -426,6 +455,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     mute: env.mute,
     loading: env.loading && env.loading.size > 0 ? env.loading : undefined,
     audible: env.audible && env.audible.size > 0 ? env.audible : undefined,
+    sharing: env.sharing && env.sharing.size > 0 ? env.sharing : undefined,
     asking: env.asking,
     inspect: env.inspect,
     icons: env.icons,
@@ -439,6 +469,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     reopenGroup: reopenGroupKey(env.reopenGroup),
     copy: copyLinkFlags(s),
     siteMuted: env.siteMuted,
+    media: env.media,
   };
 }
 
@@ -461,6 +492,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const isStateActive = tid === h.stateActiveId;
   const loading = Boolean(owner?.loading ?? (h.loading ? h.loading.has(tid) : false));
   const audible = Boolean((owner?.audible ?? (h.audible ? h.audible.has(tid) : false)) && !(t.muted && !mute));
+  const sharing = Boolean(owner?.sharing ?? (h.sharing ? h.sharing.has(tid) : false));
   const asking = owner ? owner.asking : (h.asking ? h.asking[tid] : undefined);
   const inspect = h.inspect ? !!h.inspect(tid) : false;
   const effectiveEngine = h.eng ? h.eng.effective(tid) : undefined;
@@ -470,6 +502,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const reopenGroup = t.private ? "" : h.reopenGroup;
   const copyRows = copyRowsOf(t, h.copy);
   const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
+  const media = h.media ? h.media[tid] : undefined;
 
   let icon: string | undefined;
   let sameIcon = false;
@@ -493,6 +526,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.isStateActive === isStateActive &&
     prev.loading === loading &&
     prev.audible === audible &&
+    prev.sharing === sharing &&
     prev.asking === asking &&
     prev.mute === mute &&
     prev.ownerInstance === ownerInstance &&
@@ -514,7 +548,8 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.reopenGroup === reopenGroup &&
     prev.copyAll === copyRows.all &&
     prev.copyGroup === copyRows.group &&
-    prev.siteMute === siteMute
+    prev.siteMute === siteMute &&
+    prev.media === media
   ) {
     prev.iconsRef = h.icons;
     return prev.entry;
@@ -522,11 +557,11 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
 
   const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix, copyRows);
   tabEntryCache.set(t, {
-    index, active, isStateActive, loading, audible, asking, mute, ownerInstance, ownerEngine,
+    index, active, isStateActive, loading, audible, sharing, asking, mute, ownerInstance, ownerEngine,
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, closeGroup, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, closeGroup, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
@@ -784,6 +819,22 @@ let lastBuiltEntries: SidebarEntry[] | null = null;
 let lastSmallDelta: SmallEntryDelta | null = null;
 const sentEntriesSource = new WeakMap<SentEntries, readonly SidebarEntry[]>();
 
+const accentCache = new WeakMap<SidebarEntry, { hex: string; entry: SidebarEntry }>();
+
+/**
+ * The entry with the page's colour on it. The same entry and colour give the same object back, so `diffEntries` sees no change.
+ * The cached JSON body of `e` is left behind on purpose: it was made without the colour.
+ */
+function withAccent(e: SidebarEntry, raw: string): SidebarEntry {
+  const hex = accentHex(raw);
+  if (hex === undefined) return e;
+  const hit = accentCache.get(e);
+  if (hit && hit.hex === hex) return hit.entry;
+  const entry: SidebarEntry = { ...e, accent: hex };
+  accentCache.set(e, { hex, entry });
+  return entry;
+}
+
 /** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
 export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   let tabs: readonly Tab[] = s.tabs;
@@ -839,6 +890,15 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
       }
     }
   }
+  const accents = env.accents;
+  if (accents) {
+    for (let index = 0; index < tabs.length; index++) {
+      const tab = at(tabs, index);
+      if (!tab.pinned || tab.private || tab.agent) continue;
+      const hex = accents[tab.id];
+      if (hex !== undefined) entries[index] = withAccent(at(entries, index), hex);
+    }
+  }
   // Record exact <=4-entry delta against the previous build (1-slot, never retained in a chain)
   // so diffEntries skips ~496–499 unchanged entries.
   const prev = lastBuiltEntries;
@@ -889,7 +949,7 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
 export const CLOSED_SUBTITLE = "Closed";
 /** The one action on a closed tab's entry: open it again, the way Shift+Cmd+T does. */
 export const REOPEN_ACTION = "reopen";
-const groupColor = (c: string) => (/^#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?$/i.test(c) || /^[a-z]{3,7}$/i.test(c) ? c : undefined);
+export const groupColor = (c: string) => (/^#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?$/i.test(c) || /^[a-z]{3,7}$/i.test(c) ? c : undefined);
 
 /**
  * Today's closed tabs as sidebar entries (`closed:` ids), newest first, so the shell can list them in its Earlier fold and
@@ -901,7 +961,9 @@ export function closedEntries(list: readonly ClosedTab[], env: { now: number; ic
   return closedToday(list, env.now).slice(0, room).map(({ id, tab }) => {
     const host = hostOf(tab.url);
     const real = host ? env.icons?.[host] : undefined;
-    const color = tab.group ? groupColor(tab.group.color) : undefined;
+    // A pinned record is never put back into a group, so it carries none: the shell's rows match what reopening restores.
+    const grouped = tab.pinned ? undefined : tab.group;
+    const color = grouped ? groupColor(grouped.color) : undefined;
     const e: SidebarEntry = {
       id,
       kind: "tab",
@@ -913,7 +975,7 @@ export function closedEntries(list: readonly ClosedTab[], env: { now: number; ic
       lastActiveAt: tab.closedAt,
       actions: [{ id: REOPEN_ACTION, label: "Reopen tab" }],
     };
-    if (tab.group) e.group = { id: tab.group.id, title: cut(tab.group.name, 80), ...(color ? { color } : {}) };
+    if (grouped) e.group = { id: grouped.id, title: cut(grouped.name, 80), ...(color ? { color } : {}) };
     return e;
   });
 }
@@ -995,6 +1057,8 @@ export type Effect =
   | { kind: "muteSite"; id: string; on: boolean }
   /** Send the tab's current mute state again: routed to the view that runs the page (`muteAsk`), whichever view asks. */
   | { kind: "retryMute"; id: string }
+  /** Pause the tab's playing media (`play: false`) or start the media Mini paused (media.ts). */
+  | { kind: "media"; id: string; play: boolean }
   | { kind: "splitTab" | "windowTab"; id: string }
   | { kind: "copyLink"; id: string; markdown?: boolean }
   /** Copy the addresses of several tabs (core/tabLinks.ts): `text` is built when the action is planned, `count` is how many lines it has. */
@@ -1004,7 +1068,10 @@ export type Effect =
   /** Close the inactive tabs in one step (`tidyTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
   | { kind: "tidyInactive"; id: string }
   /** Close every tab of a group in one step (`closeGroupTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
+  | { kind: "bookmarkTabs"; id: string; groupId?: string }
   | { kind: "closeGroup"; id: string; groupId: string }
+  /** A group was taken apart (`ungroup`): its tabs stay open. Only the words for the toast. */
+  | { kind: "ungrouped"; id: string; name: string; count: number }
   /** Bring back the tabs of one closed group (`reopenSessionGroup`); the view reads the ring when it performs. */
   | { kind: "reopenGroup"; id: string; groupId: string }
   | { kind: "sleep"; id: string }
@@ -1072,7 +1139,7 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
         else {
           act.groupId = str(a.groupId, "groupId", 120);
           if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
-          if (!s.groups.some((g) => g.id === act.groupId)) act.name = suggestGroupName(t, s.groups.map((g) => g.name));
+          if (!s.groups.some((g) => g.id === act.groupId)) { act.name = suggestGroupName(t, s.groups.map((g) => g.name)); act.autoNamed = true; }
         }
       }
       if (a.order !== undefined) {
@@ -1161,6 +1228,15 @@ function makeStackPlan(s: TabsState, t: Tab, withIds: unknown, name: unknown, en
   return groupPlan(s, t, withIds ?? [], cut(n, MAX_STACK_NAME), 1, env);
 }
 
+/** Take the tab's group apart: the group goes by id, its tabs stay open and loose. Refused while an agent controls one of them. */
+function ungroupPlan(s: TabsState, t: Tab): Plan {
+  const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
+  if (!g) throw new CommandError("conflict", "That group is gone.");
+  const members = s.tabs.filter((x) => x.group === g.id);
+  if (members.some((x) => x.agent)) throw new CommandError("conflict", "An agent is working in this group. Ungroup it when it is done.");
+  return { actions: [{ type: "removeGroup", id: g.id }], effects: [{ kind: "ungrouped", id: t.id, name: g.name.trim(), count: members.length }] };
+}
+
 /** Undo a stack from kin: the group goes and its tabs are loose again, only while it holds exactly the tabs it was made with. */
 function kinUnstackPlan(s: TabsState, groupId: string, expect: unknown): Plan {
   const want = new Set(idList(expect, "expect"));
@@ -1220,7 +1296,7 @@ function renamePlan(t: Tab, raw: unknown): Plan {
 
 /**
  * A new name for the tab's group (`sidebar.action renameGroup`): cleaned as `tabName` does, then cut at `MAX_GROUP_NAME`. A group
- * always has a name, so an empty one is refused; an unchanged one plans nothing.
+ * always has a name, so an empty one is refused; an unchanged one plans nothing (unless the group follows its tabs: see below).
  */
 function renameGroupPlan(s: TabsState, t: Tab, raw: unknown): Plan {
   if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
@@ -1229,7 +1305,8 @@ function renameGroupPlan(s: TabsState, t: Tab, raw: unknown): Plan {
   if (typeof raw !== "string" || raw.length > 200) throw new CommandError("invalid_input", `Give the group a name of up to ${MAX_GROUP_NAME} characters.`);
   const name = Array.from(tabName(raw)).slice(0, MAX_GROUP_NAME).join("").trim();
   if (!name) throw new CommandError("invalid_input", "Give the group a name.");
-  if (name === g.name) return { actions: [], effects: [] };
+  // The same text on a group that follows its tabs still plans: confirming a name makes it the person's own.
+  if (name === g.name && !g.autoNamed) return { actions: [], effects: [] };
   return { actions: [{ type: "renameGroup", id: g.id, name }], effects: [] };
 }
 
@@ -1240,6 +1317,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action === RENAME_ACTION) return renamePlan(t, args.name);
   if (action === RENAME_RESET_ACTION) return renamePlan(t, "");
   if (action === RENAME_GROUP_ACTION) return renameGroupPlan(s, t, args.name);
+  if (action === UNGROUP_ACTION) return ungroupPlan(s, t);
   if (action === KIN_STACK_ACTION) return kinStackPlan(s, t, args.with, env);
   if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
@@ -1252,7 +1330,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action.startsWith("group:")) {
     if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
     const g = action.slice(6);
-    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: suggestGroupName(t, s.groups.map((g) => g.name)), tabId: t.id }); }
+    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: suggestGroupName(t, s.groups.map((g) => g.name)), tabId: t.id, autoNamed: true }); }
     if (g === "none") return one({ type: "moveTo", id: t.id, groupId: null });
     if (!s.groups.some((x) => x.id === g)) throw new CommandError("not_found", "That group no longer exists.");
     return one({ type: "setGroup", id: t.id, group: g });
@@ -1324,6 +1402,9 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       return { actions: [], effects: [{ kind: "muteSite", id: t.id, on: action === "muteSite" }] };
     // Ask again for the state the tab already holds (the request was refused or never confirmed).
     case "retryMute": return { actions: [], effects: [{ kind: "retryMute", id: t.id }] };
+    case "pauseMedia": case "playMedia":
+      if (t.sleeping) throw new CommandError("conflict", "This tab is asleep. Wake it first.");
+      return { actions: [], effects: [{ kind: "media", id: t.id, play: action === "playMedia" }] };
     case "duplicate": return { actions: [], effects: [{ kind: "duplicate", id: t.id }] };
     case "copyLink": return { actions: [], effects: [{ kind: "copyLink", id: t.id }] };
     case "copyMarkdownLink":
@@ -1339,6 +1420,17 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       const links = linksOf(s, inGroup && t.group ? { group: t.group } : "window");
       if (links.length < 2) throw new CommandError("conflict", inGroup ? "There are no other links to copy in this group." : "There are no other links to copy.");
       return { actions: [], effects: [{ kind: "copyLinks", id: t.id, text: linksText(links), count: links.length }] };
+    }
+    case BOOKMARK_TABS_GROUP: case BOOKMARK_TABS_WINDOW: {
+      if (t.private) throw new CommandError("conflict", "Private tabs can't bookmark other tabs.");
+      if (t.agent) throw new CommandError("conflict", "Agent tabs can't bookmark other tabs.");
+      const inGroup = action === BOOKMARK_TABS_GROUP;
+      if (inGroup && !t.group) throw new CommandError("conflict", "This tab isn't in a group.");
+      // Only the tab and the group travel: the Browser works the pages out again from its live tabs when it runs.
+      if (shareableTabs(s, inGroup && t.group ? { group: t.group } : "window").length < 2) {
+        throw new CommandError("conflict", inGroup ? "There are no other pages to bookmark in this group." : "There are no other pages to bookmark.");
+      }
+      return { actions: [], effects: [inGroup && t.group ? { kind: "bookmarkTabs", id: t.id, groupId: t.group } : { kind: "bookmarkTabs", id: t.id }] };
     }
     case REOPEN_ALL_ACTION:
       if (t.private) throw new CommandError("conflict", "Private tabs can't reopen closed tabs.");

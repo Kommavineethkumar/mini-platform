@@ -929,3 +929,21 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
     expect(decide.mock.calls[0]?.slice(0, 2)).toEqual(["req_a", "deny"]);
   });
 });
+
+describe("the card that asks to start a tool the person set up", () => {
+  const start = (): ApprovalRequest => req({
+    kind: "capability", capability: "mcp", action: "cap:mcp.start", risk: "high", task: undefined, summary: "Agent wants to start the linear tool",
+    detail: { server: "linear", hash: "h", transport: "stdio", op: "start", envNames: [], headerNames: [], command: "npx", args: ["-y", "linear-mcp"], cwd: null },
+  });
+
+  it("shows the exact command, where it runs and how to stop it, with Allow once and Don't allow only", () => {
+    open(start());
+    const dl = document.querySelector(".approval-card dl")?.textContent ?? "";
+    expect(dl).toContain("Start the linear tool");
+    expect(dl).toContain("On this Mac");
+    expect(dl).toContain("Stop it in Settings");
+    expect(document.querySelector(".ac-preview")?.textContent).toBe("npx -y linear-mcp");
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(document.body.textContent).not.toMatch(/MCP/);
+  });
+});

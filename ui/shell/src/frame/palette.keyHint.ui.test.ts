@@ -37,6 +37,11 @@ describe("rowKeyHint", () => {
     expect(rowKeyHint(row("openApps"), hints)).toBeNull();
     expect(rowKeyHint({ id: "app:toggleSkin", kind: "app", title: "x", data: { command: "toggleSkin" } }, hints)).toBeNull();
   });
+  it("falls back to the key a command carries when it has no binding (F11 is not a binding), and prefers a binding", () => {
+    const carried = (cmd: string, key: string) => ({ id: `command:${cmd}`, kind: "view" as const, title: cmd, data: { command: cmd, key } });
+    expect(rowKeyHint(carried("toggleFullScreen", "F11"), hints)).toBe(formatChord("F11", shortcutOs));
+    expect(rowKeyHint(carried("toggleSkin", "F11"), hints)).toBe(formatChord("Mod+Shift+F", shortcutOs));
+  });
 });
 
 describe("palette rows", () => {
@@ -80,6 +85,18 @@ describe("palette rows", () => {
     expect(hintText(rowOf("Close window"))).not.toContain(CLOSE);
     act(() => { shortcutPrefs.value = { overrides: { closeWindow: { key: null } }, capsHyper: false }; }); await flush();
     expect(hintText(rowOf("Close window"))).toEqual([]);
+  });
+
+  it.each(["windows", "linux", "macos"])("shows F11 on the Full screen row on %s only where F11 is full screen", async (platform) => {
+    vi.stubGlobal("__MINI__", { desktop: true, platform });
+    act(() => render(h(Palette, {}), root)); await flush();
+    await type("full screen");
+    const input = root.querySelector<HTMLInputElement>(".pal-head input");
+    act(() => { input?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); }); await flush();
+    const target = rowOf("Hide the title bar");
+    expect(target, "the Full screen row").toBeTruthy();
+    expect(target?.getAttribute("aria-selected")).not.toBe("true");
+    expect(hintText(target)).toEqual(platform === "macos" ? [] : ["F11"]);
   });
 
   it("keeps ↵ on the selected row instead of its key", async () => {

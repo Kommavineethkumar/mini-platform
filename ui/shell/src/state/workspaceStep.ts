@@ -1,7 +1,7 @@
 import { contexts, dismissToast, switchContext, toast } from "./store";
 import { keyFor, shortcutOs } from "./shortcuts";
 import { formatChord } from "./shortcutsModel";
-import { adjacentWorkspace, backCommand, orderedWorkspaces, switchedWords, type WorkspaceTarget } from "./workspaceStepModel";
+import { adjacentWorkspace, backCommand, jumpedWords, noWorkspaceWords, orderedWorkspaces, switchedWords, type WorkspaceTarget } from "./workspaceStepModel";
 
 export { adjacentWorkspace, orderedWorkspaces, type WorkspaceTarget } from "./workspaceStepModel";
 
@@ -27,4 +27,24 @@ export async function stepWorkspace(delta: -1 | 1): Promise<void> {
   const back = keyFor(backCommand(delta));
   if (lastToast !== null) dismissToast(lastToast);
   lastToast = toast(switchedWords(label, delta, back ? formatChord(back, shortcutOs) : null), { icon: "layers" });
+}
+
+/**
+ * Switch to the Nth workspace of the switcher's order (the Ctrl+N and Alt+N keys). A number past the end says so and changes
+ * nothing; the workspace already open stays as it is, with no notice. Like `stepWorkspace`, the notice follows a switch that
+ * landed and replaces the one before it.
+ */
+export async function goToWorkspace(n: number): Promise<void> {
+  const list = orderedWorkspaces(contexts.peek());
+  const target = list[n - 1];
+  if (!target) {
+    if (lastToast !== null) dismissToast(lastToast);
+    lastToast = toast(noWorkspaceWords(n, list.length), { icon: "layers" });
+    return;
+  }
+  if (contexts.peek()?.active?.workspace === target.context.workspace) return;
+  await switchContext(() => target.context);
+  if (contexts.peek()?.active?.workspace !== target.context.workspace) return;
+  if (lastToast !== null) dismissToast(lastToast);
+  lastToast = toast(jumpedWords(target.label, n), { icon: "layers" });
 }

@@ -5,24 +5,25 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { READ_CAP, islandsWidget, nextWidget, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
 import { riverLab } from "./river";
+import { chatReadsPrivate, listEvents, type EventList } from "./agentEvents";
 import type { Stored } from "./model";
-import { dueReminders, pruneSent, reminderText, remindersOn } from "./reminders";
+import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 
 export type ScheduleActions = {
   "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
-  "schedule.reminder.sync.v1": { input: { me?: string } | undefined; output: { on: boolean; problem?: string } };
+  "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
+  "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: EventList };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
 // one-shot). Two kv keys, so the sync and the tick never overwrite each other: who the person is, and what was told.
 const ALARM_ID = "meeting-reminders";
-const ME_KEY = "schedule.reminders.me.v1";
 const SENT_KEY = "schedule.reminders.sent.v1";
-const ME_MAX = 8;
-const ME_ID_MAX = 200;
 const NOT_ON = "Mini could not turn reminders on. Allow Schedule to use notifications and schedules, then try again.";
-type Told = { sent: Record<string, number>; shown?: number };
+/** `via` is how the shown reminder was told: a card, or the one text line (also what a version before cards wrote: no `via`). */
+type Via = "activity" | "island";
+type Told = { sent: Record<string, number>; shown?: number; via?: Via };
 
 async function arm(ctx: WorkerCtx): Promise<void> {
   await ctx.cap("schedule", "set", { id: ALARM_ID, every: 1, catchUp: false, action: "schedule.reminder.tick.v1", input: {}, label: "Meeting reminders", enabled: true });
@@ -37,54 +38,86 @@ const writeKv = (ctx: WorkerCtx, key: string, value: unknown) => ctx.cap("storag
 
 async function readMe(ctx: WorkerCtx): Promise<string[]> {
   const v = await readKv(ctx, ME_KEY);
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(-ME_MAX) : [];
+  return readMeIds(v);
 }
 async function readTold(ctx: WorkerCtx): Promise<Told> {
   const v = await readKv(ctx, SENT_KEY);
-  const r = typeof v === "object" && v !== null ? v as { sent?: unknown; shown?: unknown } : {};
+  const r = typeof v === "object" && v !== null ? v as { sent?: unknown; shown?: unknown; via?: unknown } : {};
   const sent: Record<string, number> = {};
   if (typeof r.sent === "object" && r.sent !== null) for (const [k, n] of Object.entries(r.sent)) if (typeof n === "number") sent[k] = n;
-  return { sent, ...(typeof r.shown === "number" ? { shown: r.shown } : {}) };
+  return { sent, ...(typeof r.shown === "number" ? { shown: r.shown } : {}), ...(r.via === "activity" || r.via === "island" ? { via: r.via } : {}) };
 }
-/** Takes the note down from the island (once), when it was showing one. */
+const takeDownLine = (ctx: WorkerCtx) => ctx.cap("notify", "island", { state: "rest", text: "" });
+/** Takes the card or the text line down from the island (once), when it was showing one. */
 async function clearNote(ctx: WorkerCtx, told: Told): Promise<void> {
   if (told.shown === undefined) return;
-  await ctx.cap("notify", "island", { state: "rest", text: "" });
+  if (told.via === "activity") await ctx.cap("notify", "activity", { op: "end", id: REMINDER_ACTIVITY_ID, dismissAfterMs: 0 });
+  else await takeDownLine(ctx);
   await writeKv(ctx, SENT_KEY, { sent: told.sent });
 }
 
-async function readEvents(ctx: WorkerCtx): Promise<Stored[]> {
+/** Shows the reminder as a card with a countdown (and Join when the event has a call); the text line if the card is refused. */
+async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: readonly string[]): Promise<Via> {
+  const card = reminderCard(due, now, me);
+  const join = card.joinEventId ? joinActionId(card.joinEventId) : null;
+  try {
+    await ctx.cap("notify", "activity", {
+      op: "start", id: REMINDER_ACTIVITY_ID, kind: "generic", title: card.title, subtitle: card.subtitle, icon: "cal", priority: "high",
+      startedAt: now, endsAt: card.endsAt, staleAt: card.staleAt, ...(join ? { actions: [{ id: join, label: "Join" }] } : {}),
+    });
+  } catch {
+    await ctx.cap("notify", "island", { state: "working", text: reminderText(due, now, me) });
+    // A card shown earlier would sit beside the text line (and its Join button would outlive the line).
+    if (told.shown !== undefined && told.via === "activity") await ctx.cap("notify", "activity", { op: "end", id: REMINDER_ACTIVITY_ID, dismissAfterMs: 0 }).catch(() => {});
+    return "island";
+  }
+  // A text line an older version left up would sit beside the card.
+  if (told.shown !== undefined && told.via !== "activity") await takeDownLine(ctx).catch(() => {});
+  return "activity";
+}
+
+/** The events in the rooms this person reads, and whether a room held more entries than were read (`capped`). */
+async function readEvents(ctx: WorkerCtx): Promise<{ events: Stored[]; capped: boolean }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
   const rooms = scheduleRooms(keys, ctx.context).slice(0, 3);
+  let capped = false;
   const perRoom = await Promise.all(rooms.map(async (room) => {
-    const entryKeys = keys.filter((k) => k.startsWith(`${room.prefix}/e/`)).slice(0, READ_CAP);
-    const read = await Promise.all(entryKeys.map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
+    const all = keys.filter((k) => k.startsWith(`${room.prefix}/e/`));
+    if (all.length > READ_CAP) capped = true;
+    const read = await Promise.all(all.slice(0, READ_CAP).map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
     return storedEvents(read, room.private);
   }));
-  return perRoom.flat();
+  return { events: perRoom.flat(), capped };
 }
 
 export default defineWorker<ScheduleActions>({
   async "schedule.widget.next.v1"(_input, ctx) {
     // With the River lab on, the widget is the river's compact form: the next two islands and the water between them.
-    const events = await readEvents(ctx);
+    const { events } = await readEvents(ctx);
     return riverLab(ctx.settings) ? islandsWidget(events) : nextWidget(events);
   },
 
-  // The app calls this when the setting or the person changes: on arms the one-minute check, off takes it away.
-  async "schedule.reminder.sync.v1"(input, ctx) {
+  // Chat reads the schedule (agentEvents.ts). Events only the person can see are busy blocks unless they chose otherwise.
+  async "schedule.events.list.v1"(input, ctx) {
+    try {
+      const { events, capped } = await readEvents(ctx);
+      return listEvents(events, input, Date.now(), { includePrivate: chatReadsPrivate(ctx.settings), incomplete: capped });
+    } catch (e) {
+      // A locked Mini refuses the read (`sealed_locked`): say so, so the person unlocks instead of retrying. Nothing is shown from before the lock.
+      const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
+      return { ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again." };
+    }
+  },
+
+  // The app calls this, with nothing to fill in, when the setting or the person changes (it has already saved who the person is, see ME_KEY): on arms the one-minute check, off takes it away.
+  async "schedule.reminder.sync.v1"(_input, ctx) {
     if (!remindersOn(ctx.settings)) {
       await disarm(ctx);
       try { await clearNote(ctx, await readTold(ctx)); } catch { /* the note goes away by itself */ }
       return { on: false };
     }
     try {
-      const me = await readMe(ctx);
-      const id = input?.me;
-      if (typeof id === "string" && id.length > 0 && id.length <= ME_ID_MAX && me[me.length - 1] !== id) {
-        await writeKv(ctx, ME_KEY, [...me.filter((x) => x !== id), id].slice(-ME_MAX));
-      }
       await arm(ctx);
       return { on: true };
     } catch {
@@ -92,7 +125,7 @@ export default defineWorker<ScheduleActions>({
     }
   },
 
-  // Runs every minute while reminders are on: tells one line for the person's events about to start, then takes it down.
+  // Runs every minute while reminders are on: shows one card for the person's events about to start, then takes it down.
   async "schedule.reminder.tick.v1"(_input, ctx) {
     const told = await readTold(ctx);
     if (!remindersOn(ctx.settings)) {
@@ -103,14 +136,14 @@ export default defineWorker<ScheduleActions>({
     }
     const now = Date.now();
     const me = await readMe(ctx);
-    const due = dueReminders(await readEvents(ctx), now, me, told.sent);
+    const due = dueReminders((await readEvents(ctx)).events, now, me, told.sent);
     try {
       const first = due[0];
       if (first) {
-        await ctx.cap("notify", "island", { state: "working", text: reminderText(due, now, me) });
+        const via = await tell(ctx, told, due, now, me);
         const sent = { ...told.sent };
         for (const d of due) sent[d.key] = d.start;
-        await writeKv(ctx, SENT_KEY, { sent: pruneSent(sent, now), shown: first.start });
+        await writeKv(ctx, SENT_KEY, { sent: pruneSent(sent, now), shown: first.start, via });
         return { told: due.length };
       }
       if (told.shown !== undefined && told.shown <= now) await clearNote(ctx, told);

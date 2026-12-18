@@ -500,11 +500,11 @@ export function urlParts(url: string): string[] {
 const REQUEST_ACTION = /^(web|net|http|fetch|webhook)\./;
 
 /**
- * Does this call send what it carries out of Mini? Navigation (the URL may carry text), anything classed as sending or as
+ * Does this call send what it carries out of Mini? Navigation and a web search (the address or the words may carry text), anything classed as sending or as
  * a change outside Mini (messages, posts, browser fills and clicks, MCP tools), and a request to an http(s) address.
  */
 export function sendsOut(actionId: string, risk: RiskClass | undefined, input: unknown): boolean {
-  if (/^browser\.navigate\./.test(actionId)) return true;
+  if (/^browser\.(navigate|search)\./.test(actionId)) return true;
   if (risk === "send_publish" || risk === "write_external") return true;
   const url = isRecord(input) ? input.url ?? input.endpoint : undefined;
   return REQUEST_ACTION.test(actionId) && typeof url === "string" && isUrl(url);
@@ -515,6 +515,8 @@ export function destinationOf(actionId: string, input: unknown, currentHost?: st
   const i = isRecord(input) ? input : {};
   const url = typeof i.url === "string" ? i.url : typeof i.endpoint === "string" ? i.endpoint : "";
   if (/^browser\.navigate\./.test(actionId) && hostOf(url)) return { to: hostOf(url), site: hostOf(url) };
+  // A search sends its words to the person's search site, never back to the page they came from: no same-site exemption.
+  if (/^browser\.search\./.test(actionId)) return { to: "a search site" };
   if (/^browser\./.test(actionId) && currentHost) return { to: currentHost, site: currentHost.toLowerCase() };
   const rawTo = i.to ?? i.recipients ?? i.recipient ?? i.email;
   const to = (Array.isArray(rawTo) ? rawTo : [rawTo])

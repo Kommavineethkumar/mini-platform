@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { runCommandSoon } from "../frame/commandsLoader";
 import { labHyper } from "./labs";
 import {
-  bindings, chordFromEvent, chordHints, dispatchFor, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
+  bindings, chordFromEvent, chordHints, dispatchFor, formatChord, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
   bindingOf, canonical, type Binding, type Os, type ShortcutPrefs,
 } from "./shortcutsModel";
 import { eventTaps, openView, readSetting, failToast, toast } from "./store";
@@ -50,7 +50,7 @@ export async function saveShortcutPrefs(p: ShortcutPrefs): Promise<boolean> {
 
 /** Told the command a key press ran (a moved key or a Hyper chord), after it runs: first-run hints retire on it (state/firstHints.ts). */
 export const keyRunTaps = new Set<(cmd: string) => void>();
-const tapKeyRun = (cmd: string): void => { for (const t of keyRunTaps) t(cmd); };
+export const tapKeyRun = (cmd: string): void => { for (const t of keyRunTaps) t(cmd); };
 
 /** Run what a chord is bound to: a shell command, or `open:<appId>` to open that app. */
 export function runBinding(cmd: string): void {
@@ -65,6 +65,11 @@ export function runBinding(cmd: string): void {
  */
 export function shortcutKey(e: KeyboardEvent): "run" | "pass" | "default" {
   if (recordingChord.peek() || e.isComposing || e.defaultPrevented || isModifierKey(e)) return "default";
+  // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt): never a chord, so the character is typed.
+  if (e.getModifierState?.("AltGraph")) return "default";
+  // Windows types a character from Alt and numpad digits (Alt+0233): `eventKey` reads those as the digit row, so without this
+  // the Alt+1..9 jumps would run in the middle of typing one.
+  if (e.altKey && /^Numpad\d$/.test(e.code ?? "")) return "default";
   const chord = chordFromEvent(e, shortcutOs, capsIsHyper.peek() && capsDown.peek());
   const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
   if (d.kind === "run") {
@@ -94,6 +99,12 @@ export function shellKeyStillBound(combo: string): boolean {
 
 /** Each command's chord as the person has it now; reading it in a render re-runs that render when a binding changes. */
 export const activeChordHints = computed(() => chordHints(activeBindings.value));
+
+/** A command's key as a hint beside its name ("⌃⌘N"), or undefined with none. Reading it in a render redraws it when a key is moved. */
+export const chordLabel = (cmd: string): string | undefined => {
+  const chord = activeChordHints.value.get(cmd);
+  return chord ? formatChord(chord, shortcutOs) : undefined;
+};
 
 /** A command's key now (its "key" slot), or null when it has none. */
 export const keyFor = (cmd: string): string | null => bindingOf(shortcutPrefs.peek().overrides, cmd, "key", { os: shortcutOs, hyper: labHyper.peek() });

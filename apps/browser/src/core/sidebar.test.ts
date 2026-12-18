@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION, UNGROUP_ACTION } from "./sidebar";
 import { MAX_GROUP_NAME } from "./groupName";
 import { markdownLink } from "./tabsMarkdown";
 import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW } from "./tabLinks";
@@ -842,5 +842,167 @@ describe("Close group (tab menu)", () => {
     expect(() => plan(s, "a", CLOSE_GROUP_ACTION)).toThrowError(
       expect.objectContaining({ code: "conflict", message: "This tab isn't in a group." }),
     );
+  });
+});
+
+describe("Bookmark this group and Bookmark all tabs (tab menu)", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const rows = (s: TabsState, id: string) => tabActions(tab(s, id), s).filter((a) => a.id === BOOKMARK_TABS_GROUP || a.id === BOOKMARK_TABS_WINDOW);
+  const plan = (s: TabsState, id: string, action: string) => planCommand(s, "sidebar.action", { id, action }, env);
+  /** a, b, c and d on the web; b and c in the group g1. */
+  const trip = () => {
+    let s = open(open(open(open(emptyTabs(), "a"), "b"), "c"), "d");
+    s = r(s, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" });
+    return r(s, { type: "setGroup", id: "c", group: "g1" });
+  };
+
+  it("offers one row: the group for a grouped tab, all tabs for an ungrouped one", () => {
+    const s = trip();
+    expect(rows(s, "b")).toEqual([{ id: BOOKMARK_TABS_GROUP, label: "Bookmark this group" }]);
+    expect(rows(s, "a")).toEqual([{ id: BOOKMARK_TABS_WINDOW, label: "Bookmark all tabs" }]);
+  });
+
+  it("offers nothing on a private or agent tab, or when there is only one page", () => {
+    let s = open(emptyTabs(), "a");
+    expect(rows(s, "a")).toEqual([]);
+    s = open(open(s, "b", { private: true }), "c", { agent: true, activate: false });
+    expect(rows(s, "b")).toEqual([]);
+    expect(rows(s, "c")).toEqual([]);
+  });
+
+  it("plans a bookmarkTabs effect that carries only the tab and the group, never addresses", () => {
+    const s = trip();
+    expect(plan(s, "b", BOOKMARK_TABS_GROUP)).toEqual({ actions: [], effects: [{ kind: "bookmarkTabs", id: "b", groupId: "g1" }] });
+    expect(plan(s, "a", BOOKMARK_TABS_WINDOW)).toEqual({ actions: [], effects: [{ kind: "bookmarkTabs", id: "a" }] });
+  });
+
+  it("refuses a private or agent tab, an ungrouped tab for the group row, and a lone page", () => {
+    let s = trip();
+    expect(() => plan(s, "a", BOOKMARK_TABS_GROUP)).toThrowError(expect.objectContaining({ code: "conflict", message: "This tab isn't in a group." }));
+    s = open(s, "p", { private: true });
+    expect(() => plan(s, "p", BOOKMARK_TABS_WINDOW)).toThrowError(expect.objectContaining({ code: "conflict" }));
+    const alone = open(emptyTabs(), "a");
+    expect(() => plan(alone, "a", BOOKMARK_TABS_WINDOW)).toThrowError(expect.objectContaining({ code: "conflict", message: "There are no other pages to bookmark." }));
+  });
+
+  it("is dropped before the copy rows when the menu is too long", () => {
+    const filler = Array.from({ length: MAX_ACTIONS }, (_, i) => ({ id: `row:${i}`, label: `R${i}` }));
+    const fit = fitActions([...filler, { id: BOOKMARK_TABS_WINDOW, label: "Bookmark all tabs" }, { id: "close", label: "Close tab" }]);
+    expect(fit.map((a) => a.id)).not.toContain(BOOKMARK_TABS_WINDOW);
+    expect(fit).toHaveLength(MAX_ACTIONS);
+  });
+});
+
+describe("Ungroup (tab menu action, used by the group header menu)", () => {
+  const trip = () => {
+    const s = open(open(open(emptyTabs(), "a"), "b"), "c");
+    return r(r(s, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" }), { type: "setGroup", id: "c", group: "g1" });
+  };
+  const plan = (s: TabsState, id: string) => planCommand(s, "sidebar.action", { id, action: UNGROUP_ACTION }, env);
+  const ids = (s: TabsState, id: string) => (buildEntries(s, { now: 5000 }).find((e) => e.id === id)?.actions ?? []).map((a) => a.id);
+
+  it("is offered beside Rename group… on a grouped tab, and not on a loose one", () => {
+    const s = trip();
+    expect(ids(s, "b")).toContain(UNGROUP_ACTION);
+    expect(ids(s, "b").indexOf(UNGROUP_ACTION)).toBe(ids(s, "b").indexOf("renameGroup") + 1);
+    expect(ids(s, "a")).not.toContain(UNGROUP_ACTION);
+  });
+
+  it("removes the group by id and says how many tabs were let go, without touching the tabs", () => {
+    expect(plan(trip(), "b")).toEqual({
+      actions: [{ type: "removeGroup", id: "g1" }],
+      effects: [{ kind: "ungrouped", id: "b", name: "Trip", count: 2 }],
+    });
+    const after = r(trip(), { type: "removeGroup", id: "g1" });
+    expect(after.tabs.map((t) => t.id)).toEqual(["a", "b", "c"]);
+    expect(after.tabs.every((t) => !t.group)).toBe(true);
+  });
+
+  it("refuses while an agent controls a member of the group", () => {
+    const s = trip();
+    const busy = { ...s, tabs: s.tabs.map((t) => (t.id === "c" ? { ...t, agent: true } : t)) } as TabsState;
+    expect(() => plan(busy, "b")).toThrowError(expect.objectContaining({ code: "conflict" }));
+  });
+
+  it("refuses for a tab that is not in a group", () => {
+    expect(() => plan(trip(), "a")).toThrowError(expect.objectContaining({ code: "conflict" }));
+  });
+});
+
+describe("a sharing tab", () => {
+  const tabs = { tabs: [{ id: "a", url: "https://a.example/", title: "A", private: false, agent: false, lastActive: 1 }], groups: [], activeId: "a", rev: 0 } as never;
+  const stateOf = (env: Record<string, unknown>) => buildEntries(tabs, { now: 1000, ...env } as never)[0]?.state;
+
+  it("carries state.sharing from the local set and from the holder's record, and drops it when neither says so", () => {
+    expect(stateOf({ sharing: new Set(["a"]) })?.sharing).toBe(true);
+    expect(stateOf({ owners: { a: { instance: "pane-b", sharing: true } } })?.sharing).toBe(true);
+    expect(stateOf({ owners: { a: { instance: "pane-b", sharing: false } }, sharing: new Set(["a"]) })?.sharing).toBeUndefined();
+    expect(stateOf({})?.sharing).toBeUndefined();
+  });
+
+  it("is not hidden by a mute, unlike sound", () => {
+    const muted = { tabs: [{ id: "a", url: "https://a.example/", title: "A", private: false, agent: false, lastActive: 1, muted: true }], groups: [], activeId: "a", rev: 0 } as never;
+    expect(buildEntries(muted, { now: 1000, sharing: new Set(["a"]) } as never)[0]?.state?.sharing).toBe(true);
+  });
+});
+
+describe("pinned tile accent", () => {
+  const pinned = (...ids: string[]) => ids.reduce((s, id) => r(open(s, id), { type: "pin", id, pinned: true } as TabAction), emptyTabs());
+  const accent = (s: TabsState, accents: Record<string, string> | undefined, id = "a") => buildEntries(s, { now: 5000, accents }).find((e) => e.id === id)?.accent;
+
+  it("gives a pinned web tab the colour its page gave", () => {
+    expect(accent(pinned("a"), { a: "#2f6fe4" })).toBe("#2f6fe4");
+  });
+
+  it("gives an unpinned tab none, even when the env names a colour for it", () => {
+    expect(accent(open(emptyTabs(), "a"), { a: "#2f6fe4" })).toBeUndefined();
+  });
+
+  it("gives a private or agent pinned tab none", () => {
+    const priv = r(open(emptyTabs(), "a", { private: true }), { type: "pin", id: "a", pinned: true } as TabAction);
+    expect(accent(priv, { a: "#2f6fe4" })).toBeUndefined();
+    const agent = open(pinned("p"), "a", { agent: true });
+    expect(agent.tabs.find((t) => t.id === "a")?.pinned).toBe(false);
+    expect(accent(agent, { a: "#2f6fe4" })).toBeUndefined();
+  });
+
+  it("sends nothing for a pinned tab with no colour or an invalid one", () => {
+    expect(accent(pinned("a"), undefined)).toBeUndefined();
+    expect(accent(pinned("a"), {})).toBeUndefined();
+    expect(accent(pinned("a"), { a: "url(x)" })).toBeUndefined();
+    expect(accent(pinned("a"), { a: "rgba(1, 2, 3, 0.5)" })).toBeUndefined();
+  });
+
+  it("keeps the entry the same object for the same colour, so the diff finds no change", () => {
+    const s = pinned("a", "b");
+    const first = buildEntries(s, { now: 5000, accents: { a: "#2f6fe4" } });
+    const again = buildEntries(s, { now: 6000, accents: { a: "#2f6fe4" } });
+    expect(again[0]).toBe(first[0]);
+    const sent = diffEntries(new Map(), first).json;
+    expect(diffEntries(sent, again).upsert).toEqual([]);
+  });
+
+  it("sends one changed entry when the colour changes, and drops the field when it goes", () => {
+    const s = pinned("a", "b");
+    const first = buildEntries(s, { now: 5000, accents: { a: "#2f6fe4" } });
+    const sent = diffEntries(new Map(), first).json;
+    const changed = buildEntries(s, { now: 5000, accents: { a: "#e4572f" } });
+    const d = diffEntries(sent, changed);
+    expect(d.upsert.map((e) => [e.id, e.accent])).toEqual([["a", "#e4572f"]]);
+    expect(JSON.parse(d.json.get("a")?.body ?? "{}").accent).toBe("#e4572f");
+    const gone = diffEntries(d.json, buildEntries(s, { now: 5000 }));
+    expect(gone.upsert.map((e) => [e.id, e.accent])).toEqual([["a", undefined]]);
+    expect(JSON.parse(gone.json.get("a")?.body ?? "{}")).not.toHaveProperty("accent");
+  });
+
+  it("carries the colour in the body that is sent, also when the tab has a thumbnail", () => {
+    const s = pinned("a");
+    const e = buildEntries(s, { now: 5000, accents: { a: "#2f6fe4" }, thumbs: { a: "data:image/jpeg;base64,xx" } }).at(0) as ReturnType<typeof buildEntries>[number];
+    expect(e.accent).toBe("#2f6fe4");
+    expect(JSON.parse(diffEntries(new Map(), [e]).json.get("a")?.body ?? "{}").accent).toBe("#2f6fe4");
   });
 });

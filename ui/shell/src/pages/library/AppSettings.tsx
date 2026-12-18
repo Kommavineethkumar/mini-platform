@@ -39,7 +39,7 @@ import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
 import { MoreOptions } from "../settings/SettingsUi";
-import { libraryFormDefs } from "./labKeys";
+import { isAppLabKey, isFoldedKey, libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
 
 export function AppSettings(props: {
@@ -130,8 +130,6 @@ export function AppSettings(props: {
     setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
   }, [props.askUninstall, installKey]);
   const defs: SettingDef[] = a?.manifest.settings ?? [];
-  // The rows the form lists: a lab's switch lives in Settings › Labs, so it is not listed here as well. Save still sends every setting.
-  const formDefs = a ? libraryFormDefs(a.id, defs) : defs;
   // Pointing opened this page for a part: once it has loaded, bring that section (and row) into view and light it.
   const loaded = !!a;
   useEffect(() => {
@@ -162,6 +160,9 @@ export function AppSettings(props: {
   const partDefs = partF && a ? appPartDefs(partF, defs) : [];
   const partOnly = !!partF && partDefs.length > 0;
   const markDefs = !partF && marks && a ? appPartDefs(marks, defs) : [];
+  // Rows another page of Settings owns stay out of the list, unless pointing at a part has marked them.
+  const listed = a ? new Set([...libraryFormDefs(a.id, defs), ...markDefs.filter((d) => !isAppLabKey(a.id, d.key))].map((d) => d.key)) : null;
+  const formDefs = listed ? defs.filter((d) => listed.has(d.key)) : defs;
   const partStatus = useRef<HTMLSpanElement>(null);
   // Said once each time a part opens the page, not on every change of a row.
   useEffect(() => {
@@ -274,6 +275,7 @@ export function AppSettings(props: {
   // the rows of the part it was opened from are marked, with a line naming them.
   const marked = new Set(markDefs.map((d) => d.key));
   const markWords = marks ? partMarksSay(marks.name, markDefs.map((d) => d.title)) : "";
+  const appKey = a?.id ?? "";
   const settingsSection = (shown: SettingDef[]) => (
     <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving…" : "Save"}</Button>}>
       {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
@@ -285,7 +287,15 @@ export function AppSettings(props: {
         </div>
       )}
       <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
-        {shown.map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues((current) => ({ ...current, [d.key]: v }))} /></div>)}
+        {shown.filter((d) => !isFoldedKey(appKey, d.key)).map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues((current) => ({ ...current, [d.key]: v }))} /></div>)}
+        {(() => {
+          const folded = shown.filter((d) => isFoldedKey(appKey, d.key));
+          return folded.length > 0 && (
+            <MoreOptions name="app-settings" open={folded.some((d) => marked.has(d.key) || props.focus?.row === d.key)}>
+            {folded.map((d) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={false} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues((current) => ({ ...current, [d.key]: v }))} /></div>)}
+            </MoreOptions>
+          );
+        })()}
       </div>
       <ErrorNote error={save.error} />
     </Section></div>

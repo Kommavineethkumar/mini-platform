@@ -19,8 +19,11 @@ import { takeNotes } from "./agentNotes";
 import { STORAGE_ACTIONS } from "./agentStorage";
 import { CLOSE_ACTIONS } from "./agentCloseAction";
 import { assertAllowed } from "./orgPolicy";
+import { assertLinkSafe } from "./linkWarn";
 import { runOf } from "./agent";
 import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
+import { searchAction } from "./agentSearch";
+import { transcriptAction } from "./agentTranscript";
 
 export async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean }) {
   // Kin: the chat whose run this is, checked against the caller in agent.ts; it rides on the tab's run (never a private tab's).
@@ -29,6 +32,7 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
   const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
   if (!url) throw new MiniApiError("invalid_input", "url must be a web address such as https://example.com.");
   await assertAllowed(url, { agent: true });
+  assertLinkSafe(url);
   let tab: Tab | undefined;
   if (!input.newTab) {
     try { tab = await pickTab(input); } catch (e) { if (input.tabId) throw e; }
@@ -262,6 +266,8 @@ type ActionHandler = { handle(input: unknown): Promise<unknown> }["handle"];
 const ACTIONS: Record<string, ActionHandler> = {
   "browser.navigate.v1": navigateAction,
   "browser.read.v1": readAction,
+  "browser.page.transcript.v1": (input) => transcriptAction(input as Parameters<typeof transcriptAction>[0]),
+  "browser.search.v1": (input) => searchAction(input as Parameters<typeof searchAction>[0], navigateAction),
   "browser.page.compare.v1": comparePageAction,
   "browser.click.v1": clickAction,
   "browser.type.v1": typeAction,

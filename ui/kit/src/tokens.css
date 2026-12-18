@@ -229,10 +229,14 @@
 /* ---------------------------------------------------------------- type: the system font, the rendering recipe, a tight scale */
 :root {
   /* --sans is the one text face; --font and --font-display are the older names for it and stay for the code that uses them. */
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, var(--cjk), sans-serif;
   --font: var(--sans);
   --font-display: var(--sans);
-  --mono: "Google Sans Code", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --mono: "Google Sans Code", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, var(--cjk), monospace;
+  /* Chinese, Japanese and Korean text: the system faces for them, after the Latin faces and before the generic one. A named
+     family ignores the page language, so the order follows the person's language: html[data-han] (textFont.ts syncHanVariant)
+     puts the right Han variants first. <html lang> stays the language Mini's text is written in (English). */
+  --cjk: "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Microsoft YaHei", "Malgun Gothic", "Noto Sans CJK SC";
   /* OpenType: kerning, standard ligatures and contextual forms only. Google Sans also carries stylistic sets (ss02, ss09)
      that swap its round letterforms for alternates; they stay off, and code keeps every character literal. */
   --font-features: "kern" 1, "liga" 1, "calt" 1;
@@ -279,6 +283,11 @@
   --vvh: calc(100 * var(--dvh));
   --bottom-inset: max(var(--safe-bottom), var(--kb));
 }
+/* The Han variants and the Kana and Hangul faces follow the person's language (html[data-han], not lang); Traditional Chinese covers Taiwan, Hong Kong and Macau. */
+:root[data-han="ja"] { --cjk: "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", "PingFang SC", "Apple SD Gothic Neo", "Malgun Gothic"; }
+:root[data-han="ko"] { --cjk: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "PingFang SC", "Hiragino Sans", "Microsoft YaHei"; }
+:root[data-han="zh-Hant"] { --cjk: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
+:root[data-han="zh-HK"] { --cjk: "PingFang HK", "Microsoft JhengHei", "Noto Sans CJK HK", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
 @supports (height: 1dvh) { :root { --dvh: 1dvh; } }
 /* A finger, not a mouse (phones, tablets, touch laptops in tablet mode): every control grows to a comfortable target.
    html[data-pointer] wins when it is set: platform.ts writes it from the same query, and a host or a test may choose. */
@@ -645,7 +654,7 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-menu.up { transform-origin: bottom left; }
 /* The tooltip (tooltip.css) is above every pop-up an icon button can sit in: menus and collab pop-overs 70, toasts 80, Circle it's prompt 85, Glide 86.
    Below the lock screen (1000), which has no icon buttons. The rest of its rules are in tooltip.css. */
-.mini-tooltip { z-index: 100; }
+.mini-tooltip, .mini-hovercard { z-index: 100; }
 /* A tall menu scrolls its rows in this inner box: the outer .mini-menu keeps its shadow, rim and radius, while the inner one
    fades the row cut at its edge (.mini-scroll-fade, set by useScrollEdges) so a person can tell more follows. A menu that fits
    has no scrollbar and no fade, and draws exactly as before. */
@@ -951,7 +960,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    Shadows and washes vanish there, so every control gets a real border, selection uses Highlight and the switch,
    checkbox and segmented thumb keep their state visible. */
 @media (forced-colors: active) {
-  .btn, .ib, .inp, .chip, .mini-seg, .mini-menu, .mini-tooltip, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
+  .btn, .ib, .inp, .chip, .mini-seg, .mini-menu, .mini-tooltip, .mini-hovercard, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
   .btn.primary { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .mini-seg > button[aria-selected="true"], .mini-tabs > button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .mini-seg .thumb, .mini-tabs .bar { background: Highlight; forced-color-adjust: none; }

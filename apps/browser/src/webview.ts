@@ -13,12 +13,12 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed"
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "sharing" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed"
     /** The host's memory governor closed a hidden page to free RAM (CEF): the tab now sleeps and reloads when shown. */
     | "hibernated";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
-  /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
-  downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
+  /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too; `nameCleaned` says hidden characters were taken out of the name it saves). */
+  downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number;
   /**
    * `download` `started` on a page created with `holdDownloads` (CONTRACT § 3.1.1): `awaitsAnswer` when the engine waits for
    * `answerDownload` before the file lands, `held` when it also paused the transfer. `denied` on the `failed` of a denied one.
@@ -29,6 +29,8 @@ export interface WebviewEvent {
   canGoBack?: boolean; canGoForward?: boolean;
   /** `progress` (0..1, optional: without it the bar trickles) and `audible`. */
   progress?: number; audible?: boolean;
+  /** `sharing`: whether the page shares its screen (a live `getDisplayMedia` video track), latest wins. */
+  sharing?: boolean;
   /** `audible` and `muteState` (off-screen engine): the page's mute; `muteState` also carries `state` confirmed | failed and `error`. */
   muted?: boolean;
   /** `cursor` (off-screen engines): a CSS cursor name. */

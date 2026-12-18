@@ -1,7 +1,7 @@
 // Prompt 33: a person can predict where a link opens and where site state is kept.
 import { describe, expect, it } from "vitest";
 import {
-  clearPlan, historyFor, identityOf, labelOf, linkOfIntent, newProfile, pickerChoices, pickerKey, planLink, profileField, projectKey, readProfiles,
+  clearPlan, historyFor, identityOf, labelOf, linkOfIntent, newProfile, pickerChoices, pickerKey, planLink, profileField, profileNameOf, projectKey, readProfiles,
   restorePlan, storeOf, switchDefault, validKey, PERSONAL, type ProjectProfile,
 } from "./identity";
 import { tabsReducer, emptyTabs } from "./tabs";
@@ -201,5 +201,23 @@ describe("the shell's band shows the identity too", () => {
     expect(item).toBeTruthy();
     expect(item.text!.length).toBeLessThanOrEqual(16);
     expect(item.title.startsWith("Profile: A project")).toBe(true);
+  });
+});
+
+describe("profileNameOf", () => {
+  const acme: ProjectProfile = { key: "acme-1", projectId: "prj_acme", name: "Acme launch", createdAt: 1 };
+  const base = { private: false, agent: false };
+
+  it("is the project name for a project tab, null for personal, private and agent tabs, and null when profiles are unknown", () => {
+    expect(profileNameOf({ ...base, profile: "project-acme-1" }, [acme])).toBe("Acme launch");
+    expect(profileNameOf({ ...base }, [acme])).toBeNull();
+    expect(profileNameOf({ ...base, private: true, profile: "project-acme-1" }, [acme])).toBeNull();
+    expect(profileNameOf({ ...base, agent: true, profile: "project-acme-1" }, [acme])).toBeNull();
+    expect(profileNameOf({ ...base, profile: "project-acme-1" }, null)).toBeNull();
+  });
+
+  it("says Missing project profile for a key not in a good list", () => {
+    expect(profileNameOf({ ...base, profile: "project-gone-9" }, [acme])).toBe("Missing project profile");
+    expect(profileNameOf({ ...base, profile: "project-gone-9" }, [])).toBe("Missing project profile");
   });
 });
