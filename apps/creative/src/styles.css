@@ -949,3 +949,25 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @starting-style { .creative-app .changed-mark[data-arriving] { opacity: 0; } }
 :root[data-motion="reduced"] .creative-app .changed-mark[data-arriving], :root[data-frame-hidden] .creative-app .changed-mark[data-arriving] { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .changed-mark[data-arriving] { transition: none; } }
+
+/* Session marks (Labs, marks.ts): a session's own glyph field, at the start of its row on the list and beside its title
+   inside. Lit glyphs are the cards; the glow says where the session is in time. The words beside it say the same. */
+.creative-app .session-row.marked .session-open { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); }
+.creative-app .session-mark { --mark-glow: color-mix(in srgb, var(--k) 45%, transparent); display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 40px; height: 40px; padding: var(--sp-05); border-radius: var(--r-sm); background: color-mix(in srgb, var(--k) 9%, var(--raised)); color: var(--k); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 18%, transparent); }
+.creative-app .session-mark.head { width: 32px; height: 32px; }
+.creative-app .session-mark[data-when="live"] { --mark-glow: color-mix(in srgb, var(--k) 70%, transparent); }
+.creative-app .session-row.marked .session-mark { grid-row: 1 / span 2; }
+.creative-app .session-mark .mark-art { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 2px var(--mark-glow)); transition: filter var(--dur-slow) var(--ease); }
+.creative-app .session-mark:is([data-lit="0"], [data-when="soon"], [data-when="over"]) .mark-art { filter: none; }
+.creative-app .session-mark .mark-g { fill: currentColor; opacity: .22; transition: opacity var(--dur-slow) var(--ease); }
+.creative-app .session-mark .mark-line { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
+.creative-app .session-mark .mark-g.new .mark-s { transform-box: fill-box; transform-origin: center; animation: creative-mark-light var(--dur-slow) var(--ease, ease-out) both; }
+.creative-app .session-mark .mark-g.on { opacity: 1; }
+.creative-app .session-mark[data-when="soon"] .mark-g.on { opacity: .55; }
+.creative-app .session-mark[data-when="live"] .mark-g.on { animation: creative-mark-twinkle var(--dur-loop-slow) var(--ease, ease-in-out) infinite; animation-delay: calc(var(--i, 0) * var(--dur-loop-slow) / -15); }
+@media (hover: hover) { .creative-app .session-row.marked:hover .session-mark .mark-art { filter: drop-shadow(0 0 3px var(--mark-glow)); } }
+@keyframes creative-mark-light { from { opacity: 0; transform: scale(.2); } 60% { opacity: 1; transform: scale(1.35); } to { opacity: 1; transform: none; } }
+@keyframes creative-mark-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+:root[data-motion="reduced"] .creative-app .session-mark .mark-g.on, :root[data-motion="reduced"] .creative-app .session-mark .mark-g.new .mark-s, :root[data-frame-hidden] .creative-app .session-mark .mark-g.on, :root[data-frame-hidden] .creative-app .session-mark .mark-g.new .mark-s { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .session-mark .mark-g.on, :root:not([data-motion="full"]) .creative-app .session-mark .mark-g.new .mark-s { animation: none; } }
+@media (forced-colors: active) { .creative-app .session-row.marked .session-mark { border: 1px solid CanvasText; background: Canvas; color: CanvasText; } .creative-app .session-row.marked:hover .session-mark .mark-art { filter: none; } }

@@ -86,6 +86,13 @@
       "default": false
     },
     {
+      "key": "labsMarks",
+      "type": "boolean",
+      "title": "Labs: Session marks",
+      "description": "Each session gets a small mark of its own: a field of glyphs drawn from the session in its kind's colour (a brainstorm sparks, a meeting is rings, a build is blocks, a review is lines). One glyph lights for each card, so an empty session is an outline and a busy one glows; inside a session a glyph lights as each card lands, and the list shows each session as full as it was when you last looked on this device. A live session's mark twinkles, one still to come is faint and a finished one is still. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",

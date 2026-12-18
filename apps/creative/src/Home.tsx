@@ -10,6 +10,8 @@ import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
 import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
+import { markWhen, rememberedCards } from "./marks";
+import { SessionMark, useMarksLab } from "./SessionMark";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -146,8 +148,10 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, gone, onOpen, onForget }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, gone, onOpen, onForget }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
+  /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
+  marks: boolean;
   /** The sessions that have just left the list, as Home last rendered it. */
   gone: { current: ReadonlySet<string> };
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
@@ -155,9 +159,11 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, gone, onOpen, onForg
   const el = useRef<HTMLLIElement>(null);
   const session = row.session;
   useLayoutEffect(() => () => { if (gone.current.has(session)) fadeOutRow(el.current); }, [session, gone]);
+  const seen = useMemo(() => (marks ? rememberedCards(session) : undefined), [marks, session]);
   return (
-    <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}`}>
+    <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}${marks ? " marked" : ""}`}>
       <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
+        {marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />}
         <span class="session-title">
           <span class="t">{row.title}</span>
           {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
@@ -201,6 +207,7 @@ export interface HomeProps {
 
 export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn }: HomeProps) {
   const [title, setTitle] = useState("");
+  const marks = useMarksLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -487,7 +494,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              gone={gone} onOpen={onOpen} onForget={forget} />
+              marks={marks} gone={gone} onOpen={onOpen} onForget={forget} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
