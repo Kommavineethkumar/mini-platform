@@ -56,6 +56,7 @@ let dropped = 0;
 let lastInputAt: number | null = null;
 let seen = new Set<string>();
 let endSequence = 0;
+let labVisit = 0;
 let endTimer: ReturnType<typeof setTimeout> | null = null;
 
 function push(e: FocusEntry): void {
@@ -189,6 +190,7 @@ export async function endFocus(by: FocusEnd): Promise<FocusDigest | null> {
   const run = focusRun.peek();
   if (!run) return null;
   const turn = ++endSequence;
+  const visit = labVisit;
   if (endTimer) { clearTimeout(endTimer); endTimer = null; }
   const now = Date.now();
   const entries = focusLog.peek();
@@ -214,8 +216,8 @@ export async function endFocus(by: FocusEnd): Promise<FocusDigest | null> {
   // An older completion may arrive after another block ended. Do not replace or reopen its newer digest.
   if (turn !== endSequence) return digest;
   focusDigest.value = digest;
-  // Only open it while it is still the last word: not over a block started meanwhile, nor once the lab is off.
-  focusDigestOpen.value = !focusRun.peek() && labFocusDim.peek();
+  // Keep the digest for an explicit reopen, but a retired Lab visit may not present it automatically.
+  if (by !== "lab-off" && visit === labVisit && !focusRun.peek() && labFocusDim.peek()) focusDigestOpen.value = true;
   return digest;
 }
 
@@ -303,6 +305,7 @@ export function wireFocusDim(): void {
   unwire.push(effect(() => { islands.value; labFocusDim.value; followFocusApp(); }));
   unwire.push(effect(() => {
     if (labFocusDim.value) return;
+    labVisit++;
     // Off: nothing of it stays open, so turning it back on does not bring an old sheet or digest back.
     focusSheetOpen.value = false;
     focusDigestOpen.value = false;
