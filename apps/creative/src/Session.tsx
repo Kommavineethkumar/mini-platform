@@ -8,7 +8,7 @@
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
+import { CollabConflictError, CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, frameHidden, Popover, Spinner,
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
@@ -29,6 +29,7 @@ import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
+import { Steady, useSteadyLab } from "./SteadyLayer";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
@@ -1768,6 +1769,7 @@ const SessionTitleM = memo(SessionTitle);
 const PeopleHereM = memo(PeopleHere);
 const ReactionFloatM = memo(ReactionFloat);
 const ReconnectingM = memo(Reconnecting);
+const SteadyM = memo(Steady);
 const StatusPill = memo(CollabStatusPill);
 const PeopleList = memo(LivePeople);
 
@@ -1933,6 +1935,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
   const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
   const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
+  // Calm when the connection drops (Labs, SteadyLayer.tsx): its pill, marks and two-versions sheet; a clash it shows keeps the error line quiet.
+  const steadyOn = useSteadyLab();
+  const steadyOnRef = useRef(steadyOn);
+  steadyOnRef.current = steadyOn;
+  const clashQuiet = useRef(new Set<string>());
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -1942,6 +1949,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
+  const laneTitle = useCallback((id: string) => LANES[kind].find((l) => l.id === id)?.title ?? id, [kind]);
   // Cards and lanes that did not change keep their objects, so a vote or a new card re-renders only what it touched.
   // How the session votes (a limit each, counts hidden until shown), set by whoever runs it.
   const rules = useMemo(() => rulesOf(rs.entries), [rs.entries]);
@@ -2135,9 +2143,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const letGone = useRef(new Set<string>());
   // A change that could not reach the room says so and that it can simply be done again; the board already shows
   // what is really there.
-  const failed = useCallback((what: string, of?: string) => (e: unknown) => setNotice({
+  const failed = useCallback((what: string, of?: string) => (e: unknown) => (steadyOnRef.current && of !== undefined && e instanceof CollabConflictError && clashQuiet.current.has(of) ? undefined : setNotice({
     text: `${what}: ${explain(e)}${e instanceof CollabError && e.collabCode === "collab_offline" ? " Try again." : ""}`, tone: "error", what, of,
-  }), []);
+  })), []);
   // The same change made again to the same card (for a vote, either way) puts away the line about its earlier failure.
   const retried = useCallback((of: string, ...what: string[]) => setNotice((n) => (n?.of === of && n.what !== undefined && what.includes(n.what) ? null : n)), []);
   // A deleted card can be put back for a few seconds, votes and all.
@@ -3105,7 +3113,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
-          {room && <ReconnectingM reconnecting={reconnecting} />}
+          {room && (steadyOn
+            ? <SteadyM room={room} entries={rs.entries} offline={offline} me={me} peers={peers} laneName={laneTitle} quiet={clashQuiet} />
+            : <ReconnectingM reconnecting={reconnecting} />)}
           {pourOn && room && !loading && !rs.readOnly && (
             <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
