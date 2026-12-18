@@ -131,7 +131,7 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
           {!open && changes && <><span class="sr-only">, </span><span class="screen-peek-since">{changes}</span></>}
           <Icon name={open ? "up" : "down"} size={12} />
         </Button>
-        {changes && <LinkButton tone="muted" class="screen-peek-seen" label={`Seen: clear ${changes}`} onClick={since.seen}>Seen</LinkButton>}
+        {changes && (!open || !showSketch) && <LinkButton tone="muted" class="screen-peek-seen" label={`Seen: clear ${changes}`} onClick={since.seen}>Seen</LinkButton>}
       </div>
       {open && (
         <figure class="screen-peek-card" aria-label={`Sketch of ${shownName}`}>

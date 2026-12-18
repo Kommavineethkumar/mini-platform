@@ -26,6 +26,7 @@ import { newestSessionFrom, updateSession } from "../src/sessionInStep";
 import { keepSketch, keptSketch, sketchEntry } from "../src/sketchSession";
 import { isSketchEntry, itemProblem, roomOf, SKETCH_ID, validItem, type Item, type ScreenWords, type SessionInfo } from "../src/model";
 import { PEEK_SIDES, peekView, ScreenPeek } from "../src/ScreenPeek";
+import { lastLooked, markLooked } from "../src/peekSince";
 import { TRAIL_BOOK_KEY } from "../src/trail";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
@@ -228,6 +229,30 @@ describe("the peek: the app's screen, the sketch one press away", () => {
     expect(root.querySelector(".screen-peek-app")?.textContent).toBe("Tally idea");
     await act(() => { side(PEEK_SIDES.app)?.click(); });
     expect(parts()).toEqual(["Tally", "Name", "Add item"]);
+  });
+
+  it("does not mark app changes as seen while the original sketch is showing", async () => {
+    const before = APP_SCREEN;
+    const after: ScreenWords = [...before, { k: "button", t: "Share" }];
+    markLooked("s1", before);
+    const show = async (screen: ScreenWords) => {
+      await act(() => { render(<ScreenPeek session="s1" kind="review" entries={[sketchRow, { ...appRow, value: { ...appRow.value, screen } }]} />, root); });
+    };
+    const seen = () => root.querySelector<HTMLButtonElement>(".screen-peek-seen");
+    await show(before);
+    await act(() => { side(PEEK_SIDES.sketch)?.click(); });
+    await show(after);
+    expect(parts()).toEqual(["Tally", "Name", "Add"]);
+    expect(seen()).toBeNull();
+    expect(lastLooked("s1")).toEqual(before);
+
+    await act(() => { side(PEEK_SIDES.app)?.click(); });
+    expect(parts()).toEqual(["Tally", "Name", "Add item", "Share"]);
+    expect(root.querySelector(".screen-peek-new")?.textContent).toBe("New");
+    expect(seen()?.getAttribute("aria-label")).toBe("Seen: clear 1 change since you looked");
+    await act(() => { seen()?.click(); });
+    expect(lastLooked("s1")).toEqual(after);
+    expect(seen()).toBeNull();
   });
 
   it("a session with only one of them shows no control, as before", async () => {
