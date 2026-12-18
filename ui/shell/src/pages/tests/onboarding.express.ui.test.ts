@@ -675,3 +675,61 @@ describe("client: onboarding host calls", () => {
     expect(bodies[2]).toEqual({ listen: "127.0.0.1:7420", seedDemo: true });
   });
 });
+
+describe("Portal status before a setup choice", () => {
+  const unknown = "Couldn’t check whether a local portal is already running.";
+  const fixture = async () => {
+    const c = ctx({ start: "portal" });
+    const onConnect = vi.fn();
+    const start = vi.spyOn(api, "localPortalStart");
+    const stop = vi.spyOn(api, "localPortalStop");
+    const connect = vi.spyOn(api, "connectAccount");
+    await act(() => { render(h(PortalHelp, { ...c, onConnect }), root); });
+    return () => {
+      expect(start).not.toHaveBeenCalled();
+      expect(stop).not.toHaveBeenCalled();
+      expect(connect).not.toHaveBeenCalled();
+      expect(onConnect).not.toHaveBeenCalled();
+    };
+  };
+
+  it("announces an unanswered local read without presuming it is stopped", async () => {
+    const read = vi.spyOn(api, "localPortal")
+      .mockRejectedValueOnce(new Error("Private fixture diagnostics"))
+      .mockResolvedValue({ running: true, listenUrl: "http://127.0.0.1:7444", dataDir: "" });
+    const noActions = await fixture();
+    await vi.waitFor(() => expect(text()).not.toContain("Checking for a running portal…"));
+    const currentStatus = () => [...root.querySelectorAll('[role="status"]')].map(n => n.textContent?.trim());
+    expect(currentStatus()).toContain(unknown);
+    expect(text()).not.toContain("Private fixture diagnostics");
+    expect(needButton("Start local portal").disabled).toBe(false);
+    expect(needButton("Try with demo data").disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await click(needButton("Team server"));
+    expect(text()).not.toContain(unknown);
+    expect(needButton("Enter portal address").disabled).toBe(false);
+    await click(needButton("This computer"));
+    expect(currentStatus()).toContain(unknown);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // The already-existing read retry on focus resolves the uncertainty without taking a setup action.
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    await vi.waitFor(() => expect(button("Connect to portal")).toBeTruthy());
+    expect(currentStatus()).not.toContain(unknown);
+    expect(button("Try with demo data")).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(2);
+    noActions();
+  });
+
+  it.each([false, true])("does not imply uncertainty after the host confirms running is %s", async running => {
+    const read = vi.spyOn(api, "localPortal").mockResolvedValue({ running, dataDir: "", ...(running ? { listenUrl: "http://127.0.0.1:7444" } : {}) });
+    const noActions = await fixture();
+    await vi.waitFor(() => expect(text()).not.toContain("Checking for a running portal…"));
+    expect(text()).not.toContain(unknown);
+    expect(needButton(running ? "Connect to portal" : "Start local portal").disabled).toBe(false);
+    expect(Boolean(button("Try with demo data"))).toBe(!running);
+    expect(read).toHaveBeenCalledTimes(1);
+    noActions();
+  });
+});

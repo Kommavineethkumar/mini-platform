@@ -1225,6 +1225,7 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
               onEnter={() => { if (!localBusy && !problem) void connect(); }} hint="Use a loopback IP address and port, such as 127.0.0.1:7420." />
           )}
           {localBusy && <div class="muted onb-fine" role="status"><Spinner size={10} />{act.busy ? "Waiting for the portal to start…" : "Checking for a running portal…"}</div>}
+          {!localBusy && local.error && !act.error && <div class="muted onb-fine" role="status">Couldn’t check whether a local portal is already running.</div>}
           <ErrorNote error={act.error ?? local.data?.lastError ?? undefined} />
         </div>
       ) : (
