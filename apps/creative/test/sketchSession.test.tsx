@@ -127,7 +127,8 @@ describe("what Creative reads of a sketch from Canvas", () => {
 
   it("the app's screen comes first in a review that has both", () => {
     const app = { id: "o:builder", value: { t: "outline", app: "builder", outline: { title: "Tally app", groups: [] }, at: 1, screen: [{ k: "button", t: "Go" }] } };
-    expect(peekView([sketchRow(), app], "review")).toEqual({ from: "builder", name: "Tally app", screen: [{ k: "button", t: "Go" }] });
+    // The review follows the sketch into the app (reviewFollows.test.tsx): the sketch stays one press away.
+    expect(peekView([sketchRow(), app], "review")).toEqual({ from: "builder", name: "Tally app", screen: [{ k: "button", t: "Go" }], sketch: { name: "Tally idea", screen: SCREEN } });
     expect(peekView([sketchRow()], "review")).toEqual({ from: "canvas", name: "Tally idea", screen: SCREEN });
     expect(peekView([sketchRow()], "brainstorm")?.from).toBe("canvas");
     expect(peekView([app], "brainstorm")).toBeNull();
@@ -225,14 +226,24 @@ describe("a session started from a sketch", () => {
     expect(JSON.stringify(kept)).not.toContain("Rico");
   });
 
+  it("keeps the key the sketch came with, and notes on this device which session it started (reviewFollows.test.tsx)", async () => {
+    const { session } = await mount();
+    await send(arrival({ sketchKey: "a1b2c3d4e5f6g7h8" }));
+    await start();
+    const kept = session.update.mock.calls.find((c) => c[0] === SKETCH_ID)?.[1];
+    expect(kept).toMatchObject({ t: "sketch", sketchKey: "a1b2c3d4e5f6g7h8" });
+    expect(fx.kv.get("mini.creative.sketchreviews.v1")).toEqual({ v: 1, reviews: [{ sketchKey: "a1b2c3d4e5f6g7h8", session: expect.any(String), at: expect.any(Number) }] });
+  });
+
   it("with the lab off, the sketch is neither read nor kept", async () => {
     fx.settings = {};
     const { session } = await mount();
-    await send(arrival());
+    await send(arrival({ sketchKey: "a1b2c3d4e5f6g7h8" }));
     expect(dialog()?.textContent).toContain("The session starts with no cards.");
     await start();
     expect(session.update.mock.calls.some((c) => c[0] === SKETCH_ID)).toBe(false);
     expect(toggle()).toBeNull();
+    expect(fx.kv.has("mini.creative.sketchreviews.v1")).toBe(false);
   });
 
   it("a bad screen is no screen: the session is still offered and starts without a sketch", async () => {

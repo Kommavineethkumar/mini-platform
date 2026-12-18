@@ -30,8 +30,12 @@ export function arrivalSketch(params: unknown): WorkScreen | null {
 }
 
 /** The entry a session keeps for a sketch, or null when it would not be a valid one. */
-export function sketchEntry(title: string, screen: ScreenWords, at: number): SketchEntry | null {
-  const e: SketchEntry = { t: "sketch", from: "canvas", title: oneLine(title, OUTLINE_LIMITS.title) || "Sketch", screen: screen.map((p) => ({ k: p.k, t: p.t })), at };
+export function sketchEntry(title: string, screen: ScreenWords, at: number, sketchKey?: string | null): SketchEntry | null {
+  const e: SketchEntry = {
+    t: "sketch", from: "canvas", title: oneLine(title, OUTLINE_LIMITS.title) || "Sketch", screen: screen.map((p) => ({ k: p.k, t: p.t })), at,
+    // The review follows the sketch into the app (reviewFollows.ts): the key Canvas sent it with, when it sent one.
+    ...(sketchKey ? { sketchKey } : {}),
+  };
   return isSketchEntry(e) ? e : null;
 }
 
@@ -45,8 +49,10 @@ export function keptSketch(entries: readonly { id: string; value: unknown }[]): 
  * A session just started from a sketch keeps it in its own room, so everyone in it sees the same sketch. The room is opened with
  * presence off and closed; a session that cannot be written simply starts without one.
  */
-export async function keepSketch(collab: MiniCollab | undefined, session: string, title: string, screen: ScreenWords, at: number = Date.now()): Promise<boolean> {
-  const entry = sketchEntry(title, screen, at);
+export async function keepSketch(
+  collab: MiniCollab | undefined, session: string, title: string, screen: ScreenWords, at: number = Date.now(), sketchKey?: string | null,
+): Promise<boolean> {
+  const entry = sketchEntry(title, screen, at, sketchKey);
   if (!collab || !entry || !SESSION_ID.test(session)) return false;
   let room: Awaited<ReturnType<MiniCollab["room"]>> | null = null;
   try {

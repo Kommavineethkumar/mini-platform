@@ -199,7 +199,11 @@ export const STACK_NAME_MAX = 40;
  * Review a sketch before it's built (Trail, Labs; sketchSession.ts): the screen a person drew on a board, kept in a review
  * session started from it under `SKETCH_ID`, words only: where it came from, the frame's name, its parts in page order, when.
  */
-export interface SketchEntry { t: "sketch"; from: "canvas"; title: string; screen: ScreenWords; at: number }
+export interface SketchEntry {
+  t: "sketch"; from: "canvas"; title: string; screen: ScreenWords; at: number;
+  /** The review follows the sketch into the app (reviewFollows.ts): the random key Canvas sent the sketch with, nothing else. */
+  sketchKey?: string;
+}
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
@@ -310,9 +314,17 @@ export function isAppOutline(x: unknown): x is AppOutline {
 }
 
 const SKETCH_KEYS = ["t", "from", "title", "screen", "at"];
-/** A sketch from a board, read strictly: exactly its own keys, from Canvas, a name on one line, a kept screen, a time. */
+/** A sketch's key, as Canvas makes it: 16 letters and digits (`@mini/sdk` WORK_SKETCH_KEY). */
+const SKETCH_KEY = /^[A-Za-z0-9]{16}$/;
+/**
+ * A sketch from a board, read strictly: exactly its own keys, from Canvas, a name on one line, a kept screen, a time, and
+ * optionally the sketch's key (16 letters and digits). Entries from before the key read as they did.
+ */
 export function isSketchEntry(x: unknown): x is SketchEntry {
-  if (!isRecord(x) || x.t !== "sketch" || Object.keys(x).length !== SKETCH_KEYS.length || !SKETCH_KEYS.every((k) => k in x)) return false;
+  if (!isRecord(x) || x.t !== "sketch") return false;
+  const keyed = "sketchKey" in x;
+  if (Object.keys(x).length !== SKETCH_KEYS.length + (keyed ? 1 : 0) || !SKETCH_KEYS.every((k) => k in x)) return false;
+  if (keyed && (typeof x.sketchKey !== "string" || !SKETCH_KEY.test(x.sketchKey))) return false;
   return x.from === "canvas" && isText(x.title, OUTLINE_LIMITS.title) && !/[\n\r]/.test(x.title) && isScreenWords(x.screen) && isTime(x.at);
 }
 

@@ -820,14 +820,65 @@ what is on the screen but not how it looks, and land among ideas as if they were
 - **Lab off.** Canvas with its `labsTrail` off sends a brainstorm with the words as cards, exactly as before. Creative with it off
   reads no sketch, keeps none and shows none; a sketch already kept stays in the session's room and shows again when the lab is
   turned on.
-- **Next.** When that sketch later becomes an app (Make an app from this, The sketch knows its app), the review session could
-  follow it: show "The app's screen" beside the sketch, and send its cards home to Builder the way a review started from Builder
-  does. Nothing of that is in this milestone.
+- **Next.** When that sketch later becomes an app, the review session follows it: see The review follows the sketch into the
+  app, below.
 
 Code: `apps/canvas/src/handoff.ts` (`toCreative` with `screen`), `App.tsx` (`sendSelection`); `apps/creative/src/sketchSession.ts`
 (`arrivalSketch`, `sketchEntry`, `keptSketch`, `keepSketch`), `model.ts` (`SketchEntry`, `SKETCH_ID`, `isSketchEntry`),
 `ScreenPeek.tsx` (`peekView`, `SKETCH_PEEK_LABEL`, open the first time), `App.tsx` and `StartOffer.tsx`. Tests:
 `apps/canvas/test/sketchToReview.test.tsx`, `apps/creative/test/sketchSession.test.tsx`.
+
+## The review follows the sketch into the app
+
+Part of the same lab (Canvas, Creative and Builder `labsTrail`), with no switch of its own and no new Labs entry. A person can
+draw a screen, have people review the sketch in a Creative session, and then make the app from the same frame. Until now the
+review stayed behind: its cards never reached the app, and the app's own review started empty. Now the sketch's review session
+becomes the app's review session.
+
+- **A key, not a session.** Canvas never learns which session Creative started from its hand-off (the person may start it, not
+  start it, or pick another kind). So "Start a session about this" on a frame that reads as a screen sends one more field,
+  `sketchKey`: 16 random letters and digits, made fresh for each send, that say nothing about the board, the frame or anyone.
+  Canvas keeps on this device which frame on which board got which key (`mini.canvas.sketchreviews.v1`,
+  `{ v: 1, reviews: [{ board, frame, sketchKey, at }] }`, the newest 40, one per frame; read strictly, a bad entry dropped).
+  Sending the frame for review again gives it a new key, so the newest review is the one that follows.
+- **Carried by the sketch.** "Make an app from this" on the same frame then adds `review: { sketchKey }` to Builder's hand-off,
+  only when the device has a key for that frame. Builder reads it only with its lab on, only from Canvas and only with a sketch,
+  exactly `{ sketchKey }` (anything else is no review, never a refusal; `readSketchReview`), and keeps it with the sketch it keeps
+  for the new app (`review` in `mini.builder.sketches.v1`; older records read as before).
+- **Creative keeps the key with the sketch.** Creative reads `sketchKey` only with its lab on, only from Canvas and only for a
+  review, keeps it on the session's `sketch` entry (one optional field, exactly 16 letters and digits; entries without it read as
+  before), and notes on this device which session the key started (`mini.creative.sketchreviews.v1`, the newest 40, read strictly).
+- **Builder tells Creative once.** Once the app is built and named, beside telling Canvas `made`, Builder tells Creative `made`
+  over `work.feedback.creative` (1.5, feature `made`) with exactly `{ sketchKey, project, name, screen? }`: the key, the app, its
+  name on one line of at most 120, and its parts in page order as Update sends them (cut to fit when long, dropped when they still
+  do not). Only a Creative that lists `made` is asked; an older or absent one is no answer, quietly, and is tried again the next
+  time the app is opened. An answer, taken or refused, marks the sketch `reviewTold: true`, so it is never sent twice.
+- **The session becomes the app's.** Creative finds the session by the key: noted on this device, listed in this workspace, and
+  its `sketch` entry carrying the same key, so a key alone reaches nothing else. It writes what a review started from Builder
+  keeps (`o:builder`): the app's name, its parts by kind as the outline ("Headings", "Buttons", "Fields", as Builder describes a
+  sketched app) and its screen. A session open here is written through its room; else its room is opened once with presence off.
+  No such session, a view-only one, or another key: `{ ok: false }`, nothing changes. Told again for the same app, nothing is
+  written again, so an Update made since is never undone. Creative then notes the session as that app's, so every path that finds
+  "the sessions from that Builder app" finds it too (`linkedBook`): Feedback comes home reads its cards as notes, cards written
+  about a part of the sketch come home as notes about that part, and Update and Ask the session reach it. The session's own trail
+  is left as it was: it came from the board.
+- **A place of the app's.** Taken, Builder records the session as a place the app was sent to, exactly as Get feedback does
+  (`sessions`, the outline and screen as told), so Where this app is lists it and Update keeps it in step.
+- **In the session.** The peek's line becomes "The app's screen", open as the sketch was, in whichever kind the session is. Inside
+  the open card, one small control, **The app** / **The sketch**, shows the sketch as drawn on the board again. It is view state
+  for this visit, never kept; Since you last looked follows the app's screen only. A session with only one of the two shows no
+  control.
+- **What travels.** A random key, the app's project and name, its parts' words. Never a person, a card, a vote or a board id.
+- **Lab off.** Canvas makes and sends no key and keeps none, and Make an app from this carries no `review`. Creative keeps no
+  key and does not serve `made`. Builder reads no review and tells nothing.
+
+Code: `apps/canvas/src/sketchReview.ts` with `toCreative` and `toBuilder` in `handoff.ts` and `sendSelection` in `App.tsx`;
+`apps/creative/src/reviewFollows.ts` (`arrivalSketchKey`, `followSketch`, `linkedBook`), `sketchSession.ts`, `model.ts`
+(`SketchEntry.sketchKey`), `ScreenPeek.tsx` (`PEEK_SIDES`), `feedbackLink.ts`, `sessionInStep.ts` and `askLink.ts`;
+`apps/builder/src/core/reviewFollows.ts`, `core/arrivedSketch.ts`, `core/handoff.ts`, `ui/reviewHome.ts` (`useTellReviewMade`);
+`sdk/js/src/workFeedback.ts` (`WorkReviewMade`, `parseWorkFeedbackReviewMade`). Tests: `apps/canvas/test/sketchReview.test.tsx`,
+`apps/creative/test/reviewFollows.test.tsx`, `apps/builder/test/reviewMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and
+`ui/shell/src/state/workFeedbackMixed.test.ts`.
 
 ## Choices
 
@@ -856,7 +907,8 @@ sketch); `apps/canvas/src/sketchMade.ts`, `madeIn.ts`, `MadeMark.tsx` and `madeM
 and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); `apps/builder/src/core/whereItIs.ts`, `ui/WhereItIs.tsx` and
 `WhereItIs.css` (Where this app is); `apps/canvas/src/sketchSince.ts` and `SketchSinceLine.tsx` (The board's sketch since you
 looked); `apps/creative/src/sketchSession.ts` with `toCreative` in `apps/canvas/src/handoff.ts` (Review a sketch before it's
-built); the Labs
+built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`, `apps/builder/src/core/reviewFollows.ts` and
+`ui/reviewHome.ts` (The review follows the sketch into the app); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -875,6 +927,8 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 `apps/canvas/test/sketchMade.test.tsx`, `apps/canvas/test/madeIn.test.ts`, `apps/builder/test/sketchMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and
 `ui/shell/src/state/workFeedbackMixed.test.ts`; for Where this app is `apps/builder/test/whereItIs.test.ts` and
 `whereItIs.ui.test.tsx`; for The board's sketch since you looked `apps/canvas/test/sketchSince.test.tsx`; for Review a sketch before it's built
-`apps/canvas/test/sketchToReview.test.tsx` and `apps/creative/test/sketchSession.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+`apps/canvas/test/sketchToReview.test.tsx` and `apps/creative/test/sketchSession.test.tsx`; for The review follows the sketch
+into the app `apps/canvas/test/sketchReview.test.tsx`, `apps/creative/test/reviewFollows.test.tsx`,
+`apps/builder/test/reviewMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and `ui/shell/src/state/workFeedbackMixed.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

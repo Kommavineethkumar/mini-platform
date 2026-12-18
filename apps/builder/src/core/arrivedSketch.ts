@@ -12,6 +12,7 @@ import { feedbackNoteId, readWorkScreen, type WorkScreen, type WorkScreenKind, t
 import type { Part } from "./app/changes";
 import { readBack, TAKE_LIMITS, type Back } from "./handoff";
 import type { HomeNote } from "./feedback";
+import { readSketchReview, type SketchReviewRef } from "./reviewFollows";
 
 /** Where this device keeps the sketch each app was made from, per app (project). */
 export const SKETCHES_KEY = "mini.builder.sketches.v1";
@@ -22,7 +23,14 @@ export const SKETCHES_LIMITS = { projects: 20 } as const;
  * The sketch an app was made from: when it arrived, the board's name for it, its parts in page order, and the way back. `told`:
  * Canvas has been told which app the sketch's frame became (The sketch knows its app, `made`), so it is not told again.
  */
-export interface SketchRecord { project: string; at: number; title: string; screen: WorkScreen; back?: Extract<Back, { app: "canvas" }>["params"]; told?: true }
+export interface SketchRecord {
+  project: string; at: number; title: string; screen: WorkScreen; back?: Extract<Back, { app: "canvas" }>["params"]; told?: true;
+  /**
+   * The review follows the sketch into the app (core/reviewFollows.ts): the key of the Creative review the sketch had before it was
+   * made, and `reviewTold` once Creative was told that this app was made from it.
+   */
+  review?: SketchReviewRef; reviewTold?: true;
+}
 export type SketchBook = SketchRecord[];
 
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
@@ -39,7 +47,12 @@ function readRecord(v: unknown): SketchRecord | null {
   if (!title || !screen) return null;
   const back = o.back === undefined ? undefined : readBack("canvas", o.back);
   // `told` is exactly true or left off: anything else reads as not told, and Canvas, which keeps a frame once, is told again.
-  return { project: o.project, at: Math.round(o.at), title, screen, ...(back?.app === "canvas" ? { back: back.params } : {}), ...(o.told === true ? { told: true as const } : {}) };
+  // A review that does not read is left off (never the whole record); `reviewTold` is exactly true or left off, as `told`.
+  const review = o.review === undefined ? null : readSketchReview(o.review);
+  return {
+    project: o.project, at: Math.round(o.at), title, screen, ...(back?.app === "canvas" ? { back: back.params } : {}), ...(o.told === true ? { told: true as const } : {}),
+    ...(review ? { review } : {}), ...(review && o.reviewTold === true ? { reviewTold: true as const } : {}),
+  };
 }
 
 /** The book as stored (`{ v: 1, projects }`): well-formed records only, each app once (the last kept), the newest last. */

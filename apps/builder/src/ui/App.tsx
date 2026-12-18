@@ -69,6 +69,7 @@ import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
+import { useTellReviewMade } from "./reviewHome";
 import { useWhereItIs } from "./WhereItIs";
 import { wherePlaces, type NotesFrom } from "../core/whereItIs";
 import { sketchFor } from "../core/arrivedSketch";
@@ -1248,6 +1249,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const sketchNotes = useSketchNotes(trailLab && working && !atStart, sketches.book, draft.projectId, parts0);
   // The sketch knows its app (Labs, Trail): once the app is built and named, Canvas hears which frame became it, once.
   useTellMade(trailLab && working && !atStart, sketches.book, draft.projectId, appName0, parts0 !== null && !running, host.feedback?.source, sketches.told);
+  // The review follows the sketch into the app (Labs, Trail; ui/reviewHome.ts): Creative hears once which reviewed sketch became
+  // this app, and its review session then counts as a place the app was sent to, as Get feedback's does.
+  useTellReviewMade(trailLab && working && !atStart, sketches.book, draft.projectId, appName0, screen0, parts0 !== null && !running, host.feedback?.source,
+    sketches.reviewTold, (p) => { if (outline) boardInStep.sent(p, outline, "creative", screen0); });
   const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback, sketchNotes);
   // Point at the part (Trail, Labs; core/pointAt.ts): the part a note in the list is about, while it has the pointer or focus.
   const [pointedPart, setPointedPart] = useState<string | null>(null);
@@ -1285,7 +1290,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
           onSend={(ask) => {
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
-            pendingSketch.current = trailLab && arrival?.screen ? { at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}) } : null;
+            pendingSketch.current = trailLab && arrival?.screen ? {
+              at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}),
+              // The review follows the sketch into the app (core/reviewFollows.ts): the review the sketch had in Creative.
+              ...(arrival.review ? { review: arrival.review } : {}),
+            } : null;
             setArrival(null); void startApp(ask);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}

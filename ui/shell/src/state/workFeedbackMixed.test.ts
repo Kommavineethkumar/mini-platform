@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseWorkFeedback, parseWorkFeedbackAnswered, parseWorkFeedbackAsked, parseWorkFeedbackMadeAnswer, parseWorkFeedbackUpdated, serveWorkFeedback, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_VERSION, type FeedbackAnswer,
-  type WorkFeedback, type WorkMade, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts,
+  type WorkFeedback, type WorkMade, type WorkOutlineUpdate, type WorkQuestion, type WorkReviewMade, type WorkUpdateCounts,
 } from "@mini/sdk";
 import type { ProvideOptions } from "@mini/sdk/link";
 import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
@@ -356,5 +356,55 @@ describe("work.feedback through the shell", () => {
     expect(await made({ frame: "f:1", project: "p1", name: "Tally", by: "Asha" })).toBe("refused");
     expect(kept).toEqual([{ frame: "f:1", project: "p1", name: "Tally" }, { frame: "f:2", board: "copy-1", project: "p1", name: "Tally" }]);
     expect(JSON.stringify(kept)).not.toContain("Asha");
+  });
+
+  it("the review follows the sketch into the app (1.5): Creative's `made` reaches a Creative that serves it, beside a Canvas that serves its own", async () => {
+    const followed: WorkReviewMade[] = [];
+    const kept: WorkMade[] = [];
+    const serve = (which: "canvas" | "creative") => {
+      let opts: ProvideOptions | undefined;
+      const handlers = which === "creative"
+        ? { notes: () => null, reviewMade: (m: WorkReviewMade) => { followed.push(m); return m.sketchKey === "a1b2c3d4e5f6g7h8"; } }
+        : { notes: () => null, made: (m: WorkMade) => { kept.push(m); return true; } };
+      serveWorkFeedback({ provide: (_id, o) => { opts = o; return { publish() {}, signal() {}, close() {} }; } }, which, handlers, { freshMs: 0 });
+      return {
+        frameId: `f-${which}`, appId: `dev.mini.${which}`, posted: [] as Record<string, unknown>[], post(m: Record<string, unknown>) { this.posted.push(m); },
+        opts: () => opts,
+        command: async (name: string, args: unknown) => {
+          const a = args as { name?: string; args?: unknown; from?: { appId: string } };
+          if (name === "link.open") return { output: { accept: true, version: opts?.version, features: opts?.features ?? [] } };
+          if (name === "link.call") return { output: (await opts?.onCall?.(String(a.name), a.args, a.from ?? { appId: "" })) ?? null };
+          return { output: null };
+        },
+      };
+    };
+    const w = world([app("dev.mini.builder"), app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas)]);
+    const creative = w.add(serve("creative"));
+    const canvas = w.add(serve("canvas"));
+    expect(creative.opts()?.features).toEqual(["made"]);
+    w.b.hello(creative, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "provider", version: "1.5.0", features: ["made"] });
+    w.b.hello(canvas, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "provider", version: "1.5.0", features: ["made"] });
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    for (const link of [WORK_FEEDBACK_LINKS.canvas, WORK_FEEDBACK_LINKS.creative]) w.b.hello(builder, { type: "link.hello", link, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.creative)).toMatchObject({ state: "up", peer: { features: ["made"] } });
+    const made = async (link: string, args: unknown) => {
+      await w.b.call(builder.frameId, { type: "link.call", id: `m${builder.posted.length}`, link, name: "made", args });
+      for (let i = 0; i < 5; i++) await tick();
+      const r = result(builder) as { ok?: boolean; output?: unknown } | undefined;
+      return r?.ok ? parseWorkFeedbackMadeAnswer(r.output) : "absent";
+    };
+    const SCREEN = [{ k: "heading", t: "Tally" }, { k: "button", t: "Add" }];
+    expect(await made(WORK_FEEDBACK_LINKS.creative, { sketchKey: "a1b2c3d4e5f6g7h8", project: "p1", name: "Tally", screen: SCREEN })).toBe("made");
+    expect(await made(WORK_FEEDBACK_LINKS.creative, { sketchKey: "zzzzzzzzzzzzzzzz", project: "p1", name: "Tally" })).toBe("refused");
+    // Anything besides the key, the project, the app's name and its screen is refused unread; Canvas's args are not Creative's.
+    expect(await made(WORK_FEEDBACK_LINKS.creative, { sketchKey: "a1b2c3d4e5f6g7h8", project: "p1", name: "Tally", by: "Asha" })).toBe("refused");
+    expect(await made(WORK_FEEDBACK_LINKS.creative, { frame: "f:1", project: "p1", name: "Tally" })).toBe("refused");
+    expect(await made(WORK_FEEDBACK_LINKS.canvas, { frame: "f:1", project: "p1", name: "Tally" })).toBe("made");
+    expect(followed).toEqual([
+      { sketchKey: "a1b2c3d4e5f6g7h8", project: "p1", name: "Tally", screen: SCREEN }, { sketchKey: "zzzzzzzzzzzzzzzz", project: "p1", name: "Tally" },
+    ]);
+    expect(kept).toEqual([{ frame: "f:1", project: "p1", name: "Tally" }]);
+    expect(JSON.stringify(followed)).not.toContain("Asha");
   });
 });

@@ -8,6 +8,7 @@
 // turns stay here.
 import { readWorkScreen, type WorkScreen } from "@mini/sdk";
 import type { Part } from "./app/changes";
+import { readSketchReview, type SketchReviewRef } from "./reviewFollows";
 
 export const HANDOFF_KEY = "handoff";
 export const HANDOFF_V = 1;
@@ -69,6 +70,8 @@ export interface PromptArrival {
   id: string; from: AppKey; title: string; prefill: string;
   /** Make an app from a sketch (Trail, Labs; core/arrivedSketch.ts): the parts of a screen drawn on a board, in page order. */
   screen?: WorkScreen;
+  /** The review follows the sketch into the app (Trail, Labs; core/reviewFollows.ts): the Creative review the sketch had. */
+  review?: SketchReviewRef;
   back?: Back;
 }
 export type Read<T> = { ok: true; value: T } | { ok: false; reason: string } | null;
@@ -94,7 +97,9 @@ export function readPromptArrival(params: unknown, now: number, o: { screen?: bo
   if (!prefill) return refuse("Builder could not read what was sent.");
   const back = readBack(from, h.back);
   const screen = o.screen && from === "canvas" ? readWorkScreen(h.screen) : null;
-  return { ok: true, value: { id: h.id, from, title, prefill, ...(screen ? { screen } : {}), ...(back ? { back } : {}) } };
+  // Only with a sketch: the key of the review it had in Creative, read strictly (anything else is no review, never a refusal).
+  const review = screen && h.review !== undefined ? readSketchReview(h.review) : null;
+  return { ok: true, value: { id: h.id, from, title, prefill, ...(screen ? { screen } : {}), ...(review ? { review } : {}), ...(back ? { back } : {}) } };
 }
 
 /** `{ project }` in the view params: one of the person's apps to open (the way back from a board or a session). */

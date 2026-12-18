@@ -117,7 +117,8 @@ describe("Start a session about a sketch, on a board (Labs, Trail)", () => {
     await viewParams({ go: "f:1" });
     const sent = await startSession();
     expect(sent.app).toBe("dev.mini.creative");
-    expect(Object.keys(sent.params.handoff)).toEqual(["v", "id", "at", "from", "title", "kind", "cards", "screen", "back"]);
+    // The review follows the sketch into the app (sketchReview.test.tsx): a fresh key goes along too.
+    expect(Object.keys(sent.params.handoff)).toEqual(["v", "id", "at", "from", "title", "kind", "cards", "screen", "sketchKey", "back"]);
     expect(sent.params.handoff.kind).toBe("review");
     expect(sent.params.handoff.cards).toEqual([]);
     expect(sent.params.handoff.screen).toEqual(SCREEN);
