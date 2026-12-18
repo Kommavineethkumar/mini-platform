@@ -23,6 +23,7 @@ import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
+import type { TemplateSeed } from "./welcome";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
@@ -53,6 +54,8 @@ export function App() {
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
   const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; cards: string[]; seeds?: SeedCard[] }>>(() => new Map());
+  // Welcome home (Labs, welcome.ts): a session started from a template places the template's cards in their lanes, once.
+  const [templated, setTemplated] = useState<ReadonlyMap<string, TemplateSeed>>(() => new Map());
   // Trail (Labs, trail.ts): Creative's own `labsTrail` setting, followed live. On, a session started from a hand-off keeps the
   // path the work came by (on this device) and shows it under its title; off, no trail is read, kept or sent.
   const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -308,6 +311,8 @@ export function App() {
         ...(origin.back ? { back: origin.back } : {}),
       }}
       trail={kept.length ? kept : undefined}
+      template={templated.get(open.opening.session)}
+      onTemplated={() => setTemplated((m) => { if (!m.has(open.opening.session)) return m; const next = new Map(m); next.delete(open.opening.session); return next; })}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));
@@ -326,9 +331,11 @@ export function App() {
       room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
       back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}
       revealCappedReturn={!open && !offer && back?.listVisit === listVisit}
-      onOpen={(opening, via) => {
+      onOpen={(opening, via, seed) => {
         const scope = index.room?.scope.key;
-        if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope, from: "home", via, listVisit });
+        if (!scope || scope !== mini.collab.scope().key) return;
+        if (seed?.cards.length) setTemplated((m) => new Map(m).set(opening.session, seed));
+        setOpen({ opening, scope, from: "home", via, listVisit });
       }} />
     </>
   );
