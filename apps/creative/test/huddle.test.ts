@@ -1,7 +1,9 @@
-// Huddle (Labs, huddle.ts): who is in the huddle and talking, read strictly from presence, once per person, and the words.
+// Huddle (Labs, huddle.ts): who is in the huddle and talking, read strictly from presence, once per person, the words, and
+// clips cut into room entries and put back together.
 import { describe, expect, it } from "vitest";
 import {
-  countText, faceLabel, HUDDLE_KEY, huddleLab, huddleNews, huddleOf, inviteText, readHuddle, TALK_MAX_MS, talking, talkingText, typingIn,
+  CLIP_MAX_MS, CLIP_PART, CLIP_PARTS_MAX, countText, faceLabel, hearingText, HUDDLE_KEY, huddleLab, huddleNews, huddleOf, inviteText, level10,
+  newClipId, partsBefore, readHuddle, splitClip, TALK_MAX_MS, talking, talkingText, typingIn, validClipPart, voiceRoomOf, waitingText, wholeClips,
   type HuddlePeer, type Huddler,
 } from "../src/huddle";
 
@@ -74,7 +76,7 @@ describe("everyone in the huddle", () => {
 });
 
 describe("words", () => {
-  const h = (name: string, over: Partial<Huddler> = {}): Huddler => ({ id: name, name, hue: 0, me: false, since: 0, muted: false, talk: null, on: null, ...over });
+  const h = (name: string, over: Partial<Huddler> = {}): Huddler => ({ id: name, name, hue: 0, me: false, since: 0, muted: false, talk: null, on: null, lv: 0, ...over });
   const label = (id: string) => (id === "c1" ? "Hack week" : null);
 
   it("says who is talking, and about which card", () => {
@@ -119,5 +121,69 @@ describe("holding the Space bar", () => {
     expect(typingIn({ tagName: "LI", closest: (s) => (s.includes("role=menu") ? {} : null) })).toBe(true);
     expect(typingIn({ tagName: "LI", closest: () => null })).toBe(false);
     expect(typingIn(null)).toBe(false);
+  });
+});
+
+describe("clips", () => {
+  const entry = (id: string, value: unknown, by = "asha", at = 1000) => ({ id, value, by, at });
+
+  it("reads a part strictly", () => {
+    const [p] = splitClip("abc123", "AAAA", "audio/webm;codecs=opus", 1200, "c1") ?? [];
+    expect(p && validClipPart(p.id, p.value)).toBeNull();
+    expect(validClipPart("abc123.1", p?.value)).toBe("id does not match");
+    expect(validClipPart("abc123.0", { ...p?.value, a: "<script>" })).toBe("bad audio");
+    expect(validClipPart("abc123.0", { ...p?.value, mime: "text/html" })).toBe("not audio");
+    expect(validClipPart("abc123.0", { ...p?.value, extra: 1 })).toBe("unknown field");
+    expect(validClipPart("abc123.0", { ...p?.value, ms: CLIP_MAX_MS * 2 })).toBe("bad length");
+  });
+
+  it("cuts a clip into parts under a room entry's size, and refuses one too big to send", () => {
+    const parts = splitClip("abc123", "A".repeat(CLIP_PART * 2 + 1), "audio/webm", 9000, null);
+    expect(parts?.map((p) => p.id)).toEqual(["abc123.0", "abc123.1", "abc123.2"]);
+    for (const p of parts ?? []) expect(JSON.stringify(p.value).length).toBeLessThan(32 * 1024);
+    expect(splitClip("abc123", "A".repeat(CLIP_PART * CLIP_PARTS_MAX + 4), "audio/webm", 9000, null)).toBeNull();
+    expect(splitClip("abc123", "", "audio/webm", 9000, null)).toBeNull();
+  });
+
+  it("puts a clip back together only once every part is in, from one writer", () => {
+    const parts = splitClip("abc123", `QUJD${"A".repeat(CLIP_PART)}`, "audio/webm", 2000, "c1") ?? [];
+    const [first, second] = parts.map((p) => entry(p.id, p.value));
+    expect(wholeClips(first ? [first] : [])).toEqual([]);
+    const whole = wholeClips([second, first].filter((e) => e !== undefined));
+    expect(whole).toHaveLength(1);
+    expect(whole[0]).toMatchObject({ clip: "abc123", by: "asha", on: "c1", ms: 2000 });
+    expect(whole[0]?.audio.startsWith("QUJD")).toBe(true);
+    // A part written by someone else does not finish another person's clip.
+    expect(wholeClips([first, second && { ...second, by: "ben" }].filter((e) => e !== undefined))).toEqual([]);
+  });
+
+  it("finds old parts to clear, a writer's own or anyone's", () => {
+    const [p] = splitClip("abc123", "AAAA", "audio/webm", 1000, null) ?? [];
+    const old = entry("abc123.0", p?.value, "asha", 10);
+    expect(partsBefore([old], 100)).toEqual(["abc123.0"]);
+    expect(partsBefore([old], 100, "ben")).toEqual([]);
+    expect(partsBefore([old], 5)).toEqual([]);
+  });
+
+  it("names clips in the order they were said, and keeps the voice room beside the session's", () => {
+    const a = newClipId(1000, () => 0.5);
+    const b = newClipId(2000, () => 0.1);
+    expect(a < b).toBe(true);
+    expect(a).toMatch(/^[a-z0-9]{6,32}$/);
+    expect(voiceRoomOf("x1")).toBe("v.x1");
+  });
+
+  it("shares how loud someone is only while they talk, in tenths", () => {
+    expect(readHuddle({ v: 1, since: 1, muted: false, talk: 2, lv: 0.63 })).toMatchObject({ lv: 0.6 });
+    expect(readHuddle({ v: 1, since: 1, muted: false, lv: 0.6 })).not.toHaveProperty("lv");
+    expect(readHuddle({ v: 1, since: 1, muted: false, talk: 2, lv: 7 })).not.toHaveProperty("lv");
+    expect(level10(0.04)).toBe(0);
+  });
+
+  it("says who is being heard, and who is waiting", () => {
+    expect(hearingText("Asha", "Hack week")).toBe("Hearing Asha about “Hack week”");
+    expect(hearingText("Asha", null)).toBe("Hearing Asha");
+    expect(waitingText(["Asha"])).toBe("Asha said something");
+    expect(waitingText(["Asha", "Ben"])).toBe("Asha and Ben said something");
   });
 });

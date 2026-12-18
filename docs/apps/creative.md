@@ -225,17 +225,27 @@ A screen reader hears each tab's name, its cards, what is new and who is there (
 
 ### Labs: Huddle
 
-Off by default. Turn it on in Settings › Labs (`Huddle`) or in Creative's own settings. It is for people who are already talking, on a call or in the same room, while they work on the board. Creative carries no sound: it does not ask for the microphone and Mini has no way to carry live sound between people. What the huddle carries is what a board can see of a conversation. Nothing is saved to the board; it is shared through presence only while it lasts.
+Off by default. Turn it on in Settings › Labs (`Huddle`) or in Creative's own settings. It is for people talking while they work on the board. Mini has no way to carry live sound between people, so the huddle works like a walkie-talkie: hold Talk to say something, let go and everyone else in the huddle hears it. Who is in and who is talking is shared through presence only while it lasts; clips go in a room of their own beside the session (`v.<session>`) and never become cards.
 
-More › `Join the huddle` (in a live session) puts your face in a small dock at the bottom-right of the screen, beside anyone already in, in the order people came. While others are in and you are not, the dock is one line with a Join button (`Asha and Ben are in a huddle`). The first time you join, a quiet line says that Creative doesn't carry sound.
+More › `Join the huddle` (in a live session) puts your face in a small dock at the bottom-right of the screen, beside anyone already in, in the order people came. While others are in and you are not, the dock is one line with a Join button (`Asha and Ben are in a huddle`). The first time you join, a quiet line says how talking works.
 
 Hold `Hold to talk`, or hold the Space bar anywhere on the board but a field, a button or a menu, and you are talking: your face lifts out of the row, rings ripple out of it, and everyone's dock reads `Asha is talking about “Hack week”`. The card under your pointer, or the card with the keyboard when you talk from the keyboard, is ringed in your colour with your name on a small tag on every screen, so "this one" means the same card for everyone. Moving to another card while you talk moves the ring with you. Letting go, leaving the window or switching away stops talking; a talk is let go by itself after three minutes.
 
 `Mute` keeps you in the huddle with Talk locked and a slashed microphone on your face; pressing Talk while muted says `You're muted. Unmute to talk.` `Leave the huddle` (in the dock or in More) takes you out. Leaving the session, closing the window or turning the lab off takes you out too. A person with two windows open shows once: in if either is, muted only if both are.
 
+#### Sound
+
+While you hold Talk (up to 30 seconds), Creative records through Mini's microphone bridge (`huddleMic.ts`, the one Voice uses; the app frame cannot open the microphone itself). Your face rings as loud as you are, on every screen. When you let go, the clip is cut into parts under a room entry's 32 KB and written to the voice room (`huddleVoice.ts`); everyone else in the huddle hears it, one clip after another in the order they were said, while the speaker's face rises and glows with the sound and the caption reads `Hearing Asha about “Hack week”`. A clip that reaches 30 seconds is sent by itself and says so.
+
+- Creative declares `device.microphone` and opens the microphone only while Talk is held: nothing listens before the first hold, between holds, while muted or outside the huddle. Mini shows "Mic in use" whenever it records.
+- If Creative has not been allowed the microphone, the first hold says so with `Allow the microphone`, which opens Creative's page in the Library; the huddle still shows who is talking. A Mini without the bridge, or without the voice room, keeps the huddle silent and says so once.
+- Only people in the huddle open the voice room, so only they hear clips. Nobody hears their own clip, a clip is played once, and a clip that arrives more than 90 seconds late is not played. Someone who may only look at the session hears the huddle but cannot send clips.
+- When the window may not play sound until it is pressed, clips wait under the dock (`Asha said something` with `Play`).
+- The speaker removes their clips two minutes after saying them; anyone in the huddle clears clips left behind for ten minutes. Muting mid-hold, leaving or closing the session throws a half-said clip away.
+
 Under reduced motion nothing ripples or lifts: a talking face keeps a thick still ring and the caption says who is talking. A screen reader hears who joins, who leaves and who starts talking, once each. The rings on the cards take no pointer.
 
-The idea comes from Vinny's live-building prototype, "Apps made together", where people build while they talk. Creative takes it where a board can go without sound: who is in, who is talking, and which card they mean.
+The idea comes from Vinny's live-building prototype, "Apps made together", where people build while they talk. Creative takes it as far as a board can: who is in, who is talking, which card they mean, and what they said.
 
 ### Messages
 
@@ -342,6 +352,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
-| Huddle (Labs) | `apps/creative/src/huddle.ts` (who is in and talking, and the words), `HuddleLayer.tsx` (the dock, push to talk and the rings on cards), `huddle.css`, `liveExtra.ts`, `Session.tsx` |
+| Huddle (Labs) | `apps/creative/src/huddle.ts` (who is in and talking, clip parts, and the words), `HuddleLayer.tsx` (the dock, push to talk and the rings on cards), `huddleMic.ts` (the microphone through Mini), `huddleVoice.ts` (sending, hearing and clearing clips), `huddle.css`, `liveExtra.ts`, `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

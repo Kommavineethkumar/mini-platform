@@ -69,11 +69,30 @@
   50% { box-shadow: 0 0 0 2px var(--peer, var(--accent)), 0 0 0 10px color-mix(in oklab, var(--peer, var(--accent)) 8%, transparent); } /* style-ok: a ring in the person's colour that breathes, not an elevation shadow */
 }
 
+/* The voice: behind a talking face, and a face being heard, a soft disc in their colour swells with how loud they are
+   (--lv, 0 to 1, from the microphone or from the clip as it plays), so the rings move with the voice, not a clock. */
+.creative-app .huddle-face::before { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--peer, var(--accent)); opacity: 0; transform: scale(1); transition: transform 90ms linear, opacity var(--dur-fast) var(--ease); pointer-events: none; } /* style-ok: the voice disc follows the level a frame at a time; a token duration would lag the voice */
+.creative-app .huddle-face[data-talking]::before, .creative-app .huddle-face[data-heard]::before { opacity: calc(.12 + var(--lv, 0) * .38); transform: scale(calc(1.05 + var(--lv, 0) * .75)); }
+/* Being heard: the face rises a little and its ring breathes while the clip plays. */
+.creative-app .huddle-face[data-heard] { z-index: 2; transform: translateY(-3px) scale(1.1); } /* style-ok: z-index inside the row only, the face being heard over its neighbours */
+.creative-app .huddle-face[data-heard] .huddle-chip { animation: huddle-breathe var(--dur-loop) var(--ease-in-out) infinite; }
+.creative-app .huddle-caption[data-heard] { color: var(--muted); }
+
+/* A clip waiting for a press, and the press that lets Creative use the microphone. */
+.creative-app .huddle-caption:has(.huddle-play) { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; justify-content: flex-end; }
+.creative-app .huddle-play { display: inline-flex; align-items: center; gap: var(--sp-05); min-height: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent, var(--ground)); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .huddle-play:hover { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
+.creative-app .huddle-play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .huddle-wait { color: var(--ink); font-weight: var(--fw-regular); }
+
 /* ---------------------------------------------------------------- reduced motion: nothing ripples or lifts */
 
 .creative-app .huddle[data-still] .huddle-face[data-talking] { transform: none; }
 .creative-app .huddle[data-still] .huddle-face[data-talking] .huddle-chip { box-shadow: 0 0 0 2px var(--raised), 0 0 0 5px var(--peer, var(--accent)); } /* style-ok: a thick still ring stands in for the ripples */
 .creative-app .huddle[data-still] .huddle-ripples { display: none; }
+.creative-app .huddle[data-still] .huddle-face[data-heard] { transform: none; }
+.creative-app .huddle[data-still] .huddle-face[data-heard] .huddle-chip { animation: none; box-shadow: 0 0 0 2px var(--raised), 0 0 0 5px var(--peer, var(--accent)); } /* style-ok: a thick still ring stands in for the breathing */
+.creative-app .huddle[data-still] .huddle-face::before { transition: none; transform: scale(1.3); }
 @media (prefers-reduced-motion: reduce) {
   .creative-app .huddle, .creative-app .huddle-caption, .creative-app .huddle-face[data-talking] .huddle-chip,
   .creative-app .huddle-face[data-talking] .huddle-ripples > i, .creative-app .huddle-halo { animation: none; }
@@ -88,6 +107,8 @@
 /* High contrast: the colour washes go, so faces, rings and tags keep an edge and the talker keeps a thick ring. */
 @media (forced-colors: active) {
   .creative-app .huddle-chip, .creative-app .huddle-halo-who, .creative-app .huddle-muted { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
-  .creative-app .huddle-face[data-talking] .huddle-chip { border-width: 3px; border-color: Highlight; }
+  .creative-app .huddle-face[data-talking] .huddle-chip, .creative-app .huddle-face[data-heard] .huddle-chip { border-width: 3px; border-color: Highlight; }
+  .creative-app .huddle-face::before { display: none; }
+  .creative-app .huddle-play { forced-color-adjust: none; border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; }
   .creative-app .huddle-halo { box-shadow: none; outline: 3px solid Highlight; animation: none; }
 }

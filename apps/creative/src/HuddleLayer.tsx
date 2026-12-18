@@ -1,9 +1,11 @@
 // Huddle (Labs, huddle.ts): what the board draws when the lab is on.
 //
 //   - HuddleDock: at the foot of the board, the faces of everyone in the huddle in the order they came, each ringed in
-//     their colour. A face that is talking lifts and rings ripple out of it; a muted face wears a slashed microphone. Under
-//     it, one caption: who is talking, and about which card. My own Talk (hold it, or hold the Space bar anywhere on the
-//     board), Mute and Leave sit beside the faces. When I am not in and others are, the dock is one small invitation.
+//     their colour. A face that is talking lifts and rings ripple out of it as loud as they are; a face being heard glows
+//     with the sound of its clip; a muted face wears a slashed microphone. Under it, one caption: who is talking or being
+//     heard, and about which card. My own Talk (hold it, or hold the Space bar anywhere on the board) records a clip
+//     everyone else hears when I let go (huddleVoice.ts); Mute and Leave sit beside it. When I am not in and others are,
+//     the dock is one small invitation.
 //   - HuddleHalos: the card each talker is on, ringed in their colour with their name, on everyone's board. Takes no
 //     pointer.
 //   - joinHuddle / leaveHuddle: for the session's More menu.
@@ -16,9 +18,11 @@ import { Icon, motionLevel, peerHue, peerInitials } from "@mini/kit";
 import { mini, type LiveSession } from "@mini/sdk";
 import { setLiveExtra } from "./liveExtra";
 import {
-  countText, FACES_MAX, faceLabel, HUDDLE_KEY, huddleLab, huddleNews, huddleOf, inviteText, MUTED_TALK, NO_SOUND, TALK_MAX_MS,
-  talkingText, typingIn, type HuddlePeer, type HuddleSignal, type Huddler,
+  countText, FACES_MAX, faceLabel, hearingText, HOW_TO_TALK, HUDDLE_KEY, huddleLab, huddleNews, huddleOf, inviteText, level10, MUTED_TALK, TALK_MAX_MS,
+  talkingText, typingIn, waitingText, type HuddlePeer, type HuddleSignal, type Huddler,
 } from "./huddle";
+import { useHuddleVoice, type PlayClip } from "./huddleVoice";
+import type { MicPort } from "./huddleMic";
 import "./huddle.css";
 
 /** Whether the Huddle lab is on, kept up to date as Settings change. */
@@ -73,10 +77,20 @@ function talk(live: LiveSession, on: string | null): boolean {
   if (!s || s.muted) return false;
   const at = s.talk ?? Date.now();
   if (s.talk !== undefined && (s.on ?? null) === on) return true;
-  put(live, { v: 1, since: s.since, muted: false, talk: at, ...(on ? { on } : {}) });
+  put(live, { v: 1, since: s.since, muted: false, talk: at, ...(on ? { on } : {}), ...(s.talk !== undefined && s.lv ? { lv: s.lv } : {}) });
   // A key that never comes back up (the window lost it) does not keep me talking for ever.
   if (!m.stop) m.stop = setTimeout(() => { m.stop = null; hush(live); }, TALK_MAX_MS);
   return true;
+}
+
+/** How loud I am while I talk, shared in tenths so a level that barely moves sends nothing. */
+function setLevel(live: LiveSession, v: number) {
+  const s = mineOf(live).signal;
+  if (!s || s.talk === undefined) return;
+  const lv = level10(v);
+  if ((s.lv ?? 0) === lv) return;
+  const { lv: _was, ...rest } = s;
+  put(live, lv > 0 ? { ...rest, lv } : rest);
 }
 
 function hush(live: LiveSession) {
@@ -138,9 +152,19 @@ export interface HuddleDockProps {
   host: RefObject<HTMLElement>;
   /** A card's words, short, for "talking about “…”". */
   cardLabel: (id: string) => string | null;
+  /** The session, whose voice room (`v.<session>`) carries the clips. */
+  session: string;
+  /** Tests: how a clip plays, and the microphone's messages. */
+  play?: PlayClip;
+  micPort?: MicPort;
 }
 
-export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps) {
+/** Open Creative's page in the Library, where the person can allow the microphone with their own press. */
+function allowMic() {
+  try { void mini.ui.openView({ app: "core", view: "library", params: { appId: "dev.mini.creative", section: "granted" } }); } catch { /* not hosted */ }
+}
+
+export function HuddleDock({ live, room, me, host, cardLabel, session, play, micPort }: HuddleDockProps) {
   const people = useHuddlers(live, room, me);
   const mine = mineOf(live).signal;
   const inNow = mine !== null;
@@ -150,6 +174,11 @@ export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps)
   const pointed = useRef<string | null>(null);
   const keyTalk = useRef(false);
   const told = useRef(false);
+  const voice = useHuddleVoice({
+    session, inNow, me: me.id, play, port: micPort,
+    onCapped: () => { keyTalk.current = false; hush(live); },
+    onLevel: (v) => setLevel(live, v),
+  });
 
   // The dock going away (the lab turned off, the session closed) takes me out of the huddle.
   useEffect(() => () => { try { leaveHuddle(live); } catch { /* the session is already gone */ } }, [live]);
@@ -161,12 +190,12 @@ export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps)
     if (news.length) setSaid((was) => ({ seq: (was?.seq ?? 0) + 1, text: news.join(". ") }));
   }, [people]);
 
-  // The first time I step in, one quiet line says what the huddle does without sound.
+  // The first time I step in, one quiet line says how talking works.
   useEffect(() => {
     if (!inNow || told.current) return;
     told.current = true;
-    setNote(NO_SOUND);
-    const t = setTimeout(() => setNote((n) => (n === NO_SOUND ? null : n)), 9000);
+    setNote(HOW_TO_TALK);
+    const t = setTimeout(() => setNote((n) => (n === HOW_TO_TALK ? null : n)), 9000);
     return () => clearTimeout(t);
   }, [inNow]);
 
@@ -191,9 +220,13 @@ export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps)
     if (!s) return;
     if (s.muted) { setNote(MUTED_TALK); return; }
     const focused = fromKey ? cardUnder(host.current, document.activeElement) : null;
-    talk(live, focused ?? pointed.current);
-    if (note === MUTED_TALK) setNote(null);
+    const fresh = s.talk === undefined;
+    const on = focused ?? pointed.current;
+    if (talk(live, on) && fresh) voice.begin(on);
+    if (note === MUTED_TALK || note === HOW_TO_TALK) setNote(null);
   };
+  // Letting go sends what was said.
+  const stopTalk = () => { hush(live); voice.end(); };
 
   // Hold the Space bar anywhere but a field, a button or a menu to talk; let go to stop. Losing the window stops too.
   useEffect(() => {
@@ -211,9 +244,9 @@ export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps)
       if ((e.code !== "Space" && e.key !== " ") || !keyTalk.current) return;
       keyTalk.current = false;
       e.preventDefault();
-      hush(live);
+      stopTalk();
     };
-    const away = () => { keyTalk.current = false; hush(live); };
+    const away = () => { if (!keyTalk.current && mineOf(live).signal?.talk === undefined) return; keyTalk.current = false; stopTalk(); };
     const hidden = () => { if (document.visibilityState === "hidden") away(); };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -231,7 +264,11 @@ export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps)
   if (!inNow && others.length === 0) return <span class="sr-only" aria-live="polite">{said && <span key={said.seq}>{said.text}</span>}</span>;
 
   const talkers = people.filter((h) => h.talk !== null);
-  const caption = talkingText(talkers, cardLabel);
+  const heard = voice.heard;
+  const heardBy = heard ? people.find((h) => h.id === heard.by) : undefined;
+  const caption = talkingText(talkers, cardLabel) || (heard ? hearingText(heardBy?.name ?? "someone", heard.on ? cardLabel(heard.on) : null) : "");
+  const waitingNames = voice.waiting.map((id) => people.find((h) => h.id === id)?.name ?? "Someone");
+  const quiet = voice.note ?? (note ? { text: note, allow: false } : null);
   const shown = people.slice(0, FACES_MAX);
   const more = people.length - shown.length;
   const meTalking = mine?.talk !== undefined;
@@ -242,7 +279,9 @@ export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps)
       <ul class="huddle-faces" aria-label={inNow ? countText(people.length) : inviteText(others.map((h) => h.name))}>
         {shown.map((h) => (
           <li key={h.id} class="huddle-face" data-peer-hue={h.hue === null ? undefined : peerHue(h.hue)} data-me={h.me ? "" : undefined}
-            data-talking={h.talk !== null ? "" : undefined} data-muted={h.muted ? "" : undefined} role="img" aria-label={faceLabel(h)} title={faceLabel(h)}>
+            data-talking={h.talk !== null ? "" : undefined} data-heard={heard?.by === h.id && !h.me ? "" : undefined} data-muted={h.muted ? "" : undefined}
+            style={{ "--lv": (h.me ? voice.level : heard?.by === h.id ? heard.lv : h.lv).toFixed(2) }}
+            role="img" aria-label={faceLabel(h)} title={faceLabel(h)}>
             <span class="huddle-ripples" aria-hidden="true"><i /><i /><i /></span>
             <span class="huddle-chip" aria-hidden="true">{peerInitials(h.me ? me.name || "You" : h.name)}</span>
             {h.muted && <span class="huddle-muted" aria-hidden="true"><Icon name="mic" size={10} /></span>}
@@ -255,13 +294,13 @@ export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps)
           <button type="button" class="huddle-talk" aria-pressed={meTalking} aria-disabled={mine?.muted ? "true" : undefined}
             title={mine?.muted ? MUTED_TALK : "Hold to talk, or hold the Space bar"}
             onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture?.(e.pointerId); startTalk(false); }}
-            onPointerUp={() => hush(live)} onPointerCancel={() => hush(live)} onLostPointerCapture={() => hush(live)}
+            onPointerUp={stopTalk} onPointerCancel={stopTalk} onLostPointerCapture={() => { if (mineOf(live).signal?.talk !== undefined) stopTalk(); }}
             onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); startTalk(false); } }}
-            onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); hush(live); } }}>
+            onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stopTalk(); } }}>
             <Icon name="mic" size={14} /><span>{meTalking ? "Talking" : "Hold to talk"}</span>
           </button>
           <button type="button" class="huddle-icon" aria-pressed={mine?.muted ?? false} aria-label={mine?.muted ? "Unmute" : "Mute"} title={mine?.muted ? "Unmute" : "Mute"}
-            onClick={() => { setMuted(live, !mine?.muted); setNote(null); }}>
+            onClick={() => { if (!mine?.muted) voice.drop(); setMuted(live, !mine?.muted); setNote(null); }}>
             <Icon name="mic" size={14} />{mine?.muted && <span class="huddle-slash" aria-hidden="true" />}
           </button>
           <button type="button" class="huddle-icon" aria-label="Leave the huddle" title="Leave the huddle" onClick={() => leaveHuddle(live)}>
@@ -274,7 +313,19 @@ export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps)
           <button type="button" class="huddle-join" onClick={() => joinHuddle(live)}>Join</button>
         </div>
       )}
-      {(caption || note) && <p class="huddle-caption" data-note={!caption && note ? "" : undefined}>{caption || note}</p>}
+      {inNow && waitingNames.length > 0 && !caption ? (
+        <p class="huddle-caption huddle-wait">
+          <span>{waitingText(waitingNames)}</span>
+          <button type="button" class="huddle-play" onClick={voice.playWaiting}><Icon name="play" size={12} />Play</button>
+        </p>
+      ) : caption ? (
+        <p class="huddle-caption" data-heard={!talkers.length && heard ? "" : undefined}>{caption}</p>
+      ) : quiet ? (
+        <p class="huddle-caption" data-note="">
+          <span>{quiet.text}</span>
+          {quiet.allow && <button type="button" class="huddle-play" onClick={() => { allowMic(); voice.clearNote(); }}>Allow the microphone</button>}
+        </p>
+      ) : null}
       <span class="sr-only" aria-live="polite">{said && <span key={said.seq}>{said.text}</span>}</span>
     </section>
   );
@@ -285,7 +336,7 @@ export function HuddleDock({ live, room, me, host, cardLabel }: HuddleDockProps)
 interface Halo { id: string; name: string; hue: number | null; me: boolean; card: string; x: number; y: number; w: number; h: number }
 
 /** Each talker's card, ringed in their colour with their name, over the lanes. Draws nothing while nobody talks about a card. */
-export function HuddleHalos({ live, room, me, host }: Omit<HuddleDockProps, "cardLabel">) {
+export function HuddleHalos({ live, room, me, host }: Pick<HuddleDockProps, "live" | "room" | "me" | "host">) {
   const people = useHuddlers(live, room, me);
   const on = people.filter((h) => h.talk !== null && h.on);
   const key = on.map((h) => `${h.id}:${h.on}`).join("|");

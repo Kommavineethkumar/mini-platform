@@ -883,12 +883,12 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the lane tabs of a session in a narrow window",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsLaneLife" },
   },
-  // A voice huddle on the board, from Vinny's "Apps made together" prototype (people building while they talk), taken where a
-  // board can go without sound: who is in, who is talking, and which card they mean, ringed on every screen (huddle.ts).
+  // A voice huddle on the board, from Vinny's "Apps made together" prototype (people building while they talk): who is in,
+  // who is talking and which card they mean, ringed on every screen, and what they said as short clips (huddle.ts).
   {
     id: "huddle",
     name: "Huddle",
-    sentence: "Join a small huddle in a live Creative session to talk while you work. Hold Talk or the Space bar and your face lifts and ripples, everyone sees you're talking, and the card you're on is ringed in your colour on every screen. Mute keeps you in with Talk locked. Creative doesn't carry sound, so talk on your call or in the room.",
+    sentence: "Join a small huddle in a live Creative session to talk while you work. Hold Talk or the Space bar and your face lifts and ripples, everyone sees you're talking, and the card you're on is ringed in your colour on every screen. Let go and everyone else in the huddle hears what you said. Creative uses the microphone only while you hold Talk, once you allow it in the Library. Mute keeps you in with Talk locked.",
     where: "Creative, in a live session (More › Join the huddle)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsHuddle" },
   },
