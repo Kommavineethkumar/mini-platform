@@ -32,7 +32,7 @@ const say = vi.fn();
 vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
 vi.mock("./state", () => ({ tabs, refreshTabs: async () => {} }));
 const activate = vi.fn(async (_id: string) => {});
-vi.mock("./tabActions", () => ({ activate, openTab: vi.fn(async () => {}) }));
+vi.mock("./tabActions", () => ({ activate, openTab: vi.fn(async () => {}), switchableTabs: () => tabs.value.tabs }));
 /** While set, app KV fails (storage offline). */
 let kvDown = false;
 const kvGet = async (k: string) => {
@@ -429,12 +429,28 @@ it("an_outside_tab_link_for_a_tab_another_window_holds_is_routed_to_that_window"
   expect(ownerOfTab("b")).toBe("pop_win_3");
 });
 
+it("the_closed_tab_notice_offers_the_tab_the_person_was_in_before_this_one", async () => {
+  const before = tabs.peek();
+  // "c" is open now; "a" was in front a minute ago and "b" an hour ago.
+  tabs.value = { activeId: "c", tabs: [["a", 60_000], ["b", 3_600_000], ["c", 0]].map(([id, ago]) => ({ id, url: `https://${id}.example/`, lastActive: Date.now() - (ago as number) })) };
+  try {
+    const w = popWindow({ tab: "t_closed" });
+    await w.load();
+    expect(say).toHaveBeenCalledTimes(1);
+    say.mock.calls[0][1].run();
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(activate).toHaveBeenCalledWith("a"); // never the tab that is already open
+  } finally { tabs.value = before; }
+});
+
 it("an_outside_tab_link_for_a_closed_tab_says_so_and_still_answers_the_hand_off", async () => {
   const w = popWindow({ tab: "t_closed" });
   await w.load();
   expect(say).toHaveBeenCalledTimes(1);
-  expect(say).toHaveBeenCalledWith("That tab is closed.");
-  expect(activate).not.toHaveBeenCalled();
+  expect(say).toHaveBeenCalledWith("That tab is closed.", expect.objectContaining({ label: "Go to my last tab" }));
+  say.mock.calls[0][1].run(); // the one next step goes to the tab the person was last in
+  expect(activate).toHaveBeenCalledTimes(1);
+  expect(activate).not.toHaveBeenCalledWith("t_closed");
   expect(w.h.stateApplied).toBe(true); // answered, so the shell does not hand it over again
   await w.load();
   expect(w.inits[1]).toMatchObject({ resume: true });

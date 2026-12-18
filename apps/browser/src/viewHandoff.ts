@@ -1,5 +1,6 @@
 import { owners, pages, takePageCommitted } from "./pages";
-import { activate, openTab } from "./tabActions";
+import { activate, openTab, switchableTabs } from "./tabActions";
+import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
 import { STORE_PREFIX, validKey } from "./core/identity";
@@ -19,8 +20,8 @@ import { APP_ID } from "./widgets";
  * hand-offs with an id are skipped when this view's ledger (`appliedHandoffs`) has it.
  * `resume`: an earlier document of this view already applied these params.
  */
-/** `say`: how the Browser tells the person why a hand-off was not applied (main.tsx passes its quiet toast). */
-export interface HandoffMeta { resume?: boolean; id?: string; redelivered?: boolean; say?: (text: string) => void }
+/** `say`: how the Browser tells the person why a hand-off was not applied (main.tsx passes the shell's toast, linkNotice.ts). */
+export interface HandoffMeta { resume?: boolean; id?: string; redelivered?: boolean; say?: (text: string, action?: { label: string; run: () => void }) => void }
 
 /**
  * Initial and warm deliveries use the same path, including adoption of live pages. The promise settles once the
@@ -125,7 +126,15 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   // the hand-off counts as done, so the shell does not hand the same link over again. Otherwise the plain `{ tabId }` below.
   const link = outsideTabOf(given, tabs.value.tabs);
   if (link) {
-    if (!link.ok) { if (!opts.resume) opts.say?.(link.note); return; }
+    if (!link.ok) {
+      if (!opts.resume) {
+        // The one next step: the tab the person was in before this one (never the one this link named, it is gone, nor the one
+        // already in front: recentTabs lists that first).
+        const back = link.next === "recent" ? recentTabs(switchableTabs(), tabs.value.activeId).find((t) => t.id !== tabs.value.activeId) : undefined;
+        opts.say?.(link.note, back && { label: "Go to my last tab", run: () => void activate(back.id) });
+      }
+      return;
+    }
     params = link.params;
   }
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
