@@ -55,6 +55,7 @@
 
 /* Home › Needs you: a row is a label, what it is about, and its own buttons; in a narrow pane the buttons wrap under the text. */
 .pt-need { align-items: flex-start; flex-wrap: wrap; }
+.pt-need:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pt-need-body { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-body); }
 .pt-need-body p { margin: var(--sp-05) 0 0; }
 .pt-need-due { display: block; font-size: var(--fs-meta); color: var(--muted); }

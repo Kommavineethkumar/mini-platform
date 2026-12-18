@@ -84,6 +84,8 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   const refresh = () => { if (active.current) void rows.reload(); };
   const [{ filter, lastFilter }, setFilter] = useState<{ filter: NeedFilter; lastFilter?: NeedFilter }>({ filter: "all" });
   const [showAll, setShowAll] = useState(false);
+  const expandedMessage = useRef<HTMLLIElement>(null);
+  const expandFrom = useRef<{ button: HTMLButtonElement; key: string; filter: NeedFilter }>();
   const [decisions, setDecisions] = useState<DecisionSummary>({ count: 0, check: "checking" });
   const today = extra?.today ?? isoDay();
   const merged = useMemo(() => whatNeedsMe({ tasks: extra?.tasks ?? [], meId: s.me.user.id, today, notifications: rows.data ?? [], approvals: extra?.approvals }),
@@ -175,6 +177,27 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   const list = applyNeedFilter(merged.items, filter);
   const taskCheck = filter === "task" ? extra?.dueTaskCheck : undefined;
   const visible = showAll ? list : list.slice(0, NEEDS_LIMIT);
+  const firstExtra = list[NEEDS_LIMIT];
+  const firstExtraMessage = firstExtra?.type === "notice" && firstExtra.notice.kind === "message" ? firstExtra.key : undefined;
+  const toggleMore = (event: MouseEvent) => {
+    const button = event.currentTarget;
+    if (!showAll && firstExtraMessage && event.detail === 0 && button instanceof HTMLButtonElement &&
+        button.ownerDocument.hasFocus() && button.ownerDocument.activeElement === button) {
+      expandFrom.current = { button, key: firstExtraMessage, filter };
+    } else expandFrom.current = undefined;
+    setShowAll(!showAll);
+  };
+  useLayoutEffect(() => {
+    const from = expandFrom.current, row = expandedMessage.current;
+    expandFrom.current = undefined;
+    if (!showAll || !active.current || !from || from.filter !== filter || from.key !== firstExtraMessage ||
+        !from.button.isConnected || !row?.isConnected) return;
+    const doc = row.ownerDocument;
+    if (from.button.ownerDocument === doc && doc.hasFocus() && doc.activeElement === from.button) {
+      // Announce the new row without focusing its Open action: held Enter must not open a message.
+      row.focus();
+    }
+  }, [showAll, filter, firstExtraMessage]);
   const waiting = merged.waiting + decisions.count;
   // The inbox read may fail while the tasks and approvals Home handed in are fine: those rows still show.
   const loaded = rows.data !== undefined;
@@ -191,7 +214,8 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       ? `${openLabel}${sender ? ` from ${sender}` : ""}${conversation ? ` in ${conversation}` : ""}`
       : undefined;
     return (
-      <li key={it.key} class="portal-row pt-need" data-need={it.kind}>
+      <li key={it.key} class="portal-row pt-need" data-need={it.kind}
+        tabIndex={item.kind === "message" ? -1 : undefined} ref={showAll && it.key === firstExtraMessage ? expandedMessage : undefined}>
         <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
         <div class="pt-need-body">
           <b>{words.who}</b> {words.action} <b>{item.title}</b>
@@ -257,7 +281,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
         </ul>
       )}
       {list.length > NEEDS_LIMIT && (
-        <div><Button size="sm" kind="ghost" expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all (${list.length})`}</Button></div>
+        <div><Button size="sm" kind="ghost" expanded={showAll} onClick={toggleMore}>{showAll ? "Show fewer" : `Show all (${list.length})`}</Button></div>
       )}
     </Section>
     </div>
