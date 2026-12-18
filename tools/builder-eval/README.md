@@ -15,7 +15,7 @@ node tools/builder-eval/run.mjs --set holdout --label base-1                  # 
 
 Options:
 
-- `node tools/builder-eval/prompts.mjs [--out FILE]` writes every prompt the Builder sends for one sample request to
+- `node tools/builder-eval/dump-prompts.mjs [--out FILE]` writes every prompt the Builder sends for one sample request to
   `tmp/builder-eval/round3-prompts.txt`, with a canned plan and no model call.
 - `--set dev|holdout|all|<ids>` chooses the apps. The prompts are in `prompts.json`.
 - `--samples N` runs each prompt N times.

@@ -3,7 +3,7 @@
 // the planner and build system prompts and the messages of each turn. No model is called and nothing goes to the network;
 // the real prompt code is loaded through Vite ssrLoadModule, as run.mjs does.
 //
-//   node tools/builder-eval/prompts.mjs [--out <file>]
+//   node tools/builder-eval/dump-prompts.mjs [--out <file>]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
