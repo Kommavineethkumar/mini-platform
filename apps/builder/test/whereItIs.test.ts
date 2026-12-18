@@ -151,6 +151,20 @@ describe("Notes from one place", () => {
     expect(notesFromLabel(1, "Tally sketch")).toBe("1 note from Tally sketch");
   });
 
+  it("reads a name Builder gave a place lower-case mid-sentence; a place's own name keeps its case", () => {
+    expect(notesFromLine(BOARD_NAME)).toBe("Notes from the board");
+    expect(notesFromLabel(2, SESSION_NAME)).toBe("2 notes from the review session");
+    expect(notesFromLine("The Board Room")).toBe("Notes from The Board Room");
+    const open = (name: string, kind: "board" | "session" = "board") => actionWords({ kind, app: kind === "board" ? "canvas" : "creative", name, action: "open" })?.label;
+    expect(open(BOARD_NAME)).toBe("Open the board in Canvas");
+    expect(open(SESSION_NAME, "session")).toBe("Open the review session in Creative");
+    expect(open("Launch board")).toBe("Open Launch board in Canvas");
+    expect(open("The Board Room")).toBe("Open The Board Room in Canvas");
+    expect(open("Copy of the board")).toBe("Open copy of the board in Canvas");
+    // On screen the action stays one word.
+    expect(actionWords({ kind: "board", app: "canvas", name: BOARD_NAME, action: "open" })?.text).toBe("Open");
+  });
+
   it("splits a row's state around its count, so the count can be a link", () => {
     expect(stateParts({ state: "Sent an older version · 3 notes", notes: 3 })).toEqual({ lead: "Sent an older version", count: "3 notes" });
     expect(stateParts({ state: "1 note", notes: 1 })).toEqual({ lead: "", count: "1 note" });
@@ -336,5 +350,28 @@ describe("Live in the review too: who is in the sketch's review now, as a count 
     expect(liveOn({ kind: "session" }, 3, 2)).toBe(2);
     for (const kind of ["board", "sketch"] as const) expect(liveOn({ kind }, 3, 2)).toBeNull();
     for (const n of [0, -2, 2.5, Number.NaN, null, undefined, "3"]) expect(liveOn({ kind: "session" }, 3, n)).toBeNull();
+  });
+});
+
+describe("Every device knows where the app came from", () => {
+  // A third device: Builder there has the app but neither sent the review nor made the app here, so it keeps no sketch of it and
+  // no book of what it sent. Creative there finds the review by the app its listing names, and answers `notes` for the app.
+  const third = input({ session: { sent: false, behind: false, answer: SESSION }, sketch: null });
+
+  it("lists the review session from Creative's answer alone, with Open, saying it was not sent from here", () => {
+    const places = wherePlaces(third);
+    expect(places.map((p) => [p.kind, p.name, p.state, p.action])).toEqual([["session", "Spring launch review", "Sent here", "open"]]);
+    expect(places[0]?.back).toEqual({ app: "creative", params: { session: "s1", title: "Spring launch review", kind: "review" } });
+    expect(actionWords(places[0] ?? { kind: "session", app: "creative", name: "", action: null })?.label).toBe("Open Spring launch review in Creative");
+  });
+
+  it("asks who is in it only with the sketch's key, which only the device that made the app has: nothing is guessed", () => {
+    expect(reviewKeyOf(null, "p1")).toBeNull();
+    expect(reviewLiveAt(wherePlaces(third), reviewKeyOf(null, "p1"))).toBeNull();
+  });
+
+  it("with no answer from Creative there, no row: nothing claimed", () => {
+    expect(wherePlaces(input({ session: { sent: false, behind: false, answer: null } }))).toEqual([]);
+    expect(wherePlaces(input({ session: { sent: false, behind: false, answer: undefined } }))).toEqual([]);
   });
 });

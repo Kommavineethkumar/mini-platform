@@ -26,8 +26,13 @@
 // the session its review row names (`reviewLiveAt`), so Creative counts only when the sketch's review is that row's session (a later
 // Get feedback makes a newer session the row's). The row then says "Live in Creative · 2 here" under its state, as the talk's does.
 //
+// Every device knows where the app came from (docs/design/trail.md): on a device that neither sent the review nor made the app here,
+// Builder keeps no sketch of it and no book of what it sent, so the review row comes from Creative's `notes` answer alone, which
+// Creative there gives by the app the session's listing names. Nothing new is asked; the row says "Sent here" with its Open, and no
+// live count, since only the device that made the app knows the sketch's key to ask by.
+//
 // Pure: which places, the words of each row, and which action.
-import { TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone } from "@mini/kit";
+import { TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone, trailPlaceInSentence } from "@mini/kit";
 import { workTalkLiveHere, type WorkBoardUpdate, type WorkFeedback, type WorkFeedbackApp, type WorkTalk, type WorkTalkKey, type WorkTalkLive } from "@mini/sdk";
 import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
 import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
@@ -241,12 +246,12 @@ export function notesPerPlace(notes: readonly HomeNote[]): Record<WhereKind, num
 export interface NotesFrom { kind: WhereKind; name: string }
 /** The notes that came back from that one place, in the list's order. */
 export const notesFrom = (notes: readonly HomeNote[], kind: WhereKind): HomeNote[] => notes.filter((n) => placeOfNote(n) === kind);
-/** The line at the top of a list showing one place's notes: "Notes from Launch board". */
-export const notesFromLine = (name: string): string => `Notes from ${name}`;
+/** The line at the top of a list showing one place's notes: "Notes from Launch board", "Notes from the board" (the kit's rule for a name Builder gave). */
+export const notesFromLine = (name: string): string => `Notes from ${trailPlaceInSentence(name)}`;
 /** The link that clears it. */
 export const SHOW_ALL_NOTES = "Show all notes";
-/** The row's count, read out: "3 notes from Launch board". */
-export const notesFromLabel = (count: number, name: string): string => `${count === 1 ? "1 note" : `${count} notes`} from ${name}`;
+/** The row's count, read out: "3 notes from Launch board", "3 notes from the review session". */
+export const notesFromLabel = (count: number, name: string): string => `${count === 1 ? "1 note" : `${count} notes`} from ${trailPlaceInSentence(name)}`;
 
 /**
  * A row's state split around its notes count, so the count can be a quiet link: "Sent an older version" and "3 notes". No count
@@ -313,13 +318,16 @@ export const inStepPlace = (kind: WhereKind): InStepTo | null => (kind === "boar
 
 const APP_NAME: Readonly<Record<WorkFeedbackApp, string>> = { canvas: "Canvas", creative: "Creative" };
 
-/** The row's action, on screen ("Update", "Open") and read out ("Update the board", "Open Launch board in Canvas"). */
+/**
+ * The row's action, on screen ("Update", "Open") and read out ("Update the board", "Open Launch board in Canvas"). A name Builder gave
+ * a place it knows no name for reads lower-case in the sentence ("Open the board in Canvas"); a place's own name keeps its case.
+ */
 export function actionWords(p: Pick<WherePlace, "kind" | "app" | "name" | "action">): { text: string; label: string } | null {
   if (p.action === "update") {
     const to = inStepPlace(p.kind);
     return to ? { text: "Update", label: updateLabel([to]) } : null;
   }
-  if (p.action === "open") return { text: OPEN_WORDS, label: p.kind === "talk" ? TALK_OPEN_LABEL : `Open ${p.name} in ${APP_NAME[p.app]}` };
+  if (p.action === "open") return { text: OPEN_WORDS, label: p.kind === "talk" ? TALK_OPEN_LABEL : `Open ${trailPlaceInSentence(p.name)} in ${APP_NAME[p.app]}` };
   return null;
 }
 

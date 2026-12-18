@@ -1,7 +1,7 @@
 // Say only what was confirmed (Trail; trailSaid.ts): the shared words Canvas, Creative and Builder use for another app's state.
 import { describe, expect, it } from "vitest";
 import {
-  TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailCardsDone, trailLiveHere, trailLiveShort, trailNotConfirmed, trailReviewGoing,
+  TRAIL_BOARD_NOT_CONFIRMED, TRAIL_PLACE_DEFAULTS, TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailCardsDone, trailLiveHere, trailLiveShort, trailNotConfirmed, trailPlaceInSentence, trailReviewGoing,
 } from "./index";
 
 describe("the shared words", () => {
@@ -51,6 +51,27 @@ describe("live across apps", () => {
     for (const n of [0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY, "3", null, undefined, true, [3]]) {
       expect(trailLiveHere(n)).toBe("");
       expect(trailLiveShort(n)).toBe("");
+    }
+  });
+});
+
+describe("a place's name in a sentence", () => {
+  it("reads a name an app gave lower-case mid-sentence, and keeps a name a person gave as it is", () => {
+    expect(`Open ${trailPlaceInSentence("The board")} in Canvas`).toBe("Open the board in Canvas");
+    expect(`3 notes from ${trailPlaceInSentence("The review session")}`).toBe("3 notes from the review session");
+    expect(trailPlaceInSentence("Review of the sketch")).toBe("review of the sketch");
+    expect(trailPlaceInSentence("Copy of the board")).toBe("copy of the board");
+    expect(trailPlaceInSentence("The app")).toBe("the app");
+    expect(trailPlaceInSentence("Untitled app")).toBe("untitled app");
+    expect(trailPlaceInSentence("Session")).toBe("session");
+    // Canvas's own words before a copied board's name; the board's name keeps its case.
+    expect(trailPlaceInSentence("Copy of Launch board")).toBe("copy of Launch board");
+    for (const d of TRAIL_PLACE_DEFAULTS) expect(trailPlaceInSentence(d).charAt(0)).toBe(d.charAt(0).toLowerCase());
+  });
+
+  it("leaves every other name alone, also one that starts like a default", () => {
+    for (const n of ["Launch board", "Tally", "The Board Room", "The board of directors", "THE BOARD", "the board", "Copy of ", "Session notes", "Design team", ""]) {
+      expect(trailPlaceInSentence(n), n).toBe(n);
     }
   });
 });

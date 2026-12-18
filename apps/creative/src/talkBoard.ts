@@ -35,6 +35,11 @@ export function keepSessionListing(read: (session: string) => unknown): () => vo
   return () => { if (listing === read) listing = null; };
 }
 
+/** `session`'s listing in the list of sessions open here, as stored (read it strictly), or undefined. */
+export function listedSession(session: string): unknown {
+  try { return listing?.(session); } catch { return undefined; }
+}
+
 /** The talk key the list of sessions carries for `session` (`talk` on its listing, read strictly), or null. */
 export function listedTalkKey(session: string): string | null {
   try { return talkKeyOf(listing?.(session)); } catch { return null; }

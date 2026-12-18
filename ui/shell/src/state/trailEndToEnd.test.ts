@@ -24,6 +24,10 @@
 //       device B (kv of its own, the same board and list of sessions) Canvas lists the review and Open opens the same session,
 //       its live count comes from Creative there, and an app made from the frame on B takes the review over; Builder's review row
 //       on B lists it and counts who is in it.
+//   6f. Every device knows where the app came from: the review's listing names the app it followed into (`made: { project }`),
+//       so on device C (kv of its own for Creative and Builder, no record of the review or the app) Creative answers Builder's
+//       `notes` for that app and Builder's "Where this app is" lists the review session with Open, and Creative's "Where this
+//       session is" shows "Made from the reviewed sketch" with Open to the app.
 //   7. The board knows the session: Creative asks Canvas `boards {session}`; Canvas asks Creative's cards and says `older`.
 //   8. Update from the session: Creative's Update link carries `inStep`; Canvas's `readInStepHint` takes it.
 //
@@ -76,10 +80,11 @@ import { markSessionNote, readReviewLive, readSessionFeedback, readTalkLive, rea
 import { handoffId as creativeHandoffId, readBack as creativeReadBack, sendTo as creativeSendTo, toCanvas as creativeToCanvas } from "../../../../apps/creative/src/handoff";
 import { appOutlineId, boardOf, isAppOutline, newSessionId, parseParams, validItem, type Card, type Item, type Kind, type SessionInfo, type Vote } from "../../../../apps/creative/src/model";
 import {
-  arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, readSketchReviews, reviewSessionHere, reviewSessionIn, reviewSketchOf, SKETCH_REVIEWS_KEY,
+  arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, listedMadeOf, madeHere, readSketchReviews, reviewSessionHere, reviewSessionIn, reviewSketchOf,
+  SKETCH_REVIEWS_KEY,
 } from "../../../../apps/creative/src/reviewFollows";
 import { updateSession } from "../../../../apps/creative/src/sessionInStep";
-import { boardsAfter, sessionFacts, sessionWhere, talkStopOf, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
+import { boardsAfter, MADE_FROM_SKETCH, sessionFacts, sessionWhere, talkStopOf, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
 import { arrivalSketch, keepSketch as creativeKeepSketch, keptSketch } from "../../../../apps/creative/src/sketchSession";
 import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionHere, talkSessionIn, unseenSeeds } from "../../../../apps/creative/src/talkAgain";
 import { keepSessionListing, listedTalkKey, talkBoardAfter, talkBoardOf } from "../../../../apps/creative/src/talkBoard";
@@ -344,7 +349,13 @@ describe("Trail, end to end", () => {
     };
     // `useServeSessionFeedback` (apps/creative/src/feedbackLink.ts) and `useServeSessionCards` (cardsLink.ts), as written there.
     const sessionRows = () => [...sessions].map(([id, value]) => ({ id, value }));
-    const creativePane = () => ({ collab: creativeRooms.collab, kv: creativeKv, listed, sessions: sessionRows });
+    // App.tsx: the list of sessions' room, so Builder's `made` puts the app on the session's listing (a patch merged over it).
+    const sessionList = {
+      readOnly: false,
+      get: (id: string) => { const v = sessions.get(id); return v ? { value: v } : undefined; },
+      patch: async (id: string, fields: Partial<SessionInfo>) => { const v = sessions.get(id); if (v) sessions.set(id, { ...v, ...JSON.parse(JSON.stringify(fields)) }); },
+    };
+    const creativePane = () => ({ collab: creativeRooms.collab, kv: creativeKv, listed, sessions: sessionRows, list: () => sessionList });
     served.push(serveWorkFeedback(creativeLink, "creative", {
       notes: (project) => readSessionFeedback(project, { ...creativePane(), openEntries: openRoomEntries }),
       answered: (a) => markSessionNote(a, { ...creativePane(), openRoom: openRoomOf }),
@@ -431,6 +442,8 @@ describe("Trail, end to end", () => {
     const kept = room(review).get(appOutlineId("builder"))?.value;
     expect(isAppOutline(kept) && kept.screen).toEqual(screenOf(APP));
     expect(readSketchReviews(await creativeKv.get(SKETCH_REVIEWS_KEY))[0]?.made).toMatchObject({ project: "prj_tally", name: "Tally" });
+    // Every device knows where the app came from: the listing names the app, Builder's own way back alone.
+    expect(sessions.get(review)?.made).toEqual({ project: "prj_tally" });
     // A key Creative does not know reaches nothing.
     expect(await builder.reviewMade({ ...told, sketchKey: "zzzzzzzzzzzzzzzz" })).toBe("refused");
     // The cards people wrote on the sketch now come home to Builder, words only.
@@ -736,7 +749,7 @@ describe("Trail, end to end", () => {
 
     // Device B's Creative serves `work.feedback.creative` there, as `useServeSessionFeedback` does (feedbackLink.ts): the list of
     // sessions is the same, the kv is B's own.
-    const creativePaneB = () => ({ collab: creativeRooms.collab, kv: creativeKvB, listed, sessions: sessionRows });
+    const creativePaneB = () => ({ collab: creativeRooms.collab, kv: creativeKvB, listed, sessions: sessionRows, list: () => sessionList });
     served.push(serveWorkFeedback(creativeLinkB, "creative", {
       notes: (project) => readSessionFeedback(project, { ...creativePaneB(), openEntries: openRoomEntries }),
       reviewMade: (m, until) => followSketch(m, until, { ...creativePaneB(), openRoom: openRoomOf }),
@@ -793,6 +806,49 @@ describe("Trail, end to end", () => {
     // What the review travels on is the random key alone: on the frame, exactly { sketch }; on the listing, the key string.
     expect((doc.get(F) as BoxShape).review).toEqual({ sketch: sketchKey });
     expect((sessions.get(review) as SessionInfo).review).toBe(sketchKey);
+    // The app made on B took the review over: the listing names B's app now, the same for every device.
+    expect(sessions.get(review)?.made).toEqual({ project: "prj_tally_b" });
+
+    // ---------------------------------------------------------------- 6f. every device knows where the app came from
+
+    // Device C: the same list of sessions and rooms; Creative and Builder there with kv of their own, which never saw the review sent
+    // or the app made. Builder there has the app B made (its project), but no sketch of it and no book of what it sent.
+    const deviceC = await world();
+    const creativeLinkC = deviceC.frame("f-creative-c", "dev.mini.creative"), builderLinkC = deviceC.frame("f-builder-c", "dev.mini.builder");
+    const creativeKvC = memoryKv();
+    const creativePaneC = () => ({ collab: creativeRooms.collab, kv: creativeKvC, listed, sessions: sessionRows, list: () => sessionList });
+    served.push(serveWorkFeedback(creativeLinkC, "creative", { notes: (project) => readSessionFeedback(project, { ...creativePaneC(), openEntries: openRoomEntries }) }));
+    const builderC = workFeedbackSource(builderLinkC);
+    closers.push(() => builderC.rest());
+    expect(readSketchReviews(await creativeKvC.get(SKETCH_REVIEWS_KEY))).toEqual([]);
+    expect(creativeKvC.data.size).toBe(0);
+    // Builder's Where this app is on C: the review session's row from Creative's answer there, which found it by the listing's app.
+    const homeC = await builderC.ask("prj_tally_b");
+    expect(homeC.creative?.place).toMatchObject({ title: "Tally", back: { session: review, kind: "review" } });
+    expect(homeC.creative?.notes.map((x) => x.text).sort()).toEqual(["Clear and short", "Due date should be optional"]);
+    const placesOnC = wherePlaces({
+      board: { sent: false, behind: false, answer: null }, session: { sent: false, behind: false, answer: homeC.creative }, sketch: null, notes: [], questions: [],
+    });
+    expect(placesOnC.map((p) => [p.kind, p.name, p.state, p.action])).toEqual([["session", "Tally", "Sent here", "open"]]);
+    expect(actionWords(placesOnC[0] ?? { kind: "session", app: "creative", name: "", action: null })?.label).toBe("Open Tally in Creative");
+    expect(placesOnC[0]?.back).toEqual({ app: "creative", params: { session: review, title: "Tally", kind: "review" } });
+    // No sketch on C, so no key to ask who is in the review by: nothing is claimed.
+    expect(reviewLiveAt(placesOnC, reviewKeyOf(null, "prj_tally_b"))).toBeNull();
+    // Creative's Where this session is on C (SessionWhereChip.tsx `keptFor`): no path, no record; the listing's app and the room's name.
+    const madeOnC = madeHere(sessions.get(review), null);
+    expect(madeOnC).toEqual({ project: "prj_tally_b", name: "" });
+    const rowsOnC = sessionWhere({ session: review, trail: null, ...sessionFacts("review", entries(review)), made: madeOnC });
+    expect(rowsOnC.map((r) => [r.kind, r.name, r.state, r.open?.label ?? null])).toEqual([["app", "Tally", MADE_FROM_SKETCH, "Open"]]);
+    const openApp = rowsOnC[0]?.open;
+    if (!openApp) throw new Error("the app row offers Open");
+    expect(await creativeSendTo(openApp.to, openApp.params, host)).toEqual({ ok: true });
+    expect(lastOpened("dev.mini.builder")).toMatchObject({ project: "prj_tally_b" });
+    // Without the listing's app (an older listing): exactly as before on C, no row and no answer.
+    const { made: _made, ...beforeMade } = sessions.get(review) as SessionInfo;
+    expect(sessionWhere({ session: review, trail: null, ...sessionFacts("review", entries(review)), made: madeHere(beforeMade, null) })).toEqual([]);
+    expect(await readSessionFeedback("prj_tally_b", { ...creativePaneC(), sessions: () => sessionRows().map((r) => (r.id === review ? { id: r.id, value: beforeMade } : r)) })).toBeNull();
+    // Device A still finds the review for its own app by its own record, as before.
+    expect((await builder.ask("prj_tally")).creative?.place).toMatchObject({ back: { session: review } });
 
     // ---------------------------------------------------------------- 7. the board knows the session
 
@@ -871,6 +927,15 @@ describe("Trail, end to end", () => {
       if (info[k] === undefined) continue;
       walk(info[k], `listing ${id}.${k}`);
       expect(info[k], `listing ${id}.${k}`).toMatch(KEY_ONLY);
+    }
+    // The app a review became: Builder's own way back alone, exactly { project }, no name, person or card.
+    const madeListed = [...sessions].filter(([, info]) => info.made !== undefined);
+    expect(madeListed.length).toBeGreaterThan(0);
+    for (const [id, info] of madeListed) {
+      walk(info.made, `listing ${id}.made`);
+      expect(Object.keys(info.made ?? {}), `listing ${id}.made`).toEqual(["project"]);
+      expect(listedMadeOf(info), `listing ${id}.made`).toBe(info.made?.project);
+      expect(JSON.stringify(info.made)).not.toContain(APP.name);
     }
     expect(leaks).toEqual([]);
     // The fixtures did hold them, so the check above could have failed.

@@ -29,6 +29,11 @@ describe("the rows", () => {
     ]);
   });
 
+  it("reads an app's default name lower-case in its action's name; a name a person gave keeps its case", () => {
+    expect(frameWhere({ app: "Untitled app", project: "p1" })[0]?.action?.title).toBe("Open untitled app in Builder");
+    expect(frameWhere({ app: "The Untitled", project: "p1" })[0]?.action?.title).toBe("Open The Untitled in Builder");
+  });
+
   it("has no empty rows: only the places this device knows, the app always first", () => {
     expect(brief(frameWhere({ app: "Tally", project: "p1" }))).toEqual([["app", "builder", "Tally", APP_STATE, "Open"]]);
     expect(frameWhere({ app: "Tally", project: "p1", talked: true }).map((r) => r.place)).toEqual(["app", "talk"]);

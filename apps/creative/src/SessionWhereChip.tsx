@@ -1,11 +1,11 @@
 // Where this session is (Trail, Labs; sessionWhere.ts, docs/design/trail.md "Where this session is"). The session's own chip at the
 // end of its Trail path ("… › Creative · Spring launch") becomes a button once this device knows a place the session connects
-// to: the board it came from, the Builder app it reviews or followed into, the frame a talk is about. A session with no path but
-// such a place shows that one chip on its own, as Builder does for an app that came from no hand-off. Pressing it opens one small
-// panel under the chip, the kit's Popover as a dialog named "Where Spring launch is": the focus moves to the first row's Open and
-// goes back to the chip when it closes; Escape or a press outside closes it. One row per place, in order, each the place's app
-// mark and name, its state in a short phrase, and Open, through the way back this device kept. Nothing else: the session's
-// header keeps its own actions, and no row does what one of them does.
+// to: the board it came from, the Builder app it reviews or followed into (on any device, from its listing), the frame a talk is
+// about. A session with no path but such a place shows that one chip on its own, as Builder does for an app that came from no
+// hand-off. Pressing it opens one small panel under the chip, the kit's Popover as a dialog named "Where Spring launch is": the
+// focus moves to the first row's Open and goes back to the chip when it closes; Escape or a press outside closes it. One row per
+// place, in order, each the place's app mark and name, its state in a short phrase, and Open, through the way back this device
+// kept. Nothing else: the session's header keeps its own actions, and no row does what one of them does.
 //
 // The board knows the session: the boards the session was put on are Canvas's to know. With the lab on, Creative asks Canvas
 // (`boards`, `work.feedback.canvas` 1.7) when the session opens, so a board can make the chip a button on its own, and again each
@@ -36,10 +36,10 @@ import { TrailWhere, trailSendOff, trailWhereAt, withTrailFrom, type TrailHereOp
 import { mini, workFeedbackSource, type MiniLink, type WorkBoards } from "@mini/sdk";
 import { readBack } from "./handoff";
 import type { Kind } from "./model";
-import { readSketchReviews, SKETCH_REVIEWS_KEY } from "./reviewFollows";
+import { madeHere, readSketchReviews, SKETCH_REVIEWS_KEY } from "./reviewFollows";
 import { boardsAfter, sessionFacts, sessionWhere, talkStopOf, whereLabel, type KnownBoards, type SessionBoard, type SessionPlace } from "./sessionWhere";
 import { readTalks, TALKS_KEY } from "./talkAgain";
-import { listedTalkKey, talkBoardAfter, talkBoardOf, type KnownTalkBoard, type TalkBoard } from "./talkBoard";
+import { listedSession, listedTalkKey, talkBoardAfter, talkBoardOf, type KnownTalkBoard, type TalkBoard } from "./talkBoard";
 import { trailLab } from "./trail";
 
 export interface SessionWhereProps {
@@ -69,7 +69,7 @@ export function SessionWhere(p: SessionWhereProps) {
   return <TrailWhere title={whereLabel(p.title)} rows={rows} x={p.x} y={p.y} width={p.width} class="session-where" onClose={p.onClose} />;
 }
 
-/** What this device keeps about a session outside its room: the app its sketch's review followed into, and whether it is a talk. */
+/** What this device knows about a session outside its room: the app its sketch's review followed into, and whether it is a talk. */
 interface Kept { made: { project: string; name: string } | null; talk: boolean }
 
 const kvApi = () => { try { return mini.kv; } catch { return undefined; } };
@@ -85,13 +85,17 @@ export function boardsOf(answer: WorkBoards): SessionBoard[] | null {
 }
 const labNow = (): boolean => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } };
 
-/** Read this device's records about one session; nothing when they cannot be read. */
+/**
+ * Read this device's records about one session; nothing when they cannot be read. Every device knows where the app came from: the
+ * app the session's listing names wins over this device's record, so every device shows the same app (`madeHere`).
+ */
 async function keptFor(session: string): Promise<Kept> {
   const kv = kvApi();
-  if (!kv) return { made: null, talk: false };
+  const listed = listedSession(session);
+  if (!kv) return { made: madeHere(listed, null), talk: false };
   const [reviews, talks] = await Promise.all([kv.get(SKETCH_REVIEWS_KEY).catch(() => undefined), kv.get(TALKS_KEY).catch(() => undefined)]);
   const made = readSketchReviews(reviews).find((r) => r.session === session)?.made;
-  return { made: made ? { project: made.project, name: made.name } : null, talk: readTalks(talks).some((t) => t.session === session) };
+  return { made: madeHere(listed, made), talk: readTalks(talks).some((t) => t.session === session) };
 }
 
 export interface UseSessionWhere {

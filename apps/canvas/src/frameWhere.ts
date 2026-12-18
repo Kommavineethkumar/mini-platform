@@ -28,7 +28,7 @@
 //
 // Words only: the app's name, the review's name as it was offered, counts. No people, ids or votes.
 import type { WorkTalk } from "@mini/sdk";
-import { TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone, trailLiveHere, type TrailApp } from "@mini/kit";
+import { TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone, trailLiveHere, trailPlaceInSentence, type TrailApp } from "@mini/kit";
 import { TALKED_LINE } from "./talkAgain";
 import { TALK_UNCONFIRMED } from "./talkGoing";
 
@@ -95,7 +95,7 @@ export function talkState(going: WorkTalk | null | undefined): string {
 export function frameWhere(i: FrameWhereInput): WhereRow[] {
   const rows: WhereRow[] = [{
     place: "app", app: "builder", name: i.app, state: APP_STATE,
-    action: i.project ? { act: "open-app", label: "Open", title: `Open ${i.app} in Builder` } : null,
+    action: i.project ? { act: "open-app", label: "Open", title: `Open ${trailPlaceInSentence(i.app)} in Builder` } : null,
   }];
   if (i.review) {
     const name = i.review.title?.trim() || REVIEW_NAME;

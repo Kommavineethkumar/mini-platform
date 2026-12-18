@@ -8,7 +8,8 @@
 // - One row per place, always in this order: the board, the Builder app, the frame a talk is about. Each is the place's app
 //   (Canvas or Builder), its name in words, its state in a short phrase, and at most one action, Open, through the way back
 //   this device already keeps (Trail's book, the sketch reviews' record), checked again by Creative's own rule when it was kept.
-// - Rows only for places this device knows: a stop in the session's Trail path, or the app a sketch's review followed into.
+// - Rows only for places this device knows: a stop in the session's Trail path, or the app a sketch's review followed into (by the
+//   session's listing, which every device syncs, else this device's record: Every device knows where the app came from).
 //   What the session's own room says (a sketch from the board, the app Builder last described, cards marked "Changed in
 //   Builder", how the talk's cards are going) only gives those rows their words; it never makes a row by itself.
 // - A talk session (Talk over the differences) is about one frame on the board it came from, so that stop is the talk's row
@@ -36,7 +37,7 @@
 //   talk where this device's own record does not, so the path's board stop is then the talk's row.
 //
 // Words only: the names the places had, counts of cards. No people, ids or votes.
-import { TRAIL_BOARD_NOT_CONFIRMED, trailCardsDone, type TrailApp, type TrailStop } from "@mini/kit";
+import { TRAIL_BOARD_NOT_CONFIRMED, trailCardsDone, trailPlaceInSentence, type TrailApp, type TrailStop } from "@mini/kit";
 import { appOutlineId, isAppOutline, type Card, type Kind } from "./model";
 import { keptSketch } from "./sketchSession";
 import { talkProgress } from "./talkAgain";
@@ -50,6 +51,8 @@ export const STARTED_HERE = "This session started here";
 export const WAS_HERE = "The work was here before";
 export const REVIEWING = "Reviewing this app";
 export const MADE_FROM_SKETCH = "Made from the reviewed sketch";
+/** The app's name when neither the session's room nor this device names it (one of the kit's default place names). */
+export const MADE_APP = "The app";
 export const TALK_FRAME = "The frame this talk is about";
 export const SHOWS_SESSION = "Shows this session";
 export const OLDER_ON_BOARD = "Older version on the board";
@@ -89,7 +92,10 @@ export interface SessionWhereInput extends Partial<SessionFacts> {
   session?: string;
   /** The session's Trail path as kept on this device, oldest first; the sender is the last stop. */
   trail?: readonly TrailStop[] | null;
-  /** The app a sketch's review followed into (The review follows the sketch into the app), from this device's record. */
+  /**
+   * The app a sketch's review followed into (The review follows the sketch into the app): the one the session's listing names, else
+   * this device's record (reviewFollows.ts `madeHere`); `name` is "" when only the listing knows it.
+   */
   made?: { project: string; name: string } | null;
   /**
    * The session is a talk over a frame's differences: this device's record says it started it (Pick the talk up again), or the list
@@ -158,7 +164,7 @@ const joined = (...parts: string[]): string => parts.filter(Boolean).join(" · "
 function openOf(app: "canvas" | "builder", name: string, back: Record<string, unknown> | undefined): SessionPlace["open"] {
   if (!back) return null;
   const where = app === "canvas" ? "Canvas" : "Builder";
-  return { label: "Open", title: `Open ${name} in ${where}`, to: app, params: back };
+  return { label: "Open", title: `Open ${trailPlaceInSentence(name)} in ${where}`, to: app, params: back };
 }
 
 /**
@@ -167,8 +173,9 @@ function openOf(app: "canvas" | "builder", name: string, back: Record<string, un
  */
 function updateOf(name: string, back: Record<string, unknown> | undefined, session: string | undefined): SessionPlace["open"] {
   if (!back || !session) return openOf("canvas", name, back);
+  const said = trailPlaceInSentence(name);
   return {
-    label: UPDATE, name: `Update ${name} in Canvas`, title: `Opens ${name} in Canvas, ready to bring in the session's new cards`,
+    label: UPDATE, name: `Update ${said} in Canvas`, title: `Opens ${said} in Canvas, ready to bring in the session's new cards`,
     to: "canvas", params: { ...back, [IN_STEP_PARAM]: inStepHint(session) },
   };
 }
@@ -188,7 +195,7 @@ export function talkStopOf(trail: readonly TrailStop[] | null | undefined, talk:
 
 /** The talk row's Open, from Canvas's way back to the frame: named for what it opens, the frame, on that board. */
 function talkOpenOf(board: string, back: Record<string, unknown>): SessionPlace["open"] {
-  const title = `Open the frame this talk is about, on ${board} in Canvas`;
+  const title = `Open the frame this talk is about, on ${trailPlaceInSentence(board)} in Canvas`;
   return { label: "Open", name: title, title, to: "canvas", params: back };
 }
 
@@ -217,7 +224,7 @@ export function sessionWhere(i: SessionWhereInput): SessionPlace[] {
   for (const b of shown) rows.push({ kind: "board", app: "canvas", name: b.name, state: said(b), open: older(b) ? updateOf(b.name, b.back, i.session) : openOf("canvas", b.name, b.back) });
   const changed = changedWords(i.changed ?? 0);
   if (i.made) {
-    const name = i.appName || i.made.name;
+    const name = i.appName || i.made.name || MADE_APP;
     rows.push({ kind: "app", app: "builder", name, state: joined(MADE_FROM_SKETCH, changed), open: openOf("builder", name, { project: i.made.project }) });
   } else if (builder) {
     const name = i.appName || builder.title;

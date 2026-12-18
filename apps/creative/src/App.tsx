@@ -14,7 +14,7 @@ import { useServeSessionFeedback } from "./feedbackLink";
 import { useServeSessionCards } from "./cardsLink";
 import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInStep";
 import { arrivalSketch, keepSketch } from "./sketchSession";
-import { arrivalSketchKey, keepSketchReviewIn, listReviewOn, reviewSessionHere, reviewSketchOf } from "./reviewFollows";
+import { arrivalSketchKey, keepSketchReviewIn, listedMadeOf, listReviewOn, reviewSessionHere, reviewSketchOf } from "./reviewFollows";
 import { arrivalSeeds, type SeedCard } from "./talkOver";
 import { arrivalTalk, keepTalkIn, listTalkOn, seedsToAdd, talkKeyOf, talkSessionHere, type TalkArrival } from "./talkAgain";
 import { keepSessionListing } from "./talkBoard";
@@ -170,9 +170,9 @@ export function App() {
     if (list.readOnly || sameSession(have, sent.opening)) return;
     const { session, ...rest } = sent.opening;
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
-    // The talk and the review travel with the board (talkAgain.ts, reviewFollows.ts): a listing's keys stay with it.
-    const talk = talkKeyOf(have), review = reviewSketchOf(have);
-    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}), ...(review ? { review } : {}) }).catch(() => undefined);
+    // The talk and the review travel with the board (talkAgain.ts, reviewFollows.ts): a listing's keys and app stay with it.
+    const talk = talkKeyOf(have), review = reviewSketchOf(have), made = listedMadeOf(have);
+    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}), ...(review ? { review } : {}), ...(made ? { made: { project: made } } : {}) }).catch(() => undefined);
   }, [sent, index.room, list.status, list.readOnly]);
 
   // An invite opens the session the list knows by that id, as it is listed; one the list does not have is said on Home.
@@ -285,7 +285,8 @@ export function App() {
   useServeSessionHere(trailOn);
   // Feedback comes home (Labs, Trail): the cards of a review session a Builder app started go back to that app over
   // `work.feedback.creative` (feedbackLink.ts), read without joining the session. Off, nothing answers.
-  useServeSessionFeedback(trailOn, () => ({ collab: mini.collab, kv: mini.kv, listed: (s) => index.room?.get(s)?.value, sessions: () => index.room?.entries() ?? [] }));
+  // Every device knows where the app came from: Builder's `made` also puts the app on the session's listing (`list`).
+  useServeSessionFeedback(trailOn, () => ({ collab: mini.collab, kv: mini.kv, listed: (s) => index.room?.get(s)?.value, sessions: () => index.room?.entries() ?? [], list: () => index.room }));
   // The talk finds its board everywhere (Labs, talkBoard.ts): Where this session is reads a listing's talk key from this list.
   useEffect(() => keepSessionListing((s) => index.room?.get(s)?.value), [index.room]);
   // New cards from the session (Labs, Trail; cardsLink.ts): a board made from a session asks for the cards added since.
