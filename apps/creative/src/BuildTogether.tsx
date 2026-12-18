@@ -27,7 +27,7 @@
 //
 // Motion is CSS only (together.css), from the kit's tokens; with reduced motion the ring jumps and parts simply appear.
 import type { JSX } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Icon, MenuItem, Popover } from "@mini/kit";
 import { madeTogetherText, mini, togetherBusy, togetherTurn, WORK_TOGETHER_CREDIT, workTogetherSource, type TogetherState, type WorkTogetherSource } from "@mini/sdk";
 import type { Board, CardAbout, Entry, Item, Kind, Person } from "./model";
@@ -397,7 +397,7 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
       )}
       {note && <p class="tg-note muted" role="status">{note}</p>}
       {asked && sheetFor && (
-        <BenchSheet ask={asked} meId={me.id} state={sheetFor} onBuild={() => { void buildIt(); }} onNotThis={notThis} onOpenBuilder={() => { void openBuilder(); }} />
+        <BenchSheet ask={asked} meId={me.id} title={title} fresh={!tg.bench?.app} state={sheetFor} onBuild={() => { void buildIt(); }} onNotThis={notThis} onOpenBuilder={() => { void openBuilder(); }} />
       )}
     </section>
   );
@@ -646,15 +646,19 @@ function Finished({ app, credits, canReopen, onReopen }: { app: string | undefin
 }
 
 /** On the bench person's device: the ask, and their yes or no. */
-function BenchSheet({ ask, meId, state, onBuild, onNotThis, onOpenBuilder }: {
-  ask: Ask; meId: string; state: { busy: boolean; needBuilder: boolean; waiting: boolean; said: string };
+function BenchSheet({ ask, meId, title, fresh, state, onBuild, onNotThis, onOpenBuilder }: {
+  ask: Ask; meId: string; title: string; fresh: boolean; state: { busy: boolean; needBuilder: boolean; waiting: boolean; said: string };
   onBuild: () => void; onNotThis: () => void; onOpenBuilder: () => void;
 }) {
   const head = ask.by.id === meId ? "You send" : `${firstName(ask.by.name)} sends`;
+  const contextId = useId();
   return (
-    <div class="tg-sheet" role="dialog" aria-modal="false" aria-label={`${head} an ask to your Builder`}>
+    <div class="tg-sheet" role="dialog" aria-modal="false" aria-label={`${head} an ask to your Builder`} aria-describedby={contextId}>
       <p class="tg-sheet-ask"><span class="muted">{head}: </span>{ask.text}</p>
       <AboutChip about={ask.about} />
+      <p id={contextId} class="tg-sheet-said muted" style={{ overflowWrap: "anywhere" }}>
+        In {title}. {fresh ? "Ask Builder to start a new draft." : "Ask Builder to continue the last draft it built together, or start a new one if that draft is unavailable."}
+      </p>
       {state.needBuilder && <p class="tg-sheet-said muted" role="status">{state.waiting ? "Opening Builder. The build starts as soon as it is ready." : state.said || "Builder is not open on this device."}</p>}
       {!state.needBuilder && state.said && <p class="tg-sheet-said" role="alert">{state.said}</p>}
       <span class="tg-sheet-acts">

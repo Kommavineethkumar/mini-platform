@@ -74,13 +74,13 @@ afterEach(async () => {
   root.remove();
 });
 
-async function show(list: Entry<Item>[], me: Person, peers: Person[] = [], o: { onPart?: (a: CardAbout) => void; pointing?: CardAbout; readOnly?: boolean } = {}) {
+async function show(list: Entry<Item>[], me: Person, peers: Person[] = [], o: { onPart?: (a: CardAbout) => void; pointing?: CardAbout; readOnly?: boolean; title?: string } = {}) {
   const room = fakeRoom(list);
   const board = boardOf(list, "build", me.id);
   await act(async () => {
     render(
       <>
-        <BuildTogether room={room as unknown as Room<Item>} entries={list} board={board} kind="build" me={me} peers={peers} session="s1" title="Spring launch" readOnly={o.readOnly ?? false}
+        <BuildTogether room={room as unknown as Room<Item>} entries={list} board={board} kind="build" me={me} peers={peers} session="s1" title={o.title ?? "Spring launch"} readOnly={o.readOnly ?? false}
           {...(o.onPart ? { onPart: o.onPart } : {})} {...(o.pointing ? { pointing: o.pointing } : {})} />
         <div class="lanes">{list.filter((e) => e.value.t === "card").map((e) => <div key={e.id} class="card" data-card={e.id} />)}</div>
       </>,
@@ -180,6 +180,31 @@ describe("build an app together", () => {
     expect(done.get("tg:wheel")).toMatchObject({ who: { id: "ana" }, turns: 1 });
     expect(room.patch.mock.calls.find(([id]) => id === "c1")?.[1]).toEqual({ lane: "done" });
     expect(room.batch.mock.calls[0]?.[0]).toEqual([{ op: "del", id: "tg:ask" }]);
+  });
+
+  it.each([
+    { title: "Spring launch", app: undefined, fresh: false, words: "Ask Builder to start a new draft." },
+    { title: "Neighbourhood kit", app: "Previous sketch", fresh: true, words: "Ask Builder to continue the last draft it built together, or start a new one if that draft is unavailable." },
+  ])("names the session and current build mode before approval in $title", async ({ title, app, fresh, words }) => {
+    const list: Entry<Item>[] = [
+      { id: "tg:bench", value: { t: "tg:bench", by: ana, ...(app ? { app } : {}), at: 1 } },
+      // The ask can have an older fresh flag. Build it uses the current bench.
+      { id: "tg:ask", value: { t: "tg:ask", turn: TURN, text: "A packing list", fresh, by: kenji, at: 5, state: "sent" } },
+    ];
+    const room = await show(list, ana, [kenji], { title });
+    const sheet = root.querySelector(".tg-sheet");
+    const contextId = sheet?.getAttribute("aria-describedby");
+    const context = contextId && document.getElementById(contextId);
+    expect(context).toBeInstanceOf(HTMLElement);
+    expect(context && context.textContent?.trim()).toBe(`In ${title}. ${words}`);
+    expect(sheet?.textContent).not.toContain("Previous sketch");
+    expect(button("Build it")).toBeTruthy();
+    expect(button("Not this one")).toBeTruthy();
+    expect(fx.call).not.toHaveBeenCalled();
+    expect(fx.openView).not.toHaveBeenCalled();
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
   });
 
   it("puts a card back with Not this one, and offers to open Builder when it is not there", async () => {
