@@ -24,6 +24,10 @@ export function Workspaces(props: PageProps) {
   const [edit, setEdit] = useState<{ ws?: Local; pickFolder?: boolean } | undefined>();
   const [del, setDel] = useState<Local | undefined>();
   const t = tree.data;
+  const environment = current.value;
+  const remote = environment.kind === "remote" ? environment.name.trim() || "the remote computer" : undefined;
+  const host = remote ?? "this computer";
+  const subtitle = remote ? `Your own workspaces on ${remote}.` : "Your own workspaces. They never leave this computer.";
   // An app's "Choose folder" (Files with no folder, APP-FILES-07) opens this page on one workspace's folder field:
   // params {edit: <workspace id>, focus: "folder"}. Each such opening is taken once, when the workspaces are known.
   const pick = folderPickFrom(props.params);
@@ -34,13 +38,13 @@ export function Workspaces(props: PageProps) {
     const ws = t.local.find((w) => w.id === pick.workspace);
     if (ws) setEdit({ ws, pickFolder: pick.folder });
   }, [pick?.key, t, pickTaken]);
-  if (!t) return <><SectionHead title="Workspaces" sub="Your own workspaces. They never leave this computer." /><Loading rows={3} /></>;
+  if (!t) return <><SectionHead title="Workspaces" sub={subtitle} /><Loading rows={3} /></>;
   const names = t.local.map((w) => w.name);
 
   return (
     <>
-      <SectionHead title="Workspaces" sub="Your own workspaces. They never leave this computer." />
-      <SettingGroup id="local-workspaces" title="On this computer">
+      <SectionHead title="Workspaces" sub={subtitle} />
+      <SettingGroup id="local-workspaces" title={`On ${host}`}>
         <Setting id="new-workspace" title="New workspace" sub="Keep a set of apps and layout together."
           help="A folder lets apps like the Editor and Terminal start there. Organisation workspaces are managed in Accounts and organisations."
           control={<Button icon="plus" onClick={() => setEdit({})}>New workspace</Button>} />
