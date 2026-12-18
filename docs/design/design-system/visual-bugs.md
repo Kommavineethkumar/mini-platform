@@ -17,7 +17,7 @@ Evidence: **read** = a research agent read the code; **inferred** = follows from
 | 9 | Main ships seven built-in packs; Tint and Matte from `ui/mock` are missing (the `theme-frames` branch has all nine). | read. **Fixed**: Tint and Matte are built in (with Mist, ten packs) in `BUILTIN_FILES`. | `ui/shell/src/state/themePack.ts` | Theme frames |
 | 10 | `layer/geometry.ts:72-76` comment says menus are z35; the kit's menu is z70. | read. **Fixed**: the comment now says 70. | `ui/shell/src/frame/layer/geometry.ts` | Scales |
 
-## Needs an owner decision
+## Owner decisions
 
-- A `solid` pack (all seven built-ins) paints opaque surfaces over Liquid Glass. May be intended.
-- The notch island background is a literal `#000`. Probably intended, since it has to match the hardware notch.
+- A `solid` pack paints opaque surfaces over Liquid Glass. **Decided: intended.** A solid pack stays opaque; packs that want glass set `material: "any"`.
+- The notch island background is a literal `#000`. **Decided: intended.** It matches the hardware notch, so it stays black in every theme (`ui/shell/src/pages/island/island.css`, marked `style-ok`).

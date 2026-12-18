@@ -5,7 +5,7 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
   --isl-top: 0px;
   width: 100%; height: 100%; box-sizing: border-box;
   display: flex; flex-direction: column;
-  background: #000; color: #fff;
+  background: #000; color: #fff; /* style-ok: matches the hardware notch, so it stays black in every theme (owner decision) */
   border-radius: 0 0 14px 14px;
   font-size: var(--fs-sm);
   overflow: hidden;
