@@ -349,6 +349,159 @@ describe("Typed Fields focused synthetic form", () => {
     expect(savedSettings).not.toHaveProperty("templates");
   });
 
+  it("rereads the same app after leaving and reopening Settings during an earlier reset", async () => {
+    templateDefault = { weekly: true };
+    const oldSave = delayedSave();
+    await mount(true, workspace("same"));
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: false }));
+    input(box(), "");
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(id, { templates: null, autosave: 15 });
+
+    await act(() => { render(null, root); });
+    await mount(true, workspace("same"));
+    await vi.waitFor(() => expect(JSON.parse(box().value)).toEqual({ weekly: false }));
+    input(number(), "19");
+    const reads = vi.mocked(api.app).mock.calls.length;
+
+    delete savedSettings.templates;
+    await act(async () => { oldSave.resolve(effectiveSettings()); });
+    await vi.waitFor(() => {
+      expect(JSON.parse(box().value)).toEqual({ weekly: true });
+      expect(number().value).toBe("19");
+      expect(save().disabled).toBe(false);
+    });
+    expect(api.app).toHaveBeenCalledTimes(reads + 1);
+    expect(toast).not.toHaveBeenCalled();
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenLastCalledWith(id, { autosave: 19 });
+    expect(savedSettings).not.toHaveProperty("templates");
+  });
+
+  it("does not dispatch a second app write from a remount until an earlier refused save settles", async () => {
+    const oldSave = delayedSave();
+    try {
+      await mount(true, workspace("same"));
+      await vi.waitFor(() => expect(number().value).toBe("15"));
+      input(number(), "25");
+      await pressSave();
+      await act(() => { render(null, root); });
+      await mount(true, workspace("same"));
+      await vi.waitFor(() => expect(number().value).toBe("15"));
+      input(number(), "19");
+      const busy = need(buttons("Saving…")[0]);
+      expect(busy.disabled).toBe(true);
+      await act(async () => { busy.click(); });
+      expect(api.saveSettings).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => { oldSave.reject(new Error("Earlier settings were refused")); });
+    }
+    expect(root.textContent).not.toContain("Earlier settings were refused");
+    expect(number().value).toBe("19");
+    expect(toast).not.toHaveBeenCalled();
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenLastCalledWith(id, { autosave: 19 });
+  });
+
+  it("rechecks the installation when the first read of a reopened page overlapped the old write", async () => {
+    const oldSave = delayedSave();
+    await mount(true, workspace("same"));
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    input(number(), "25");
+    await pressSave();
+
+    await act(() => { render(null, root); });
+    const stale = await api.app(id);
+    let restoreRead: () => void = () => {};
+    vi.mocked(api.app).mockImplementationOnce(() => new Promise((resolve) => {
+      restoreRead = () => resolve(stale);
+    }));
+    const reads = vi.mocked(api.app).mock.calls.length;
+    await act(async () => { render(view(id, workspace("same")), root); });
+    await vi.waitFor(() => expect(api.app).toHaveBeenCalledTimes(reads + 1));
+    savedSettings.autosave = 25;
+    await act(async () => { oldSave.resolve(effectiveSettings()); });
+    expect(api.app).toHaveBeenCalledTimes(reads + 1);
+    await act(async () => { restoreRead(); });
+    await vi.waitFor(() => expect(number().value).toBe("25"));
+    expect(api.app).toHaveBeenCalledTimes(reads + 2);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("keeps a reopened draft unsavable until a failed refresh can be retried", async () => {
+    const oldSave = delayedSave();
+    await mount(true, workspace("same"));
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    input(number(), "25");
+    await pressSave();
+
+    await act(() => { render(null, root); });
+    await mount(true, workspace("same"));
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    input(box(), '{"newer":true}');
+    savedSettings.autosave = 25;
+    vi.mocked(api.app).mockRejectedValueOnce(new Error("Fixture cannot refresh settings"));
+    await act(async () => { oldSave.resolve(effectiveSettings()); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not refresh settings"));
+    expect(save().disabled).toBe(true);
+    expect(JSON.parse(box().value)).toEqual({ newer: true });
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenCalledTimes(1);
+    expect(toast).not.toHaveBeenCalled();
+
+    await act(async () => { need(buttons("Refresh settings")[0]).click(); });
+    await vi.waitFor(() => {
+      expect(number().value).toBe("25");
+      expect(JSON.parse(box().value)).toEqual({ newer: true });
+      expect(save().disabled).toBe(false);
+    });
+    await pressSave();
+    expect(api.saveSettings).toHaveBeenLastCalledWith(id, { templates: { newer: true }, autosave: 25 });
+  });
+
+  it("does not reread a different installation in the same workspace", async () => {
+    const oldSave = delayedSave();
+    await mount(true, workspace("same"));
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    input(number(), "25");
+    await pressSave();
+
+    await act(() => { render(null, root); });
+    savedSettings.autosave = 30;
+    const replacement = { ...await api.app(id), sha256: "a".repeat(64) };
+    vi.mocked(api.app).mockResolvedValueOnce(replacement);
+    await mount(true, workspace("same"));
+    await vi.waitFor(() => expect(number().value).toBe("30"));
+    input(number(), "35");
+    const reads = vi.mocked(api.app).mock.calls.length;
+    await act(async () => { oldSave.resolve({ templates: { weekly: false }, autosave: 25 }); });
+    expect(api.app).toHaveBeenCalledTimes(reads);
+    expect(number().value).toBe("35");
+    expect(save().disabled).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("does not reread a different workspace after an old app saves following a remount", async () => {
+    const oldSave = delayedSave();
+    await mount(true, workspace("first"));
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    input(number(), "25");
+    await pressSave();
+
+    await act(() => { render(null, root); });
+    savedSettings = { templates: { weekly: true }, autosave: 30 };
+    await mount(true, workspace("second"));
+    await vi.waitFor(() => expect(number().value).toBe("30"));
+    input(number(), "35");
+    const reads = vi.mocked(api.app).mock.calls.length;
+    await act(async () => { oldSave.resolve({ templates: { weekly: false }, autosave: 25 }); });
+    expect(api.app).toHaveBeenCalledTimes(reads);
+    expect(JSON.parse(box().value)).toEqual({ weekly: true });
+    expect(number().value).toBe("35");
+    expect(save().disabled).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it("does not show the previous app's form or announce its save while opening another app", async () => {
     const oldSave = delayedSave();
     await mount(true);
