@@ -1040,6 +1040,16 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope }: {
       if (e.shiftKey && ["Enter", "Tab", "ArrowUp", "ArrowDown"].includes(e.key)) return;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length); return; }
       if (e.key === "Enter" || e.key === "Tab") {
+        if (e.key === "Tab") {
+          const field = input.current;
+          const exact = field && field.selectionStart === field.selectionEnd && field.value === currentDraft.current.draft
+            ? mentionQuery(field.value, field.selectionStart) : null;
+          // Tab can complete the current token, but moving the caret or selecting text retires that claim to Tab.
+          if (!current || exact?.start !== current.start || exact.query !== current.query) {
+            setQuery(null);
+            return;
+          }
+        }
         e.preventDefault();
         pick(choices[current === query ? active : 0] ?? choices[0]!, current);
         return;
