@@ -87,9 +87,11 @@ The agent is told to read the guide first (`mini_capabilities`, or the tool `pla
 | `platform__model__ask__v1` | Sends text to one of your AI models and returns the answer | `external` | Yes |
 | `platform__text__shorten__v1` | Sends a long text to one of your AI models and returns a shorter version | `external` | Yes |
 | `platform__activity__recent__v1` | Reads recent activity in Mini | `none` | No |
-| `platform__reminder__list__v1` | Lists reminders | `none` | No |
+| `platform__reminder__list__v1` | Lists only Platform tools reminders in the current workspace, not Recipe routines or other apps’ scheduled jobs | `none` | No |
 | `platform__reminder__set__v1`, `platform__reminder__remove__v1` | Sets or removes a reminder | `local` | Yes |
 | `platform__reminder__fire__v1` | Shows the message of a reminder that is already set (Mini calls it on the reminder's timer) | `local` | Yes |
+
+An empty reminder list does not mean no work is scheduled. If the tool is missing or the call fails, the reminders have not been checked.
 
 ### When an action needs your approval
 
