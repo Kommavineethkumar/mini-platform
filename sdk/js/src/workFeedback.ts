@@ -50,6 +50,14 @@
 // the screen there are, and how many of those are done. Counts only: no words, names, ids, votes or people. `{ ok: false }` when it
 // cannot tell. Canvas asks only a Creative that says `talk`; an older one leaves Canvas as it was.
 //
+// 1.7 ("The board knows the session") adds `boards` with exactly `{ session }`, Canvas only (feature `boards`): the id of a Creative
+// session, as Canvas already keeps it with what a "Put on a board" from that session put down (Trail's book). Canvas answers
+// `{ ok: true, boards: [{ name, older?, back }] }` for the boards on this device that show that session's cards, at most 8: each
+// board's name in words (at most 120), `older` when Canvas could tell whether the session has cards the board does not
+// (true: an older version is on the board; left out when it cannot tell), and the board's way back (a Canvas link, as `notes`'
+// place carries one), which Creative reads again by its own rule. Nothing else: no names of people, card words, ids of people or
+// votes. `{ ok: false }` when it cannot tell. Creative asks only a Canvas that says `boards`; an older one leaves Creative as it was.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -65,7 +73,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.6.0";
+export const WORK_FEEDBACK_VERSION = "1.7.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -594,6 +602,84 @@ export function parseWorkFeedbackTalk(v: unknown): WorkTalk {
   }
 }
 
+// ------------------------------------------------------------------ 1.7 on Canvas: the boards that show a session
+
+/** 1.7: the call that asks Canvas which boards on this device show a Creative session's cards (Canvas). */
+export const WORK_FEEDBACK_BOARDS_CALL = "boards";
+/** The feature a 1.7 provider that answers `boards` says it has. */
+export const WORK_FEEDBACK_BOARDS_FEATURE = "boards";
+/** At most 8 boards, each named in at most 120 characters, with a way back of at most 512 characters of JSON. */
+export const WORK_BOARDS_LIMITS = { boards: 8, name: 120, backChars: 512 } as const;
+
+/** A Creative session's id, as Creative's `SESSION_ID` and Canvas's way back to a session take it. */
+const SESSION_ID = /^[a-z0-9][a-z0-9._-]{0,60}$/;
+
+/**
+ * One board that shows the session: its name in words, whether it shows an older version of the session's cards (left out when
+ * the provider cannot tell), and its way back, which the asker reads again by its own rule before it opens anything.
+ */
+export interface WorkBoardShown { name: string; older?: boolean; back: Record<string, unknown> }
+/** What came of a `boards`: the boards (none is an answer too), or no answer (older, absent, late, could not tell). */
+export type WorkBoards = { state: "known"; boards: WorkBoardShown[] } | { state: "absent" };
+
+/** The `boards` call's args, as a provider reads them: exactly `{ session }`, a session's id. Null otherwise. */
+export function parseWorkFeedbackBoardsAsk(args: unknown): string | null {
+  try {
+    const o = rec(args);
+    return o && exactly(o, ["session"]) && typeof o.session === "string" && SESSION_ID.test(o.session) ? o.session : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A way back as it may travel: a plain object of words only (a Canvas link's `go` and `board`), within its size. */
+function boardBack(v: unknown): Record<string, unknown> | null {
+  const o = rec(v);
+  if (!o || !Object.keys(o).length || !Object.values(o).every((x) => typeof x === "string" && x !== "")) return null;
+  return jsonLen(o) <= WORK_BOARDS_LIMITS.backChars ? { ...o } : null;
+}
+
+/** What a provider's handler gave, as it goes on the wire: each board's name cut, `older` only as a boolean, at most 8. */
+function boardsReply(v: unknown): { ok: true; boards: WorkBoardShown[] } | { ok: false } {
+  if (!Array.isArray(v)) return { ok: false };
+  const boards: WorkBoardShown[] = [];
+  for (const raw of v) {
+    if (boards.length >= WORK_BOARDS_LIMITS.boards) break;
+    const o = rec(raw);
+    const name = typeof o?.name === "string" ? cut(line(o.name), WORK_BOARDS_LIMITS.name) : "";
+    const back = boardBack(o?.back);
+    if (!name || !back) continue;
+    boards.push({ name, ...(typeof o?.older === "boolean" ? { older: o.older } : {}), back });
+  }
+  return { ok: true, boards };
+}
+
+/**
+ * A provider's reply to `boards`, as the consumer reads it: exactly `{ ok: true, boards }`, at most 8, each exactly `{ name, back }`
+ * or `{ name, older, back }` with a one-line name of at most 120 characters, `older` a boolean and `back` words only. Anything else
+ * is no answer; never throws.
+ */
+export function parseWorkFeedbackBoards(v: unknown): WorkBoards {
+  const absent: WorkBoards = { state: "absent" };
+  try {
+    const o = rec(v);
+    if (o?.ok !== true || !exactly(o, ["ok", "boards"]) || !Array.isArray(o.boards) || o.boards.length > WORK_BOARDS_LIMITS.boards) return absent;
+    const boards: WorkBoardShown[] = [];
+    for (const raw of o.boards) {
+      const b = rec(raw);
+      if (!b || !(exactly(b, ["name", "back"]) || exactly(b, ["name", "older", "back"]))) return absent;
+      if (typeof b.name !== "string" || b.name !== line(b.name) || !b.name || b.name.length > WORK_BOARDS_LIMITS.name) return absent;
+      if ("older" in b && typeof b.older !== "boolean") return absent;
+      const back = boardBack(b.back);
+      if (!back) return absent;
+      boards.push({ name: b.name, ...(typeof b.older === "boolean" ? { older: b.older } : {}), back });
+    }
+    return { state: "known", boards };
+  } catch {
+    return absent;
+  }
+}
+
 export interface ServeOptions {
   /** How long a call waits for a fresh answer before it answers with the last one (or nothing). Below the shell's 2.5 s. */
   deadlineMs?: number;
@@ -643,6 +729,12 @@ export interface WorkFeedbackHandlers {
    * with the feature `talk`. It only reads.
    */
   talk?: (key: string) => WorkTalkAnswer | null | Promise<WorkTalkAnswer | null>;
+  /**
+   * 1.7 on Canvas (The board knows the session): the boards on this device that show this Creative session's cards, newest first,
+   * each with its name, `older` when it can tell, and its way back. Null when it cannot tell. Says so with the feature `boards`. It
+   * only reads; it should answer before `until` (ms, by `now`), or the call has already been answered `{ ok: false }`.
+   */
+  boards?: (session: string, until: number) => readonly WorkBoardShown[] | null | Promise<readonly WorkBoardShown[] | null>;
 }
 
 /**
@@ -664,6 +756,7 @@ export function serveWorkFeedback(
   const keep = typeof handlers === "function" ? undefined : handlers.made;
   const follow = typeof handlers === "function" ? undefined : handlers.reviewMade;
   const tell = typeof handlers === "function" ? undefined : handlers.talk;
+  const shown = typeof handlers === "function" ? undefined : handlers.boards;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -747,9 +840,19 @@ export function serveWorkFeedback(
     clearTimeout(timer);
     return talkReply(out);
   };
+  const listed = async (args: unknown): Promise<ReturnType<typeof boardsReply>> => {
+    const session = parseWorkFeedbackBoardsAsk(args);
+    if (!session || !shown) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
+    const out = await Promise.race([Promise.resolve().then(() => shown(session, now() + deadlineMs)).catch(() => null), late]);
+    clearTimeout(timer);
+    return boardsReply(out);
+  };
   const features = [
     ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
     ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep || follow ? [WORK_FEEDBACK_MADE_FEATURE] : []), ...(tell ? [WORK_FEEDBACK_TALK_FEATURE] : []),
+    ...(shown ? [WORK_FEEDBACK_BOARDS_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
@@ -761,6 +864,7 @@ export function serveWorkFeedback(
       // Creative's `made` has its own args (a sketch's key); Canvas's names a frame.
       if (name === WORK_FEEDBACK_MADE_CALL) return follow ? followed(args) : keep ? adopted(args) : null;
       if (name === WORK_FEEDBACK_TALK_CALL) return tell ? told(args) : null;
+      if (name === WORK_FEEDBACK_BOARDS_CALL) return shown ? listed(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -826,6 +930,12 @@ export interface WorkFeedbackSource {
    * Creative without the feature `talk`, an error or a timeout, so the asker goes on as it did before; never throws.
    */
   talk(key: string): Promise<WorkTalk>;
+  /**
+   * 1.7 on Canvas: ask which boards on this device show this Creative session's cards (`parseWorkFeedbackBoards`). "absent" for a
+   * bad session id, no provider, a Canvas without the feature `boards`, an error or a timeout, so the asker goes on as it did
+   * before; never throws.
+   */
+  boards(session: string): Promise<WorkBoards>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -977,6 +1087,21 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         // Only a Creative that says it answers `talk` is asked: an older one would answer the unknown call with nothing.
         if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_TALK_FEATURE)) return absent;
         return parseWorkFeedbackTalk(await held.c.call(WORK_FEEDBACK_TALK_CALL, { key: k }, timeoutMs));
+      } catch {
+        return absent;
+      }
+    },
+    async boards(session) {
+      const absent: WorkBoards = { state: "absent" };
+      if (typeof session !== "string" || !SESSION_ID.test(session)) return absent;
+      try {
+        const held = consumer("canvas");
+        if (!held) return absent;
+        await held.known;
+        const st = held.c.status;
+        // Only a Canvas that says it answers `boards` is asked: an older one would answer the unknown call with nothing.
+        if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_BOARDS_FEATURE)) return absent;
+        return parseWorkFeedbackBoards(await held.c.call(WORK_FEEDBACK_BOARDS_CALL, { session }, timeoutMs));
       } catch {
         return absent;
       }
