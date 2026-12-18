@@ -210,6 +210,34 @@ describe("AGT-17 · the inspector's Rules and Health tabs", () => {
     expect(text(".ag-inspector-body")).toContain("No rule of this chat or workspace decided any of its calls.");
   });
 
+  it("Health: a failed catalogue read does not decide whether the bot’s saved provider is usable", async () => {
+    const { c, mini, calls } = await openOn("health", chat({ bot: true, botModel: "test::fake" }), run());
+    const rows = () => dl(byLabel("Health", q(".ag-inspector-body")));
+    expect(rows()).toMatchObject({ Model: "Fake", Provider: "test · set up" });
+
+    const read = vi.spyOn(mini.model, "models").mockRejectedValueOnce(new Error("Private fixture catalogue diagnostic."));
+    const model = vi.spyOn(mini, "capStream"), write = vi.spyOn(mini.kv, "set");
+    const draw = () => act(async () => {
+      await c.loadModels(); // the normal catalogue read, not a new probe performed by Health
+      render(<Inspector c={c} s={c.state} />, root);
+    });
+    await draw();
+    expect(rows()).toMatchObject({
+      Model: "Could not check available models. Retry the model check.",
+      Provider: "test · couldn’t check",
+    });
+    expect(q(".ag-inspector-body").textContent).not.toMatch(/not usable|Private fixture/);
+    expect(c.state.conv?.botModel).toBe("test::fake");
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await draw();
+    expect(rows()).toMatchObject({ Model: "Fake", Provider: "test · set up" });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(model).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
   it("Health: for an ordinary chat, the model and provider, last error, queue and slots, with no call made", async () => {
     const { calls } = await openOn("health", chat(), run({ status: "error", error: "Rate limited" }));
     const body = q(".ag-inspector-body");

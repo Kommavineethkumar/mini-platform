@@ -104,7 +104,9 @@ export function healthOf(o: {
   else rows.push({ label: "Model", value: found.name ?? found.id });
   if (providerName) {
     const usable = provider ? provider.available : !!found;
-    rows.push({ label: "Provider", value: usable ? `${providerName} · set up` : `${providerName} · ${provider?.reason ?? "not usable"}`, bad: !usable });
+    // A saved provider choice is not evidence that its setup is broken when the catalogue read failed.
+    const status = usable ? "set up" : provider?.reason ?? (!provider && o.modelsError ? "couldn’t check" : "not usable");
+    rows.push({ label: "Provider", value: `${providerName} · ${status}`, bad: !usable });
   }
   rows.push({ label: "Fallback", value: o.fallbackModel ? parseModelKey(o.fallbackModel).model ?? o.fallbackModel : "None" });
   const lastAttempt = o.run?.attempts?.slice().reverse().find((a) => a.error);
