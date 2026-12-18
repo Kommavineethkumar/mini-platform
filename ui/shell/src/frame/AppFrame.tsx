@@ -1,4 +1,5 @@
 import { registerInstantPage } from "./instantSidebar";
+import { RAIL_W } from "./sidebarSlide";
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -414,7 +415,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       const shell = document.querySelector(".shell");
       if (!shell) return;
       const gap = parseFloat(getComputedStyle(shell).getPropertyValue("--card-gap"));
-      const width = (mode: string) => mode === "full" ? sidebarWidth.peek() : mode === "rail" ? 68 : gap;
+      const width = (mode: string) => mode === "full" ? sidebarWidth.peek() : mode === "rail" ? RAIL_W : gap;
       const dx = Math.round(width(target) * readZoom()) - Math.round(width(sidebarMode.peek()) * readZoom());
       if (!Number.isFinite(dx) || !dx) return;
       const old = predictPageBounds(lastRect, inset);

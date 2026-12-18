@@ -80,7 +80,7 @@
 .sidebar .num { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 
 /* band: workspace switcher and the sidebar menu (drag region of the window) */
-.sidebar .drag { min-height: max(var(--band-h, 48px), calc(var(--hit, 28px) + 8px)); flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-2) 0 var(--sp-3); -webkit-app-region: drag; }
+.sidebar .drag { min-height: max(var(--band-h), calc(var(--hit, 28px) + 8px)); flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-2) 0 var(--sp-3); -webkit-app-region: drag; }
 .sidebar .drag.traffic { padding-left: 80px; }
 .sidebar .drag button { -webkit-app-region: no-drag; }
 .ctx-btn { border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px var(--sp-15); border-radius: var(--r-sm); display: flex; align-items: center; gap: 5px; font-weight: var(--fw-semibold); font-size: var(--fs-body); min-width: 0; color: var(--sb-label); }

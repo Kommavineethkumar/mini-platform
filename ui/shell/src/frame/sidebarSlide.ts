@@ -9,7 +9,8 @@ import { syncFrameLayerNow } from "./layer/placeNow";
 
 export const SLIDE_DURATION_MS = 180;
 export const SLIDE_REDUCED_DURATION_MS = 180;
-const RAIL_W = 68;
+/** The rail's width in px. Must match --rail-w in styles.css (the CSS reads the variable; layout maths needs the number). */
+export const RAIL_W = 68;
 
 /** True while a Collapse slide is gliding the docked sidebar off-screen so Frame keeps it mounted. */
 export const sidebarGlidingOut = signal(false);

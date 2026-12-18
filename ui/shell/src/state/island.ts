@@ -117,7 +117,7 @@ export type TakeoverMode = "rest" | "bar" | "stage";
 export const TAKEOVER_MODES: readonly TakeoverMode[] = ["rest", "bar", "stage"];
 export const isTakeoverMode = (v: unknown): v is TakeoverMode => typeof v === "string" && (TAKEOVER_MODES as readonly string[]).includes(v);
 
-/** The top band's height (px); `.topband` in styles.css. */
+/** The top band's height (px). Must match `--band-h` in styles.css, the one CSS source. */
 export const BAND_H = 48;
 /** px at the bar's left that the window's traffic lights cover (desktop, when the sidebar does not sit under them). */
 export const TRAFFIC_LIGHTS_W = 80;

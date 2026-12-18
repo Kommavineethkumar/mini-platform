@@ -24,7 +24,7 @@
    controls, whose width the top band measures (`--tb-right-w`, TopBand.tsx). Same slot in the bar and on the stage.
    It stops the microphone, so it is never shorter than a small control (--hit-sm, which grows under a finger). */
 .vi-mic { --vi-mic-h: max(var(--hit-sm), calc(var(--isl-h, 30px) * .75));
-  position: absolute; top: calc((var(--band-h, 48px) - var(--vi-mic-h)) / 2); right: calc(var(--tb-right-w, 196px) + 16px); height: var(--vi-mic-h); min-width: 92px; padding: 0 var(--sp-25); border-radius: var(--r-pill);
+  position: absolute; top: calc((var(--band-h) - var(--vi-mic-h)) / 2); right: calc(var(--tb-right-w, 196px) + 16px); height: var(--vi-mic-h); min-width: 92px; padding: 0 var(--sp-25); border-radius: var(--r-pill);
   background: var(--danger-wash); transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .vi-mic:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); }
 .vi-mic:active { transform: scale(var(--press-scale)); transition-duration: var(--t-press); }

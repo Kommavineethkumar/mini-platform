@@ -13,8 +13,8 @@ button { -webkit-tap-highlight-color: transparent; }
    around the panes are one material; these tokens are shell-level because nothing outside the frame reads them. Their
    colours come from the kit's themed tokens, so light and dark follow without a second set. */
 .shell { position: fixed; inset: 0; background: var(--side); overflow: hidden; --sbw: 252px;
-  --band-h: 48px; --card-gap: 3px; --seam-fade: 24px; --canvas-recess: inset 1px 0 0 var(--hair); --sb-sel-ground: var(--ground); --detent-tick: var(--sys-accent); }
-.shell.rail { --sbw: 68px; }
+  --band-h: 48px; --rail-w: 68px; --card-gap: 3px; --seam-fade: 24px; --canvas-recess: inset 1px 0 0 var(--hair); --sb-sel-ground: var(--ground); --detent-tick: var(--sys-accent); }
+.shell.rail { --sbw: var(--rail-w); }
 .shell.nosb { --sbw: 0px; }
 .skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent-fill); color: var(--on-accent); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); }
 .skip:focus { top: 8px; }
