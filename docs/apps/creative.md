@@ -133,6 +133,14 @@ The top card shows the edges of the cards under it and a small `2 more like this
 
 A stack can carry a name, the theme its cards share. The top card's menu has `Name the stack` (`Rename the stack` once it has one); a short field opens on the card, Enter or `Save` keeps the name, Escape leaves it as it was, and saving it empty takes the name off. The name sits above the top card's words with the stack mark, so it reads as the pile's theme rather than the card's. The recap lists every stack under `Themes`, the ones with the most votes first, then the biggest: its name (or its top card's words while it has none), its lane, how many cards it holds and their votes, which are left out while the votes are hidden. `Copy summary` adds the same list as a `## Themes` section. A name belongs to its top card: deleting that card takes the name with it, and Undo brings both back.
 
+### Labs: Session marks
+
+Off by default. Turn it on in Settings › Labs (`Session marks`) or in Creative's own settings. Each session gets a small mark of its own: a mirrored field of glyphs drawn from the session, in the colour of its kind, with the kind's own glyphs (a brainstorm sparks, a meeting is rings, a build is blocks, a review is lines). Two sessions seldom look alike, and a session looks the same on every device. The mark leads each row on the list and sits beside the title inside the session.
+
+The mark fills in as the board does: one glyph lights for each card, so an empty session is an unlit outline and a session with fifteen cards or more is a full, glowing face. Inside a session the glyph lights the moment a card lands. The list shows each session as full as it was when you last looked at it on this device (kept for the 80 sessions you looked at most recently); a session you have not opened here shows its whole face. The mark also says where the session is in time: a live session's glyphs twinkle, one still to come is faint, and a finished one is still, with no glow. The words beside it (`Live`, the kind, the time) stay as they were, so the mark is never the only signal, and screen readers skip it. Reduced motion stops the twinkle and the coming-up motion.
+
+The idea comes from vibrant.design's [ASCII Glow Focus Cards](https://vibrant.design/feed/kratz70-ascii-glow-focus-cards) by Sean Galt, whose cards carry a glowing generated glyph picture; nothing is copied.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -229,5 +237,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Catch up on a session (Labs) | `apps/creative/src/catchUp.ts`, `Session.tsx`, `styles.css` |
 | Card reactions (Labs) | `apps/creative/src/reactions.ts`, `model.ts` (`reactionsOf`), `Session.tsx`, `styles.css` |
 | Card stacks (Labs) | `apps/creative/src/stacks.ts` (stacks, names, `themesOf`), `model.ts` (`Stack`, `StackName`, `removalOf`), `cardLeave.ts`, `Session.tsx`, `styles.css` |
+| Session marks (Labs) | `apps/creative/src/marks.ts` (the glyph field, `litCount`, `markWhen`, what is kept per session), `SessionMark.tsx`, `Home.tsx`, `Session.tsx`, `styles.css` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
