@@ -1,0 +1,83 @@
+/* Names off (Labs, namesOff.ts and NamesOff.tsx). It wears Mini's own private colour (--private), the one private browsing
+   wears, so "no name here" reads the same across Mini. Durations come from the kit's motion tokens, so Reduce Motion
+   reaches them; under it the mask simply appears and the name simply shows. */
+
+.creative-app .names-mask { flex: none; display: block; }
+
+/* ---------------------------------------------------------------- the header pill and its note */
+
+.creative-app .names-pill {
+  display: inline-flex; align-items: center; gap: var(--sp-1); flex: none;
+  padding: var(--sp-05) var(--sp-2); border: 1px solid color-mix(in oklab, var(--private) 40%, transparent); border-radius: var(--r-pill);
+  background: var(--private-wash); color: var(--private); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer;
+  animation: names-pill-in var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .names-pill:hover { background: color-mix(in oklab, var(--private-wash) 70%, var(--private) 12%); }
+.creative-app .names-pill:focus-visible { outline: 2px solid var(--focus-line, var(--private)); outline-offset: 2px; }
+.creative-app .names-pill .names-mask { animation: names-mask-settle var(--dur-loop) var(--ease-in-out) both; }
+
+.names-note { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); font-size: var(--fs-sm); line-height: var(--lh-body, 1.45); }
+.names-note p { margin: 0; }
+.names-note .names-note-head { display: flex; align-items: center; gap: var(--sp-1); color: var(--private); font-size: var(--fs-body); }
+.names-note .names-caution { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--warn-wash); color: var(--warn-ink); }
+.names-note .btn { justify-self: start; }
+
+/* ---------------------------------------------------------------- the lanes' Add boxes */
+
+/* A small mask rests at the start of each Add box. When names go off it drops in, one lane after another. */
+.creative-app .lane-add.names-off { position: relative; }
+.creative-app .lane-add.names-off .lane-mask {
+  position: absolute; inset-inline-start: var(--sp-2); top: var(--sp-2); z-index: 1; color: var(--private); pointer-events: none; /* style-ok: local stacking, the mask sits over its own Add box only */
+  animation: names-mask-drop var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .lane:nth-of-type(2) .lane-add.names-off .lane-mask { animation-delay: calc(var(--dur-fast) * .6); }
+.creative-app .lane:nth-of-type(3) .lane-add.names-off .lane-mask { animation-delay: calc(var(--dur-fast) * 1.2); }
+.creative-app .lane:nth-of-type(n+4) .lane-add.names-off .lane-mask { animation-delay: calc(var(--dur-fast) * 1.8); }
+.creative-app .lane-add.names-off textarea { padding-inline-start: calc(var(--sp-2) + var(--sp-5)); }
+.creative-app .lane-add.names-off:focus-within { filter: drop-shadow(0 0 6px color-mix(in oklab, var(--private) 30%, transparent)); } /* style-ok: a soft private glow around the box being written in */
+
+/* ---------------------------------------------------------------- who wrote a card */
+
+.creative-app .card-foot .by.names-anon, .creative-app .card-foot .by.names-signed { display: inline-flex; align-items: center; gap: var(--sp-05); flex: 0 1 auto; min-width: 0; }
+.creative-app .card-foot .by.names-anon { color: var(--private); }
+.creative-app .card-foot .names-signed .names-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Put my name on it: the mask lifts off and turns away, and the name settles in under it. */
+.creative-app .card-foot .names-signed.unmasking { position: relative; }
+.creative-app .card-foot .names-signed.unmasking .lifting { color: var(--private); animation: names-mask-lift var(--dur-loop) var(--ease-exit, var(--ease)) both; }
+.creative-app .card-foot .names-signed.unmasking .names-name { animation: names-name-in var(--dur-loop) var(--ease) both; }
+
+@keyframes names-pill-in {
+  0% { opacity: 0; transform: translateY(-4px) scale(.9); }
+  60% { opacity: 1; transform: translateY(0) scale(1.04); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes names-mask-settle {
+  0% { transform: translateY(-6px) rotate(-14deg); opacity: 0; }
+  45% { transform: translateY(1px) rotate(5deg); opacity: 1; }
+  70% { transform: translateY(0) rotate(-2deg); }
+  100% { transform: none; }
+}
+@keyframes names-mask-drop {
+  0% { opacity: 0; transform: translateY(-10px) rotate(-18deg) scale(.7); }
+  55% { opacity: 1; transform: translateY(1px) rotate(6deg) scale(1.06); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes names-mask-lift {
+  0% { opacity: 1; transform: none; }
+  40% { opacity: 1; transform: translateY(-5px) rotate(-10deg); }
+  100% { opacity: 0; transform: translate(10px, -14px) rotate(24deg) scale(.8); }
+}
+@keyframes names-name-in {
+  0%, 25% { opacity: 0; filter: blur(3px); letter-spacing: .08em; }
+  100% { opacity: 1; filter: none; letter-spacing: normal; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .names-pill, .creative-app .names-pill .names-mask, .creative-app .lane-add.names-off .lane-mask,
+  .creative-app .card-foot .names-signed.unmasking .lifting, .creative-app .card-foot .names-signed.unmasking .names-name { animation: none; }
+}
+@media (forced-colors: active) {
+  .creative-app .names-pill { border-color: CanvasText; }
+  .creative-app .lane-add.names-off:focus-within { filter: none; }
+}
