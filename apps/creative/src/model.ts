@@ -102,9 +102,11 @@ export interface Person { id: string; name: string }
  * as none and the session stands. A build that does not know it keeps it. `review` is there when the session was started about a
  * sketch sent for review from a board (Trail, Labs: "The review travels with the board", reviewFollows.ts): the sketch's opaque key
  * alone (`sketchKey`, 16 letters and digits), so any device that lists the session finds the review by that key. Read the same way
- * (`reviewSketchOf`).
+ * (`reviewSketchOf`). `made` is there once that review followed the sketch into a Builder app (Trail, Labs: "Every device knows where
+ * the app came from", reviewFollows.ts): Builder's own way back to the app, exactly `{ project }` (its random project id), and
+ * nothing else, so any device that lists the session knows which app it became the review of. Read strictly (`listedMadeOf`).
  */
-export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number; talk?: string; review?: string }
+export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number; talk?: string; review?: string; made?: { project: string } }
 
 /**
  * The one optional label a card can carry: a small fixed set whose words suit every kind of session. A card written

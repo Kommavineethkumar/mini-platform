@@ -43,7 +43,7 @@ import { updateSession } from "./sessionInStep";
 import { checkBack, openRoomEntries, openRoomOf, roomSettled } from "./trail";
 import { followSketch, readLinkedBook, reviewSessionFor } from "./reviewFollows";
 import { keptSketch } from "./sketchSession";
-import { talkLiveCount, talkProgress, talkSessionHere, talkSessionIn, type LiveRoom } from "./talkAgain";
+import { talkLiveCount, talkProgress, talkSessionHere, talkSessionIn, type LiveRoom, type TalkListRoom } from "./talkAgain";
 
 /** At most this many sessions from one app are read for one answer, the newest. */
 export const FEEDBACK_SESSIONS = 3;
@@ -91,14 +91,17 @@ export interface SessionFeedbackPane {
   openEntries?: (session: string) => { id: string; value: unknown }[] | null;
   /** Closing the loop: the room of a session a session screen has open, to mark a card in; else undefined. */
   openRoom?: (session: string) => unknown;
+  /** Every device knows where the app came from: the list of sessions' room, so Builder's `made` puts the app on the listing. */
+  list?: () => TalkListRoom | null | undefined;
 }
 
 /** Read what came back for `project`, from Trail's book and the sessions' rooms, without joining any room's presence. */
 export async function readSessionFeedback(project: string, pane: SessionFeedbackPane): Promise<WorkFeedback | null> {
   const { collab, kv } = pane;
   if (!collab || !kv) return null;
-  // The review follows the sketch into the app (reviewFollows.ts): a sketch's session an app was made from counts as from it.
-  const book = await readLinkedBook(kv);
+  // The review follows the sketch into the app (reviewFollows.ts): a sketch's session an app was made from counts as from it, by this
+  // device's record or, on any device, by the app its listing names (Every device knows where the app came from).
+  const book = await readLinkedBook(kv, pane.sessions?.());
   const sessions = sessionsFrom(book, project).filter((s) => pane.listed(s) !== undefined).slice(-FEEDBACK_SESSIONS);
   const newest = sessions.at(-1);
   const info = newest ? pane.listed(newest) : undefined;
@@ -129,7 +132,7 @@ export async function readSessionFeedback(project: string, pane: SessionFeedback
 /** The sessions a note from `project` may be in: the ones `readSessionFeedback` reads, and nothing else. */
 async function sessionsAsked(project: string, pane: SessionFeedbackPane): Promise<{ session: string; app?: string }[]> {
   if (!pane.kv) return [];
-  const book = await readLinkedBook(pane.kv);
+  const book = await readLinkedBook(pane.kv, pane.sessions?.());
   const titles = new Map(book.map((e) => [e.key, e.trail.at(-1)?.title ?? ""]));
   return sessionsFrom(book, project).filter((s) => pane.listed(s) !== undefined).slice(-FEEDBACK_SESSIONS).map((session) => {
     const app = (titles.get(session) ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_CHANGED_APP);

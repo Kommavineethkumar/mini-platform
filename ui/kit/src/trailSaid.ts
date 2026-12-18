@@ -60,3 +60,31 @@ export function trailLiveHere(n: unknown, app: TrailApp = "creative"): string {
   const short = trailLiveShort(n);
   return short ? `Live in ${TRAIL_APP_NAME[app]} · ${short}` : "";
 }
+
+// ------------------------------------------------------------------ a place's name in a sentence
+
+/**
+ * The names an app gives a place it knows no name for: Builder's "The board" and "The review session" before the place answered,
+ * Canvas's "The board" for a shared board with no project or workspace name and "Copy of the board" for a copy of one, its "Review of
+ * the sketch" for a review it knows only from the board, Creative's "Session" for a session with no title and "The app" for an app it
+ * knows only from the list of sessions, and "Untitled app" for an app that was never named. Each is written to stand alone, as a
+ * row's name.
+ */
+export const TRAIL_PLACE_DEFAULTS: readonly string[] = [
+  "The board", "The review session", "The app", "Review of the sketch", "Copy of the board", "Session", "Untitled app",
+];
+
+/** Canvas's own words before a copied board's name ("Copy of Launch board"). */
+const COPY_OF = "Copy of ";
+
+/**
+ * A place's name as it reads in the middle of a sentence (an action read out, "3 notes from …"): a name an app gave a place it knows
+ * no name for starts lower-case ("Open the board in Canvas", "Open copy of Launch board in Canvas"); a name a person gave keeps its
+ * case ("Open Launch board in Canvas", "Open The Board Room in Canvas"). Only the exact names above, and Canvas's "Copy of " before a
+ * copied board's name, are changed.
+ */
+export function trailPlaceInSentence(name: string): string {
+  const n = name.trim();
+  const ours = TRAIL_PLACE_DEFAULTS.includes(n) || (n.startsWith(COPY_OF) && n.length > COPY_OF.length);
+  return ours ? `${n.charAt(0).toLowerCase()}${n.slice(1)}` : name;
+}

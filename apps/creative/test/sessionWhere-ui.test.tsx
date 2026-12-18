@@ -224,7 +224,7 @@ describe("The board knows the session", () => {
     expect(update.title).toBe("Opens Design team in Canvas, ready to bring in the session's new cards");
     // Asked again when the panel opened, so what it says is current.
     expect(calls).toHaveLength(2);
-    await press(document.querySelector<HTMLButtonElement>('[aria-label="Open Copy of the board in Canvas"]'));
+    await press(document.querySelector<HTMLButtonElement>('[aria-label="Open copy of the board in Canvas"]'));
     expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.canvas", view: "main", params: { go: "f:7", board: "canvas.copy.abc", from: FROM } });
   });
 
@@ -445,6 +445,54 @@ describe("The talk finds its board everywhere", () => {
     await openSession({ listed: { talk: KEY } });
     await settle();
     expect(off).toEqual([]);
+    expect(chip()).toBeNull();
+  });
+});
+
+describe("Every device knows where the app came from", () => {
+  const REVIEWED = { review: "abcdefgh12345678" };
+  const RECORD = { [SKETCH_REVIEWS_KEY]: { v: 1, reviews: [{ sketchKey: "abcdefgh12345678", session: SESSION, at: 1, made: { project: "p8", name: "Old name", at: 1 } }] } };
+
+  it("a third device, with no path and no record: the listing's app makes the chip a button, named by the session's room", async () => {
+    await openSession({ listed: { ...REVIEWED, made: { project: "p9" } }, entries: [OUTLINE] });
+    expect(chip()?.getAttribute("aria-label")).toBe("Where Spring launch is");
+    await press(chip());
+    expect(rows()).toEqual([["app", "Tally", "Made from the reviewed sketch", "Open"]]);
+    const open = document.activeElement as HTMLButtonElement;
+    expect(open.getAttribute("aria-label")).toBe("Open Tally in Builder");
+    await press(open);
+    expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.builder", view: "main", params: { project: "p9", from: FROM } });
+  });
+
+  it("the listing's app wins over this device's record, so every device shows the same app", async () => {
+    await openSession({ listed: { ...REVIEWED, made: { project: "p9" } }, kv: RECORD });
+    await press(chip());
+    // No name in the room or in a record for this app: the default name, lower-case in the sentence read out.
+    expect(rows()).toEqual([["app", "The app", "Made from the reviewed sketch", "Open"]]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Open the app in Builder");
+    await press(document.activeElement as HTMLButtonElement);
+    expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.builder", view: "main", params: { project: "p9", from: FROM } });
+  });
+
+  it("an older listing, or one whose app cannot be read: this device's record, exactly as before; with none, no button", async () => {
+    await openSession({ listed: { ...REVIEWED, made: { project: "p9", name: "Tally" } }, kv: RECORD });
+    await press(chip());
+    expect(rows()).toEqual([["app", "Old name", "Made from the reviewed sketch", "Open"]]);
+    await act(async () => render(null, root));
+    fx.kv.clear();
+    await openSession({ listed: { ...REVIEWED, made: { project: "p9", by } } });
+    expect(chip()).toBeNull();
+  });
+
+  it("a listing written again when the session opens keeps its app, beside its keys", async () => {
+    await openSession({ listed: { ...REVIEWED, made: { project: "p9" }, title: "Older title" } });
+    const list = fx.rooms.get("sessions") as ReturnType<typeof fakeRoom>;
+    expect(list.update).toHaveBeenCalledWith(SESSION, expect.objectContaining({ title: "Spring launch", review: "abcdefgh12345678", made: { project: "p9" } }));
+  });
+
+  it("with the lab off, the listing's app is not read", async () => {
+    fx.settings = {};
+    await openSession({ listed: { ...REVIEWED, made: { project: "p9" } }, entries: [OUTLINE] });
     expect(chip()).toBeNull();
   });
 });
