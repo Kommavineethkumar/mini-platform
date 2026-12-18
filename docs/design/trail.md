@@ -880,6 +880,26 @@ Code: `apps/canvas/src/sketchReview.ts` with `toCreative` and `toBuilder` in `ha
 `apps/creative/test/reviewFollows.test.tsx`, `apps/builder/test/reviewMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and
 `ui/shell/src/state/workFeedbackMixed.test.ts`.
 
+## The sketch beside the app
+
+Part of the same lab (Builder `labsTrail`), with no switch of its own and no new Labs entry. The "From the sketch" note says what
+a sketch has that the app lacks, but not how the two line up. An app made from a sketch now gets one quiet **Sketch** toggle in the
+preview's own bar (after Compare, before Data; the bar stays within its six controls, so it needs no "More"). It opens a narrow
+panel beside the live app, "The sketch", with one line on top ("4 of 6 sketched parts are in the app; 1 has other words.") and
+the sketch part for part in page order, each row its words over its kind and state: **In the app**; renamed, "Sketch: Log in ·
+App: Sign in"; **Not in the app yet**, with one action, **Add it**, which puts the "From the sketch" note's Add them request for
+that one part in the chat box and waits; then, under a hairline, what only the app has, **Added in the app**. A row the app has
+outlines that part in the preview while it is under the pointer or has the focus (Point at the part, by the app's own words), and
+the outline goes on leave, blur or close. Opening moves the focus into the panel; Escape, Close or the toggle shut it and give the
+focus back to the toggle. It fades and slides in over the kit's layout duration (140 ms, opacity and transform only); with reduced
+motion, or in a hidden frame, it simply appears. Matching (`core/sketchDiff.ts`) is two plain passes: the same kind and words
+first (case, space and the punctuation around them aside, as the note matches, repeats counted), then, of what is left, the same
+kind in order, only between the app places of the sketched parts around it that were already matched, so a part is never paired
+across one both have. Both lists are read strictly (exactly `{ k, t }`, a known kind, words cut to 60; a sketch of 1 to 40 parts):
+anything malformed shows nothing rather than half a sketch. No sketch, an empty one, an app not built yet, or the lab off: no
+toggle; nothing new is read or kept. Code: `apps/builder/src/core/sketchDiff.ts`, `ui/SketchBeside.tsx` and `SketchBeside.css`, the
+`beside` slot of `AppStage` in `ui/PreviewPane.tsx`. Tests: `apps/builder/test/sketchDiff.test.ts`, `sketchBeside.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
