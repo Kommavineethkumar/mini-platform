@@ -196,6 +196,16 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
     setOver(null);
   }, [day, across, compact]);
 
+  useLayoutEffect(() => {
+    // If the source leaves the list or planning becomes unavailable, the original drag is over.
+    // A later refresh may show the same task again, but it cannot revive that gesture.
+    const id = activeDrag.current;
+    if (id !== null && (!canPlan || !tasks.some(task => task.id === id))) {
+      setDragging(null);
+      setOver(null);
+    }
+  }, [tasks, canPlan]);
+
   return (
     <section ref={view} class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river">
       {narrow && (

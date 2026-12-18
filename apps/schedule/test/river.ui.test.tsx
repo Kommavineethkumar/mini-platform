@@ -1272,6 +1272,43 @@ describe("due dates as flags", () => {
     expect(sharedUpdate).not.toHaveBeenCalled();
   });
 
+  it("retires a held task and its hover if the Tasks due source is hidden and shown again", async () => {
+    await openRiver();
+    const task = () => need([...root.querySelectorAll<HTMLButtonElement>(".river-task-pick")].find(b => b.textContent?.includes("Ship the docs")), "task to drag");
+    const pool = () => need(root.querySelector<HTMLElement>(".river-pool:not(.past)"), "open water");
+    const transfer = new Map<string, string>();
+    const gesture = (name: string, target: HTMLElement) => {
+      const e = new Event(evName(target, name), { bubbles: true, cancelable: true });
+      Object.defineProperties(e, {
+        clientY: { value: 120 },
+        dataTransfer: { value: { setData: (type: string, value: string) => transfer.set(type, value), getData: (type: string) => transfer.get(type) } },
+      });
+      target.dispatchEvent(e);
+    };
+    await act(() => {
+      gesture("DragStart", task());
+      gesture("DragOver", pool());
+    });
+    expect(transfer.get("text/plain")).toBe("board:t2");
+    expect(root.querySelector(".river-pool.over")).toBeTruthy();
+
+    await pressRow("Tasks due");
+    await vi.waitFor(() => expect(root.querySelector(".river-task-pick")).toBeNull());
+    await pressRow("Tasks due");
+    await vi.waitFor(() => expect(task()).toBeTruthy());
+    const staleHighlight = root.querySelector(".river-pool.over, .river-channel.dragging");
+    await act(() => { gesture("Drop", pool()); });
+    expect(mineUpdate, "the old drag cannot place a task that has reappeared").not.toHaveBeenCalled();
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    expect(staleHighlight).toBeNull();
+
+    await act(() => { gesture("DragStart", task()); });
+    await act(() => { gesture("Drop", pool()); });
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(mineUpdate.mock.calls[0]?.[1]).toMatchObject({ title: "Ship the docs", notes: PLANNED_NOTE });
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
   it("stands the tasks due this day on the bank, at their time or at the end of the day, without breaking open water", async () => {
     await openRiver();
     // Only today's open tasks: not the one due on the 7th, not the finished one.

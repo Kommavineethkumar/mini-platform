@@ -20,6 +20,16 @@ import "./tabletRooms.css";
 const nameOf = (p: { appId: string; viewId: string }) => (p.appId === CORE ? pageTitle(p.viewId) : appName(p.appId));
 const editable = (t: EventTarget | null) => t instanceof Element && !!t.closest("input, textarea, select, [contenteditable]");
 
+/** Nothing in the shell currently holds keyboard focus. */
+const unplacedFocus = (el: Element | null) => !el || el === document.body || el === document.documentElement;
+
+/** Prefer the current room, the first card, or the always-present close handle. */
+function focusFirstRoomControl(sheet: HTMLElement | null) {
+  const first = sheet?.querySelector<HTMLElement>('.tr-card[aria-current="true"]')
+    ?? sheet?.querySelector<HTMLElement>(".tr-card") ?? sheet?.querySelector<HTMLElement>(".tr-grab");
+  first?.focus();
+}
+
 /** The Rooms button in the top band: there only in the tablet mode. */
 export function TabletRoomsButton() {
   if (!tabletMode.value) return null;
@@ -53,6 +63,7 @@ function RoomsSheet() {
   const ready = useOverlayReady();
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const lastFocus = useRef<Element | null>(null);
   const returnTo = useRef<HTMLElement | null>(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
   const grab = useRef<{ y: number; id: number } | null>(null);
   const all = rooms.value;
@@ -63,12 +74,17 @@ function RoomsSheet() {
 
   // Focus the room you are in (else the first card, else Save) when the sheet comes up; give it back when it goes.
   useLayoutEffect(() => {
-    const el = box.current;
-    const first = el?.querySelector<HTMLElement>('.tr-card[aria-current="true"]') ?? el?.querySelector<HTMLElement>(".tr-card") ?? el?.querySelector<HTMLElement>("button");
-    first?.focus();
+    focusFirstRoomControl(box.current);
     const back = returnTo.current;
     return () => { if (back?.isConnected) back.focus(); };
   }, []);
+  // Room changes (including another window's deletion) or a layout change can remove the active button.
+  // Keep the modal operable without replacing any focus that intentionally moved elsewhere.
+  useLayoutEffect(() => {
+    if (lastFocus.current && !lastFocus.current.isConnected && unplacedFocus(document.activeElement)) {
+      focusFirstRoomControl(box.current);
+    }
+  }, [all, canSave]);
   // A card saved from here takes the focus.
   useEffect(() => {
     if (!saved) return;
@@ -105,7 +121,8 @@ function RoomsSheet() {
   return (
     <>
       <div class="tr-scrim" aria-hidden="true" onClick={closeRoomsSheet} />
-      <div ref={box} class="tr-sheet" role="dialog" aria-modal="true" aria-labelledby="tr-sheet-title" aria-describedby="tr-sheet-sub" data-ready={ready ? "" : undefined} onKeyDown={onKey}>
+      <div ref={box} class="tr-sheet" role="dialog" aria-modal="true" aria-labelledby="tr-sheet-title" aria-describedby="tr-sheet-sub" data-ready={ready ? "" : undefined} onKeyDown={onKey}
+        onFocusIn={(e) => { if (e.target instanceof Element) lastFocus.current = e.target; }}>
         {/* Drag the grabber down to put the sheet away (a press does the same). */}
         <button type="button" class="tr-grab" aria-label="Close Rooms"
           onClick={closeRoomsSheet}
@@ -152,9 +169,6 @@ function RoomCard({ room, current, tablet }: { room: Room; current: boolean; tab
     </li>
   );
 }
-
-/** Nothing in the shell currently holds keyboard focus. */
-const unplacedFocus = (el: Element | null) => !el || el === document.body || el === document.documentElement;
 
 /**
  * The slide-over's controls, inside `.panes` (Panes.tsx). Shut: a tab on the trailing edge naming the app that waits. Out:

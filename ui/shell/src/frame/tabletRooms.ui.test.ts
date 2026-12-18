@@ -11,7 +11,7 @@ import type { ViewItem } from "../state/layout";
 import { columns, maxPanesFor } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
 import { labTabletRooms } from "../state/labs";
-import { __resetRoomsForTests, currentRoomId, rooms, saveAsRoom } from "../state/roomsStore";
+import { __resetRoomsForTests, currentRoomId, deleteRoomWithUndo, rooms, saveAsRoom } from "../state/roomsStore";
 import { folded, sidebarEntries } from "../state/sidebar";
 import { apps, coarsePointer, contexts, focusedId, layout, layoutHistory, maxPanes, tabletMode, winH, winW } from "../state/store";
 import { closeRoomsSheet, installSwipes, openRoomsSheet, roomsSheetOpen, slideOpen, wireTabletRooms } from "../state/tabletRoomsStore";
@@ -420,6 +420,49 @@ describe("the Rooms sheet", () => {
     expect(roomsSheetOpen.value).toBe(false);
     expect(root.querySelector(".tr-sheet")).toBeNull();
     expect(document.activeElement).toBe(btn);
+  });
+
+  it("keeps Escape available when the room card with focus is removed", () => {
+    draw(h("div", null, h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    const opener = q<HTMLButtonElement>(".tr-band-btn");
+    act(() => { opener.focus(); opener.click(); });
+    const ferry = at(rooms.value.filter((r) => r.name === "Ferry research"), 0);
+    const weekly = at(rooms.value.filter((r) => r.name === "Weekly plan"), 0);
+    const card = q(`.tr-card[data-room="${ferry.id}"]`);
+    expect(document.activeElement).toBe(card);
+
+    act(() => { expect(deleteRoomWithUndo(ferry.id)).toBe(true); });
+    expect(card.isConnected).toBe(false);
+    const remaining = q(`.tr-card[data-room="${weekly.id}"]`);
+    expect(document.activeElement).toBe(remaining);
+    act(() => { expect(deleteRoomWithUndo(weekly.id)).toBe(true); });
+    const close = q(".tr-grab");
+    expect(document.activeElement).toBe(close);
+    act(() => { close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(roomsSheetOpen.value).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("returns focus inside the sheet when the focused Save button disappears", () => {
+    draw(h(RoomsSheetMount, {}));
+    act(() => { openRoomsSheet(); });
+    const save = at([...root.querySelectorAll<HTMLButtonElement>(".tr-btn")].filter((b) => b.textContent === "Save this screen"), 0);
+    act(() => save.focus());
+    expect(document.activeElement).toBe(save);
+    act(() => { layout.value = { mode: 1, items: [] }; });
+    expect(save.isConnected).toBe(false);
+    expect(document.activeElement).toBe(q('.tr-card[aria-current="true"]'));
+  });
+
+  it("does not take deliberate newer outside focus when a card disappears", () => {
+    draw(h("div", null, h("button", { id: "outside" }, "Other controls"), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    const opener = q<HTMLButtonElement>(".tr-band-btn");
+    const outside = q<HTMLButtonElement>("#outside");
+    act(() => { opener.focus(); opener.click(); });
+    const ferry = at(rooms.value.filter((r) => r.name === "Ferry research"), 0);
+    expect(document.activeElement).toBe(q(`.tr-card[data-room="${ferry.id}"]`));
+    act(() => { expect(deleteRoomWithUndo(ferry.id)).toBe(true); outside.focus(); });
+    expect(document.activeElement).toBe(outside);
   });
 
   it("a card enters its room and the sheet goes away", () => {
