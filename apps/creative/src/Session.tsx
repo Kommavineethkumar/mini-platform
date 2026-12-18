@@ -27,6 +27,7 @@ import { ReactionFloat } from "./liveSignals";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
+import { HuddleDock, HuddleHalos, inHuddle, joinHuddle, leaveHuddle, useHuddleLab } from "./HuddleLayer";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
@@ -1918,6 +1919,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
   const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
   const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
+  // Huddle (Labs, HuddleLayer.tsx): who is talking while people work, and which card they mean.
+  const huddleOn = useHuddleLab();
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -2987,6 +2990,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {live && playOn && (
             <MenuItem icon="speaker" check={soundsOn} onClick={() => { setMenu(null); setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); }}>Play sounds</MenuItem>
           )}
+          {live && huddleOn && (inHuddle(live)
+            ? <MenuItem icon="logout" onClick={() => { setMenu(null); leaveHuddle(live); }}>Leave the huddle</MenuItem>
+            : <MenuItem icon="mic" onClick={() => { setMenu(null); joinHuddle(live); }}>Join the huddle</MenuItem>)}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
@@ -3101,6 +3107,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {live && <ReactionFloatM live={live} floats={!playOn} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {room && live && playOn && <PlaySays live={live} room={room} me={me.id} host={lanesRef} />}
+            {room && live && huddleOn && <HuddleHalos live={live} room={room} me={me} host={lanesRef} />}
           </div>
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
@@ -3126,6 +3133,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && live && playOn && <PlayTray live={live} room={room} me={me.id} />}
       {room && live && playOn && <PlaySayBox live={live} />}
       {room && playOn && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room} />}
+      {room && live && huddleOn && <HuddleDock live={live} room={room} me={me} host={lanesRef} cardLabel={focusLabel} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>

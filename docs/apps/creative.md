@@ -171,6 +171,20 @@ Under reduced motion nothing moves: the board's still line says who reacted, a c
 
 The idea comes from Vinny's live-building prototype, "Apps made together", where people wave, react and see each other at work; Creative takes it further by putting each reaction where its sender is and letting the room answer together.
 
+### Labs: Huddle
+
+Off by default. Turn it on in Settings › Labs (`Huddle`) or in Creative's own settings. It is for people who are already talking, on a call or in the same room, while they work on the board. Creative carries no sound: it does not ask for the microphone and Mini has no way to carry live sound between people. What the huddle carries is what a board can see of a conversation. Nothing is saved to the board; it is shared through presence only while it lasts.
+
+More › `Join the huddle` (in a live session) puts your face in a small dock at the bottom-right of the screen, beside anyone already in, in the order people came. While others are in and you are not, the dock is one line with a Join button (`Asha and Ben are in a huddle`). The first time you join, a quiet line says that Creative doesn't carry sound.
+
+Hold `Hold to talk`, or hold the Space bar anywhere on the board but a field, a button or a menu, and you are talking: your face lifts out of the row, rings ripple out of it, and everyone's dock reads `Asha is talking about “Hack week”`. The card under your pointer, or the card with the keyboard when you talk from the keyboard, is ringed in your colour with your name on a small tag on every screen, so "this one" means the same card for everyone. Moving to another card while you talk moves the ring with you. Letting go, leaving the window or switching away stops talking; a talk is let go by itself after three minutes.
+
+`Mute` keeps you in the huddle with Talk locked and a slashed microphone on your face; pressing Talk while muted says `You're muted. Unmute to talk.` `Leave the huddle` (in the dock or in More) takes you out. Leaving the session, closing the window or turning the lab off takes you out too. A person with two windows open shows once: in if either is, muted only if both are.
+
+Under reduced motion nothing ripples or lifts: a talking face keeps a thick still ring and the caption says who is talking. A screen reader hears who joins, who leaves and who starts talking, once each. The rings on the cards take no pointer.
+
+The idea comes from Vinny's live-building prototype, "Apps made together", where people build while they talk. Creative takes it where a board can go without sound: who is in, who is talking, and which card they mean.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -270,5 +284,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Session marks (Labs) | `apps/creative/src/marks.ts` (the glyph field, `litCount`, `markWhen`, what is kept per session), `SessionMark.tsx`, `Home.tsx`, `Session.tsx`, `styles.css` |
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
+| Huddle (Labs) | `apps/creative/src/huddle.ts` (who is in and talking, and the words), `HuddleLayer.tsx` (the dock, push to talk and the rings on cards), `huddle.css`, `liveExtra.ts`, `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
