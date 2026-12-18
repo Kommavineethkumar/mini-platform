@@ -941,8 +941,10 @@ export function App() {
     if (!p || p.day !== currentRiverDay.current || latestPlan.current !== p || undoing.current.has(p)) return;
     setNotice(null); setInfo(null);
     const target = roomFor(p.private);
-    const current = target?.get(p.id);
-    if (!target || !current) { setPlanned(null); setInfo("That block is already gone."); return; }
+    // A schedule change prevents the lookup; it does not mean the old block is gone.
+    if (!target) { setPlanned(null); return; }
+    const current = target.get(p.id);
+    if (!current) { setPlanned(null); setInfo("That block is already gone."); return; }
     if (current.seq !== p.seq) { setPlanned(null); setNotice("That block changed after you planned it, so it was left as it is. Open it to delete it."); return; }
     const relevant = () => latestPlan.current === p && roomFor(p.private) === target;
     const onPlanDay = () => p.day === currentRiverDay.current;

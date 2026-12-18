@@ -911,6 +911,47 @@ describe("the River in Schedule", () => {
     expect(sharedRemove).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("reports a missing River block only in the current workspace (changed: %s)", async changed => {
+    mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
+      ? { ...scopedRoom(name), get: mineGet, remove: mineRemove }
+      : scopedRoom(name));
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(buttonStarting("Write the release notes")).toBeTruthy());
+    await act(() => need(buttonStarting("Write the release notes"), "task").click());
+    await act(() => need(buttonStarting("Plan here"), "Plan here").click());
+    await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
+    const id = need(mineUpdate.mock.calls[0], "old write")[0];
+    const undo = need(button("Undo"), "old Undo");
+    mineGet.mockClear();
+    await act(() => {
+      if (changed) {
+        mock.workspace = "team:second";
+        mock.scopeKey = "second";
+      } else {
+        // Simulate an actual missing block in the still-current room.
+        mock.mine = [];
+      }
+      undo.click();
+    });
+    expect(mineRemove).not.toHaveBeenCalled();
+    expect(sharedRemove).not.toHaveBeenCalled();
+    expect(mock.mine.map(x => x.id)).toEqual(changed ? [id] : []);
+    if (!changed) {
+      expect(mineGet).toHaveBeenCalledExactlyOnceWith(id);
+      expect(root.textContent).toContain("That block is already gone.");
+      return;
+    }
+    expect(mineGet).not.toHaveBeenCalled();
+    expect(root.textContent).not.toContain("That block is already gone.");
+    expect(button("Undo")).toBeUndefined();
+    await act(() => need(mock.onScope, "scope event")({ key: "second", kind: "project" }));
+    await vi.waitFor(() => expect(mock.setTitle).toHaveBeenLastCalledWith("Schedule", "second"));
+    expect(button("Undo")).toBeUndefined();
+    expect(root.textContent).not.toContain("That block is already gone.");
+  });
+
   it("leaves a block that changed after it was planned", async () => {
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(button("River")).toBeTruthy());
