@@ -32,6 +32,9 @@
 // The talk in Where this app is (1.8, `talk-key`; talkAgain.ts): Builder asks, with the project of an app made from a frame here,
 // for the key of the talk about that frame, and Canvas answers that opaque key alone: the key the frame carries on the board, else
 // this device's record (The talk travels with the board).
+//
+// The talk finds its board everywhere (1.9, `talk-board`; talkBoard.ts): Creative asks, with a talk's key, which board here holds the
+// frame that talk is about, and Canvas answers the board's name and its way back to the frame alone, read as `talk-key` reads.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import { collabScopeKey } from "@mini/types";
@@ -51,7 +54,8 @@ import { fitBoardNotes, keepSketchDone, readSketchDone, SKETCH_DONE_KEY, sketchC
 import { keepMade } from "./sketchMade";
 import { readSessionBoards, type SessionBoardsPane } from "./sessionBoards";
 import { readSessionCards, SESSION_CARDS_KEY } from "./sessionInStep";
-import { frameTalkKey, readTalkKeyIn } from "./talkAgain";
+import { frameTalkKey, readTalkKeyIn, readTalksIn } from "./talkAgain";
+import { readTalkBoard, type TalkBoardPane } from "./talkBoard";
 import { checkBack, readBook, TRAIL_BOOK_KEY } from "./trail";
 
 /** The key Trail's book files an arrival on the shared board of a scope under (App.tsx `boardKey` with no copy board). */
@@ -337,6 +341,23 @@ export const talkBoardsOf = (pane: BoardFeedbackPane) => async (board: string): 
   return doc ? (frame) => frameTalkKey(doc.get(frame as ShapeId)) : null;
 };
 
+/**
+ * What `talk-board` reads of the pane (talkBoard.ts): the shared board as `talkBoardsOf` reads it (open here, or its room opened just
+ * to read with presence off), the copy board open here, and this device's record of the talks it sent.
+ */
+export function talkBoardPane(pane: BoardFeedbackPane): TalkBoardPane {
+  const scope = () => { try { return pane.collab?.scope() ?? null; } catch { return null; } };
+  return {
+    scope,
+    shared: async (key) => pane.doc ?? (pane.collab ? (await readBoardShapes(pane.collab, key))?.doc ?? null : null),
+    copy: () => {
+      const s = scope();
+      return s && pane.copy ? { board: `${collabScopeKey("personal", { workspaceId: s.workspaceId })}|${pane.copy.board}`, doc: pane.copy.doc } : null;
+    },
+    talks: () => readTalksIn(pane.kv),
+  };
+}
+
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
 
 /** Serve `work.feedback.canvas` while Canvas's Trail lab is on. `pane` is read at each call, so it always sees the board as it is. */
@@ -369,6 +390,8 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
         // The talk in Where this app is (1.8 feature `talk-key`, talkAgain.ts): the key of the talk about an app's sketch.
         // The talk travels with the board: the key the frame carries on the shared board answers too.
         talkKey: (project) => readTalkKeyIn(now.current().kv, project, talkBoardsOf(now.current())),
+        // The talk finds its board everywhere (1.9 feature `talk-board`, talkBoard.ts): which board here holds a talk's frame.
+        talkBoard: (key) => readTalkBoard(key, talkBoardPane(now.current())),
       });
     } catch { return; }
     return () => { served?.close(); cards.rest(); };

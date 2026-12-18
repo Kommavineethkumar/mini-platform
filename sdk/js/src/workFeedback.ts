@@ -67,6 +67,13 @@
 // anything. A consumer sends `back` only to a Creative that says `talk-back`, and a reply carries `back` only when it was asked for,
 // so a 1.6 consumer (Canvas) reads exactly what it read before.
 //
+// 1.9 ("The talk finds its board everywhere") adds `talk-board` with exactly `{ key }`, Canvas only (feature `talk-board`): the
+// opaque key of a "Talk it over", as Creative's list of sessions carries it beside the talk's session. Canvas answers which board it
+// can read here holds a frame carrying that key (The talk travels with the board): `{ ok: true, board: { name, back } }`, the board's
+// name in words (at most 120) and Canvas's own way back to the frame (words only, as `boards` gives one), `{ ok: true }` when no
+// board it can read holds it, `{ ok: false }` when it cannot tell. Nothing else: no frame contents, card words, people or ids beyond
+// what the way back carries. Creative asks only a Canvas that says `talk-board`, and reads the way back again by its own rule.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -82,7 +89,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.8.0";
+export const WORK_FEEDBACK_VERSION = "1.9.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -768,6 +775,67 @@ export function parseWorkFeedbackTalkKey(v: unknown): WorkTalkKey {
   }
 }
 
+// ------------------------------------------------------------------ 1.9: the talk finds its board everywhere
+
+/** 1.9: the call that asks Canvas which board here holds the frame a talk is about, by the talk's key (Canvas). */
+export const WORK_FEEDBACK_TALK_BOARD_CALL = "talk-board";
+/** The feature a 1.9 Canvas that answers `talk-board` says it has. */
+export const WORK_FEEDBACK_TALK_BOARD_FEATURE = "talk-board";
+
+/** The board that holds a talk's frame: its name in words and Canvas's way back to the frame. */
+export interface WorkTalkBoardShown { name: string; back: Record<string, unknown> }
+/** What a provider says of a talk's board: the board, or that no board it can read holds the talk (`{}`). */
+export type WorkTalkBoardAnswer = { board?: WorkTalkBoardShown };
+/** What came of a `talk-board`: the board, no board here holds it, or no answer (older, absent, late, could not tell). */
+export type WorkTalkBoard = { state: "known"; board: WorkTalkBoardShown } | { state: "none" } | { state: "absent" };
+
+/** The `talk-board` call's args, as a provider reads them: exactly `{ key }`, a talk's key. Null otherwise; never throws. */
+export function parseWorkFeedbackTalkBoardAsk(args: unknown): string | null {
+  try {
+    const o = rec(args);
+    return o && exactly(o, ["key"]) ? parseWorkSketchKey(o.key) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A board as it may travel: exactly `{ name, back }`, a one-line name of at most 120 and a way back of words only. Null otherwise. */
+function talkBoardShown(v: unknown, strictName: boolean): WorkTalkBoardShown | null {
+  const b = rec(v);
+  if (!b || !exactly(b, ["name", "back"]) || typeof b.name !== "string") return null;
+  const name = strictName ? b.name : cut(line(b.name), WORK_BOARDS_LIMITS.name);
+  if (!name || name !== line(name) || name.length > WORK_BOARDS_LIMITS.name) return null;
+  const back = wordsBack(b.back);
+  return back ? { name, back } : null;
+}
+
+/** What a provider's handler gave, as it goes on the wire: `{ ok: true, board }`, `{ ok: true }` for none, else `{ ok: false }`. */
+function talkBoardReply(v: unknown): { ok: true; board?: WorkTalkBoardShown } | { ok: false } {
+  const o = rec(v);
+  if (!o || !(exactly(o, []) || exactly(o, ["board"]))) return { ok: false };
+  if (!("board" in o)) return { ok: true };
+  const board = talkBoardShown(o.board, false);
+  return board ? { ok: true, board } : { ok: false };
+}
+
+/**
+ * A provider's reply to `talk-board`, as the consumer reads it: exactly `{ ok: true, board }` with the board exactly `{ name, back }`
+ * (a one-line name of at most 120 characters, a way back of words only), or `{ ok: true }` for none. Anything else is no answer;
+ * never throws.
+ */
+export function parseWorkFeedbackTalkBoard(v: unknown): WorkTalkBoard {
+  try {
+    const o = rec(v);
+    if (o?.ok !== true) return { state: "absent" };
+    if (exactly(o, ["ok"])) return { state: "none" };
+    if (!exactly(o, ["ok", "board"])) return { state: "absent" };
+    const board = talkBoardShown(o.board, true);
+    return board ? { state: "known", board } : { state: "absent" };
+  } catch {
+    return { state: "absent" };
+  }
+}
+
 export interface ServeOptions {
   /** How long a call waits for a fresh answer before it answers with the last one (or nothing). Below the shell's 2.5 s. */
   deadlineMs?: number;
@@ -834,6 +902,12 @@ export interface WorkFeedbackHandlers {
    * only reads; it should answer before `until` (ms, by `now`), or the call has already been answered `{ ok: false }`.
    */
   boards?: (session: string, until: number) => readonly WorkBoardShown[] | null | Promise<readonly WorkBoardShown[] | null>;
+  /**
+   * 1.9 on Canvas (The talk finds its board everywhere): the board here that holds a frame carrying the talk with this key, its name
+   * and the way back to the frame, `{ board }`, or `{}` when no board Canvas can read holds it. Null when it cannot tell. Says so with
+   * the feature `talk-board`. It only reads.
+   */
+  talkBoard?: (key: string) => WorkTalkBoardAnswer | null | Promise<WorkTalkBoardAnswer | null>;
 }
 
 /**
@@ -858,6 +932,7 @@ export function serveWorkFeedback(
   const shown = typeof handlers === "function" ? undefined : handlers.boards;
   const backs = typeof handlers === "function" ? false : handlers.talkBack === true && !!handlers.talk;
   const keyOf = typeof handlers === "function" ? undefined : handlers.talkKey;
+  const boardOf = typeof handlers === "function" ? undefined : handlers.talkBoard;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -951,6 +1026,15 @@ export function serveWorkFeedback(
     clearTimeout(timer);
     return talkKeyReply(out);
   };
+  const found = async (args: unknown): Promise<ReturnType<typeof talkBoardReply>> => {
+    const key = parseWorkFeedbackTalkBoardAsk(args);
+    if (!key || !boardOf) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
+    const out = await Promise.race([Promise.resolve().then(() => boardOf(key)).catch(() => null), late]);
+    clearTimeout(timer);
+    return talkBoardReply(out);
+  };
   const listed = async (args: unknown): Promise<ReturnType<typeof boardsReply>> => {
     const session = parseWorkFeedbackBoardsAsk(args);
     if (!session || !shown) return { ok: false };
@@ -964,6 +1048,7 @@ export function serveWorkFeedback(
     ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
     ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep || follow ? [WORK_FEEDBACK_MADE_FEATURE] : []), ...(tell ? [WORK_FEEDBACK_TALK_FEATURE] : []),
     ...(shown ? [WORK_FEEDBACK_BOARDS_FEATURE] : []), ...(backs ? [WORK_FEEDBACK_TALK_BACK_FEATURE] : []), ...(keyOf ? [WORK_FEEDBACK_TALK_KEY_FEATURE] : []),
+    ...(boardOf ? [WORK_FEEDBACK_TALK_BOARD_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
@@ -977,6 +1062,7 @@ export function serveWorkFeedback(
       if (name === WORK_FEEDBACK_TALK_CALL) return tell ? told(args) : null;
       if (name === WORK_FEEDBACK_BOARDS_CALL) return shown ? listed(args) : null;
       if (name === WORK_FEEDBACK_TALK_KEY_CALL) return keyOf ? keyed(args) : null;
+      if (name === WORK_FEEDBACK_TALK_BOARD_CALL) return boardOf ? found(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -1054,6 +1140,11 @@ export interface WorkFeedbackSource {
    * before; never throws.
    */
   boards(session: string): Promise<WorkBoards>;
+  /**
+   * 1.9 on Canvas: ask which board here holds the frame the talk with this key is about (`parseWorkFeedbackTalkBoard`). "absent" for
+   * a bad key, no provider, a Canvas without the feature `talk-board`, an error or a timeout; never throws.
+   */
+  talkBoard(key: string): Promise<WorkTalkBoard>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -1236,6 +1327,22 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         // Only a Canvas that says it answers `boards` is asked: an older one would answer the unknown call with nothing.
         if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_BOARDS_FEATURE)) return absent;
         return parseWorkFeedbackBoards(await held.c.call(WORK_FEEDBACK_BOARDS_CALL, { session }, timeoutMs));
+      } catch {
+        return absent;
+      }
+    },
+    async talkBoard(key) {
+      const absent: WorkTalkBoard = { state: "absent" };
+      const k = parseWorkSketchKey(key);
+      if (!k) return absent;
+      try {
+        const held = consumer("canvas");
+        if (!held) return absent;
+        await held.known;
+        const st = held.c.status;
+        // Only a Canvas that says it has `talk-board` is asked: an older one would answer the unknown call with nothing.
+        if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_TALK_BOARD_FEATURE)) return absent;
+        return parseWorkFeedbackTalkBoard(await held.c.call(WORK_FEEDBACK_TALK_BOARD_CALL, { key: k }, timeoutMs));
       } catch {
         return absent;
       }

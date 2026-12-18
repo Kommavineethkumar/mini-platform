@@ -13,6 +13,8 @@
 //   5. Talk it over (`toCreativeTalk`), then again: the same key, only the new difference in `add`.
 //   5b. The talk travels with the board: the frame carries the key, so another device (kv of its own, the same board and list of
 //       sessions) opens the same session, adds nothing, and its second press reuses the key; Builder's `talk-key` reads it too.
+//       The talk finds its board everywhere: Creative on that device, whose Trail path knows no board, asks its own Canvas
+//       `talk-board {key}` and its "Where this session is" shows the talk row with the board's name and Open, to the same frame.
 //   6. How the talk is going: Canvas asks Creative `talk {key}` and gets counts.
 //   6b. The talk in Where this app is: Builder asks Canvas `talkKey {project}`, then Creative `talk {key, back: true}`, and its
 //       "Where this app is" panel lists the talk, whose Open opens that session in Creative.
@@ -34,7 +36,7 @@ import { makeLink, parseLinkMessage } from "@mini/sdk/link";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
 // Canvas
-import { arrivalsFrom, readBoardFeedback, markBoardNote, sessionBoardsPane, talkBoardsOf, type BoardFeedbackPane } from "../../../../apps/canvas/src/feedbackLink";
+import { arrivalsFrom, readBoardFeedback, markBoardNote, sessionBoardsPane, talkBoardPane, talkBoardsOf, type BoardFeedbackPane } from "../../../../apps/canvas/src/feedbackLink";
 import {
   arrivalOps, handoffId as canvasHandoffId, readBoardArrival, selectionOutline, sendTo as canvasSendTo, toBuilder as canvasToBuilder,
   toCreative as canvasToCreative, type CanvasBack,
@@ -53,6 +55,7 @@ import { keepMade } from "../../../../apps/canvas/src/sketchMade";
 import { selectionScreen } from "../../../../apps/canvas/src/sketchToApp";
 import { Layout } from "../../../../apps/canvas/src/spatial";
 import { frameTalkKey, readTalkKeyIn, talkAgainIn, talkOps, TALKS_KEY as CANVAS_TALKS_KEY } from "../../../../apps/canvas/src/talkAgain";
+import { readTalkBoard } from "../../../../apps/canvas/src/talkBoard";
 import { talkedLine } from "../../../../apps/canvas/src/talkGoing";
 import { toCreativeTalk } from "../../../../apps/canvas/src/talkOver";
 import { boardTrail, keepArrival, readBook as readCanvasBook, TRAIL_BOOK_KEY as CANVAS_TRAIL_BOOK } from "../../../../apps/canvas/src/trail";
@@ -65,9 +68,10 @@ import { handoffId as creativeHandoffId, readBack as creativeReadBack, sendTo as
 import { appOutlineId, boardOf, isAppOutline, newSessionId, parseParams, validItem, type Card, type Item, type Kind, type SessionInfo, type Vote } from "../../../../apps/creative/src/model";
 import { arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, readSketchReviews, SKETCH_REVIEWS_KEY } from "../../../../apps/creative/src/reviewFollows";
 import { updateSession } from "../../../../apps/creative/src/sessionInStep";
-import { boardsAfter, sessionFacts, sessionWhere, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
+import { boardsAfter, sessionFacts, sessionWhere, talkStopOf, type SessionBoard } from "../../../../apps/creative/src/sessionWhere";
 import { arrivalSketch, keepSketch as creativeKeepSketch, keptSketch } from "../../../../apps/creative/src/sketchSession";
 import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionHere, talkSessionIn, unseenSeeds } from "../../../../apps/creative/src/talkAgain";
+import { keepSessionListing, listedTalkKey, talkBoardAfter, talkBoardOf } from "../../../../apps/creative/src/talkBoard";
 import { arrivalSeeds, type SeedCard } from "../../../../apps/creative/src/talkOver";
 import { openRoomEntries, openRoomOf, readBook as readCreativeBook, sessionTrail, TRAIL_BOOK_KEY as CREATIVE_TRAIL_BOOK } from "../../../../apps/creative/src/trail";
 // Builder
@@ -279,6 +283,7 @@ describe("Trail, end to end", () => {
         try { return await readSessionBoards(session, sessionBoardsPane(canvasPane(), canvasCards), until); } finally { if (--asking === 0) canvasCards.rest(); }
       },
       talkKey: (project) => readTalkKeyIn(canvasPane().kv, project, talkBoardsOf(canvasPane())),
+      talkBoard: (key) => readTalkBoard(key, talkBoardPane(canvasPane())),
     }));
 
     // Creative: a shared workspace with Asha in it, the sessions listed in its index.
@@ -518,6 +523,41 @@ describe("Trail, end to end", () => {
     await bookOnly.set(CANVAS_TRAIL_BOOK, await canvasKv.get(CANVAS_TRAIL_BOOK));
     expect(await bookOnly.get(CANVAS_TALKS_KEY)).toBeUndefined();
     expect(await readTalkKeyIn(bookOnly, "prj_tally", talkBoardsOf(canvasPane()))).toEqual({ key: talk1.mark.key });
+    // The talk finds its board everywhere: device B is a shell of its own, its Canvas and Creative linked there. Canvas on B has the
+    // shared board open (the same board, synced) and kv of its own; Creative on B has no Trail path for the session.
+    const deviceB = await world();
+    const canvasLinkB = deviceB.frame("f-canvas-b", "dev.mini.canvas"), creativeLinkB = deviceB.frame("f-creative-b", "dev.mini.creative");
+    const canvasPaneB = (): BoardFeedbackPane => ({ collab: canvasRooms.collab, kv: canvasKvB, feedbackRoom: null, doc });
+    served.push(serveWorkFeedback(canvasLinkB, "canvas", { notes: () => null, talkBoard: (key) => readTalkBoard(key, talkBoardPane(canvasPaneB())) }));
+    const creativeAsksB = workFeedbackSource(creativeLinkB);
+    // App.tsx: Where this session is reads a listing's talk key from the list of sessions open here.
+    const closeListing = keepSessionListing((s) => sessions.get(s));
+    closers.push(() => { creativeAsksB.rest(); closeListing(); });
+    // SessionWhereChip.tsx `useSessionWhere`, around the same pure functions: the listing carries the key, the path knows no board.
+    const keyB = listedTalkKey(talkSession);
+    expect(keyB).toBe(talk1.mark.key);
+    const pathB = readCreativeBook(await creativeKvB.get(CREATIVE_TRAIL_BOOK)).find((e) => e.key === talkSession)?.trail ?? [];
+    expect(talkStopOf(pathB, true)).toBeNull();
+    // Without the ask, device B has no talk row: the gap this closes.
+    expect(sessionWhere({ session: talkSession, trail: pathB, ...sessionFacts("review", entries(talkSession)), talk: true })).toEqual([]);
+    const answerB = await creativeAsksB.talkBoard(keyB ?? "");
+    expect(answerB).toEqual({ state: "known", board: { name: "Design team", back: { go: F } } });
+    const knownB = talkBoardAfter(null, talkSession, keyB ?? "", talkBoardOf(answerB));
+    const placesB = sessionWhere({ session: talkSession, trail: pathB, ...sessionFacts("review", entries(talkSession)), talk: true, talkBoard: knownB });
+    expect(placesB.map((r) => [r.kind, r.name, r.state, r.open?.label ?? null])).toEqual([["talk", "Design team", "The frame this talk is about · 0 of 4 cards done", "Open"]]);
+    // Open goes to the same frame on the same board as device A's row, whose path knows the board.
+    const pathA = readCreativeBook(await creativeKv.get(CREATIVE_TRAIL_BOOK)).find((e) => e.key === talkSession)?.trail ?? [];
+    const rowA = sessionWhere({ session: talkSession, trail: pathA, ...sessionFacts("review", entries(talkSession)), talk: true }).find((r) => r.kind === "talk");
+    const rowB = placesB[0];
+    if (!rowB?.open || !rowA?.open) throw new Error("both devices offer Open");
+    expect(rowB.open.params).toEqual(rowA.open.params);
+    expect(await creativeSendTo(rowB.open.to, rowB.open.params, host)).toEqual({ ok: true });
+    expect(lastOpened("dev.mini.canvas")).toEqual({ go: F });
+    expect(frameTalkKey(doc.get(F))).toBe(keyB);
+    // A key no frame on the board carries: Canvas says none, and there is no row.
+    const noneB = await creativeAsksB.talkBoard("0000000000000000");
+    expect(noneB).toEqual({ state: "none" });
+    expect(talkBoardAfter(knownB, talkSession, "0000000000000000", talkBoardOf(noneB))).toBeNull();
 
     // ---------------------------------------------------------------- 6. how the talk is going
 
@@ -709,6 +749,14 @@ describe("Trail, end to end", () => {
       ["board", "Copy of the board", "Canvas board not confirmed", "Open"],
     ]);
     expect(TRAIL_BOARD_NOT_CONFIRMED).toBe("Canvas board not confirmed");
+    // The talk finds its board everywhere: Canvas named the talk's board before; now it gives no answer. The row keeps its Open and
+    // says Canvas did not confirm it; with nothing named before, no row.
+    const talkBoardNow = await creativeAsks.talkBoard(KEY);
+    expect(talkBoardNow).toEqual({ state: "absent" });
+    const talkNamed = talkBoardAfter(null, SESSION, KEY, { name: "Design team", back: { go: "f:1" } });
+    const talkRows = sessionWhere({ session: SESSION, talk: true, talkBoard: talkBoardAfter(talkNamed, SESSION, KEY, talkBoardOf(talkBoardNow)) });
+    expect(talkRows.map((r) => [r.kind, r.name, r.state, r.open?.label ?? null])).toEqual([["talk", "Design team", TRAIL_BOARD_NOT_CONFIRMED, "Open"]]);
+    expect(sessionWhere({ session: SESSION, talk: true, talkBoard: talkBoardAfter(null, SESSION, KEY, talkBoardOf(talkBoardNow)) })).toEqual([]);
 
     // One vocabulary: the same situation reads the same in Canvas and Builder.
     expect(canvasTalkState(going)).toBe(builderTalkState({ unconfirmed: true }));
@@ -717,7 +765,7 @@ describe("Trail, end to end", () => {
     expect(canvasTalkState({ state: "started", cards: 4, done: 4 })).toBe(builderTalkState({ cards: 4, done: 4 }));
 
     // Nothing claims the other app's state: no counts, no start, no version it shows, no "talked over".
-    const said = [talkedLine(going), ...frameRows, ...builderRows, ...sessionRows, stripLine, behindWords(["canvas", "creative"]), stripSaid.text, stripSaid.hint ?? ""]
+    const said = [talkedLine(going), ...frameRows, ...builderRows, ...sessionRows, ...talkRows, stripLine, behindWords(["canvas", "creative"]), stripSaid.text, stripSaid.hint ?? ""]
       .map((r) => (typeof r === "string" ? r : r.state));
     for (const w of said) expect(w, w).not.toMatch(/talked over|cards? done|Review started|\bshows?\b|Older version on the board|isn't open|already has|updated|told/i);
   });
