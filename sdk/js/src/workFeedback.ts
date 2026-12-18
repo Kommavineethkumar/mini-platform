@@ -83,6 +83,14 @@
 // to count cards; `talk-live` only looks at what is already open, so asking it again is cheap. Creative asks nobody for it, and a
 // consumer asks only a Creative that says `talk-live`. Missing `here` never means nobody is there: it means Creative cannot see.
 //
+// 1.11 ("Live in the review too") adds `review-live`, Creative only (feature `review-live`): the same count for the review a sketch
+// was sent to before it was built, asked by the sketch's key (the 16-letter key Canvas sent with the sketch and Builder keeps with
+// the app, 1.5's `made`). Exactly `{ sketch }` (Canvas: the review of its frame's sketch), or exactly `{ sketch, session }` (Builder:
+// its review row names the newest session from the app, which is the sketch's review only until the app gets another; with
+// `session`, Creative counts only when the sketch's review is that session, else `{ ok: true }`). The answer is `talk-live`'s, read
+// by the same parser. A call of its own rather than `talk-live` with another shape, because the two keys name different things (a
+// talk, a sketch) found in different records, and a Creative that knows one need not know the other: each has its feature.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -98,7 +106,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.10.0";
+export const WORK_FEEDBACK_VERSION = "1.11.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -908,6 +916,37 @@ export function parseWorkFeedbackTalkLive(v: unknown): WorkTalkLive {
 /** How many people a `talk-live` answer says are there now, only when it confirmed at least one; null otherwise (never "nobody"). */
 export const workTalkLiveHere = (live: WorkTalkLive | null | undefined): number | null => (live?.state === "known" && live.here >= 1 ? live.here : null);
 
+// ------------------------------------------------------------------ 1.11: live in the review too
+
+/** 1.11: the call that asks Creative how many people are in the review a sketch was sent to, by the sketch's key (Creative). */
+export const WORK_FEEDBACK_REVIEW_LIVE_CALL = "review-live";
+/** The feature a 1.11 Creative that answers `review-live` says it has. */
+export const WORK_FEEDBACK_REVIEW_LIVE_FEATURE = "review-live";
+
+/**
+ * Which review `review-live` asks about: the sketch's key, and (Builder only) the review session its row names, so the count is
+ * said only when the sketch's review is that session.
+ */
+export interface WorkReviewLiveAsk { sketch: string; session?: string }
+
+/**
+ * The `review-live` call's args, as a provider reads them: exactly `{ sketch }` (a sketch's key) or exactly `{ sketch, session }`
+ * (with a session id as a way back names it). Null otherwise; never throws.
+ */
+export function parseWorkFeedbackReviewLiveAsk(args: unknown): WorkReviewLiveAsk | null {
+  try {
+    const o = rec(args);
+    if (!o) return null;
+    const sketch = parseWorkSketchKey(o.sketch);
+    if (!sketch) return null;
+    if (exactly(o, ["sketch"])) return { sketch };
+    if (!exactly(o, ["sketch", "session"]) || typeof o.session !== "string" || !SESSION_ID.test(o.session)) return null;
+    return { sketch, session: o.session };
+  } catch {
+    return null;
+  }
+}
+
 export interface ServeOptions {
   /** How long a call waits for a fresh answer before it answers with the last one (or nothing). Below the shell's 2.5 s. */
   deadlineMs?: number;
@@ -986,6 +1025,13 @@ export interface WorkFeedbackHandlers {
    * so with the feature `talk-live`. It only reads, and must never open a room to look.
    */
   talkLive?: (key: string) => WorkTalkLiveAnswer | null | Promise<WorkTalkLiveAnswer | null>;
+  /**
+   * 1.11 on Creative (Live in the review too): how many people are in the review session the sketch with this key was sent to, right
+   * now, `{ here }`, from a session room already open here only, or `{}` when it cannot see who is there (or, with `session`, when the
+   * sketch's review is not that session). Null when it cannot tell. Says so with the feature `review-live`. It only reads, and must
+   * never open a room to look.
+   */
+  reviewLive?: (ask: WorkReviewLiveAsk) => WorkTalkLiveAnswer | null | Promise<WorkTalkLiveAnswer | null>;
 }
 
 /**
@@ -1012,6 +1058,7 @@ export function serveWorkFeedback(
   const keyOf = typeof handlers === "function" ? undefined : handlers.talkKey;
   const boardOf = typeof handlers === "function" ? undefined : handlers.talkBoard;
   const liveOf = typeof handlers === "function" ? undefined : handlers.talkLive;
+  const reviewOf = typeof handlers === "function" ? undefined : handlers.reviewLive;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -1123,6 +1170,15 @@ export function serveWorkFeedback(
     clearTimeout(timer);
     return talkLiveReply(out);
   };
+  const reviewCounted = async (args: unknown): Promise<ReturnType<typeof talkLiveReply>> => {
+    const ask = parseWorkFeedbackReviewLiveAsk(args);
+    if (!ask || !reviewOf) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
+    const out = await Promise.race([Promise.resolve().then(() => reviewOf(ask)).catch(() => null), late]);
+    clearTimeout(timer);
+    return talkLiveReply(out);
+  };
   const listed = async (args: unknown): Promise<ReturnType<typeof boardsReply>> => {
     const session = parseWorkFeedbackBoardsAsk(args);
     if (!session || !shown) return { ok: false };
@@ -1137,6 +1193,7 @@ export function serveWorkFeedback(
     ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep || follow ? [WORK_FEEDBACK_MADE_FEATURE] : []), ...(tell ? [WORK_FEEDBACK_TALK_FEATURE] : []),
     ...(shown ? [WORK_FEEDBACK_BOARDS_FEATURE] : []), ...(backs ? [WORK_FEEDBACK_TALK_BACK_FEATURE] : []), ...(keyOf ? [WORK_FEEDBACK_TALK_KEY_FEATURE] : []),
     ...(boardOf ? [WORK_FEEDBACK_TALK_BOARD_FEATURE] : []), ...(liveOf ? [WORK_FEEDBACK_TALK_LIVE_FEATURE] : []),
+    ...(reviewOf ? [WORK_FEEDBACK_REVIEW_LIVE_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
@@ -1152,6 +1209,7 @@ export function serveWorkFeedback(
       if (name === WORK_FEEDBACK_TALK_KEY_CALL) return keyOf ? keyed(args) : null;
       if (name === WORK_FEEDBACK_TALK_BOARD_CALL) return boardOf ? found(args) : null;
       if (name === WORK_FEEDBACK_TALK_LIVE_CALL) return liveOf ? counted(args) : null;
+      if (name === WORK_FEEDBACK_REVIEW_LIVE_CALL) return reviewOf ? reviewCounted(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -1239,6 +1297,12 @@ export interface WorkFeedbackSource {
    * "absent" for a bad key, no provider, a Creative without the feature `talk-live`, an error or a timeout; never throws.
    */
   talkLive(key: string): Promise<WorkTalkLive>;
+  /**
+   * 1.11 on Creative: ask how many people are in the review the sketch with this key was sent to, right now; with `session`, only
+   * when that review is the session (`parseWorkFeedbackTalkLive`, the same answer as `talk-live`). "absent" for a bad key or session,
+   * no provider, a Creative without the feature `review-live`, an error or a timeout; never throws.
+   */
+  reviewLive(sketch: string, session?: string): Promise<WorkTalkLive>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -1453,6 +1517,23 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         // Only a Creative that says it has `talk-live` is asked: an older one would answer the unknown call with nothing.
         if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_TALK_LIVE_FEATURE)) return absent;
         return parseWorkFeedbackTalkLive(await held.c.call(WORK_FEEDBACK_TALK_LIVE_CALL, { key: k }, timeoutMs));
+      } catch {
+        return absent;
+      }
+    },
+    async reviewLive(sketch, session) {
+      const absent: WorkTalkLive = { state: "absent" };
+      const k = parseWorkSketchKey(sketch);
+      if (!k || (session !== undefined && (typeof session !== "string" || !SESSION_ID.test(session)))) return absent;
+      try {
+        const held = consumer("creative");
+        if (!held) return absent;
+        await held.known;
+        const st = held.c.status;
+        // Only a Creative that says it has `review-live` is asked: an older one would answer the unknown call with nothing.
+        if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_REVIEW_LIVE_FEATURE)) return absent;
+        const args = session === undefined ? { sketch: k } : { sketch: k, session };
+        return parseWorkFeedbackTalkLive(await held.c.call(WORK_FEEDBACK_REVIEW_LIVE_CALL, args, timeoutMs));
       } catch {
         return absent;
       }

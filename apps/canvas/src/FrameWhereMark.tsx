@@ -18,6 +18,9 @@
 // panel opens; nothing while hidden). With 1 or more, the mark gains a small dot in Creative's tint and "3 here" after its words, its
 // name says "Live in Creative · 3 here", and the talk's row in the panel says the same under its state. With no one there or no
 // answer, nothing changes: the mark never says that nobody is there.
+//
+// Live in the review too: the review of the sketch is asked the same way, by the sketch's key (`reviewLive`), and its row says its own
+// count. The mark keeps one dot and one count: the talk's when people are in it, else the review's (frameWhere.ts `liveOf`).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, linkButtonClass, Popover, TRAIL_APP_ICON, TrailLive, useTrailLive } from "@mini/kit";
 import type { WorkTalk } from "@mini/sdk";
@@ -30,7 +33,7 @@ const popWidth = (): number => Math.max(200, Math.min(POP_WIDTH, (typeof window 
 
 export interface FrameWhereMarkProps {
   /** What this device knows of the frame (no `going`: the panel asks for it). */
-  where: Omit<FrameWhereInput, "going" | "live">;
+  where: Omit<FrameWhereInput, "going" | "live" | "reviewLive">;
   /** Ask Creative how the talk is going, once each time the panel opens; left out with no talk or no link. */
   ask?: () => Promise<WorkTalk>;
   /** A row's action was pressed; the panel has already closed (for Compare, before the kept list opens, so the focus goes on to it). */
@@ -39,10 +42,12 @@ export interface FrameWhereMarkProps {
   arriving?: boolean;
   /** Live across apps: the talk's key and how to ask Creative how many are in it now; left out with no talk or no link. */
   live?: { key: string; ask: (key: string) => Promise<number | null> };
+  /** Live in the review too: how to ask Creative how many are in the review of the sketch now, by the sketch's key (`where.review.key`). */
+  reviewLive?: (sketch: string) => Promise<number | null>;
 }
 
 /** The made mark as the way in, and the panel it opens. */
-export function FrameWhereMark({ where, ask, onAct, arriving, live }: FrameWhereMarkProps) {
+export function FrameWhereMark({ where, ask, onAct, arriving, live, reviewLive }: FrameWhereMarkProps) {
   const [at, setAt] = useState<{ x: number; y: number; w: number } | null>(null);
   const [going, setGoing] = useState<WorkTalk | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -52,8 +57,10 @@ export function FrameWhereMark({ where, ask, onAct, arriving, live }: FrameWhere
   useEffect(() => () => { asked.current++; }, []);
   // Live across apps: asked only while the mark is mounted and the board is on screen, and again as the panel opens.
   const now = useTrailLive(where.talked ? live?.key : null, live?.ask);
-  const here = liveOf({ ...where, going, live: now.here });
-  const rows = frameWhere({ ...where, going, live: here });
+  const inReview = useTrailLive(where.review?.key, reviewLive);
+  const counts = { live: now.here, reviewLive: inReview.here };
+  const here = liveOf({ ...where, going, ...counts });
+  const rows = frameWhere({ ...where, going, ...counts });
   const open = () => {
     const n = ++asked.current;
     setGoing(null);
@@ -62,6 +69,7 @@ export function FrameWhereMark({ where, ask, onAct, arriving, live }: FrameWhere
     setAt({ x: Math.round(r?.left ?? 0), y: Math.round(r?.bottom ?? 0) + 4, w: popWidth() });
     if (where.talked && ask) void ask().then((g) => { if (asked.current === n) setGoing(g); }, () => {});
     now.refresh();
+    inReview.refresh();
   };
   const close = () => { asked.current++; setAt(null); };
   // The focus moves in, to the first action (or the panel when there is none), and stays in the panel when a row leaves it (a

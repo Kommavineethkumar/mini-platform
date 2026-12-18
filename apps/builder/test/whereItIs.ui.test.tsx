@@ -13,6 +13,7 @@ import { useWhereItIs, type UseWhereItIs } from "../src/ui/WhereItIs";
 import { wherePlaces, type NotesFrom, type WherePlace } from "../src/core/whereItIs";
 import type { SketchRecord } from "../src/core/arrivedSketch";
 import { useTalkHere, type TalkSource } from "../src/ui/talkHome";
+import { useReviewLive, type ReviewLiveSource } from "../src/ui/reviewHome";
 import type { WorkTalk, WorkTalkKey, WorkTalkLive } from "@mini/sdk";
 import type { HomeNote } from "../src/core/feedback";
 
@@ -601,5 +602,83 @@ describe("The talk in Where this app is", () => {
     await act(async () => { chip()?.click(); });
     await flush();
     expect(rows().map((r) => [r.getAttribute("data-place"), r.querySelector(".bd-where-state")?.textContent])).toEqual([["talk", "0 of 2 cards done"], ["sketch", "Sketched here"]]);
+  });
+});
+
+describe("Live in the review too: the review row in Where this app is", () => {
+  const SKETCH_KEY = "sk3tchK3yABCDEFG";
+  const SKETCH: SketchRecord = {
+    project: "p1", at: 5, title: "Tally sketch", screen: [{ k: "button", t: "Add" }], back: { go: "f9:1" }, review: { sketchKey: SKETCH_KEY }, reviewTold: true,
+  };
+  const SESSION_BACK = { session: "s1", title: "Review: Tally idea", kind: "review" };
+  function link(live: WorkTalkLive | null) {
+    const now = { asked: [] as unknown[], rested: 0, live };
+    const source = (): ReviewLiveSource => ({
+      // Only a Creative that says `review-live` has it.
+      ...(now.live ? { reviewLive: async (sketch: string, session?: string) => { now.asked.push([sketch, session]); return now.live ?? { state: "absent" as const }; } } : {}),
+      rest: () => { now.rested++; },
+    });
+    return { now, source };
+  }
+  type ReviewHarness = { on?: boolean; sketch?: SketchRecord | null; session?: string | null; source: () => ReviewLiveSource | null };
+  function ReviewApp(o: ReviewHarness) {
+    const sketch = o.sketch === undefined ? SKETCH : o.sketch;
+    const reviewLive = useReviewLive(o.on ?? true, "p1", sketch, o.source);
+    const answer = o.session === null ? null : { notes: [], place: { title: "Review: Tally idea", back: { ...SESSION_BACK, session: o.session ?? "s1" } } };
+    const places = wherePlaces({ board: { sent: false, behind: false, answer: null }, session: { sent: true, behind: false, answer }, sketch, notes: [], questions: [] });
+    const where = useWhereItIs({ on: o.on ?? true, name: "Tally", places, onUpdate: vi.fn(), onOpen: vi.fn(), ...(reviewLive ? { reviewLive } : {}) });
+    return h("div", null, h(Trail, { stops: [], here: { app: "Builder", title: "Tally", ...(where.chip ? { open: where.chip } : {}) } }), where.sheet);
+  }
+  const drawReview = async (o: ReviewHarness) => { await act(async () => { render(h(ReviewApp, o), root); }); await flush(); };
+
+  it("while the panel is open, the review row says how many are in the sketch's review now, asked with the row's session", async () => {
+    const l = link({ state: "known", here: 2 });
+    await drawReview({ source: l.source });
+    // Nothing is asked until the panel opens.
+    expect(l.now.asked).toEqual([]);
+    await open();
+    await flush();
+    expect(l.now.asked).toEqual([[SKETCH_KEY, "s1"]]);
+    const row = rows().find((r) => r.getAttribute("data-place") === "session");
+    const line = row?.querySelector<HTMLElement>(".mini-trail-live");
+    expect(line?.textContent).toBe("Live in Creative · 2 here");
+    expect(line?.closest("[aria-live], [role=status]")).toBeNull();
+    expect(row?.querySelector(".bd-where-state")?.textContent).toBe("Sent this version");
+    // Only that row; the sketch's key is never shown.
+    expect(document.querySelectorAll(".mini-trail-live")).toHaveLength(1);
+    expect(document.body.innerHTML).not.toContain(SKETCH_KEY);
+    expect(l.now.rested).toBeGreaterThanOrEqual(1);
+  });
+
+  it("no one there, a newer session on the row, an older Creative, no row's way back, or no reviewed sketch says nothing more", async () => {
+    for (const live of [{ state: "known", here: 0 }, { state: "unseen" }, { state: "absent" }, null] as (WorkTalkLive | null)[]) {
+      const l = link(live);
+      await drawReview({ source: l.source });
+      await open();
+      await flush();
+      expect(document.querySelector(".mini-trail-live")).toBeNull();
+      expect(panel()?.textContent).not.toMatch(/no one|nobody|0 here/i);
+      act(() => { render(null, root); });
+    }
+    // The row names another session (a later Get feedback): Builder asks with that session, so Creative counts only if it is the sketch's.
+    const newer = link({ state: "unseen" });
+    await drawReview({ source: newer.source, session: "s2" });
+    await open();
+    await flush();
+    expect(newer.now.asked).toEqual([[SKETCH_KEY, "s2"]]);
+    act(() => { render(null, root); });
+    // No answer from Creative for the row, a sketch never reviewed, not told yet, or the lab off: nothing is asked.
+    for (const o of [{ session: null }, { sketch: { ...SKETCH, review: undefined } as SketchRecord }, { sketch: { ...SKETCH, reviewTold: undefined } as SketchRecord }]) {
+      const l = link({ state: "known", here: 2 });
+      await drawReview({ ...o, source: l.source });
+      await open();
+      await flush();
+      expect(l.now.asked).toEqual([]);
+      expect(document.querySelector(".mini-trail-live")).toBeNull();
+      act(() => { render(null, root); });
+    }
+    const off = link({ state: "known", here: 2 });
+    await drawReview({ on: false, source: off.source });
+    expect(off.now.asked).toEqual([]);
   });
 });

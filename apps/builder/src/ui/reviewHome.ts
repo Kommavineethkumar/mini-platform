@@ -2,10 +2,15 @@
 // in Creative is built and named, Creative hears once that this app was made from it (`made` on `work.feedback.creative`), and its
 // review session becomes the app's. Builder then counts that session among the places the app was sent to, the way Get feedback
 // does, so Where this app is lists it and Update keeps it in step.
-import { useEffect, useRef } from "preact/hooks";
+//
+// Live in the review too (docs/design/trail.md "Live across apps"): once Creative was told, `useReviewLive` gives Where this app is
+// the sketch's key and a way to ask Creative how many people are in that review now (`review-live`, 1.11), with the session the
+// review row names; the sheet asks while it is open (ui/WhereItIs.tsx). Each ask opens the link and rests it after.
+import { useCallback, useEffect, useMemo, useRef } from "preact/hooks";
 import type { WorkMadeResult, WorkReviewMade, WorkScreen } from "@mini/sdk";
-import { sketchFor, type SketchBook } from "../core/arrivedSketch";
+import { sketchFor, type SketchBook, type SketchRecord } from "../core/arrivedSketch";
 import { reviewMadeArgs } from "../core/reviewFollows";
+import { askReviewLive, reviewKeyOf, type TalkAsker } from "../core/whereItIs";
 
 /** What telling Creative needs of the feedback link: the `made` call on Creative (1.5), and closing the link after. */
 export interface ReviewMadeSource { reviewMade?(m: WorkReviewMade): Promise<WorkMadeResult>; rest(): void }
@@ -38,4 +43,28 @@ export function useTellReviewMade(
       if (out === "made") said.current.followed(args.project);
     }, () => {}).finally(() => { try { link.rest(); } catch { /* the bridge is gone */ } });
   }, [key, source]);
+}
+
+/** What asking who is in the review needs of the feedback link: Creative's `review-live` (1.11), and resting it after. */
+export interface ReviewLiveSource extends Pick<TalkAsker, "reviewLive"> { rest(): void }
+
+/** Live in the review too: the sketch's key, and how to ask Creative how many are in its review now, in the session the row names. */
+export interface ReviewLiveAsk { sketch: string; ask: (sketch: string, session: string) => Promise<number | null> }
+
+/** The review to ask about for the open app, with the lab on; undefined with no reviewed sketch Creative was told about, or no link. */
+export function useReviewLive(
+  on: boolean, project: string | null | undefined, sketch: SketchRecord | null, source: (() => ReviewLiveSource | null) | undefined,
+): ReviewLiveAsk | undefined {
+  const now = useRef(source);
+  now.current = source;
+  const key = on && source ? reviewKeyOf(sketch, project) : null;
+  // Each ask opens the link and rests it after; no link, no answer.
+  const ask = useCallback(async (k: string, session: string): Promise<number | null> => {
+    let s: ReviewLiveSource | null = null;
+    try { s = now.current?.() ?? null; } catch { s = null; }
+    if (!s) return null;
+    const link = s;
+    try { return await askReviewLive(link, k, session); } finally { try { link.rest(); } catch { /* the bridge is gone */ } }
+  }, []);
+  return useMemo(() => (key ? { sketch: key, ask } : undefined), [key, ask]);
 }

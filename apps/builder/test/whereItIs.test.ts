@@ -11,7 +11,7 @@ import {
   actionWords, BOARD_NAME, inStepPlace, notesPerPlace, sentState, SESSION_NAME, SHOWS_OLDER, SHOWS_THIS, SKETCHED_HERE, waitingPerPlace,
   waitingWords, whereLabel, wherePlaces, WHERE_TITLE, type WhereInput,
   notesFrom, notesFromLabel, notesFromLine, placeOfNote, rowUpdated, SHOW_ALL_NOTES, stateParts, updatingLabel,
-  askTalk, askTalkLive, liveOn, TALK_NAME, TALK_NOT_CONFIRMED, TALK_OPEN_LABEL, TALK_STARTED, talkAfter, talkOf, talkState, WHERE_ORDER,
+  askReviewLive, askTalk, askTalkLive, liveOn, reviewKeyOf, reviewLiveAt, TALK_NAME, TALK_NOT_CONFIRMED, TALK_OPEN_LABEL, TALK_STARTED, talkAfter, talkOf, talkState, WHERE_ORDER,
 } from "../src/core/whereItIs";
 
 const BOARD: WorkFeedback = { notes: [], place: { title: "Launch board", back: { go: "f1:3" } } };
@@ -294,6 +294,47 @@ describe("Live across apps: who is in the talk now, as a count only", () => {
   it("only the talk's row carries the count, and only a whole number of 1 or more", () => {
     expect(liveOn({ kind: "talk" }, 3)).toBe(3);
     for (const kind of ["board", "session", "sketch"] as const) expect(liveOn({ kind }, 3)).toBeNull();
+    // The talk's count never lands on the review's row, nor the review's on the talk's.
+    expect(liveOn({ kind: "talk" }, null, 2)).toBeNull();
     for (const n of [0, -2, 2.5, Number.NaN, null, undefined, "3"]) expect(liveOn({ kind: "talk" }, n)).toBeNull();
+  });
+});
+
+describe("Live in the review too: who is in the sketch's review now, as a count only", () => {
+  const SKETCH_KEY = "sk3tchK3yABCDEFG";
+  const reviewed: SketchRecord = { ...SKETCH, review: { sketchKey: SKETCH_KEY }, reviewTold: true };
+  it("asks by the sketch's key only for the app's own sketch, reviewed in Creative, once Creative was told", () => {
+    expect(reviewKeyOf(reviewed, "p1")).toBe(SKETCH_KEY);
+    expect(reviewKeyOf(reviewed, "p2")).toBeNull();
+    expect(reviewKeyOf(reviewed, null)).toBeNull();
+    expect(reviewKeyOf({ ...reviewed, reviewTold: undefined }, "p1")).toBeNull();
+    expect(reviewKeyOf(SKETCH, "p1")).toBeNull();
+    expect(reviewKeyOf(null, "p1")).toBeNull();
+  });
+
+  it("asks about the session the review row names now, and only with a review row that has a way back", () => {
+    const places = wherePlaces(input({ session: { sent: true, behind: false, answer: SESSION }, sketch: reviewed }));
+    expect(reviewLiveAt(places, SKETCH_KEY)).toEqual({ sketch: SKETCH_KEY, session: "s1" });
+    expect(reviewLiveAt(places, null)).toBeNull();
+    // Sent from here but no answer now: no way back, so nothing to say it on.
+    expect(reviewLiveAt(wherePlaces(input({ session: { sent: true, behind: false, answer: null }, sketch: reviewed })), SKETCH_KEY)).toBeNull();
+    expect(reviewLiveAt(wherePlaces(input({ board: { sent: true, behind: false, answer: BOARD }, sketch: reviewed })), SKETCH_KEY)).toBeNull();
+  });
+
+  it("asks Creative with the key and the session; a count of 1 or more, else nothing", async () => {
+    const calls: unknown[] = [];
+    const live = (a: WorkTalkLive) => ({ reviewLive: async (sketch: string, session?: string) => { calls.push([sketch, session]); return a; } });
+    expect(await askReviewLive(live({ state: "known", here: 2 }), SKETCH_KEY, "s1")).toBe(2);
+    expect(calls).toEqual([[SKETCH_KEY, "s1"]]);
+    for (const a of [{ state: "known", here: 0 }, { state: "unseen" }, { state: "absent" }] as WorkTalkLive[]) expect(await askReviewLive(live(a), SKETCH_KEY, "s1")).toBeNull();
+    expect(await askReviewLive({}, SKETCH_KEY, "s1")).toBeNull();
+    expect(await askReviewLive({ reviewLive: () => Promise.reject(new Error("gone")) }, SKETCH_KEY, "s1")).toBeNull();
+  });
+
+  it("only the review session's row carries the review's count, and only a whole number of 1 or more", () => {
+    expect(liveOn({ kind: "session" }, null, 2)).toBe(2);
+    expect(liveOn({ kind: "session" }, 3, 2)).toBe(2);
+    for (const kind of ["board", "sketch"] as const) expect(liveOn({ kind }, 3, 2)).toBeNull();
+    for (const n of [0, -2, 2.5, Number.NaN, null, undefined, "3"]) expect(liveOn({ kind: "session" }, 3, n)).toBeNull();
   });
 });

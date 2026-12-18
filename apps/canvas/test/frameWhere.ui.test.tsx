@@ -60,10 +60,16 @@ describe("the made mark as the frame's way in", () => {
   document.body.append(root);
   afterEach(() => { render(null, root); for (const n of document.querySelectorAll('[role="dialog"]')) n.remove(); });
   const tick = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
-  const show = async (marks: ShownMark[], o: { ask?: (key: string) => Promise<WorkTalk>; withWhere?: boolean; live?: (key: string) => Promise<number | null> } = {}) => {
-    const s = { open: vi.fn(), talk: vi.fn(), openReview: vi.fn(), openTalk: vi.fn(), ask: vi.fn(o.ask ?? (async (): Promise<WorkTalk> => ({ state: "absent" }))), live: o.live ? vi.fn(o.live) : undefined };
+  type Live = (key: string) => Promise<number | null>;
+  const show = async (marks: ShownMark[], o: { ask?: (key: string) => Promise<WorkTalk>; withWhere?: boolean; live?: Live; reviewLive?: Live } = {}) => {
+    const s = {
+      open: vi.fn(), talk: vi.fn(), openReview: vi.fn(), openTalk: vi.fn(), ask: vi.fn(o.ask ?? (async (): Promise<WorkTalk> => ({ state: "absent" }))),
+      live: o.live ? vi.fn(o.live) : undefined, reviewLive: o.reviewLive ? vi.fn(o.reviewLive) : undefined,
+    };
     const where = o.withWhere === false ? {} : { openReview: s.openReview, openTalk: s.openTalk };
-    await act(async () => { render(<MadeMarks marks={marks} layer={createRef()} place={() => {}} open={s.open} talk={s.talk} askTalk={s.ask} askLive={s.live} {...where} />, root); });
+    await act(async () => {
+      render(<MadeMarks marks={marks} layer={createRef()} place={() => {}} open={s.open} talk={s.talk} askTalk={s.ask} askLive={s.live} askReviewLive={s.reviewLive} {...where} />, root);
+    });
     return s;
   };
   const button = () => must(root.querySelector<HTMLButtonElement>("button.made-mark"), "mark");
@@ -171,6 +177,59 @@ describe("the made mark as the frame's way in", () => {
     const s = await show([mark({ review: { title: "Sign-up idea" } })], { live: async () => 3 });
     await tick();
     expect(s.live).not.toHaveBeenCalled();
+    expect(root.querySelector(".mini-trail-live")).toBeNull();
+  });
+
+  it("live in the review too: the review's row says who is in it now, by the sketch's key, and the mark says it when the talk has no one", async () => {
+    const SKETCH = "sk3tchK3yABCDEFG";
+    const s = await show([mark({ review: { title: "Sign-up idea", key: SKETCH } })], { reviewLive: async () => 2 });
+    await tick();
+    expect(s.reviewLive).toHaveBeenCalledWith(SKETCH);
+    expect(must(button().querySelector<HTMLElement>(".mini-trail-live"), "live pill").textContent).toBe("2 here");
+    expect(button().getAttribute("aria-label")).toBe("Made in Builder · Tally, Live in Creative · 2 here, see where this frame went");
+    await act(async () => { button().click(); });
+    await tick();
+    expect(s.reviewLive).toHaveBeenCalledTimes(2);
+    const reviewRow = must(panel()?.querySelector<HTMLElement>('.frame-where-row[data-place="review"]'), "review row");
+    expect(reviewRow.querySelector(".mini-trail-live")?.textContent).toBe("Live in Creative · 2 here");
+    // The key is asked by, never shown.
+    expect(document.body.innerHTML).not.toContain(SKETCH);
+    await pressEscape();
+  });
+
+  it("live in the review too: with both live, the mark keeps one dot (the talk's) and each row says its own", async () => {
+    const s = await show([mark({ kept, talked, review: { key: "sk3tchK3yABCDEFG" } })], { live: async () => 3, reviewLive: async () => 2 });
+    await tick();
+    expect(button().querySelectorAll(".mini-trail-live")).toHaveLength(1);
+    expect(button().querySelectorAll(".mini-trail-live-dot")).toHaveLength(1);
+    expect(button().querySelector(".mini-trail-live")?.textContent).toBe("3 here");
+    await act(async () => { button().click(); });
+    await tick();
+    const said = (place: string) => panel()?.querySelector(`.frame-where-row[data-place="${place}"] .mini-trail-live`)?.textContent ?? null;
+    expect([said("app"), said("review"), said("talk"), said("kept")]).toEqual([null, "Live in Creative · 2 here", "Live in Creative · 3 here", null]);
+    await pressEscape();
+    // No one in the talk now: the mark falls back to the review's count, never "0 here".
+    render(null, root);
+    await show([mark({ kept, talked, review: { key: "sk3tchK3yABCDEFG" } })], { live: async () => 0, reviewLive: async () => 2 });
+    await tick();
+    expect(button().querySelector(".mini-trail-live")?.textContent).toBe("2 here");
+    // No one in either, or no answer: nothing more, and never that nobody is there.
+    render(null, root);
+    await show([mark({ kept, talked, review: { key: "sk3tchK3yABCDEFG" } })], { live: async () => null, reviewLive: async () => 0 });
+    await tick();
+    expect(root.querySelector(".mini-trail-live")).toBeNull();
+    expect(root.textContent).not.toMatch(/no one|nobody|0 here/i);
+    expect(s.live).toHaveBeenCalled();
+  });
+
+  it("live in the review too: a review kept without its key, or without the way to ask, asks nothing", async () => {
+    const s = await show([mark({ review: { title: "Sign-up idea" } })], { reviewLive: async () => 2 });
+    await tick();
+    expect(s.reviewLive).not.toHaveBeenCalled();
+    render(null, root);
+    const t = await show([mark({ review: { key: "sk3tchK3yABCDEFG" } })], { withWhere: false, reviewLive: async () => 2 });
+    await tick();
+    expect(t.reviewLive).not.toHaveBeenCalled();
     expect(root.querySelector(".mini-trail-live")).toBeNull();
   });
 

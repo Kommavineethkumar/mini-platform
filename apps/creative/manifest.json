@@ -203,7 +203,7 @@
     },
     {
       "id": "work.feedback.creative",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "features": [
         "answered",
         "update",
@@ -212,7 +212,8 @@
         "made",
         "talk",
         "talk-back",
-        "talk-live"
+        "talk-live",
+        "review-live"
       ]
     },
     {

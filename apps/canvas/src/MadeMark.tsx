@@ -20,6 +20,8 @@
 // Where this frame went (frameWhere.ts, FrameWhereMark.tsx): the frames sent for review from this device are read with the book too.
 // Once this device knows the frame went somewhere besides the app (a review or a talk), the mark opens one panel listing every
 // place in order (the app, the review, the talk, the saved sketch); otherwise it is exactly as above. The kept line stays.
+// Live in the review too: the review's sketch key goes with the mark from that record (never shown), so the mark can ask Creative
+// how many people are in that review now (FrameWhereMark.tsx).
 import type { RefObject } from "preact";
 import type { MutableRef } from "preact/hooks";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -41,7 +43,7 @@ export { madeWords };
 export const madeLabel = (app: string): string => `${madeWords(app)}, open it in Builder`;
 
 /** A mark as shown: with the kept sketch against the frame now, when there is something to say (sketchKept.ts). */
-export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkHere; review?: { title?: string } };
+export type ShownMark = MadeMark & { kept?: KeptCompare; talked?: TalkHere; review?: { title?: string; key?: string } };
 
 /**
  * The frames on `board` that apps were made from, read from Trail's book on this device: when the lab is on, when the board
@@ -86,7 +88,7 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
     if (!book) return null;
     return madeMarks(book, board, doc).map((m) => {
       const kept = keptCompare(doc, m.frame), talked = talkHere(talkFor(talks, board, m.frame), frameTalkKey(doc.get(m.frame))), sent = sketchReviewEntry(reviews, board, m.frame);
-      return { ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}), ...(sent ? { review: sent.title ? { title: sent.title } : {} } : {}) };
+      return { ...m, ...(kept ? { kept } : {}), ...(talked ? { talked } : {}), ...(sent ? { review: { ...(sent.title ? { title: sent.title } : {}), key: sent.sketchKey } } : {}) };
     });
   }, [on, book, board, doc, talks, reviews]);
 }
@@ -105,6 +107,8 @@ export interface MadeMarksProps {
   askTalk?: (key: string) => Promise<WorkTalk>;
   /** Live across apps (talkGoing.ts `useTalkLive`): ask Creative how many are in the talk now; left out with the lab off or no link. */
   askLive?: (key: string) => Promise<number | null>;
+  /** Live in the review too (talkGoing.ts `useReviewLive`): ask Creative how many are in the review of the sketch now, by its key. */
+  askReviewLive?: (sketch: string) => Promise<number | null>;
   /** Where this frame went: open the review the frame's sketch had in Creative. */
   openReview?: (frame: string) => void;
   /** Where this frame went: open the frame's talk in Creative, adding nothing. */
@@ -112,7 +116,7 @@ export interface MadeMarksProps {
 }
 
 /** The layer of marks over the board. Nothing at all when no frame here was made into an app. */
-export function MadeMarks({ marks: read, layer, place, open, talk, askTalk, askLive, openReview, openTalk }: MadeMarksProps) {
+export function MadeMarks({ marks: read, layer, place, open, talk, askTalk, askLive, askReviewLive, openReview, openTalk }: MadeMarksProps) {
   // Compare in Where this frame went opens the frame's kept list in its place (KeptLine.tsx `openRef`).
   const keptOpen = useRef(new Map<string, MutableRef<(() => void) | null>>());
   const keptRef = (frame: string) => {
@@ -152,7 +156,7 @@ export function MadeMarks({ marks: read, layer, place, open, talk, askTalk, askL
             {where
               ? <FrameWhereMark where={{ app: m.app, project, review: openReview ? m.review : null, talked: !!(openTalk && m.talked), kept: m.kept?.line ?? null }}
                 ask={askTalk && talkKey ? () => askTalk(talkKey) : undefined} onAct={act} arriving={arriving.has(m.frame)}
-                live={askLive && talkKey ? { key: talkKey, ask: askLive } : undefined} />
+                live={askLive && talkKey ? { key: talkKey, ask: askLive } : undefined} reviewLive={askReviewLive} />
               : project
               ? <button type="button" class="made-mark" aria-label={madeLabel(m.app)} title="Open it in Builder" {...arrive} onClick={() => open(project)}>{inside}</button>
               // Made where this device was not told: the same pill, as words only.

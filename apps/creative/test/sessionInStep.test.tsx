@@ -429,7 +429,7 @@ describe("work.feedback.creative serves update (Labs, Trail)", () => {
     expect(l.served.size).toBe(0);
     await act(async () => { render(h(Serve, { on: true, pane: () => s.pane }), root); });
     const served = l.served.get(WORK_FEEDBACK_LINKS.creative);
-    expect(served?.features).toEqual(["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live"]);
+    expect(served?.features).toEqual(["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live", "review-live"]);
     const out = await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW }, { appId: "dev.mini.builder" });
     expect(out).toEqual({ ok: true, added: 1, gone: 1 });
     expect(s.appCards()).toHaveLength(1);

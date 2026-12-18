@@ -18,6 +18,8 @@
 //   6. How the talk is going: Canvas asks Creative `talk {key}` and gets counts.
 //   6b. The talk in Where this app is: Builder asks Canvas `talkKey {project}`, then Creative `talk {key, back: true}`, and its
 //       "Where this app is" panel lists the talk, whose Open opens that session in Creative.
+//   6c. Live across apps: Canvas and Builder ask Creative `talk-live {key}`; a count only, from a room already open there.
+//   6d. Live in the review too: Canvas asks `review-live {sketch}`, Builder `review-live {sketch, session}` for its review row.
 //   7. The board knows the session: Creative asks Canvas `boards {session}`; Canvas asks Creative's cards and says `older`.
 //   8. Update from the session: Creative's Update link carries `inStep`; Canvas's `readInStepHint` takes it.
 //
@@ -64,7 +66,7 @@ import { backArrived as canvasBackArrived } from "../../../../apps/canvas/src/tr
 import { aboutLane } from "../../../../apps/creative/src/aboutPart";
 import { askSession } from "../../../../apps/creative/src/askLink";
 import { readSessionCards as readCreativeSessionCards, cardIdOf } from "../../../../apps/creative/src/cardsLink";
-import { markSessionNote, readSessionFeedback, readTalkLive, readTalkStatus } from "../../../../apps/creative/src/feedbackLink";
+import { markSessionNote, readReviewLive, readSessionFeedback, readTalkLive, readTalkStatus } from "../../../../apps/creative/src/feedbackLink";
 import { handoffId as creativeHandoffId, readBack as creativeReadBack, sendTo as creativeSendTo, toCanvas as creativeToCanvas } from "../../../../apps/creative/src/handoff";
 import { appOutlineId, boardOf, isAppOutline, newSessionId, parseParams, validItem, type Card, type Item, type Kind, type SessionInfo, type Vote } from "../../../../apps/creative/src/model";
 import { arrivalSketchKey, followSketch, keepSketchReviewIn as creativeKeepSketchReview, readSketchReviews, SKETCH_REVIEWS_KEY } from "../../../../apps/creative/src/reviewFollows";
@@ -80,7 +82,9 @@ import { backArrived as creativeBackArrived } from "../../../../apps/creative/sr
 import { keepSketch as builderKeepSketch, madeArgs, markTold, missingParts, sketchFor, type SketchBook } from "../../../../apps/builder/src/core/arrivedSketch";
 import { canvasOutline, readPromptArrival, screenOf, sendTo as builderSendTo, type AppSummary } from "../../../../apps/builder/src/core/handoff";
 import { markReviewTold, reviewMadeArgs } from "../../../../apps/builder/src/core/reviewFollows";
-import { actionWords, askTalk, askTalkLive, liveOn, rowUpdated, talkAfter, talkState as builderTalkState, wherePlaces } from "../../../../apps/builder/src/core/whereItIs";
+import {
+  actionWords, askReviewLive, askTalk, askTalkLive, liveOn, reviewKeyOf, reviewLiveAt, rowUpdated, talkAfter, talkState as builderTalkState, wherePlaces,
+} from "../../../../apps/builder/src/core/whereItIs";
 import { behindShort, behindWords, inStepSaid } from "../../../../apps/builder/src/core/inStep";
 
 // ------------------------------------------------------------------ the people in the fixtures, who must never cross
@@ -344,6 +348,8 @@ describe("Trail, end to end", () => {
       talkBack: true,
       // Live across apps (1.10): Creative's session screen is on screen here (not hidden).
       talkLive: (key) => readTalkLive(key, { ...creativePane(), openEntries: openRoomEntries }, { hidden: () => false }),
+      // Live in the review too (1.11): the same, for the review a sketch was sent to, by the sketch's key.
+      reviewLive: (ask) => readReviewLive(ask, creativePane(), { hidden: () => false }),
     }));
     served.push(serveWorkCards(creativeLink, (back) => readCreativeSessionCards(back, { ...creativePane(), openEntries: openRoomEntries })));
 
@@ -647,6 +653,47 @@ describe("Trail, end to end", () => {
     // The session screen closed here: no count again, not "nobody".
     expect(await canvasAsks.talkLive(talk1.mark.key)).toEqual({ state: "unseen" });
 
+    // ---------------------------------------------------------------- 6d. live in the review too
+
+    // The review the sketch was sent to in step 2, asked by the sketch's key: Canvas keeps it with the frame on this device
+    // (MadeMark.tsx reads it into the mark), and Builder with the app's sketch, alongside the session its review row names.
+    expect(await sketchReviewIn(canvasKv, boardKey, F)).toBe(sketchKey);
+    const builderReview = reviewLiveAt(builderPlaces, reviewKeyOf(sketchFor(sketches, "prj_tally"), "prj_tally"));
+    expect(builderReview).toEqual({ sketch: sketchKey, session: review });
+    // Nobody has the review open on this device's Creative: nothing seen, and no room opened to look.
+    const opensBeforeReview = creativeRooms.opened.length;
+    expect(await canvasAsks.reviewLive(sketchKey)).toEqual({ state: "unseen" });
+    expect(await askReviewLive(builder, sketchKey, review)).toBeNull();
+    expect(creativeRooms.opened.length).toBe(opensBeforeReview);
+    // Asha has the review open here (Session.tsx), Ben is in it on his device.
+    const reviewRoom = {
+      scope: creativeScope, status: "live", entries: () => entries(review),
+      presence: () => [{ id: BEN.id, name: BEN.name, hue: 3, session: PRESENCE_ID }],
+    };
+    const leaveReview = keepOpenRoom(review, reviewRoom as unknown as Parameters<typeof keepOpenRoom>[1]);
+    try {
+      expect(await canvasAsks.reviewLive(sketchKey)).toEqual({ state: "known", here: 2 });
+      const n = await askReviewLive(builder, sketchKey, review);
+      expect(n).toBe(2);
+      // Builder's row naming another session (a later Get feedback) is not the sketch's review: nothing is counted for it.
+      expect(await builder.reviewLive(sketchKey, talkSession)).toEqual({ state: "unseen" });
+      // The talk's key is not a sketch's, and the sketch's key is not a talk's.
+      expect(await canvasAsks.reviewLive(talk1.mark.key)).toEqual({ state: "unseen" });
+      expect(await canvasAsks.talkLive(sketchKey)).toEqual({ state: "unseen" });
+      // Canvas: the review's row says it; the mark, with nobody in the talk now, shows the review's count, one dot.
+      const reviewWhere = { app: APP.name, project: "prj_tally", review: { title: "Tally", key: sketchKey }, talked: true, going, reviewLive: n };
+      expect(frameWhere(reviewWhere).filter((r) => r.live !== undefined).map((r) => [r.place, r.live])).toEqual([["review", 2]]);
+      expect(canvasLiveOf({ ...reviewWhere, live: null })).toBe(2);
+      // With the talk live too, the mark keeps the talk's count, and each row its own.
+      expect(canvasLiveOf({ ...reviewWhere, live: 3 })).toBe(3);
+      // Builder: the review session's row, in the same shared words.
+      expect(liveOn({ kind: "session" }, null, n)).toBe(2);
+      expect(trailLiveHere(n)).toBe("Live in Creative · 2 here");
+      expect(crossed.filter((c) => JSON.stringify(c.data).includes("review-live")).length).toBeGreaterThan(0);
+    } finally { leaveReview(); }
+    // The review closed here: no count again, not "nobody".
+    expect(await canvasAsks.reviewLive(sketchKey)).toEqual({ state: "unseen" });
+
     // ---------------------------------------------------------------- 7. the board knows the session
 
     // The talk's session is put on the board (Session.tsx "Put on a board", Canvas App.tsx `arrivalPut`).
@@ -747,6 +794,13 @@ describe("Trail, end to end", () => {
     expect(canvasWhereLabel("Tally", canvasLiveOf({ talked: true, going, live: workTalkLiveHere(live) }))).toBe("Made in Builder · Tally, see where this frame went");
     expect(frameWhere({ app: "Tally", talked: true, going, live: workTalkLiveHere(live) }).some((r) => r.live !== undefined)).toBe(false);
     expect(await askTalkLive(builder, KEY)).toBeNull();
+    // Live in the review too: the same for the review of the sketch, by its key; no answer shows nothing on its row or the mark.
+    const inReview = await canvasAsks.reviewLive(KEY);
+    expect(inReview).toEqual({ state: "absent" });
+    const reviewKnown = { app: "Tally", review: { title: "Tally", key: KEY }, talked: true, going, live: workTalkLiveHere(live), reviewLive: workTalkLiveHere(inReview) };
+    expect(canvasLiveOf(reviewKnown)).toBeNull();
+    expect(frameWhere(reviewKnown).some((r) => r.live !== undefined)).toBe(false);
+    expect(await askReviewLive(builder, KEY, SESSION)).toBeNull();
 
     // Builder: Creative counted the talk when the working screen opened; now Canvas (and Creative) give no answer.
     expect(await builder.talkKey("prj_tally")).toEqual({ state: "absent" });

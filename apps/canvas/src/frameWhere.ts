@@ -21,6 +21,8 @@
 //
 // Live across apps (docs/design/trail.md "Live across apps"): when Creative confirms people are in the talk's session right now, the
 // talk's row carries the count (`live`), drawn as "Live in Creative · 3 here", and the mark's name says it too. No count, no word.
+// Live in the review too: the review of the sketch carries its own count the same way (`reviewLive`, asked by the sketch's key). Each
+// row says its own; the mark has room for one, so it says the talk's when the talk has people in it, else the review's (`liveOf`).
 //
 // Words only: the app's name, the review's name as it was offered, counts. No people, ids or votes.
 import type { WorkTalk } from "@mini/sdk";
@@ -50,7 +52,7 @@ export interface WhereRow {
   name: string;
   state: string;
   action: { act: WhereAct; label: string; title: string } | null;
-  /** The talk only: how many people Creative says are in its session right now, when 1 or more. */
+  /** The review and the talk: how many people Creative says are in that session right now, when 1 or more. */
   live?: number;
 }
 
@@ -60,8 +62,11 @@ export interface FrameWhereInput {
   app: string;
   /** The app's project, when this device's book knows it: the only way to open the app. */
   project?: string;
-  /** The frame was sent for review from this device; `title` is the name it was offered under, when kept. */
-  review?: { title?: string } | null;
+  /**
+   * The frame was sent for review from this device; `title` is the name it was offered under, when kept, and `key` the sketch's key
+   * it went with (asked by, for the review's live count; never shown).
+   */
+  review?: { title?: string; key?: string } | null;
   /** The frame has a talk known here: talked over from this device, or carrying a talk's key on the board (talkAgain.ts `talkHere`). */
   talked?: boolean;
   /** What Creative said about the talk when the panel opened; null or absent while waiting or with no answer. */
@@ -70,6 +75,8 @@ export interface FrameWhereInput {
   kept?: string | null;
   /** How many people Creative says are in the talk's session right now (Live across apps); null or absent: nothing is said. */
   live?: number | null;
+  /** How many people Creative says are in the review of the sketch right now (Live in the review too); null or absent: nothing. */
+  reviewLive?: number | null;
 }
 
 /** A count worth saying: a whole number of 1 or more, else null. */
@@ -89,7 +96,11 @@ export function frameWhere(i: FrameWhereInput): WhereRow[] {
   }];
   if (i.review) {
     const name = i.review.title?.trim() || REVIEW_NAME;
-    rows.push({ place: "review", app: "creative", name, state: REVIEW_STATE, action: { act: "open-review", label: "Open", title: "Open the review in Creative" } });
+    const live = liveCount(i.reviewLive);
+    rows.push({
+      place: "review", app: "creative", name, state: REVIEW_STATE, action: { act: "open-review", label: "Open", title: "Open the review in Creative" },
+      ...(live ? { live } : {}),
+    });
   }
   // Creative says no session was started for the talk: it went nowhere.
   if (i.talked && i.going?.state !== "none") {
@@ -106,9 +117,20 @@ export function frameWhere(i: FrameWhereInput): WhereRow[] {
 /** Whether the mark opens the panel: only when the frame went somewhere besides the app (a review or a talk known here). */
 export const whereOpens = (i: Pick<FrameWhereInput, "review" | "talked">): boolean => !!i.review || !!i.talked;
 
-/** Whether the talk is live: the count the mark shows, only for a frame whose talk is a place (known here, not "never started"). */
-export function liveOf(i: Pick<FrameWhereInput, "talked" | "going" | "live">): number | null {
+/** Whether the talk is live: its count, only for a frame whose talk is a place (known here, not "never started"). */
+export function talkLiveOf(i: Pick<FrameWhereInput, "talked" | "going" | "live">): number | null {
   return i.talked && i.going?.state !== "none" ? liveCount(i.live) : null;
+}
+
+/** Whether the review of the sketch is live: its count, only for a frame sent for review from here. */
+export const reviewLiveOf = (i: Pick<FrameWhereInput, "review" | "reviewLive">): number | null => (i.review ? liveCount(i.reviewLive) : null);
+
+/**
+ * The one count the mark shows: the talk's when people are in it (the newer conversation, about the frame as it is now), else the
+ * review's. Never two dots on one mark; the panel's rows each say their own.
+ */
+export function liveOf(i: Pick<FrameWhereInput, "talked" | "going" | "live" | "review" | "reviewLive">): number | null {
+  return talkLiveOf(i) ?? reviewLiveOf(i);
 }
 
 /**

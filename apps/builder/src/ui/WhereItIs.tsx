@@ -15,6 +15,8 @@
 // people are in the talk now (the kit's `useTrailLive`: as it opens, every 30 s, on focus; never while closed or hidden). With 1 or
 // more, the talk's row says "Live in Creative · 3 here" with a small dot in Creative's tint under its state; with no one there or
 // no answer it says nothing more. The line is words, not only colour, and not a live region, so it is read when reached.
+// Live in the review too: the review session's row says the same for the review the app's sketch had, asked by the sketch's key and
+// the session the row names (`reviewLiveAt`), so a newer session from Get feedback never shows the sketch review's count.
 //
 // Motion: the panel fades and scales in as every kit popover does; its rows arrive a beat apart, like the Trail chips. With
 // reduced motion (Settings, else the system), or in a hidden frame, nothing moves. Kit tokens only (WhereItIs.css).
@@ -23,9 +25,11 @@ import type { JSX } from "preact";
 import { frameHidden, Icon, linkButtonClass, motionLevel, Popover, TRAIL_APP_ICON, TrailLive, useTrailLive, type TrailHereOpen } from "@mini/kit";
 import type { WorkBoardUpdate } from "@mini/sdk";
 import {
-  actionWords, inStepPlace, liveOn, notesFromLabel, rowUpdated, stateParts, UPDATING_WORDS, updatingLabel, WHERE_TITLE, whereLabel, type WhereKind, type WherePlace,
+  actionWords, inStepPlace, liveOn, notesFromLabel, reviewLiveAt, rowUpdated, stateParts, UPDATING_WORDS, updatingLabel, WHERE_TITLE, whereLabel, type WhereKind,
+  type WherePlace,
 } from "../core/whereItIs";
 import type { TalkLiveAsk } from "./talkHome";
+import type { ReviewLiveAsk } from "./reviewHome";
 import type { Back } from "../core/handoff";
 import type { InStepTo } from "../core/inStep";
 import "./WhereItIs.css";
@@ -51,6 +55,8 @@ export interface WhereItIsProps {
   onClose: () => void;
   /** Live across apps: the talk's key and how to ask Creative how many are in it now (ui/talkHome.ts); left out with no talk. */
   live?: TalkLiveAsk;
+  /** Live in the review too: the sketch's key and how to ask how many are in its review now (ui/reviewHome.ts); left out with none. */
+  reviewLive?: ReviewLiveAsk;
   /** The frame's on-screen state (`mini.onActive`), so the live count is asked only while it can be seen. */
   onActive?: (cb: (active: boolean) => void) => () => void;
 }
@@ -71,6 +77,11 @@ export function WhereItIs(p: WhereItIsProps) {
   useEffect(() => () => { alive.current = false; }, []);
   // Live across apps: asked only while this panel is open (it is mounted only then) and on screen.
   const now = useTrailLive(p.live?.key, p.live?.ask, p.onActive ? { onActive: p.onActive } : {});
+  // Live in the review too: the review row's session with the sketch's key; a new session there is a new thing to ask about.
+  const reviewAt = reviewLiveAt(p.places, p.reviewLive?.sketch);
+  const askReview = p.reviewLive?.ask;
+  const inReview = useTrailLive(reviewAt ? `${reviewAt.sketch} ${reviewAt.session}` : null,
+    reviewAt && askReview ? () => askReview(reviewAt.sketch, reviewAt.session) : null, p.onActive ? { onActive: p.onActive } : {});
   const update = (kind: WhereKind, to: InStepTo) => {
     setSaid(null);
     setUpdating(kind);
@@ -100,7 +111,7 @@ export function WhereItIs(p: WhereItIsProps) {
             const { lead, count } = stateParts(place);
             const onNotes = p.onNotes;
             const rowSaid = said?.kind === place.kind ? said : null;
-            const here = liveOn(place, now.here);
+            const here = liveOn(place, now.here, inReview.here);
             return (
               <li key={place.kind} class="bd-where-row" data-place={place.kind} style={{ "--where-i": String(i) }}>
                 <span class="bd-where-mark" aria-hidden="true"><Icon name={TRAIL_APP_ICON[place.app]} size={14} /></span>
@@ -143,6 +154,8 @@ export interface UseWhereItIs {
   onShow?: () => void;
   /** Live across apps: who is in the talk now, asked while the panel is open (talkHome.ts). */
   live?: TalkLiveAsk;
+  /** Live in the review too: who is in the sketch's review now, asked while the panel is open (reviewHome.ts). */
+  reviewLive?: ReviewLiveAsk;
   onActive?: (cb: (active: boolean) => void) => () => void;
 }
 
@@ -172,7 +185,7 @@ export function useWhereItIs(o: UseWhereItIs): { chip: TrailHereOpen | undefined
   } : undefined;
   const sheet = has && at
     ? <WhereItIs name={o.name} places={o.places} x={at.x} y={at.y} busy={!!o.busy} onUpdate={o.onUpdate} onOpen={o.onOpen}
-      {...(o.onNotes ? { onNotes: o.onNotes } : {})} {...(o.live ? { live: o.live } : {})} {...(o.onActive ? { onActive: o.onActive } : {})} onClose={close} />
+      {...(o.onNotes ? { onNotes: o.onNotes } : {})} {...(o.live ? { live: o.live } : {})} {...(o.reviewLive ? { reviewLive: o.reviewLive } : {})} {...(o.onActive ? { onActive: o.onActive } : {})} onClose={close} />
     : null;
   return { chip, sheet };
 }
