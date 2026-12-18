@@ -21,15 +21,18 @@
 // the talk can make the chip a button on its own, and each time the panel opens) and never otherwise. The answer to an earlier ask,
 // or for another session or key, is dropped; no answer keeps a board Canvas named before, not confirmed (`talkBoardAfter`).
 //
-// Motion: the panel fades and scales in as every kit pop-up does, and not with reduced motion; the rows do not move. Kit tokens
-// only (SessionWhereChip.css). Off, or with nothing known: no button and no panel.
+// Motion: the panel fades and scales in as every kit pop-up does; the rows arrive a beat apart. Not with reduced motion. Kit tokens
+// only (the kit's trailWhere.css). Off, or with nothing known: no button and no panel.
 //
 // Leave as one motion (docs/design/trail.md): a row's Open or Update gives the kit's send-off where the row's button was (the panel
 // has closed by then), and its way back carries `from` (Creative and the session's title, as the chip shows it), so the board or
 // the app it opens can say "From Creative · Spring launch".
+// One look (docs/design/trail.md "One look"): the panel and its rows are the kit's `TrailWhere`, the same panel as Canvas's "Where
+// this frame went" and Builder's "Where this app is": Tab stays in it, Up and Down move between rows, the rows arrive a beat apart
+// (not with reduced motion), and each action's whole name is read out and in its tooltip.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
-import { Icon, linkButtonClass, Popover, TRAIL_APP_ICON, trailSendOff, withTrailFrom, type TrailHereOpen, type TrailStop } from "@mini/kit";
+import { TrailWhere, trailSendOff, trailWhereAt, withTrailFrom, type TrailHereOpen, type TrailStop, type TrailWhereRow } from "@mini/kit";
 import { mini, workFeedbackSource, type MiniLink, type WorkBoards } from "@mini/sdk";
 import { readBack } from "./handoff";
 import type { Kind } from "./model";
@@ -38,11 +41,6 @@ import { boardsAfter, sessionFacts, sessionWhere, talkStopOf, whereLabel, type K
 import { readTalks, TALKS_KEY } from "./talkAgain";
 import { listedTalkKey, talkBoardAfter, talkBoardOf, type KnownTalkBoard, type TalkBoard } from "./talkBoard";
 import { trailLab } from "./trail";
-import "./SessionWhereChip.css";
-
-/** The panel's width: 300, narrower on a narrow window so it never runs off the side. */
-const POP_WIDTH = 300;
-const popWidth = (): number => Math.max(200, Math.min(POP_WIDTH, (typeof window === "undefined" ? POP_WIDTH : window.innerWidth) - 16));
 
 export interface SessionWhereProps {
   /** The session's title, as its chip shows it. */
@@ -58,32 +56,17 @@ export interface SessionWhereProps {
 
 /** The panel itself. */
 export function SessionWhere(p: SessionWhereProps) {
-  const label = whereLabel(p.title);
-  const box = useRef<HTMLDivElement>(null);
-  // The focus moves in, to the first Open (or the panel itself when no row has one).
-  useEffect(() => { const el = box.current; if (el) (el.querySelector<HTMLElement>(".session-where-act") ?? el).focus({ preventScroll: true }); }, []);
-  return (
-    <Popover x={p.x} y={p.y} width={p.width} label={label} role="dialog" onClose={p.onClose}>
-      <div ref={box} class="session-where" tabIndex={-1}>
-        <p class="session-where-head" aria-hidden="true">{label}</p>
-        <ul class="session-where-list" aria-label={label}>
-          {p.places.map((place, i) => (
-            <li key={`${place.kind}:${i}`} class="session-where-row" data-place={place.kind}>
-              <span class="session-where-mark" aria-hidden="true"><Icon name={TRAIL_APP_ICON[place.app]} size={14} /></span>
-              <span class="session-where-words">
-                <span class="session-where-name ell" title={place.name}>{place.name}</span>
-                <span class="session-where-state">{place.state}</span>
-              </span>
-              {place.open && (
-                <button type="button" class={linkButtonClass("accent", "inline", "hover", "session-where-act")} aria-label={place.open.name ?? place.open.title} title={place.open.title}
-                  onClick={() => { const o = place.open; if (!o) return; p.onClose(); p.onOpen(o.to, o.params); }}>{place.open.label}</button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </Popover>
-  );
+  const rows: TrailWhereRow[] = p.places.map((place, i) => {
+    const o = place.open;
+    return {
+      key: `${place.kind}:${i}`, place: place.kind, app: place.app, name: place.name, state: place.state,
+      action: o ? {
+        text: o.label, label: o.name ?? o.title, ...(o.name && o.name !== o.title ? { hint: o.title } : {}), class: "session-where-act",
+        onPress: () => { p.onClose(); p.onOpen(o.to, o.params); },
+      } : null,
+    };
+  });
+  return <TrailWhere title={whereLabel(p.title)} rows={rows} x={p.x} y={p.y} width={p.width} class="session-where" onClose={p.onClose} />;
 }
 
 /** What this device keeps about a session outside its room: the app its sketch's review followed into, and whether it is a talk. */
@@ -191,8 +174,8 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
     expanded: !!at,
     onPress: (el) => {
       if (at) { close(); return; }
-      const r = el.getBoundingClientRect();
-      setAt({ x: Math.round(r.left), y: Math.round(r.bottom) + 4, w: popWidth(), chip: el });
+      const w = trailWhereAt(el);
+      setAt({ x: w.x, y: w.y, w: w.width, chip: el });
       setAsked((n) => n + 1);
     },
   } : undefined;

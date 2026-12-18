@@ -1,0 +1,37 @@
+/* One look for Trail (trailWhere.tsx, docs/design/trail.md "One look"): the one panel and row behind Canvas's "Where this frame
+   went", Creative's "Where this session is" and Builder's "Where this app is". One row per place: its app mark, its name over its
+   state in the muted meta words, the live line and what its last press did when there are any, and one quiet action, the kit's link
+   button in the accent. Kit tokens only, so it reads in light, dark and any theme pack. The panel fades and scales in as every kit
+   popover does; the rows arrive a beat apart, like the Trail chips, with opacity and a small shift only. With reduced motion,
+   motion off or in a hidden frame, nothing moves. */
+.mini-trail-where { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-1); outline: none; }
+.mini-trail-where-head { margin: 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.mini-trail-where-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.mini-trail-where-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit); padding: var(--sp-1); border-radius: var(--r-sm); }
+.mini-trail-where-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--muted); }
+.mini-trail-where-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.mini-trail-where-name { color: var(--ink); font-size: var(--fs-sm); }
+.mini-trail-where-state, .mini-trail-where-live { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.mini-trail-where-live { max-width: 100%; }
+/* What the row's last press did, in the same meta words; one that did not work in the warning ink, its words saying so too. */
+.mini-trail-where-said { color: var(--ink); font-size: var(--fs-meta); }
+.mini-trail-where-said[data-ok="false"] { color: var(--warn-ink); }
+.mini-trail-where-act { flex: none; }
+/* A Trail action that cannot be pressed now only looks so (aria-disabled keeps the focus on it); the one doing the work waits. */
+.mini-trail-act[aria-disabled="true"] { opacity: var(--op-disabled); cursor: default; }
+.mini-trail-act[data-busy] { cursor: progress; }
+
+.mini-trail-where:not([data-still]) .mini-trail-where-row { animation: mini-trail-where-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--trail-where-i, 0) * var(--dur-base)); }
+.mini-trail-where:not([data-still]) .mini-trail-where-said:not(:empty) { animation: mini-fade var(--dur-base) var(--ease) both; }
+@keyframes mini-trail-where-in { from { opacity: 0; transform: translateX(calc(-1 * var(--sp-1))) } to { opacity: 1; transform: none } }
+:root[data-motion="reduced"] :is(.mini-trail-where-row, .mini-trail-where-said), :root[data-motion-off] :is(.mini-trail-where-row, .mini-trail-where-said) { animation: none; }
+:root[data-frame-hidden] :is(.mini-trail-where-row, .mini-trail-where-said), :root[data-frame="hidden"] :is(.mini-trail-where-row, .mini-trail-where-said) { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.mini-trail-where-row, .mini-trail-where-said) { animation: none; } }
+
+/* Forced colours (Windows High Contrast): the marks and words take the system's colours, a waiting action reads as GrayText rather
+   than by opacity alone (bumped as the link button's own disabled rule is, so it outranks the button's LinkText), and a result that
+   did not work keeps its words (colour is never the only sign). */
+@media (forced-colors: active) {
+  .mini-trail-where-mark, .mini-trail-where-head, .mini-trail-where-state, .mini-trail-where-live, .mini-trail-where-said { color: CanvasText; }
+  .btn.mini-linkbtn.mini-linkbtn.mini-linkbtn.mini-linkbtn.mini-trail-act[aria-disabled="true"] { opacity: 1; color: GrayText; text-decoration-color: transparent; }
+}

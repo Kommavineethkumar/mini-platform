@@ -18,24 +18,24 @@
 // Live in the review too: the review session's row says the same for the review the app's sketch had, asked by the sketch's key and
 // the session the row names (`reviewLiveAt`), so a newer session from Get feedback never shows the sketch review's count.
 //
-// Motion: the panel fades and scales in as every kit popover does; its rows arrive a beat apart, like the Trail chips. With
-// reduced motion (Settings, else the system), or in a hidden frame, nothing moves. Kit tokens only (WhereItIs.css).
+// One look (docs/design/trail.md "One look"): the panel and its rows are the kit's `TrailWhere`, the same panel as Canvas's "Where
+// this frame went" and Creative's "Where this session is": its heading is its name ("Where Tally is"), Tab stays in it, Up and Down
+// move between rows, and each action's whole name is read out and in its tooltip. Motion: the panel fades and scales in as every
+// kit popover does; its rows arrive a beat apart, like the Trail chips. With reduced motion (Settings, else the system), or in a
+// hidden frame, nothing moves. Kit tokens only (the kit's trailWhere.css); the waiting look of Update is the kit's `mini-trail-act`,
+// which the strip's Update shares.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
-import { frameHidden, Icon, linkButtonClass, motionLevel, Popover, TRAIL_APP_ICON, TrailLive, useTrailLive, type TrailHereOpen } from "@mini/kit";
+import { linkButtonClass, TrailWhere, trailWhereAt, useTrailLive, type TrailHereOpen, type TrailWhereRow } from "@mini/kit";
 import type { WorkBoardUpdate } from "@mini/sdk";
 import {
-  actionWords, inStepPlace, liveOn, notesFromLabel, reviewLiveAt, rowUpdated, stateParts, UPDATING_WORDS, updatingLabel, WHERE_TITLE, whereLabel, type WhereKind,
+  actionWords, inStepPlace, liveOn, notesFromLabel, reviewLiveAt, rowUpdated, stateParts, UPDATING_WORDS, updatingLabel, whereLabel, type WhereKind,
   type WherePlace,
 } from "../core/whereItIs";
 import type { TalkLiveAsk } from "./talkHome";
 import type { ReviewLiveAsk } from "./reviewHome";
 import type { Back } from "../core/handoff";
 import type { InStepTo } from "../core/inStep";
-import "./WhereItIs.css";
-
-/** The panel's width: a few short rows. */
-export const WHERE_WIDTH = 300;
 
 export interface WhereItIsProps {
   /** The app's name, as its chip shows it. */
@@ -44,6 +44,8 @@ export interface WhereItIsProps {
   /** Where the panel sits: under the chip. */
   x: number;
   y: number;
+  /** The panel's width for this window (the kit's `trailWhereAt`). */
+  width?: number;
   /** An Update is on its way: the button says so and is not pressed twice. */
   busy?: boolean;
   /** Update that one place only; what it answers (that place's result) is said in the row. */
@@ -63,13 +65,6 @@ export interface WhereItIsProps {
 
 /** The panel itself. */
 export function WhereItIs(p: WhereItIsProps) {
-  // Nobody sees a hidden frame move; with reduced motion the rows simply appear.
-  const still = motionLevel() !== "full" || frameHidden();
-  const label = whereLabel(p.name);
-  // The focus moves in: the kit's dialog gives it to the first row's action; a panel with no action at all takes it itself.
-  // The first row's action takes it even where a notes count comes before it.
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { const el = box.current; if (el) (el.querySelector<HTMLElement>(".bd-where-act") ?? el).focus({ preventScroll: true }); }, []);
   // The row whose Update is on its way, and what the last one said, in that row.
   const [updating, setUpdating] = useState<WhereKind | null>(null);
   const [said, setSaid] = useState<{ kind: WhereKind; text: string; ok: boolean } | null>(null);
@@ -82,6 +77,7 @@ export function WhereItIs(p: WhereItIsProps) {
   const askReview = p.reviewLive?.ask;
   const inReview = useTrailLive(reviewAt ? `${reviewAt.sketch} ${reviewAt.session}` : null,
     reviewAt && askReview ? () => askReview(reviewAt.sketch, reviewAt.session) : null, p.onActive ? { onActive: p.onActive } : {});
+  // A place with no way back has no action once it is up to date: the kit's panel then keeps the focus itself.
   const update = (kind: WhereKind, to: InStepTo) => {
     setSaid(null);
     setUpdating(kind);
@@ -89,56 +85,38 @@ export function WhereItIs(p: WhereItIsProps) {
       if (!alive.current) return;
       setUpdating(null);
       if (r) setSaid({ kind, ...rowUpdated(kind, r) });
-      // A place with no way back has no action once it is up to date: the focus stays in the panel.
-      requestAnimationFrame(() => { const el = box.current; if (el?.isConnected && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); });
     });
   };
-  return (
-    <Popover x={p.x} y={p.y} width={WHERE_WIDTH} label={label} role="dialog" onClose={p.onClose}>
-      <div ref={box} class="bd-where" tabIndex={-1} data-still={still ? "" : undefined}>
-        <p class="bd-where-head" aria-hidden="true">{WHERE_TITLE}</p>
-        <ul class="bd-where-list" aria-label={label}>
-          {p.places.map((place, i) => {
-            const act = actionWords(place);
-            const to = inStepPlace(place.kind);
-            const isUpdate = place.action === "update";
-            const busy = isUpdate && (!!p.busy || updating !== null);
-            const mine = isUpdate && updating === place.kind;
-            const press = () => {
-              if (isUpdate) { if (to && !busy) update(place.kind, to); return; }
-              if (place.back) { p.onOpen(place.back); p.onClose(); }
-            };
-            const { lead, count } = stateParts(place);
-            const onNotes = p.onNotes;
-            const rowSaid = said?.kind === place.kind ? said : null;
-            const here = liveOn(place, now.here, inReview.here);
-            return (
-              <li key={place.kind} class="bd-where-row" data-place={place.kind} style={{ "--where-i": String(i) }}>
-                <span class="bd-where-mark" aria-hidden="true"><Icon name={TRAIL_APP_ICON[place.app]} size={14} /></span>
-                <span class="bd-where-words">
-                  <span class="bd-where-name ell" title={place.name}>{place.name}</span>
-                  <span class="bd-where-state">
-                    {count && onNotes ? <>
-                      {lead && <>{lead} · </>}
-                      {/* The count is a quiet link, not a second action: it opens the notes from here. */}
-                      <button type="button" class={linkButtonClass("muted", "inline", "hover", "bd-where-notes")} aria-label={notesFromLabel(place.notes, place.name)}
-                        onClick={() => { onNotes(place.kind, place.name); p.onClose(); }}>{count}</button>
-                    </> : place.state}
-                  </span>
-                  {here !== null && <TrailLive here={here} class="bd-where-live" />}
-                  {/* What this row's Update did, said here as well as in the strip. */}
-                  <span class="bd-where-said" role="status" data-ok={rowSaid ? String(rowSaid.ok) : undefined}>{rowSaid?.text}</span>
-                </span>
-                {/* One button whatever it does, so the focus stays on it when Update turns into Open. */}
-                {act && <button type="button" class={linkButtonClass("accent", "inline", "hover", `bd-where-act${isUpdate ? " bd-where-update" : ""}`)} aria-label={mine ? updatingLabel(act.label) : act.label}
-                  aria-disabled={busy ? "true" : undefined} data-busy={mine ? "" : undefined} onClick={press}>{mine ? UPDATING_WORDS : act.text}</button>}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    </Popover>
-  );
+  const rows: TrailWhereRow[] = p.places.map((place) => {
+    const act = actionWords(place);
+    const to = inStepPlace(place.kind);
+    const isUpdate = place.action === "update";
+    const busy = isUpdate && (!!p.busy || updating !== null);
+    const mine = isUpdate && updating === place.kind;
+    const { lead, count } = stateParts(place);
+    const onNotes = p.onNotes;
+    const rowSaid = said?.kind === place.kind ? said : null;
+    // The count is a quiet link, not a second action: it opens the notes from here.
+    const state = count && onNotes ? <>
+      {lead && <>{lead} · </>}
+      <button type="button" class={linkButtonClass("muted", "inline", "hover", "bd-where-notes")} aria-label={notesFromLabel(place.notes, place.name)}
+        onClick={() => { onNotes(place.kind, place.name); p.onClose(); }}>{count}</button>
+    </> : place.state;
+    return {
+      key: place.kind, place: place.kind, app: place.app, name: place.name, state, live: liveOn(place, now.here, inReview.here),
+      // What this row's Update did, said here as well as in the strip.
+      said: rowSaid ? { text: rowSaid.text, ok: rowSaid.ok } : null,
+      action: act ? {
+        text: mine ? UPDATING_WORDS : act.text, label: mine ? updatingLabel(act.label) : act.label, waiting: busy, busy: mine,
+        class: `bd-where-act${isUpdate ? " bd-where-update" : ""}`,
+        onPress: () => {
+          if (isUpdate) { if (to) update(place.kind, to); return; }
+          if (place.back) { p.onOpen(place.back); p.onClose(); }
+        },
+      } : null,
+    };
+  });
+  return <TrailWhere title={whereLabel(p.name)} rows={rows} x={p.x} y={p.y} {...(p.width ? { width: p.width } : {})} class="bd-where" onClose={p.onClose} />;
 }
 
 export interface UseWhereItIs {
@@ -164,7 +142,7 @@ export interface UseWhereItIs {
  * no place: the last chip then stays plain words.
  */
 export function useWhereItIs(o: UseWhereItIs): { chip: TrailHereOpen | undefined; sheet: JSX.Element | null } {
-  const [at, setAt] = useState<{ x: number; y: number; chip: HTMLButtonElement } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; width: number; chip: HTMLButtonElement } | null>(null);
   const has = o.on && o.places.length > 0;
   useEffect(() => { if (!has) setAt(null); }, [has]);
   const close = () => {
@@ -178,13 +156,12 @@ export function useWhereItIs(o: UseWhereItIs): { chip: TrailHereOpen | undefined
     expanded: !!at,
     onPress: (el) => {
       if (at) { close(); return; }
-      const r = el.getBoundingClientRect();
-      setAt({ x: r.left, y: r.bottom + 4, chip: el });
+      setAt({ ...trailWhereAt(el), chip: el });
       o.onShow?.();
     },
   } : undefined;
   const sheet = has && at
-    ? <WhereItIs name={o.name} places={o.places} x={at.x} y={at.y} busy={!!o.busy} onUpdate={o.onUpdate} onOpen={o.onOpen}
+    ? <WhereItIs name={o.name} places={o.places} x={at.x} y={at.y} width={at.width} busy={!!o.busy} onUpdate={o.onUpdate} onOpen={o.onOpen}
       {...(o.onNotes ? { onNotes: o.onNotes } : {})} {...(o.live ? { live: o.live } : {})} {...(o.reviewLive ? { reviewLive: o.reviewLive } : {})} {...(o.onActive ? { onActive: o.onActive } : {})} onClose={close} />
     : null;
   return { chip, sheet };

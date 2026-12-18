@@ -5,7 +5,8 @@
 // the frame's "Made in Builder · Tally" mark (FrameWhereMark.tsx, MadeMark.tsx):
 //
 // - One row per place, always in this order: the app, the review of the sketch, the talk, the saved sketch. Each is the place's
-//   app (Builder, Creative, or this board), its name in words, its state in a short phrase, and at most one action.
+//   app (Builder, Creative, or this board), its name in words, its state in a short phrase, and at most one action: "Open" or
+//   "Compare" on screen, its whole name read out (One look: the talk's Open is named as Builder names it, from the kit).
 // - Rows only for places this device knows: no empty rows. The app is always there (the frame says it was made); its Open only
 //   where this device knows the app's project, as the mark today. A talk Creative says was never started is no place.
 // - The mark becomes the panel's way in only when the frame went somewhere besides the app (a review or a talk known here). The
@@ -27,7 +28,7 @@
 //
 // Words only: the app's name, the review's name as it was offered, counts. No people, ids or votes.
 import type { WorkTalk } from "@mini/sdk";
-import { trailCardsDone, trailLiveHere, type TrailApp } from "@mini/kit";
+import { TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone, trailLiveHere, type TrailApp } from "@mini/kit";
 import { TALKED_LINE } from "./talkAgain";
 import { TALK_UNCONFIRMED } from "./talkGoing";
 
@@ -38,7 +39,7 @@ export const WHERE_TITLE = "Where this frame went";
 /** The review's name when it was kept without one (sent before names were kept). */
 export const REVIEW_NAME = "Review of the sketch";
 export const REVIEW_STATE = "Sketch sent for review";
-export const TALK_NAME = "Talk about the differences";
+export const TALK_NAME = TRAIL_TALK_NAME;
 export const TALK_STATE = TALK_UNCONFIRMED;
 export const KEPT_NAME = "The saved sketch";
 export const APP_STATE = "Made from this frame";
@@ -108,7 +109,7 @@ export function frameWhere(i: FrameWhereInput): WhereRow[] {
   if (i.talked && i.going?.state !== "none") {
     const live = liveCount(i.live);
     rows.push({
-      place: "talk", app: "creative", name: TALK_NAME, state: talkState(i.going), action: { act: "open-talk", label: "Open the talk", title: "Open the talk in Creative" },
+      place: "talk", app: "creative", name: TALK_NAME, state: talkState(i.going), action: { act: "open-talk", label: "Open", title: TRAIL_TALK_OPEN },
       ...(live ? { live } : {}),
     });
   }

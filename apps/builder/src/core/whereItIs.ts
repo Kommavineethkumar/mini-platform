@@ -27,7 +27,7 @@
 // Get feedback makes a newer session the row's). The row then says "Live in Creative · 2 here" under its state, as the talk's does.
 //
 // Pure: which places, the words of each row, and which action.
-import { TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, trailCardsDone } from "@mini/kit";
+import { TRAIL_REVIEW_NOT_CONFIRMED, TRAIL_REVIEW_STARTED, TRAIL_TALK_NAME, TRAIL_TALK_OPEN, trailCardsDone } from "@mini/kit";
 import { workTalkLiveHere, type WorkBoardUpdate, type WorkFeedback, type WorkFeedbackApp, type WorkTalk, type WorkTalkKey, type WorkTalkLive } from "@mini/sdk";
 import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
 import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
@@ -102,15 +102,15 @@ export const SHOWS_OLDER = SENT_OLDER;
 export const SENT_HERE = "Sent here";
 export const SKETCHED_HERE = "Sketched here";
 /** The talk's row: the same name Canvas gives it in "Where this frame went". */
-export const TALK_NAME = "Talk about the differences";
+export const TALK_NAME = TRAIL_TALK_NAME;
 /** A talk Creative confirmed started but could not count yet (the kit's shared words). */
 export const TALK_STARTED = TRAIL_REVIEW_STARTED;
 /** A talk Creative said before, with no answer to the latest ask. */
 export const TALK_NOT_CONFIRMED = TRAIL_REVIEW_NOT_CONFIRMED;
 /** Its Open, read out. */
-export const TALK_OPEN_LABEL = "Open the talk about the differences in Creative";
+export const TALK_OPEN_LABEL = TRAIL_TALK_OPEN;
 export const OPEN_WORDS = "Open";
-/** The sheet's title on screen. */
+/** The sheet's name for an app with no name yet; with one, its heading and name say "Where Tally is" (One look). */
 export const WHERE_TITLE = "Where this app is";
 
 /** "Where Tally is": the chip's name and the sheet's. */

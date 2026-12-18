@@ -19,13 +19,13 @@ describe("the rows", () => {
     expect(brief(frameWhere(all))).toEqual([
       ["app", "builder", "Tally", APP_STATE, "Open"],
       ["review", "creative", "Sign-up idea", REVIEW_STATE, "Open"],
-      ["talk", "creative", TALK_NAME, "Creative review not confirmed", "Open the talk"],
+      ["talk", "creative", TALK_NAME, "Creative review not confirmed", "Open"],
       ["kept", "canvas", KEPT_NAME, "Keeps 4 of 6 sketched parts", "Compare"],
     ]);
     expect(frameWhere(all).map((r) => r.action?.act)).toEqual(["open-app", "open-review", "open-talk", "compare"]);
     // Each action is named for what it does, so four "Open"s never read alike.
     expect(frameWhere(all).map((r) => r.action?.title)).toEqual([
-      "Open Tally in Builder", "Open the review in Creative", "Open the talk in Creative", "Compare the saved sketch with this frame",
+      "Open Tally in Builder", "Open the review in Creative", "Open the talk about the differences in Creative", "Compare the saved sketch with this frame",
     ]);
   });
 

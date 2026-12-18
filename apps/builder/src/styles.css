@@ -212,13 +212,12 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-feedback-mark { display: inline-flex; }
 /* The kit's link button, in the strip's words and as tall as a Trail chip. */
 .bd-around .btn.mini-linkbtn.mini-linkbtn-inline { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); white-space: nowrap; }
-/* Update on its way: it only looks disabled (aria-disabled keeps the focus on it), says "Updating…", and the cursor waits. */
-.bd-around .bd-instep-update[aria-disabled="true"] { opacity: var(--op-disabled); cursor: progress; }
-/* Forced colours (Windows High Contrast): the strip's words take the system's text colour, and a waiting Update reads as GrayText
-   rather than by opacity alone. What a press said is words, never colour, so it reads the same there. */
+/* Update on its way: it only looks disabled (aria-disabled keeps the focus on it), says "Updating…", and the cursor waits: the kit's
+   Trail action look (trailWhere.css, `mini-trail-act`), the same as an Update in Where this app is, forced colours included. */
+/* Forced colours (Windows High Contrast): the strip's words take the system's text colour (a waiting Update reads as GrayText, the
+   kit's). What a press said is words, never colour, so it reads the same there. */
 @media (forced-colors: active) {
   .bd-working > .bd-around, .bd-around-msg { color: CanvasText; }
-  .bd-around .bd-instep-update[aria-disabled="true"] { opacity: 1; color: GrayText; }
 }
 /* One motion: the notes' app marks arrive a beat apart, like the Trail chips; everything else simply fades in. Reduced motion
    (Settings, else the system) or a hidden frame: nothing moves (AroundThisApp sets data-still; these rules hold it as it changes). */
