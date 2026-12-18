@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown>, settings: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
+const commands = vi.hoisted(() => new Set<(c: { name: string; args: unknown }) => void>());
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -16,7 +17,7 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return mocks.settings; },
-      view: { get params() { return mocks.params; } }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      view: { get params() { return mocks.params; } }, on: (event: string, cb: (c: { name: string; args: unknown }) => void) => { if (event !== "command") return () => {}; commands.add(cb); return () => { commands.delete(cb); }; }, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -77,7 +78,7 @@ beforeEach(async () => {
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); });
+afterEach(() => { render(null, el); handlers.clear(); commands.clear(); });
 
 describe("Pour in Canvas", () => {
   it("shows nothing while the Canvas's switch is off", async () => {
@@ -175,6 +176,70 @@ describe("Pour in Canvas", () => {
       read.close();
     }
     await vi.waitFor(() => expect(undo.disabled).toBe(true));
+  });
+});
+
+describe("a Pour action belongs to the board that started it", () => {
+  const copyBoard = "canvas.copy.pour-fixture";
+  const switchBoard = async () => {
+    await act(async () => { for (const cb of commands) cb({ name: "view.params", args: { board: copyBoard, go: "copy:1" } }); });
+    await vi.waitFor(() => expect(mocks.setTitle).toHaveBeenLastCalledWith("Canvas", "A copy on this device"));
+  };
+  const seedCopy = async () => {
+    const copy = await room(copyBoard);
+    await copy.batch([{ op: "set", id: "copy:1", value: rect({ kind: "ellipse" }) }]);
+    copy.close();
+  };
+  const tile = (name: string) => must([...el.querySelectorAll<HTMLButtonElement>(".pour-tile")].find((t) => t.textContent?.includes(name)));
+  const press = async (control: HTMLButtonElement) => { await act(async () => { control.click(); }); };
+
+  it("drops an accepted tile's deferred callback after navigating, and a fresh tile still works", async () => {
+    mocks.settings = { labsPour: true, labsFlow: true };
+    await seedCopy();
+    await mount();
+    await press(must(pill()));
+    const sticky = tile("Sticky note");
+    const held: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => { held.push(cb); return 9999; });
+    try { await press(sticky); } finally { raf.mockRestore(); }
+    expect(held.length).toBeGreaterThan(0);
+    await switchBoard();
+    await tick(60);
+    await act(async () => { for (const cb of held) cb(performance.now()); });
+    await tick(80);
+    const copied = await room(copyBoard);
+    expect(copied.entries().map((e) => e.value.kind)).toEqual(["ellipse"]);
+    copied.close();
+    const original = await room("canvas");
+    expect(original.entries().map((e) => e.value.kind)).toEqual(["rect"]);
+    original.close();
+
+    await press(must(pill()));
+    await press(tile("Sticky note"));
+    await vi.waitFor(() => expect(canvasLabel()).toBe("Canvas with 2 shapes, 1 selected"));
+    const after = await room(copyBoard);
+    expect(after.entries().map((e) => e.value.kind).sort()).toEqual(["ellipse", "sticky"]);
+    after.close();
+  });
+
+  it("does not carry a selection copied to the ephemeral pocket to the new board", async () => {
+    mocks.settings = { labsPour: true, labsFlow: true };
+    await seedCopy();
+    await mount();
+    await press(must(pill()));
+    await press(tile("Sticky note"));
+    await vi.waitFor(() => expect(canvasLabel()).toBe("Canvas with 2 shapes, 1 selected"));
+    await press(must(pill()));
+    await press(must(el.querySelector<HTMLButtonElement>(".pour-keep")));
+    await press(must(pill()));
+    expect(el.querySelector('[aria-label="Pour back Sticky note"]')).not.toBeNull();
+    await switchBoard();
+    await tick(60);
+    if (!el.querySelector(".pour-sheet")) await press(must(pill()));
+    expect(el.querySelector('[aria-label="Pour back Sticky note"]')).toBeNull();
+    const after = await room(copyBoard);
+    expect(after.entries().map((e) => e.value.kind)).toEqual(["ellipse"]);
+    after.close();
   });
 });
 

@@ -804,7 +804,8 @@ export function App() {
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
-    readOnly, peers: team ? rs.peers : [], stageRef, vpRef, store, selRef, mode, cancelDrag: () => dispatch({ type: "cancel" }),
+    room, generation: boardEpoch.current, target: pasteTarget, readOnly, peers: team ? rs.peers : [],
+    stageRef, vpRef, store, selRef, mode, cancelDrag: () => dispatch({ type: "cancel" }),
     create, commit: (ops) => commit(ops), fits, nextId, setSelection,
   });
 
