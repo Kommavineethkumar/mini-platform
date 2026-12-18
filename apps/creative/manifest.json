@@ -121,6 +121,13 @@
       "default": false
     },
     {
+      "key": "labsReveal",
+      "type": "boolean",
+      "title": "Labs: Reveal together",
+      "description": "Adds to the writing round. While a round is on, everyone sees who is writing, in which lane, and who is done, but never a word; anyone can say I'm done, and when everyone here is done the round ends itself. Every ending counts down 3, 2, 1 on every screen at once before the cards turn over, and cards from different people that say the same thing light up together for a few seconds. Needs Writing round on too. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPins",
       "type": "boolean",
       "title": "Labs: Comment pins",
