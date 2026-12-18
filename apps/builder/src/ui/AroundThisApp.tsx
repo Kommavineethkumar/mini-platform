@@ -1,10 +1,13 @@
 // One calm line (Trail, Labs; docs/design/trail.md "What a person sees"): everything Trail knows about this app's work elsewhere,
 // as one quiet strip under the app's name on the working screen, in place of three lines stacked one under the other.
 //
-//   [Creative · Spring launch] › [Canvas · Launch board] › Builder · Tally          4 notes · Older version on the board  Update
+//   [Creative · Spring launch] › [Canvas · Launch board] › Builder · Tally   4 notes · Sent an older version to the board  Update
 //
 // The path (the kit's Trail chips) sits on the left. On the right, at most ONE thing to do, chosen by priority:
-//   1. a place shows an older version of the app: "Older version on the board" and Update (ui/BoardInStep.tsx asks);
+//   1. this device sent a place an older version of the app: "Sent an older version to the board" and Update
+//      (ui/BoardInStep.tsx asks). Say only what was confirmed: those are Builder's own words of what it sent, never what the board
+//      shows; what the board or session holds is said only from its answer to Update, and no answer reads "Canvas board not
+//      confirmed" (the kit's words) with the same Update;
 //   2. else notes came back from the board or the review session: "4 notes" and Read, which opens the list (ui/FeedbackHome.tsx);
 //   3. else, when the app's board or review session takes questions, "Ask" (read out as "Ask the board", "Ask the review
 //      session" or both), which opens the list with just the field (and "No notes yet."), the focus in it;
@@ -29,10 +32,10 @@ import {
 } from "../core/ask";
 import { doneLine, feedbackLine, noteCount, READ_WORDS, type HomeNote } from "../core/feedback";
 import { AskField } from "./AskSession";
-import { behindShort, behindWords, UPDATE_WORDS, updateLabel, type InStepTo } from "../core/inStep";
+import { asSentence, behindShort, behindWords, UPDATE_WORDS, updateLabel, type InStepTo } from "../core/inStep";
 import type { Said } from "./BoardInStep";
 import type { DoneAfter } from "./FeedbackHome";
-import { notesFrom, notesFromLine, SHOW_ALL_NOTES, type NotesFrom } from "../core/whereItIs";
+import { notesFrom, notesFromLine, SHOW_ALL_NOTES, UPDATING_WORDS, updatingLabel, type NotesFrom } from "../core/whereItIs";
 
 /**
  * The one thing the strip asks for, by priority: bring a place up to date, else read the notes, else (no notes, and the board or
@@ -63,7 +66,7 @@ export interface AroundThisAppProps {
   onUndo?: (key: string) => void;
   /** The pointer or the focus is on the line Done left (true), or left it (false): it stays while it is held. */
   onHold?: (held: boolean) => void;
-  /** Keeping the board and session in step: which places show an older version, what the last press said, and Update. */
+  /** Keeping the board and session in step: which places this device sent an older version, what the last press said, and Update. */
   inStep: { behind: boolean; to: readonly InStepTo[]; said: Said | null; busy: boolean; onUpdate: () => void };
   /** The working screen is in its one-column form: the strip takes two lines, the path first. */
   narrow?: boolean;
@@ -204,8 +207,11 @@ export function AroundThisApp(p: AroundThisAppProps) {
   }
   if (ask === "update") {
     if (!problem) items.push({ key: "behind", node: <span class="bd-around-words" title={behindWords(inStep.to)}>{behindShort(inStep.to)}</span> });
-    items.push({ key: "update", node: <button type="button" class={linkButtonClass("accent", "inline", "hover", "bd-instep-update bd-around-act")} disabled={inStep.busy}
-      aria-label={updateLabel(inStep.to)} onClick={inStep.onUpdate}>{UPDATE_WORDS}</button> });
+    // While it is on its way it only looks disabled (aria-disabled), so the keyboard's focus stays on it, and says "Updating…".
+    items.push({ key: "update", node: <button type="button" class={linkButtonClass("accent", "inline", "hover", "bd-instep-update bd-around-act")}
+      aria-disabled={inStep.busy ? "true" : undefined} data-busy={inStep.busy ? "" : undefined}
+      aria-label={inStep.busy ? updatingLabel(updateLabel(inStep.to)) : updateLabel(inStep.to)} onClick={() => { if (!inStep.busy) inStep.onUpdate(); }}>
+      {inStep.busy ? UPDATING_WORDS : UPDATE_WORDS}</button> });
   }
 
   // One note in the list, alone or under its question; `i` is its place in the list as shown, for the focus after it leaves.
@@ -244,7 +250,12 @@ export function AroundThisApp(p: AroundThisAppProps) {
           {/* One live region for everything a press says: never a row of its own. */}
           <p ref={said} class="bd-around-said" role="status" onPointerEnter={after ? holdOn : undefined} onPointerLeave={after ? holdOff : undefined}
             onFocusIn={after ? holdOn : undefined} onFocusOut={after ? holdOff : undefined}>
-            {message && <span key={`said-${message.at}`} class="bd-around-msg" title={message.text}><span class="ell">{message.text}</span></span>}
+            {/* A place that gave no answer: the kit's words on screen ("Canvas board not confirmed"); what to do in the title, and
+                read out after them. */}
+            {message && <span key={`said-${message.at}`} class="bd-around-msg" data-ok={String(message.ok)}
+              title={message.hint ? `${asSentence(message.text)} ${message.hint}` : message.text}>
+              <span class="ell">{message.text}</span>{message.hint && <span class="sr-only">{`${asSentence(message.text).slice(message.text.length)} ${message.hint}`}</span>}
+            </span>}
             {after && <span key={`after-${after.key}`} class="bd-around-msg bd-feedback-after">
               <span class="ell">{doneLine(after.from, after.marked)}</span>
               {p.onUndo && <button type="button" class={linkButtonClass("muted", "inline", "always", "bd-feedback-undo")} onClick={() => {

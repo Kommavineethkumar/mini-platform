@@ -1,9 +1,10 @@
 // Keeping the board and session in step (Trail, Labs; core/inStep.ts): when this app was put on a board or sent for feedback in a
-// review session, and has changed since, one quiet line on its working screen: "The board and the review session show an older
-// version." (or just the one it was sent to) with Update. Update asks Canvas to bring the board up to date in place and Creative
-// to tell the session what changed, each only where it is behind; the line then says what came of it ("Updated: board 3 new, 1
-// not in the app now; session told.") for a few seconds and goes. When a place is not open, or would not, the line says which in
-// plain words and the button stays for another try, for that place only.
+// review session, and has changed since, one quiet line on its working screen, in Builder's own words of what it did: "Sent an
+// older version to the board and the review session" (or just the one it was sent to) with Update. Update asks Canvas to bring
+// the board up to date in place and Creative to tell the session what changed, each only where it is behind; the line then says
+// what their answers said ("Updated: board 3 new, 1 not in the app now; session told.") for a few seconds and goes. When a place
+// gave no answer, the line says it is not confirmed ("Canvas board not confirmed", the kit's words); when it would not, it says
+// so; either way the button stays for another try, for that place only.
 //
 // A sketch of the screen: when only the page order changed (the outline is the same), the board is behind only if its Canvas
 // says it takes the page order; Builder asks that once when it matters, and again when the window gets focus while it said no.
@@ -33,7 +34,8 @@ export interface BoardInStepHost {
   sessions?: Book;
 }
 
-export type Said = { text: string; ok: boolean; at: number };
+/** What a press said: its words, whether it all went, when, and (a place gave no answer) what to do, as the words' tooltip. */
+export type Said = { text: string; ok: boolean; at: number; hint?: string };
 
 const NO_BOOKS: Record<InStepTo, BoardsBook> = { canvas: [], creative: [] };
 const NO_SCREENS: Record<InStepTo, boolean | null> = { canvas: null, creative: null };

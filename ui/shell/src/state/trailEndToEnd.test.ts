@@ -72,7 +72,8 @@ import { openRoomEntries, openRoomOf, readBook as readCreativeBook, sessionTrail
 import { keepSketch as builderKeepSketch, madeArgs, markTold, missingParts, sketchFor, type SketchBook } from "../../../../apps/builder/src/core/arrivedSketch";
 import { canvasOutline, readPromptArrival, screenOf, sendTo as builderSendTo, type AppSummary } from "../../../../apps/builder/src/core/handoff";
 import { markReviewTold, reviewMadeArgs } from "../../../../apps/builder/src/core/reviewFollows";
-import { actionWords, askTalk, talkAfter, talkState as builderTalkState, wherePlaces } from "../../../../apps/builder/src/core/whereItIs";
+import { actionWords, askTalk, rowUpdated, talkAfter, talkState as builderTalkState, wherePlaces } from "../../../../apps/builder/src/core/whereItIs";
+import { behindShort, behindWords, inStepSaid } from "../../../../apps/builder/src/core/inStep";
 
 // ------------------------------------------------------------------ the people in the fixtures, who must never cross
 
@@ -420,10 +421,22 @@ describe("Trail, end to end", () => {
     expect(isBox(frameNow) && frameNow.sketched).toEqual(SKETCH);
     // Nothing changed on the board yet, so there is nothing to compare.
     expect(keptCompare(doc, F)).toBeNull();
-    // Builder's Update brings the board (and the review session) in step with the app.
+    // Builder's Update brings the board (and the review session) in step with the app. Before it, Builder's strip says only what
+    // it sent (Say only what was confirmed); after it, what Canvas and Creative answered, in its own words.
+    expect(behindShort(["canvas", "creative"])).toBe("Sent an older version to the board and the review session");
+    expect(behindWords(["canvas", "creative"])).toBe("This app has changed since it was last sent to the board and the review session.");
     expect(await builder.screens("canvas")).toBe(true);
-    expect(await builder.update("prj_tally", canvasOutline(APP), "canvas", screenOf(APP))).toEqual({ state: "updated", added: 2, gone: 2 });
-    expect(await builder.update("prj_tally", canvasOutline(APP), "creative", screenOf(APP))).toMatchObject({ state: "updated" });
+    const boardUpdated = await builder.update("prj_tally", canvasOutline(APP), "canvas", screenOf(APP));
+    expect(boardUpdated).toEqual({ state: "updated", added: 2, gone: 2 });
+    const sessionUpdated = await builder.update("prj_tally", canvasOutline(APP), "creative", screenOf(APP));
+    // The session already had the app's screen (it came with `made` above), so Creative answers that nothing changed.
+    expect(sessionUpdated).toEqual({ state: "updated", added: 0, gone: 0 });
+    // BoardInStep.tsx `update`, around the same pure function: Canvas's and Creative's own answers, said as confirmed.
+    expect(inStepSaid({ canvas: boardUpdated }).text).toBe("Board updated: 2 new, 2 not in the app now.");
+    expect(inStepSaid({ canvas: boardUpdated, creative: sessionUpdated })).toEqual({ text: "Updated: board 2 new, 2 not in the app now; session up to date.", ok: true });
+    // Creative's answer, not Builder's book, is what says the session already has this version.
+    expect(inStepSaid({ creative: sessionUpdated })).toEqual({ text: "The review session already has this version.", ok: true });
+    expect(rowUpdated("board", boardUpdated)).toEqual({ text: "Updated", ok: true });
     // The sketch it was made from is still what the frame remembers; the frame shows the app.
     expect(isBox(doc.get(F)) && (doc.get(F) as BoxShape).sketched).toEqual(SKETCH);
     const compared = keptCompare(doc, F);
@@ -626,6 +639,22 @@ describe("Trail, end to end", () => {
     // The talk's Open still works, through the way back Creative gave before.
     const builderTalk = builderRows.find((p) => p.kind === "talk");
     expect(builderTalk && actionWords(builderTalk)).toEqual({ text: "Open", label: "Open the talk about the differences in Creative" });
+    // Builder's strip under the app's name (AroundThisApp.tsx): what this device sent the board, never what the board shows; and
+    // Update, pressed with nobody serving it, says the board and the session are not confirmed, in the kit's words, with one Update.
+    const stripLine = behindShort(["canvas", "creative"]);
+    expect(stripLine).toBe("Sent an older version to the board and the review session");
+    const outlineNow = { title: "Tally", groups: [{ title: "Buttons", items: ["Add item"] }] };
+    const pressed = { canvas: await builder.update("prj_tally", outlineNow, "canvas"), creative: await builder.update("prj_tally", outlineNow, "creative") };
+    expect(pressed).toEqual({ canvas: { state: "absent" }, creative: { state: "absent" } });
+    const stripSaid = inStepSaid(pressed);
+    expect(stripSaid).toEqual({
+      text: `${TRAIL_BOARD_NOT_CONFIRMED}. ${TRAIL_REVIEW_NOT_CONFIRMED}.`, ok: false, hint: "Canvas and Creative didn't answer. Open them and press Update again.",
+    });
+    expect(inStepSaid({ canvas: pressed.canvas }).text).toBe(TRAIL_BOARD_NOT_CONFIRMED);
+    expect(inStepSaid({ creative: pressed.creative }).text).toBe(TRAIL_REVIEW_NOT_CONFIRMED);
+    // Where this app is's row says the same for its own Update.
+    expect(rowUpdated("board", pressed.canvas)).toEqual({ text: TRAIL_BOARD_NOT_CONFIRMED, ok: false });
+    expect(rowUpdated("session", pressed.creative)).toEqual({ text: TRAIL_REVIEW_NOT_CONFIRMED, ok: false });
     // Never asked, never known: no row at all.
     expect(wherePlaces({ board: { sent: false, behind: false, answer: null }, session: { sent: false, behind: false, answer: null }, talk: talkAfter(null, now), sketch: null, notes: [], questions: [] })).toEqual([]);
 
@@ -654,7 +683,8 @@ describe("Trail, end to end", () => {
     expect(canvasTalkState({ state: "started", cards: 4, done: 4 })).toBe(builderTalkState({ cards: 4, done: 4 }));
 
     // Nothing claims the other app's state: no counts, no start, no version it shows, no "talked over".
-    const said = [talkedLine(going), ...frameRows, ...builderRows, ...sessionRows].map((r) => (typeof r === "string" ? r : r.state));
-    for (const w of said) expect(w, w).not.toMatch(/talked over|cards? done|Review started|Shows this|Shows an older|Older version on the board/i);
+    const said = [talkedLine(going), ...frameRows, ...builderRows, ...sessionRows, stripLine, behindWords(["canvas", "creative"]), stripSaid.text, stripSaid.hint ?? ""]
+      .map((r) => (typeof r === "string" ? r : r.state));
+    for (const w of said) expect(w, w).not.toMatch(/talked over|cards? done|Review started|\bshows?\b|Older version on the board|isn't open|already has|updated|told/i);
   });
 });
