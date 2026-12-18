@@ -8967,6 +8967,13 @@
           "title": "Labs: Steps made for each build",
           "description": "Builder plans each new app or change into its own short steps and prints them out one by one as it really writes them, with the app's name as soon as it has one.",
           "default": false
+        },
+        {
+          "key": "labsTogether",
+          "type": "boolean",
+          "title": "Labs: Build together from Creative",
+          "description": "A build session in Creative on this device can ask Builder to make what the group chose, after you press Build it there. Everyone in the session watches the steps, the part being changed and a sketch of the app's screen. Only words are shared, never the app's code or your other apps.",
+          "default": false
         }
       ],
       "roles": [
@@ -8974,6 +8981,16 @@
         "server"
       ],
       "minHost": "0.1.0",
+      "provides": [
+        {
+          "id": "work.together.builder",
+          "version": "1.0.0",
+          "features": [
+            "build",
+            "stop"
+          ]
+        }
+      ],
       "consumes": [
         {
           "id": "work.here.canvas",
@@ -11162,6 +11179,13 @@
           "default": false
         },
         {
+          "key": "labsTogether",
+          "type": "boolean",
+          "title": "Labs: Build an app together",
+          "description": "In a build session, one person's Builder builds one app for the whole session while everyone watches. That person presses Build on my Builder; one person at a time steers, sending the most-voted To build card (or their own words) to be built, and the turn passes on after each build. Nothing builds until the person whose Builder it is presses Build it. Everyone sees the planned steps, what Builder is changing and a sketch of the screen as it grows. Builder's own Build together switch has to be on too. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
@@ -11216,6 +11240,11 @@
         },
         {
           "id": "work.feedback.canvas",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "work.together.builder",
           "range": "^1.0.0",
           "optional": true
         }

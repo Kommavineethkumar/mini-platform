@@ -29459,3 +29459,27 @@ These were synthetic renderer checks. The addenda do not add prompt IDs or imply
 **Task:** Use the existing agreement, attachment revision, and feedback draft ownership rules. A late read must not import feedback, status, focus, or an open preview into another project with the same agreement title. Establish the intended draft lifetime before adding any persistence. When the person deliberately returns, the review must still use the exact attachment and must not substitute a newer snapshot or another agreement.
 
 **Acceptance:** In two inert authorized project contexts with the same agreement title, type unsent feedback in A, begin the existing attachment check, then switch to B before it resolves. B keeps its own UI and focus. Return deliberately to A and confirm its exact identity and attachment; restore unsent feedback only if supported by the existing draft lifetime. Test stale completion and a deliberate fresh retry separately. No send, approval, attach, permission, or unauthorized read.
+
+## Prompt 3498: Explain file access using the actual read or write scope
+
+**Status:** Proposed. A fresh Builder file-access choice uses read-only mode and the review correctly shows “Read files,” but its default reason and no-code help say it can write. External documentation describes the shared review as if every file grant could change files.
+
+**Task:** Use the existing typed effective mode and shared review copy when describing freshly generated file access. Show which folders the app can read or change. Preserve deliberately authored reasons, exact roots, existing read-only defaults, explicit read-write requests, and current approval rules. Update the external guide to describe both modes without suggesting that external agents automatically receive file access.
+
+**Acceptance:** Compare a fresh read-only draft, explicit read-write, omitted mode, and a custom author reason. Preview, install review, and external help agree on the scope without executing or granting any capability. A separate external list action retains its own stated permission. Keep the Builder generated-output compatibility gate.
+
+## Prompt 3499: Let reviewers deliberately bring back a skipped Canvas difference
+
+**Status:** Proposed. In an offline two-person review, the reviewer kept two of three Canvas differences. Reopening used the exact same Creative session and correctly kept only those two cards. The omitted difference stayed visible on Canvas, but the same review offered no way to add it later as a prepared card.
+
+**Task:** Keep exclusion sticky when a review is simply reopened. Allow an ordinary authorized reviewer to deliberately include a specific previously skipped difference from the existing Canvas comparison, then show the exact change before adding it to the existing Creative review. Distinguish what was offered, selected and added. Use stable difference and source revision identity, not matching words. If the source changed or the reviewer cannot edit, keep the prior cards and show a truthful outcome, without inferring new access.
+
+**Acceptance:** Start a review with the middle of three differences unchecked. Reopen without creating cards, then explicitly include only that skipped difference and verify the second synthetic participant sees the single exact new card once. Cover a duplicate label, repeated clicks, stale source, and a read-only second participant. Previously included cards stay unchanged. No writes on passive reopen and no added routes or broad grants.
+
+## Prompt 3500: Show declared background behavior when a team reviews a no-code app
+
+**Status:** Proposed. A synthetic Builder revision from foreground-only to Reminders kept the same permissions but newly declared a local startup and five-minute interval. The author’s local Add menu explained this distinction, but team Send, Publish and Review did not. “Permissions unchanged” was accurate and still left reviewers unaware of the background change.
+
+**Task:** Show the current declared background plan in the author's existing team handoff and an added, removed, unchanged, or unavailable comparison in the reviewer’s existing exact revision view. Use the already verified pending manifest and the already scoped approved manifest. Do not imply that a schedule is enabled or running. Keep team roles, approval, installation and publishing authority unchanged; no extra requests or automatic background activation.
+
+**Acceptance:** Follow one exact app through foreground-only, Reminders, and foreground-only revisions with unchanged permissions. At compact and wide widths the author and reviewer can distinguish startup and the five-minute interval from a permission change. Check read-only viewer, stale review, and unsupported or incomplete manifests. Passive review performs no action, write, grant, approval, installation or schedule call. Keep the generated-output compatibility gate and distinguish offline evidence from an installed runtime check.
