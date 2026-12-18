@@ -65,6 +65,27 @@ describe("the tickets", () => {
     expect(onGo).toHaveBeenCalledWith(aheads[0]);
   });
 
+  it("announces last-known previews without replacing a focused Go in button", async () => {
+    const st = state(T0 + MINUTE);
+    const view = () => <LiveTickets st={st} onGo={() => {}} listedNow={new Set()} canPlan />;
+    act(() => render(view(), host));
+    const go = byText("Go in");
+    go?.focus();
+    expect(host.textContent).not.toContain("last successful read");
+
+    st.reach = "stale";
+    act(() => render(view(), host));
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Couldn’t refresh Schedule. These previews are from the last successful read.");
+    expect(document.activeElement).toBe(go);
+    expect(go?.disabled).toBe(false);
+
+    st.reach = "ok";
+    st.aheads = [];
+    act(() => render(view(), host));
+    expect(host.textContent).not.toContain("last successful read");
+    expect(host.querySelector(".live-ahead-empty")?.textContent).toContain("No live sessions planned");
+  });
+
   it("opens Schedule's form to plan one, and says so when nothing is planned", async () => {
     act(() => render(<LiveTickets st={{ ...state(T0), aheads: [] }} onGo={() => {}} listedNow={new Set()} canPlan />, host));
     expect(host.querySelector(".live-ahead-empty")?.textContent).toContain("No live sessions planned");

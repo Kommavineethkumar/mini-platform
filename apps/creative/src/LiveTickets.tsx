@@ -8,7 +8,7 @@
 // and drops your face onto the pile. Reduced motion keeps every state and drops the movement (kit motion tokens).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, useCollabRoom } from "@mini/kit";
-import { mini } from "@mini/sdk";
+import { isMiniError, mini } from "@mini/sdk";
 import { isKind, KIND_ICON, KIND_LABEL, type Kind, type Person } from "./model";
 import { KIND_KEY } from "./Home";
 import { ME, useRoom } from "./rooms";
@@ -27,7 +27,26 @@ export function useLiveAheadLab(): boolean {
 }
 
 /** Why the tickets could not be read, in a line; nothing while it works. */
-type Reach = "ok" | "loading" | "pending" | "missing";
+type Reach = "ok" | "loading" | "pending" | "missing" | "unavailable" | "stale";
+type Preview = { context: string | null; aheads: Ahead[]; reach: Reach };
+
+const emptyPreview = (context: Preview["context"], reach: Reach = "loading"): Preview => ({ context, aheads: [], reach });
+
+/** The observed context for a preview, not a permission check. Names are not identity. */
+function previewContext(): string | null {
+  try {
+    const c = mini.context, s = mini.collab.scope();
+    if (!c?.workspace || !s.key || c.workspace !== s.workspaceId) return null;
+    if (s.kind === "personal") return c.account || c.org || c.project ? null : JSON.stringify([c.workspace, s.key, s.role]);
+    if (!c.account || !c.org || !s.self?.id || c.account !== s.account || c.org !== s.orgId || c.project !== s.projectId) return null;
+    return JSON.stringify([c.account, c.org, c.workspace, c.project, s.key, s.self.id, s.role]);
+  } catch { return null; }
+}
+
+const interrupted = (e: unknown) => isMiniError(e) && (e.code === "network_error" || e.code === "timeout");
+const scheduleReply = (output: unknown) => output !== null && typeof output === "object" &&
+  "sessions" in output && Array.isArray(output.sessions);
+
 
 export interface LiveAheadState {
   on: boolean;
@@ -47,23 +66,45 @@ export interface LiveAheadState {
  * follow the "going" room. Off, it asks nothing and opens nothing.
  */
 export function useLiveAhead(on: boolean): LiveAheadState {
-  const [aheads, setAheads] = useState<Ahead[]>([]);
-  const [reach, setReach] = useState<Reach>("loading");
+  const [preview, setPreview] = useState<Preview>(() => emptyPreview(null));
   const [now, setNow] = useState(() => Date.now());
+  const context = previewContext();
+  const { aheads, reach } = preview.context === context ? preview : emptyPreview(context);
   useEffect(() => {
-    if (!on) { setAheads([]); setReach("loading"); return; }
-    let live = true;
+    if (!on) { setPreview(emptyPreview(null)); return; }
+    let live = true, revision = 0, here = previewContext();
+    const observeContext = () => {
+      const next = previewContext();
+      if (!live || (next !== null && next === here)) return;
+      here = next; revision++;
+      setPreview(emptyPreview(next));
+    };
     const ask = async () => {
+      observeContext();
+      const askedIn = here, request = ++revision;
+      const current = () => live && request === revision && askedIn === previewContext();
       setNow(Date.now());
       try {
         const r = await mini.invoke(LIVE_AHEAD_ACTION, {}, { waitMs: 0 });
-        if (!live) return;
-        if (r.status === "ok") { setAheads(readAhead(r.output)); setReach("ok"); } else setReach(r.status === "pending" ? "pending" : "missing");
-      } catch { if (live) setReach("missing"); }
+        if (!current()) return;
+        if (r.status === "ok" && scheduleReply(r.output)) {
+          setPreview({ context: askedIn, aheads: readAhead(r.output), reach: "ok" });
+        } else {
+          setPreview(emptyPreview(askedIn, r.status === "pending" ? "pending" : "missing"));
+        }
+      } catch (e) {
+        if (!current()) return;
+        setPreview((previous) => interrupted(e) && askedIn !== null && previous.context === askedIn && previous.aheads.length > 0
+          ? { ...previous, reach: "stale" }
+          : emptyPreview(askedIn, interrupted(e) ? "unavailable" : "missing"));
+      }
     };
+    let offScope: (() => void) | undefined, offContext: (() => void) | undefined;
+    try { offScope = mini.collab.onScope(observeContext); } catch { /* an older host has no observed scope */ }
+    try { offContext = mini.on("context", observeContext); } catch { /* an older host has no observed context */ }
     let stop: (() => void) | undefined;
     try { stop = mini.activeInterval(() => { void ask(); }, MINUTE, { immediate: true, resume: "always" }); } catch { void ask(); }
-    return () => { live = false; stop?.(); };
+    return () => { live = false; offScope?.(); offContext?.(); stop?.(); };
   }, [on]);
   // The warmth moves by the second near the start: a light clock, only while a ticket is within the hour.
   const near = aheads.some((a) => { const w = warmthOf(a.opening.starts, a.opening.ends, now); return w === "hour" || w === "soon" || w === "now"; });
@@ -214,7 +255,9 @@ export function LiveTickets({ st, onGo, listedNow, canPlan }: { st: LiveAheadSta
   if (!st.on) return null;
   const quiet = st.reach === "missing" ? "Planned live sessions show here once Schedule is installed and turned on."
     : st.reach === "pending" ? "Allow Creative to read Schedule's live sessions in Requests, and they show here."
+    : st.reach === "stale" || st.reach === "unavailable" ? "Couldn’t refresh live sessions from Schedule."
     : null;
+  const stale = shown.length > 0 && st.reach === "stale";
   return (
     <section class="live-ahead" aria-label="Live sessions from the Schedule">
       <div class="live-ahead-head">
@@ -222,6 +265,7 @@ export function LiveTickets({ st, onGo, listedNow, canPlan }: { st: LiveAheadSta
         <span class="grow" />
         {canPlan && <Button kind="ghost" size="sm" class="live-ahead-plan" onClick={() => planLive()}><Icon name="plus" size={12} />Plan a live session</Button>}
       </div>
+      <p role="status" class={stale ? "live-ahead-empty muted" : "sr-only"}>{stale ? "Couldn’t refresh Schedule. These previews are from the last successful read." : ""}</p>
       {shown.length > 0 ? (
         <ul class="tickets">
           {shown.map((a, i) => <Ticket key={a.opening.session} a={a} i={i} st={st} onGo={onGo} punched={punched.has(a.opening.session)}
