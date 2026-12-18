@@ -59,6 +59,7 @@ import { PLAY_KEY, SAY_KEY } from "./play";
 import { ChangedMark } from "./ChangedMark";
 import { ScreenPeek } from "./ScreenPeek";
 import { useSessionWhere } from "./SessionWhereChip";
+import { useBoardBack } from "./BoardBack";
 import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
@@ -2523,6 +2524,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   };
   // Where this session is (Trail, Labs; SessionWhereChip.tsx): the session's own chip opens where it connects, once one is known.
   const where = useSessionWhere({ session: opening.session, title: opening.title, kind, trail, entries: rs.entries, onOpen: (to, p) => { void openSource(to, p); } });
+  // The board comes back (Trail, Labs; BoardBack.tsx): what changed on the board the session was put on, offered back in one step.
+  const boardBack = useBoardBack({ session: opening.session, kind, room, entries: rs.entries, readOnly: rs.readOnly, me, offerUndo });
   const putOnBoard = () => sendFromSession("canvas", () => {
     const read = boardOf(entries, kind, me.id);
     // New cards from the session (Trail, Labs; cardsLink.ts): with the lab on, each note's card id goes too, so the board knows
@@ -2971,6 +2974,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               {where.sheet}
             </div>
           )}
+          {boardBack}
           {/* The screen in the session (Labs, ScreenPeek.tsx): a small sketch of the Builder app a review session is about. */}
           <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} onPart={aboutOpen ? startAbout : undefined} />
         </div>

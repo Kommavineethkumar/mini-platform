@@ -28,6 +28,9 @@
 //
 // The board knows the session (1.7, `boards`; sessionBoards.ts): Creative asks, with a session's id, which boards on this device
 // show that session's cards; Canvas answers each board's name, whether it shows an older version when it can tell, and its way back.
+//
+// The board comes back (1.8, `board`; sessionBack.ts): Creative asks, with a session's id, for the stickies in that session's
+// frames on the board; Canvas answers their words, each frame's name and when each was last written, and nothing else.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import { collabScopeKey } from "@mini/types";
@@ -45,6 +48,7 @@ import type { FeedbackRoom } from "./panelHooks";
 import { INSTEP_KEY, readInStep, type InStepRecord } from "./boardInStep";
 import { fitBoardNotes, keepSketchDone, readSketchDone, SKETCH_DONE_KEY, sketchChanges } from "./sketchChanges";
 import { keepMade } from "./sketchMade";
+import { readSessionBack, type SessionBackPane } from "./sessionBack";
 import { readSessionBoards, type SessionBoardsPane } from "./sessionBoards";
 import { readSessionCards, SESSION_CARDS_KEY } from "./sessionInStep";
 import { checkBack, readBook, TRAIL_BOOK_KEY } from "./trail";
@@ -317,6 +321,26 @@ export function sessionBoardsPane(pane: BoardFeedbackPane, cards: SessionBoardsP
   };
 }
 
+/** What `board` reads of the pane: the same book and records, the board open here with its shapes, and the shared board read once. */
+export function sessionBackPane(pane: BoardFeedbackPane): SessionBackPane {
+  const boards = sessionBoardsPane(pane, null);
+  return {
+    scope: boards.scope,
+    book: boards.book,
+    records: boards.records,
+    open: () => {
+      const s = boards.scope();
+      if (!s) return null;
+      if (pane.copy) return { board: `${collabScopeKey("personal", { workspaceId: s.workspaceId })}|${pane.copy.board}`, doc: pane.copy.doc };
+      return pane.doc ? { board: sharedBoardKey(s.key), doc: pane.doc, editedAt: pane.editedAt } : null;
+    },
+    shared: async () => {
+      const s = boards.scope();
+      return s && pane.collab ? readBoardShapes(pane.collab, s.key) : null;
+    },
+  };
+}
+
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
 
 /** Serve `work.feedback.canvas` while Canvas's Trail lab is on. `pane` is read at each call, so it always sees the board as it is. */
@@ -346,6 +370,8 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
         made: (m, until) => keepMade(m, now.current(), until),
         // The board knows the session (1.7 feature `boards`, sessionBoards.ts): which boards here show a Creative session.
         boards,
+        // The board comes back (1.8 feature `board`, sessionBack.ts): the stickies in a Creative session's frames on the board.
+        board: (session) => readSessionBack(session, sessionBackPane(now.current())),
       });
     } catch { return; }
     return () => { served?.close(); cards.rest(); };
