@@ -122,6 +122,11 @@ export function sketchDiff(sketch: unknown, app: unknown): SketchDiff | null {
   return { sketch: s, rows, counts };
 }
 
+/** The sketched parts not in the app yet, in the sketch's order, as the sketch has them: the "From the sketch" note's list. */
+export function missingOf(d: Pick<SketchDiff, "sketch" | "rows">): WorkScreenPart[] {
+  return d.rows.flatMap((r) => { const p = r.state === "missing" ? d.sketch[r.at] : undefined; return p ? [p] : []; });
+}
+
 // ------------------------------------------------------------------ words
 
 /** "4 of 6 sketched parts are in the app", with "; 1 has other words" when any was renamed. */

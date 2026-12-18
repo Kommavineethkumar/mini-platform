@@ -13,6 +13,8 @@ import type { Part } from "./app/changes";
 import { readBack, TAKE_LIMITS, type Back } from "./handoff";
 import type { HomeNote } from "./feedback";
 import { readSketchReview, type SketchReviewRef } from "./reviewFollows";
+// sketchDiff.ts reads words with this file's `partWordsKey`; the two only call each other inside functions, never at load.
+import { missingOf, sketchDiff } from "./sketchDiff";
 
 /** Where this device keeps the sketch each app was made from, per app (project). */
 export const SKETCHES_KEY = "mini.builder.sketches.v1";
@@ -84,21 +86,17 @@ export const sketchFor = (book: SketchBook, project: string | null | undefined):
 export function partWordsKey(s: string): string {
   return line(s).toLocaleLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 }
-const keyOf = (k: WorkScreenKind, t: string) => `${k}\u0000${partWordsKey(t)}`;
 
 /**
- * The sketched parts the app does not have, in the sketch's order: matched by kind and words (`partWordsKey`), counting repeats
- * (a sketch with two "Add" buttons and an app with one misses one). A part whose words read as nothing is never missing.
+ * The sketched parts the app does not have yet, in the sketch's order: the same answer as the Sketch panel beside the preview
+ * (core/sketchDiff.ts, its rows "not in the app yet"). A part is in the app when the app has it with the same kind and words
+ * (`partWordsKey`, repeats counted) or, renamed, with the same kind in its place between the parts both have; so a part the app
+ * gave other words is not missing. A part whose words read as nothing is never missing. Both lists are read strictly: a sketch or
+ * an app that does not read has nothing missing.
  */
 export function missingParts(screen: readonly WorkScreenPart[], parts: readonly Part[]): WorkScreenPart[] {
-  const have = new Map<string, number>();
-  for (const p of parts) { const k = keyOf(p.kind, p.text); have.set(k, (have.get(k) ?? 0) + 1); }
-  return screen.filter((p) => {
-    if (!partWordsKey(p.t)) return false;
-    const k = keyOf(p.k, p.t), n = have.get(k) ?? 0;
-    if (n > 0) { have.set(k, n - 1); return false; }
-    return true;
-  });
+  const d = sketchDiff(screen, parts.map((p) => ({ k: p.kind, t: p.text })));
+  return d ? missingOf(d).filter((p) => partWordsKey(p.t)) : [];
 }
 
 /** A part's kind, as the note names it. */
