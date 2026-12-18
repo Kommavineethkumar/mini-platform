@@ -127,6 +127,7 @@ import { keepSketchReviewIn, newSketchKey, sketchReviewIn } from "./sketchReview
 import { keptCompare } from "./sketchKept";
 import { toCreativeTalk, type TalkCard } from "./talkOver";
 import { talkAgainIn } from "./talkAgain";
+import { useTalkAsk } from "./talkGoing";
 import { madeInOf, madeInOps, markInRoom } from "./madeIn";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
@@ -523,6 +524,8 @@ export function App() {
   const [kv] = useState(kvApi);
   // The sketch knows its app (Labs, Trail; sketchMade.ts): the frames on this board that Builder apps were made from.
   const madeHere = useMadeMarks(trailOn, kv, room ? `${room.scope.key}|${copyBoard ?? ""}` : null, store.current.doc);
+  // How the talk is going (Labs, talkGoing.ts): the list asks Creative once, when it opens, how a frame's talk is going.
+  const askTalk = useTalkAsk(trailOn);
   // Study from Reader (studyArrival.ts): the ways back to the passages, kept on this device, for the selected nodes.
   const studyBook = useStudyLinks(kv, room ? `${room.scope.key}|${copyBoard ?? ""}` : null);
   const studyHere = studyWays(studyBook, room ? `${room.scope.key}|${copyBoard ?? ""}` : null, store.current.doc, selection);
@@ -2308,7 +2311,7 @@ export function App() {
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       madeMarks={<>
         {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}
-          talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards }); }} />}
+          talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards }); }} askTalk={askTalk} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />
       </>}
       sessionNews={sessionNews.news && { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn() }}

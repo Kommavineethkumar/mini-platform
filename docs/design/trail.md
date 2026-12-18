@@ -1045,6 +1045,40 @@ the action), `MadeMark.tsx` (reads the record), `talk` on `toCreativeTalk` and `
 `apps/creative/src/talkAgain.ts` (`arrivalTalk`, `seedsToAdd`, `unseenSeeds`, the record), `App.tsx` (opens the talk again) and
 the starting cards in `Session.tsx`. Tests: `apps/canvas/test/talkAgain.test.tsx`; `apps/creative/test/talkAgain.test.tsx`.
 
+## How the talk is going
+
+Part of the same lab (Canvas and Creative `labsTrail`), with no switch of its own and no new Labs entry. "This frame was talked over
+in Creative." used to show as soon as the hand-off went, even when the person closed Creative's start sheet without starting a
+session, and the board never learned how the talk went. Now the list asks.
+
+- **When.** Once each time "Saved sketch and current frame" opens for a frame talked over from this device: never on a render,
+  never on a timer. Nothing extra shows while it waits, and the button works at once, as it did.
+- **Started.** Creative has a session for the talk, still listed in this workspace: the quiet line says how it is going,
+  "Talked over in Creative · 3 of 5 cards done", "· all 5 cards done" or "· 1 of 1 card done", and the action stays **Open the talk**
+  or **Add 2 new differences**. A session Creative cannot read now, or with no cards left, keeps "This frame was talked over in
+  Creative.". The line is words in the muted meta type, plain text inside the dialog; no colour, no new motion.
+- **Never started.** Creative has no session for the key (the start sheet was closed), or the session is deleted or in another
+  workspace: the list is as before the talk, **Talk it over** and no line. It sends the same key, so the session it starts is
+  noted against it and found next time, and `seeded` carries every difference, so the start sheet offers them all.
+- **No answer.** Creative not there, older, its lab off, or no answer in time: Pick the talk up again exactly as before.
+- **Which cards, and done.** The session's cards people wrote about a part of the screen (`about`): the talk's seeded cards are
+  exactly such cards, and a card with no part is a remark (often "Works well") rather than a difference, so counting every card
+  would call remarks done. A card an app wrote is never counted. Done means settled where the session can say so: in the lane its
+  kind keeps what is settled, in the lane it shows in (a review's Works well, a build's Done, a brainstorm's Decided; a meeting has
+  none), or marked "Changed in Builder". A difference moved out of To change into Works well is agreed; one in Questions is not yet.
+- **How it travels.** `work.feedback.creative` 1.6, feature `talk`: Canvas calls `talk` with exactly `{ key }` (16 letters and
+  digits); Creative answers `{ ok: true, started: false }`, `{ ok: true, started: true }` or `{ ok: true, started: true, cards, done }`,
+  whole numbers, `done` at most `cards`, at most 1000, or `{ ok: false }` when it cannot tell. Read strictly on both sides
+  (`parseWorkFeedbackTalkAsk`, `parseWorkFeedbackTalk`): anything else is no answer. Creative reads its device record
+  (`mini.creative.talks.v1`) and the session's room, the one open here or one opened just to read with presence off. Only the key
+  goes to Creative; only counts come back: no words, names, ids, votes or people. Canvas asks only a Creative that says `talk`.
+- **Lab off.** Canvas with its `labsTrail` off shows no line, so nothing is asked; Creative with it off serves nothing.
+
+Code: `apps/canvas/src/talkGoing.ts` (`talkedLine`, `talkProgressWords`, `useTalkAsk`), `KeptLine.tsx` (asks when the list opens),
+`MadeMark.tsx` and `App.tsx`; `apps/creative/src/talkAgain.ts` (`talkProgress`, `DONE_LANE`) and `feedbackLink.ts`
+(`readTalkStatus`, served as `talk`); `sdk/js/src/workFeedback.ts` (1.6). Tests: `apps/canvas/test/talkGoing.test.tsx`;
+`apps/creative/test/talkGoing.test.tsx`; `sdk/js/test/workFeedback.test.ts`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -1076,7 +1110,8 @@ built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`,
 `ui/reviewHome.ts` (The review follows the sketch into the app); `sdk/js/src/workScreenCompare.ts` and
 `apps/creative/src/peekCompare.ts` (What the app changed from the sketch); `apps/canvas/src/sketchKept.ts`, `KeptLine.tsx` and
 `sketchKept.css` (The board remembers the sketch); `apps/canvas/src/talkOver.ts` and `apps/creative/src/talkOver.ts` (Talk over the
-differences); the Labs
+differences); `apps/canvas/src/talkAgain.ts` and `apps/creative/src/talkAgain.ts` (Pick the talk up again);
+`apps/canvas/src/talkGoing.ts` with `readTalkStatus` in `apps/creative/src/feedbackLink.ts` (How the talk is going); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -1098,6 +1133,7 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 `apps/canvas/test/sketchToReview.test.tsx` and `apps/creative/test/sketchSession.test.tsx`; for The review follows the sketch
 into the app `apps/canvas/test/sketchReview.test.tsx`, `apps/creative/test/reviewFollows.test.tsx`,
 `apps/builder/test/reviewMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and `ui/shell/src/state/workFeedbackMixed.test.ts`; for Talk
-over the differences `apps/canvas/test/talkOver.test.tsx` and `apps/creative/test/talkOver.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+over the differences `apps/canvas/test/talkOver.test.tsx` and `apps/creative/test/talkOver.test.tsx`; for How the talk is going
+`apps/canvas/test/talkGoing.test.tsx`, `apps/creative/test/talkGoing.test.tsx` and `sdk/js/test/workFeedback.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

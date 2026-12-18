@@ -17,17 +17,21 @@
 //
 // Ask the session (1.3, `ask`; askLink.ts): Builder puts one question to the newest session from that app, as a card written by
 // no person. The cards people put right under it, or stack on it, come back as notes with `answers` (the question's opaque id).
+//
+// How the talk is going (1.6, `talk`; talkAgain.ts): Canvas asks, by the key of a "Talk it over", whether that talk's session was
+// started here and is still listed, and how many of its cards about a part are done. Counts only, read with presence off.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import {
   feedbackNoteId, fitFeedback, mini, serveWorkFeedback, type CollabRoom, type FeedbackAnswer, type FeedbackNote, type Kv, type LinkProvider, type MiniCollab,
-  type MiniLink, type WorkFeedback,
+  type MiniLink, type WorkFeedback, type WorkTalkAnswer,
 } from "@mini/sdk";
 import { MAX_CHANGED_APP, roomOf, SESSION_ID, validItem, type Card, type Item, type SessionInfo } from "./model";
 import { answersOf, askSession, questionId } from "./askLink";
 import { updateSession } from "./sessionInStep";
 import { checkBack, openRoomEntries, openRoomOf, roomSettled } from "./trail";
 import { followSketch, readLinkedBook } from "./reviewFollows";
+import { talkProgress, talkSessionIn } from "./talkAgain";
 
 /** At most this many sessions from one app are read for one answer, the newest. */
 export const FEEDBACK_SESSIONS = 3;
@@ -182,6 +186,35 @@ export async function markSessionNote(a: FeedbackAnswer, pane: SessionFeedbackPa
   return false;
 }
 
+// ------------------------------------------------------------------ how the talk is going
+
+/**
+ * How the talk with this key is going (`talk`, 1.6): not started when this device has no session for the key, or that session is
+ * not listed in this workspace now; else started, with the counts of `talkProgress` when its room could be read (the one a session
+ * screen has open, or one opened just to read, with presence off, and closed after). Null without a device record to read.
+ */
+export async function readTalkStatus(key: string, pane: SessionFeedbackPane): Promise<WorkTalkAnswer | null> {
+  const { collab, kv } = pane;
+  if (!kv) return null;
+  const session = await talkSessionIn(kv, key);
+  const info = session ? pane.listed(session) : undefined;
+  if (!session || !info) return { started: false };
+  const open = pane.openEntries?.(session) ?? null;
+  if (open) return { started: true, ...talkProgress(info.kind, open) };
+  if (!collab) return { started: true };
+  // Presence off: asking how the talk is going must never show this person in the session.
+  let room: Awaited<ReturnType<MiniCollab["room"]>> | null = null;
+  try {
+    room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
+    await roomSettled(room as never);
+    return room.status === "access-removed" || room.status === "loading" ? { started: true } : { started: true, ...talkProgress(info.kind, room.entries()) };
+  } catch {
+    return { started: true };
+  } finally {
+    room?.close();
+  }
+}
+
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
 
 /** Serve `work.feedback.creative` while Creative's Trail lab is on. `pane` is read at each call. */
@@ -204,6 +237,8 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
         ask: (q, until) => askSession(q, until, { ...now.current(), openRoom: openRoomOf }),
         // The review follows the sketch into the app (reviewFollows.ts): a sketch's review session becomes the app's.
         reviewMade: (m, until) => followSketch(m, until, { ...now.current(), openRoom: openRoomOf }),
+        // How the talk is going (talkAgain.ts): Canvas asks how a "Talk it over" session is going, counts only.
+        talk: (key) => readTalkStatus(key, { ...now.current(), openEntries: openRoomEntries }),
       });
     } catch { return; }
     return () => served?.close();

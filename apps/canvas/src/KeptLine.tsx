@@ -9,10 +9,15 @@
 // Pick the talk up again (talkAgain.ts): once the frame was talked over here, a quiet line says so ("This frame was talked over in
 // Creative.") and the action becomes "Open the talk", or "Add 2 new differences" when this frame now differs in ways not sent
 // before. Either opens the same session in Creative; the line is words, not colour.
-import { useId, useRef, useState } from "preact/hooks";
+// How the talk is going (talkGoing.ts): opening the list asks Creative once how that talk is going. Started: the line says so,
+// "Talked over in Creative · 3 of 5 cards done". Never started: the list is as before the talk ("Talk it over", no line). No
+// answer: as above. Nothing extra shows while it waits.
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Popover } from "@mini/kit";
+import type { WorkTalk } from "@mini/sdk";
 import type { KeptCompare, KeptRow } from "./sketchKept";
-import { talkAction, talkActionLabel, talkActionTitle, TALKED_LINE, type TalkRecord } from "./talkAgain";
+import { talkAction, talkActionLabel, talkActionTitle, type TalkRecord } from "./talkAgain";
+import { talkedLine } from "./talkGoing";
 import "./sketchKept.css";
 
 /** What the line's button is called: its words, then what pressing it does. */
@@ -34,18 +39,28 @@ function Rows({ rows, label }: { rows: readonly KeptRow[]; label: string }) {
 }
 
 /** The line beside a made mark, and the panel it opens. */
-export function KeptLine({ kept, onTalk, talked }: { kept: KeptCompare; onTalk?: () => void; talked?: TalkRecord | null }) {
+export function KeptLine({ kept, onTalk, talked, ask }: { kept: KeptCompare; onTalk?: () => void; talked?: TalkRecord | null; ask?: () => Promise<WorkTalk> }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const talkLimitId = useId();
+  // How the talk is going: Creative's answer for the list open now; null while waiting or with no answer to ask for.
+  const [going, setGoing] = useState<WorkTalk | null>(null);
+  const asked = useRef(0);
+  useEffect(() => () => { asked.current++; }, []);
   const differences = kept.counts.renamed + kept.counts.missing + kept.counts.added;
   const other = differences - kept.talk.length;
   const open = () => {
+    const n = ++asked.current;
+    setGoing(null);
     if (at) { setAt(null); return; }
     const r = btn.current?.getBoundingClientRect();
     setAt({ x: Math.round(r?.left ?? 0), y: Math.round(r?.bottom ?? 0) + 4 });
+    // Once each time the list opens; an answer for a list closed since is dropped.
+    if (talked && onTalk && ask) void ask().then((g) => { if (asked.current === n) setGoing(g); }, () => {});
   };
-  const action = onTalk ? talkAction(kept.talk, talked) : null;
+  const close = () => { asked.current++; setAt(null); };
+  // Creative says no session was started for this talk: the list is as before the talk, and the same key goes with Talk it over.
+  const action = onTalk ? talkAction(kept.talk, going?.state === "none" ? null : talked) : null;
   return (
     <>
       <button ref={btn} type="button" class="sketch-kept" aria-label={keptLabel(kept)} aria-haspopup="dialog" aria-expanded={at ? "true" : "false"}
@@ -53,7 +68,7 @@ export function KeptLine({ kept, onTalk, talked }: { kept: KeptCompare; onTalk?:
         {kept.line}
       </button>
       {at && (
-        <Popover x={at.x} y={at.y} width={300} role="dialog" label={KEPT_TITLE} onClose={() => setAt(null)}>
+        <Popover x={at.x} y={at.y} width={300} role="dialog" label={KEPT_TITLE} onClose={close}>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the panel's body is a scrolling region the keyboard reaches and starts on */}
           <div class="sketch-kept-pop" tabIndex={0} autofocus>
             <small class="sketch-kept-source muted">Compares the saved sketch with this frame, excluding dimmed parts. It doesn’t check the live Builder app.</small>
@@ -66,10 +81,10 @@ export function KeptLine({ kept, onTalk, talked }: { kept: KeptCompare; onTalk?:
                   <small id={talkLimitId} class="muted">The review can start with the first {kept.talk.length} of {differences} differences. {other === 1 ? "1 stays" : `${other} stay`} on this board.</small>
                 )}
                 <div class="sketch-kept-act">
-                  {action.kind !== "start" && <p class="sketch-kept-talked">{TALKED_LINE}</p>}
+                  {action.kind !== "start" && <p class="sketch-kept-talked">{talkedLine(going)}</p>}
                   <Button kind="ghost" size="sm" icon="users" title={talkActionTitle(action)}
                     describedBy={action.kind === "start" && other > 0 ? talkLimitId : undefined}
-                    onClick={() => { setAt(null); onTalk(); }}>{talkActionLabel(action)}</Button>
+                    onClick={() => { close(); onTalk(); }}>{talkActionLabel(action)}</Button>
                 </div>
               </>
             )}

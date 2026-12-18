@@ -158,9 +158,10 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1.5, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.6, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
-(one id per provider, as for `work.here`); Builder consumes both, `optional`. One call, `notes` with `{ project }`; the answer is
+(one id per provider, as for `work.here`); Builder consumes both, `optional`, and Canvas consumes `work.feedback.creative`,
+`optional`, for 1.6's `talk`. One call, `notes` with `{ project }`; the answer is
 `{ notes: [{ id, text, part?, at, resolved?, answered?, answers? }], place: { title, back } }`, text only, at most 50 notes and 8 KB.
 Providers read their own stored rooms with presence off, so nobody is put in a room to be asked; a slow read answers with the
 last answer. No provider, `down`, an error or a timeout all read as nothing came back.
@@ -220,6 +221,17 @@ keeps it, so `notes`, `update` and `ask` reach it as one of that app's sessions.
 view-only one or another key answers `{ ok: false }`. Builder sends it once, only to a Creative that lists `made`
 (`reviewMade(m)` on the consumer source answers `made`, `refused` or `absent`), and the consumer still keeps `^1.0.0` ("The review
 follows the sketch into the app" in [design/trail.md](design/trail.md)).
+1.6 (feature `talk`, Creative only; its manifest and the catalog say `1.6.0` with `answered`, `update`, `ask`, `screen`, `made`,
+`talk`; Canvas's still say `1.5.0`) adds `talk` with exactly `{ key }` (`parseWorkFeedbackTalkAsk`; the key 16 letters and digits,
+any other key or field refuses it): the random key a Canvas "Talk it over" carried ("Pick the talk up again"). Creative looks up
+which session that key started on this device and answers `{ ok: true, started: false }` when none was, or it is no longer listed
+in this workspace; else `{ ok: true, started: true }`, with `cards` and `done` when it could read the session (with presence off):
+how many cards people wrote about a part of the screen there are, and how many are done (in the kind's settled lane, a review's
+Works well, or marked "Changed in Builder"). Counts only, whole numbers, `done` at most `cards`, at most 1000; `{ ok: false }` when
+it cannot tell or is late. `parseWorkFeedbackTalk` reads exactly those shapes and anything else as no answer. Canvas asks once when
+the list "Saved sketch and current frame" opens, only a Creative that lists `talk` (`talk(key)` on the consumer source answers
+`none`, `started` or `absent`), and with no answer keeps what it showed before ("How the talk is going" in
+[design/trail.md](design/trail.md)).
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now
