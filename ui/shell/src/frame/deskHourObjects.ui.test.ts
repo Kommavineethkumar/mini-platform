@@ -135,6 +135,48 @@ describe("the sticky notes", () => {
     expect(titles.length).toBeGreaterThan(0);
   });
 
+  it.each(["same pane", "newer outside control", "presentation reversed", "desk unmounted"] as const)("keeps keyboard focus usable when Presenting hides a desk object: %s", async (choice) => {
+    const outside = document.createElement("button");
+    outside.textContent = "Another synthetic pane";
+    document.body.append(outside);
+    const launch = vi.fn();
+    labMise.value = true;
+    const fixtureEvent = { id: "fixture-due", title: "Synthetic meeting title", start: day(14) };
+    miseEvents.value = [fixtureEvent];
+    nextEvents.value = [{ id: "fixture-first", title: "Other synthetic event", start: day(11) }, fixtureEvent];
+    try {
+      act(() => render(h(DeskHour, { column: 1, children: h("div", { class: "apps" },
+        h("button", { type: "button", class: "btn", onClick: launch }, "Open fixture Notes here")) }), root));
+      const object = stickies().find(b => b.textContent?.includes(fixtureEvent.title));
+      const fallback = root.querySelector<HTMLButtonElement>(".apps .btn");
+      if (!object || !fallback) throw new Error("Expected a focusable synthetic desk object and a start-page launcher");
+      object.focus();
+      expect(document.activeElement === object).toBe(true);
+
+      act(() => { presenting.value = true; });
+      expect(object.isConnected).toBe(false);
+      expect(root.textContent).not.toContain(fixtureEvent.title);
+      expect(fallback.isConnected).toBe(true);
+      if (choice === "newer outside control") outside.focus();
+      else if (choice === "presentation reversed") {
+        act(() => { presenting.value = false; });
+        expect(stickies().length).toBeGreaterThan(0);
+      } else if (choice === "desk unmounted") {
+        act(() => render(null, root));
+        expect(fallback.isConnected).toBe(false);
+      }
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      const expected = choice === "same pane" ? fallback : choice === "newer outside control" ? outside : document.body;
+      expect(document.activeElement === expected).toBe(true);
+      expect(layout.value).toBe(oneEditor);
+      expect(launch).not.toHaveBeenCalled();
+      expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
+    } finally {
+      outside.remove();
+    }
+  });
+
   it("show nothing while presenting", () => {
     labMise.value = true;
     miseEvents.value = today;

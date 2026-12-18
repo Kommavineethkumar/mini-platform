@@ -7,7 +7,9 @@
 // light still and the steam and leaves at rest; increased contrast and forced colours flatten the scene so the objects read
 // as plain buttons.
 import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
+import { presenting } from "../state/audience";
 import { lengthWords, MOOD_WORD, objectLabel, PHASE_WORDS, stickyLabel, WINDOW_H, WINDOW_W, type DeskObject } from "../state/deskHour";
 import { deskScene, openDeskObject } from "../state/deskHourStore";
 import { doWords } from "../state/nextThing";
@@ -16,8 +18,8 @@ import { RIM_ICON, RIM_WORD } from "../state/rim";
 import "./deskHour.css";
 
 /** After a press that changed nothing on screen, keep the keyboard in the empty pane, not on the page body. */
-const keepFocus = (desk: HTMLElement | null) => setTimeout(() => {
-  if (!desk?.isConnected) return;
+const keepFocus = (desk: HTMLElement | null, current?: () => boolean) => setTimeout(() => {
+  if (!desk?.isConnected || current?.() === false) return;
   const doc = desk.ownerDocument;
   if (doc.activeElement && doc.activeElement !== doc.body) return;
   const next = desk.querySelector<HTMLElement>(".dh-objects button") ?? desk.querySelector<HTMLElement>(".apps .btn");
@@ -144,6 +146,22 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
   }
 }
 
+/** If Presenting removes the keyboard's desk object, the launchers in that same pane remain usable. */
+function DeskObjects({ objects, column }: { objects: readonly DeskObject[]; column: number }) {
+  const ref = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => () => {
+    // Inspect focus while the objects are still attached, then yield to any newer focus.
+    const list = ref.current;
+    if (!presenting.peek() || !list?.contains(list.ownerDocument.activeElement)) return;
+    keepFocus(list.closest<HTMLElement>(".dh-room"), () => presenting.peek());
+  }, []);
+  return (
+    <ul class="dh-objects" ref={ref}>
+      {objects.map((o) => <li key={o.kind}><Thing o={o} column={column} /></li>)}
+    </ul>
+  );
+}
+
 /**
  * The scene around the start page's own content (`children`, kept on the wall), for the empty pane in `column`. With the
  * lab off it is only the children.
@@ -158,11 +176,7 @@ export function DeskHour({ column, children }: { column: number; children: Compo
       <div class="dh-wall">{children}</div>
       <section class="dh-desk" aria-label={s.sentence}>
         <p class="dh-caption">{PHASE_WORDS[s.phase]} · {s.time}</p>
-        {s.objects.length > 0 && (
-          <ul class="dh-objects">
-            {s.objects.map((o) => <li key={o.kind}><Thing o={o} column={column} /></li>)}
-          </ul>
-        )}
+        {s.objects.length > 0 && <DeskObjects objects={s.objects} column={column} />}
       </section>
     </div>
   );
