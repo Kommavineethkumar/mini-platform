@@ -2803,7 +2803,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [turning, setTurning] = useState<ReadonlyMap<string, number>>(NO_TURN);
   const heardRound = useRef<{ live: boolean; down: readonly Down[] } | null>(null);
   useEffect(() => {
-    if (!ready) { heardRound.current = null; return; }
+    // This is one pane's display setting, not a start or finish by the shared round's organizer.
+    if (!ready || !roundLabOn) { heardRound.current = null; return; }
     const before = heardRound.current;
     heardRound.current = { live: roundLive, down };
     if (!before || before.live === roundLive) return;
@@ -2818,7 +2819,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setSaid("");
     const t = setTimeout(() => setSaid(text), 0);
     return () => clearTimeout(t);
-  }, [roundLive, ready]);
+  }, [roundLive, ready, roundLabOn]);
   useEffect(() => {
     if (turning.size === 0) return;
     const t = setTimeout(() => setTurning(NO_TURN), TURN_MS);
