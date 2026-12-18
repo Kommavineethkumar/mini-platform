@@ -53,6 +53,8 @@ export interface PourTile {
 export interface PourPocket<T = unknown> {
   items: readonly PocketItem<T>[];
   pour(item: PocketItem<T>): PourLand | Promise<PourLand>;
+  /** Turn off the menu's immediate announcement when the app reports the outcome of its own write. */
+  announceSuccess?: boolean;
   /** Empty the pocket (a row at the end of it). */
   empty?(): void;
 }
@@ -380,7 +382,7 @@ export function PourMenu<T = unknown>({ tiles, label, pill = "Add", peers = [], 
     void raf().then(() => {
       const p = latest.current.pocket;
       if (!p) return;
-      tell(`Poured back ${it.label}.`);
+      if (p.announceSuccess !== false) tell(`Poured back ${it.label}.`);
       pourOut(() => p.pour(it), it.label, it.icon);
     });
   };

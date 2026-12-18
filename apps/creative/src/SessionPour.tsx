@@ -61,6 +61,8 @@ export function SessionPour({ lanes, peers, lanesRef, showLane, add, dragged }: 
       peers={peers}
       pocket={{
         items,
+        // The board reports saving and refusal. A selected pocket piece is not a confirmed card.
+        announceSuccess: false,
         empty: pocket.empty,
         pour: (item) => {
           // The menu runs on the next frame, so the lane may have vanished since the person pressed its piece.

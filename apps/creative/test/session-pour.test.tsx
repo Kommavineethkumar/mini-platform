@@ -166,3 +166,37 @@ it("does not pour a pocket card into another lane when the lane set changes", as
   expect(room.update).toHaveBeenCalledTimes(2);
   expect(must(room.update.mock.calls[1])[1]).toMatchObject({ t: "card", text: "Picnic by the lake", lane: "ideas" });
 });
+
+it("does not announce copied-card success before a refused write finishes", async () => {
+  fx.settings = { labsPour: true };
+  const room = await open();
+  await act(async () => { await room.update("c1", { t: "card", text: "Picnic by the lake", lane: "ideas", by, at: 1 }); });
+  await tick();
+  const fire = (target: Element, names: string[]) => { for (const n of names) target.dispatchEvent(new Event(n, { bubbles: true, cancelable: true })); };
+  await act(async () => { fire(must(root.querySelector('[data-card="c1"]')), ["dragstart", "DragStart"]); });
+  await act(async () => { fire(must(pill()), ["dragenter", "DragEnter", "dragover", "DragOver", "drop", "Drop"]); });
+  await tick();
+  let refuse = (_e: Error) => {};
+  room.update.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+  await act(async () => { must(pill()).click(); });
+  await act(async () => { must(root.querySelector<HTMLButtonElement>('[aria-label="Pour back Picnic by the lake"]')).click(); });
+  await tick();
+  expect(room.update).toHaveBeenCalledTimes(2);
+  const premature = root.textContent?.includes("Poured back Picnic by the lake.");
+  const kind = async (k: "meeting" | "brainstorm") => {
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: k }} onBack={() => {}} />, root); });
+  };
+  await kind("meeting");
+  expect(lane("Agenda")).not.toBeNull();
+  await act(async () => { refuse(new Error("fixture refusal")); });
+  await tick();
+  expect(room.update).toHaveBeenCalledTimes(2);
+  expect(root.textContent).toContain("Could not confirm this card was added");
+  const draft = must(root.querySelector<HTMLInputElement>('input[aria-label="Card draft"]'));
+  expect(draft.readOnly).toBe(true);
+  expect(draft.value).toBe("Picnic by the lake");
+  await kind("brainstorm");
+  await act(async () => { must(pill()).click(); });
+  expect(root.querySelector('[aria-label="Pour back Picnic by the lake"]')).not.toBeNull();
+  expect(premature).toBe(false);
+});
