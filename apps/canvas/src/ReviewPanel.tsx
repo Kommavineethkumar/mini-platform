@@ -42,6 +42,8 @@ export interface ReviewPanelProps {
   comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"]; error?: string | null; onRetryOpen?: (() => void) | undefined };
   me: Author;
   onOpenComments(frame: ShapeId | null, source: EventTarget | null): void;
+  /** The board may focus the selected shape's Comments heading after a deliberate keyboard pin press. */
+  commentsTitleRef?: RefObject<HTMLHeadingElement>;
   onClose(trigger: HTMLButtonElement): void;
   /** More of the review round for the selection (the next version, for a frame). */
   children?: ComponentChildren;
@@ -218,7 +220,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
   );
 }
 
-function Section(p: { title: string; titleRef?: RefObject<HTMLHeadingElement>; children: ComponentChildren }) {
+function Section(p: { title: string; titleRef?: RefObject<HTMLHeadingElement> | undefined; children: ComponentChildren }) {
   return (
     <section class="review-section" aria-label={p.title}>
       <h3 class="review-title" ref={p.titleRef} tabIndex={p.titleRef ? -1 : undefined}>{p.title}</h3>
@@ -491,7 +493,7 @@ function PinnedComments(p: ReviewPanelProps & {
   const { room, status, error, onRetryOpen } = p.comments;
   const accessEnded = status === "access-removed" || status === "closed";
   if (error || accessEnded) {
-    return <Section title="Comments here">
+    return <Section title="Comments here" titleRef={p.commentsTitleRef}>
       <ErrorNote error={error ?? "Comments are no longer available here."} />
       {error && !accessEnded && onRetryOpen && <Button type="button" size="sm" kind="ghost" onClick={() => {
         if (p.isOpen()) onRetryOpen();
@@ -499,7 +501,7 @@ function PinnedComments(p: ReviewPanelProps & {
     </Section>;
   }
   if (status === "loading") {
-    return <Section title="Comments here"><p class="chat-note" role="status"><Spinner /> Loading comments…</p></Section>;
+    return <Section title="Comments here" titleRef={p.commentsTitleRef}><p class="chat-note" role="status"><Spinner /> Loading comments…</p></Section>;
   }
   const { frame } = p;
   const canWrite = !!room && !p.comments.readOnly && !p.comments.full && !!frame;
@@ -544,7 +546,7 @@ function PinnedComments(p: ReviewPanelProps & {
     }
   };
   return (
-    <Section title="Comments here">
+    <Section title="Comments here" titleRef={p.commentsTitleRef}>
       <ErrorNote error={problem} />
       {busy && <p class="chat-note" role="status">Waiting for confirmation of your comment…</p>}
       {status === "offline" && <p class="chat-note" role="status">You are offline. Comments may be out of date.</p>}

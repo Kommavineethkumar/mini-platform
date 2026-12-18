@@ -479,6 +479,27 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     return true;
   };
 
+  const inspectPinTitle = useRef<HTMLHeadingElement>(null);
+  const inspectPinFocus = useRef<{ board: CanvasRoom; feedback: FeedbackRoomView["room"]; actor: string; shape: ShapeId; source: HTMLButtonElement }>();
+  const [, requestInspectPinFocus] = useState(0);
+  useLayoutEffect(() => {
+    const move = inspectPinFocus.current;
+    if (!move) return;
+    const doc = move.source.ownerDocument;
+    if (!reviewOn || !reviewOpen || !shown || nav.presenting || past.open || unavailable ||
+        move.board !== room || move.feedback !== feedback.room || move.actor !== me.id ||
+        move.shape !== onlySelected || !pins.has(move.shape) || !move.source.isConnected ||
+        !doc.hasFocus() || frameHidden(doc) || doc.activeElement !== move.source) {
+      inspectPinFocus.current = undefined;
+      return;
+    }
+    const title = inspectPinTitle.current;
+    if (!title?.isConnected || title.ownerDocument !== doc) return;
+    // The pin opened these comments, not the shape editing fields above them. Scroll the heading into view on focus.
+    inspectPinFocus.current = undefined;
+    title.focus();
+  });
+
   // A teammate can delete the focused row. Remember its position before the keyed DOM changes, then keep keyboard
   // focus in the Layers list. Never select the fallback or replace focus that has already moved elsewhere.
   const oldLayers = layersRef.current;
@@ -828,8 +849,15 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 aria-label={`${pinName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
                 onClick={e => {
                   setSelection([id]);
-                  if (reviewOn && !frameNo.has(id)) { setReviewOpen(true); return; }
                   const source = e.currentTarget, doc = source.ownerDocument;
+                  if (reviewOn && !frameNo.has(id)) {
+                    inspectPinFocus.current = e.detail === 0 && room && feedback.room && shown &&
+                      doc.hasFocus() && !frameHidden(doc) && doc.activeElement === source
+                      ? { board: room, feedback: feedback.room, actor: me.id, shape: id, source } : undefined;
+                    if (inspectPinFocus.current) requestInspectPinFocus(n => n + 1);
+                    setReviewOpen(true);
+                    return;
+                  }
                   if (e.detail === 0 && room && doc.hasFocus() && doc.activeElement === source) {
                     inspectReply.current = { room, frame: id, source, composeRequest, marker: true };
                     setReadRequest(n => n + 1);
@@ -927,7 +955,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
         {reviewOn && room && reviewMod && (
-          <reviewMod.ReviewPanel shown={reviewOpen} draftScope={room} doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
+          <reviewMod.ReviewPanel shown={reviewOpen} commentsTitleRef={inspectPinTitle} draftScope={room} doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
             onWriteConfirmed={p.confirmInspectGeometry} pinnedCommentCurrent={p.pinnedCommentCurrent} frame={reviewFrame} frameName={frameName} me={me}
             threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
             comments={{ room: feedback.room, status: fs.status, error: feedback.error, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries,

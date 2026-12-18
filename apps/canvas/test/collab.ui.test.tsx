@@ -5531,6 +5531,38 @@ describe("Comments on frames", () => {
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
   });
 
+  it.each(["keyboard", "already open", "newer outside focus", "pointer"] as const)("opens the exact shape's Inspect comments from a pin: %s", async action => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    await asha.update("asha1:3", rect({ parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30, text: "Review item" }));
+    await asha.update("asha1:4", rect({ parent: { id: "asha1:2", pos: "V" }, x: 30, y: 30, text: "Review item" }));
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Only the first review item", 1, "asha1:3"), { ifSeq: 0 });
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Only the second review item", 2, "asha1:4"), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    const marker = () => pins().find(node => node.dataset.frame === "asha1:3");
+    const heading = () => host.querySelector<HTMLElement>('.review section[aria-label="Comments here"] h3');
+    await waitFor(() => expect(marker()).toBeTruthy());
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    if (action === "already open") {
+      await click(must(marker()));
+      await waitFor(() => expect(heading()).toBeTruthy());
+    }
+    const source = must(marker());
+    source.focus();
+    await act(() => {
+      if (action === "pointer") source.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      else source.click();
+      if (action === "newer outside focus") canvas().focus();
+    });
+    await waitFor(() => expect(heading()?.textContent).toBe("Comments here"));
+    expect(document.activeElement).toBe(action === "newer outside focus" ? canvas() : action === "pointer" ? source : heading());
+    expect(host.querySelector(".review")?.textContent).toContain("Only the first review item");
+    expect(host.querySelector(".review")?.textContent).not.toContain("Only the second review item");
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+  });
+
   it.each(["Escape", "Close reply", "newer outside focus"])("returns keyboard focus only when a Canvas reply closes by %s", async action => {
     const asha = await teammate();
     await twoFrames(asha);
