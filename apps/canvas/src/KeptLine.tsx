@@ -4,9 +4,12 @@
 // words over its kind and state ("Button · Not in the current sketch"), then, under a hairline, what only the app has. States are words,
 // never colour alone. Escape or a press outside closes it and the focus goes back to the line (the kit's pop-up manager). It only
 // reads, so a board this person can only view shows it too; the panel fades in as every kit pop-up does, and not with reduced motion.
+// Talk over the differences (talkOver.ts): when there are differences to talk about, the panel ends with one quiet action, "Talk it
+// over", which closes it and starts a Creative review session about the frame with one card per difference.
 import { useRef, useState } from "preact/hooks";
-import { Popover } from "@mini/kit";
+import { Button, Popover } from "@mini/kit";
 import type { KeptCompare, KeptRow } from "./sketchKept";
+import { TALK_LABEL } from "./talkOver";
 import "./sketchKept.css";
 
 /** What the line's button is called: its words, then what pressing it does. */
@@ -28,7 +31,7 @@ function Rows({ rows, label }: { rows: readonly KeptRow[]; label: string }) {
 }
 
 /** The line beside a made mark, and the panel it opens. */
-export function KeptLine({ kept }: { kept: KeptCompare }) {
+export function KeptLine({ kept, onTalk }: { kept: KeptCompare; onTalk?: () => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const open = () => {
@@ -50,6 +53,12 @@ export function KeptLine({ kept }: { kept: KeptCompare }) {
             <p class="sketch-kept-sum">{kept.summary}</p>
             <Rows rows={kept.sketch} label="Sketched parts" />
             {kept.added.length > 0 && <Rows rows={kept.added} label="Only in this frame" />}
+            {onTalk && kept.talk.length > 0 && (
+              <div class="sketch-kept-act">
+                <Button kind="ghost" size="sm" icon="users" title="Start a review session in Creative about these differences"
+                  onClick={() => { setAt(null); onTalk(); }}>{TALK_LABEL}</Button>
+              </div>
+            )}
           </div>
         </Popover>
       )}

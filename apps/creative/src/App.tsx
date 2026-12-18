@@ -15,6 +15,7 @@ import { useServeSessionCards } from "./cardsLink";
 import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInStep";
 import { arrivalSketch, keepSketch } from "./sketchSession";
 import { arrivalSketchKey, keepSketchReviewIn } from "./reviewFollows";
+import { arrivalSeeds, type SeedCard } from "./talkOver";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
@@ -34,11 +35,11 @@ export function App() {
   // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
   // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
   // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
-  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string }) | null>(null);
+  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string; seeds?: SeedCard[] }) | null>(null);
   const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
-  const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; cards: string[] }>>(() => new Map());
+  const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; cards: string[]; seeds?: SeedCard[] }>>(() => new Map());
   // Trail (Labs, trail.ts): Creative's own `labsTrail` setting, followed live. On, a session started from a hand-off keeps the
   // path the work came by (on this device) and shows it under its title; off, no trail is read, kept or sent.
   const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -92,8 +93,10 @@ export function App() {
         const sketch = trailOnNow.current ? arrivalSketch(params) : null;
         // The review follows the sketch into the app (Labs, reviewFollows.ts): the sketch's key, for when it is made into an app.
         const sketchKey = sketch ? arrivalSketchKey(params) : null;
+        // Talk over the differences (Labs, talkOver.ts): cards about how the app differs from its sketch, to start with.
+        const seeds = trailOnNow.current ? arrivalSeeds(params) : null;
         setHandoffProblem(undefined); setOfferFailed(undefined);
-        setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}), ...(sketch ? { sketch } : {}), ...(sketchKey ? { sketchKey } : {}) });
+        setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}), ...(screen ? { screen } : {}), ...(sketch ? { sketch } : {}), ...(sketchKey ? { sketchKey } : {}), ...(seeds ? { seeds } : {}) });
         return;
       }
       const opening = parseParams(params);
@@ -139,14 +142,14 @@ export function App() {
   };
   const offerBlocked = !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
     : list.readOnly ? "You can only view the sessions here, so a new one cannot be started. Ask for edit access." : null;
-  const startOffered = async (o: { title: string; kind: Kind; cards: string[] }) => {
+  const startOffered = async (o: { title: string; kind: Kind; cards: string[]; seeds?: SeedCard[] }) => {
     const room = index.room, h = offer;
     if (!room || !h || offerBlocked) return;
     setOfferBusy(true); setOfferFailed(undefined);
     try {
       const session = newSessionId(Date.now(), Math.random());
       await room.update(session, { title: o.title, kind: o.kind, by: room.scope.self ?? ME, at: Date.now() });
-      setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: o.cards }));
+      setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: o.cards, ...(trailOnNow.current && o.seeds?.length ? { seeds: o.seeds } : {}) }));
       // Trail (Labs): the session keeps the path the work came by. Kept on this device; the session starts either way.
       const trail = h.trail;
       // Keeping the session in step (Labs): the new session is told what the app was then, so an update can say what changed.
@@ -183,7 +186,7 @@ export function App() {
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
   const offerSheet = offer && (
-    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
+    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 
@@ -207,11 +210,11 @@ export function App() {
   if (open && opening && !offer) return <SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
-        from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards,
+        from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
         ...(origin.back ? { back: origin.back } : {}),
       }}
       trail={kept.length ? kept : undefined}
-      onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length ? new Map(m).set(open.opening.session, { ...was, cards: [] }) : m; })}
+      onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));
         const current = open.listVisit === listVisit && mini.collab.scope();

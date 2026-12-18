@@ -950,8 +950,9 @@ app: new parts go in, gone ones are dimmed. Little by little the board stops sho
 - **The list.** Pressed, it opens the kit's Popover as a dialog, "The sketch and the app": one sentence ("The app keeps 4 of 6
   sketched parts, 1 with other words, and adds 1 part that isn't in the sketch."), the sketch's parts in order, each its words over
   its kind and state ("Field · Not in the app yet", "Sketch: Log in · App: Sign in" over "Button · Other words in the app"),
-  then, under a hairline, what only the app has ("Added in the app"). States are words, never colour alone. It only reads, with no
-  action, so a board this person can only view, or a device Builder never told (where the mark is words only), shows it too. The
+  then, under a hairline, what only the app has ("Added in the app"). States are words, never colour alone. It reads, with one
+  action at the end, Talk it over (below), so a board this person can only view, or a device Builder never told (where the mark is
+  words only), shows it too. The
   focus moves into the panel; Escape or a press outside closes it and gives the focus back to the line. Kit tokens only; the panel
   moves as every kit pop-up does, and with reduced motion it simply appears. Print leaves the line out.
 - **Lab off.** No line and no list; nothing new is read. `made` is not served, so nothing new is written either.
@@ -959,6 +960,51 @@ app: new parts go in, gone ones are dimmed. Little by little the board stops sho
 Code: `apps/canvas/src/sketchKept.ts` (`keptCompare`, `keptLine`, `keptSummary`), `KeptLine.tsx` and `sketchKept.css`, with
 `readSketched` in `model.ts`, `madeInOps`/`withoutMadeIn` in `madeIn.ts` and `sketchedFrom` in `sketchMade.ts`. Tests:
 `apps/canvas/test/sketchKept.test.ts` and `sketchMade.test.tsx`.
+
+## Talk over the differences
+
+Part of the same lab (Canvas and Creative `labsTrail`), with no switch of its own and no new Labs entry. "Saved sketch and current frame"
+says how the app now differs from what was first drawn, but a list on a board is read by one person at a time. The people who
+drew the sketch and the people who built the app need to talk the differences over. Now the list leads straight there:
+
+- **One action.** Under the list, after a hairline, one quiet button (the kit's ghost button, small, Creative's icon): **Talk it
+  over**. It shows only when there is a difference, so a frame that still shows exactly its sketch (no line at all) and a list with
+  nothing to talk over have none. Pressed, it closes the list and does what **Start a session about this** does for that one frame
+  (`sendSelection` in `App.tsx`, the same outline, way back, Trail and `toCreative`): Creative offers a review with the frame's parts
+  as they are now as its sketch ("Sketched on the board"), and with first cards seeded from the differences.
+- **The cards, in plain words.** One per difference, in the list's order (the sketch's parts, then what only the app has), at most
+  12; each is about its part, so it shows that part's chip ("About: Field “Due date”") as any card about a part does:
+  - not in the app yet: "Not in this frame now: the field “Due date”", about the sketched part;
+  - other words: "Sketch said “Log in”, this frame says “Sign in”", about the app's part;
+  - added in the app: "Only in this frame: the button “Export”", about the app's part.
+  Words only: no names, ids or votes.
+- **On the sheet.** Creative's "Start a session about this" sheet lists them under "Cards about what differs, in To change", each
+  ticked like any starting card, so the person can leave any out before Start session.
+- **In the session.** They are ordinary cards, written by the person who started the session, in the lane a card about a part
+  starts in (a review's **To change**; another kind's first lane), each keeping its part (`about`). People react to, move, vote on,
+  stack and answer them as any card. The notice says "3 cards from Canvas added to To change." The session is the board's, not
+  the app's: nothing tells Builder about it, so its cards do not come home as notes (a later step could link it as The review
+  follows the sketch into the app does).
+- **A new session each time.** Start a session about this always offers a new session, also for a frame sent for review before
+  (it makes a new sketch key each time, The review follows the sketch into the app), so Talk it over does too: it never reopens an
+  earlier session. It sends no sketch key at all: the app is already made, so there is no later app for this review to follow
+  into, and the frame's key from an earlier review stays as it was.
+- **How it travels.** One optional field on the hand-off to Creative, after `screen`: `seeded: { v: 1, cards: [{ text, part? }] }`,
+  `text` the card's words (Creative's card limit, 500 characters), `part` exactly `{ k, t }` (`heading`, `button` or `field`, one
+  line of at most 60), with `kind: "review"`, `cards: []` and `screen` as for any sketch (`toCreativeTalk` in
+  `apps/canvas/src/talkOver.ts`). Creative reads it only with its lab on, only from Canvas and only for a review
+  (`arrivalSeeds` in `apps/creative/src/talkOver.ts`), strictly: anything but exactly `{ v: 1, cards }` is no seeded cards; a card
+  with another key, no words, words over the limit or a part that does not read as a card keeps one (`isCardAbout`) is dropped on
+  its own; at most 12 are kept. A bad `seeded` never refuses the hand-off. An older Creative, or one with its lab off, ignores the
+  field and starts the empty review with the sketch, as before. A later version of the field would be a new `v`, which this one
+  reads as none.
+- **Lab off.** Canvas with its `labsTrail` off shows no line, so no action. Creative with it off reads no seeded cards and adds
+  none.
+
+Code: `apps/canvas/src/talkOver.ts` (`talkCard`, `talkCards`, `toCreativeTalk`), `talk` in `sketchKept.ts` `keptCompare`,
+`KeptLine.tsx` (the action), `MadeMark.tsx` and `sendSelection` in `App.tsx`; `apps/creative/src/talkOver.ts` (`readSeedCard`,
+`readSeeded`, `arrivalSeeds`, `seededNotice`), `StartOffer.tsx` (the list on the sheet), `App.tsx` and the starting cards in
+`Session.tsx`. Tests: `apps/canvas/test/talkOver.test.tsx`, `sketchMade.test.tsx`; `apps/creative/test/talkOver.test.tsx`.
 
 ## Choices
 
@@ -990,7 +1036,8 @@ looked); `apps/creative/src/sketchSession.ts` with `toCreative` in `apps/canvas/
 built); `apps/canvas/src/sketchReview.ts`, `apps/creative/src/reviewFollows.ts`, `apps/builder/src/core/reviewFollows.ts` and
 `ui/reviewHome.ts` (The review follows the sketch into the app); `sdk/js/src/workScreenCompare.ts` and
 `apps/creative/src/peekCompare.ts` (What the app changed from the sketch); `apps/canvas/src/sketchKept.ts`, `KeptLine.tsx` and
-`sketchKept.css` (The board remembers the sketch); the Labs
+`sketchKept.css` (The board remembers the sketch); `apps/canvas/src/talkOver.ts` and `apps/creative/src/talkOver.ts` (Talk over the
+differences); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -1011,6 +1058,7 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 `whereItIs.ui.test.tsx`; for The board's sketch since you looked `apps/canvas/test/sketchSince.test.tsx`; for Review a sketch before it's built
 `apps/canvas/test/sketchToReview.test.tsx` and `apps/creative/test/sketchSession.test.tsx`; for The review follows the sketch
 into the app `apps/canvas/test/sketchReview.test.tsx`, `apps/creative/test/reviewFollows.test.tsx`,
-`apps/builder/test/reviewMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and `ui/shell/src/state/workFeedbackMixed.test.ts`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
+`apps/builder/test/reviewMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and `ui/shell/src/state/workFeedbackMixed.test.ts`; for Talk
+over the differences `apps/canvas/test/talkOver.test.tsx` and `apps/creative/test/talkOver.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

@@ -66,10 +66,12 @@ export interface MadeMarksProps {
   /** Place the marks now: after they change, before the frame paints. */
   place: () => void;
   open: (project: string) => void;
+  /** Talk over the differences (talkOver.ts): start a review session about this frame, its differences as the first cards. */
+  talk?: (frame: string) => void;
 }
 
 /** The layer of marks over the board. Nothing at all when no frame here was made into an app. */
-export function MadeMarks({ marks: read, layer, place, open }: MadeMarksProps) {
+export function MadeMarks({ marks: read, layer, place, open, talk }: MadeMarksProps) {
   // The frames whose mark was drawn before: a mark is arriving only when its frame had none at the last draw, after the first read.
   const had = useRef<Set<string> | null>(null);
   const marks = read ?? [];
@@ -95,7 +97,7 @@ export function MadeMarks({ marks: read, layer, place, open }: MadeMarksProps) {
               ? <button type="button" class="made-mark" aria-label={madeLabel(m.app)} title="Open it in Builder" {...arrive} onClick={() => open(project)}>{inside}</button>
               // Made where this device was not told: the same pill, as words only.
               : <span class="made-mark made-mark-words" {...arrive}>{inside}</span>}
-            {m.kept && <KeptLine kept={m.kept} />}
+            {m.kept && <KeptLine kept={m.kept} onTalk={talk && (() => talk(m.frame))} />}
           </div>
         );
       })}

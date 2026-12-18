@@ -122,6 +122,8 @@ import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, sta
 import { FindBar } from "./FindBar";
 import { heldSketch } from "./sketchMade";
 import { keepSketchReviewIn, newSketchKey, sketchReviewIn } from "./sketchReview";
+import { keptCompare } from "./sketchKept";
+import { toCreativeTalk, type TalkCard } from "./talkOver";
 import { madeInOf, madeInOps, markInRoom } from "./madeIn";
 import {
   arrivalCardIds, bringInPlan, broughtText, broughtWhere, keepSessionCards, litOnArrival, newCards, newsText, readSessionCards, restoreSessionCards, SESSION_CARDS_KEY,
@@ -1959,10 +1961,11 @@ export function App() {
   // Make an app from this, Start a session about this: the words of the selected frame or shapes, in reading order, go to
   // Builder's prompt box or to a new session in Creative, for the person to read there and start. The way back is a link to
   // the selection. Nothing is made or added until they press the button in the other app.
-  const sendSelection = async (to: "builder" | "creative") => {
+  // Talk over the differences (Labs, talkOver.ts): `talk` names one frame made into an app, to review with its differences as cards.
+  const sendSelection = async (to: "builder" | "creative", talk?: { frame: ShapeId; cards: readonly TalkCard[] }) => {
     const current = readableCopyTarget();
     if (!current?.()) return;
-    const sel = selRef.current;
+    const sel = talk ? [talk.frame] : selRef.current;
     if (!sel.length) return;
     const layout = store.current;
     const outline = selectionOutline({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel, frameName);
@@ -1976,9 +1979,10 @@ export function App() {
     const screen = trailRef.current ? selectionScreen({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel) : null;
     // The review follows the sketch into the app (Labs, sketchReview.ts): a sketch reviewed in Creative carries a key there, and
     // the same frame made into an app carries that key on, so Creative's review becomes the app's.
-    const reviewed = screen?.length && onlyFrame && one !== undefined ? { board: boardKey(roomRef.current), frame: one } : null;
+    const reviewed = !talk && screen?.length && onlyFrame && one !== undefined ? { board: boardKey(roomRef.current), frame: one } : null;
     const sketchKey = !reviewed ? null : to === "creative" ? newSketchKey() : await sketchReviewIn(kvApi(), reviewed.board, reviewed.frame);
-    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen, sketchKey) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
+    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen, sketchKey)
+      : talk ? toCreativeTalk(outline, handoffId(), Date.now(), back, screen, talk.cards) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
     const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
     if (!current()) return;
     const sent = await sendTo(to, params, {
@@ -2289,7 +2293,8 @@ export function App() {
       }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       madeMarks={<>
-        {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })} />}
+        {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}
+          talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk; if (cards?.length) void sendSelection("creative", { frame: frame as ShapeId, cards }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />
       </>}
       sessionNews={sessionNews.news && { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn() }}

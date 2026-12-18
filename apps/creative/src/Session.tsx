@@ -47,6 +47,7 @@ import { ChangedMark } from "./ChangedMark";
 import { ScreenPeek } from "./ScreenPeek";
 import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
+import { seededNotice, type SeedCard } from "./talkOver";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1805,7 +1806,7 @@ interface SessionProps {
    * beside the kind with the way back when there is one, and the starting cards the person kept, added once when the board
    * can take them (then `onSeeded`).
    */
-  origin?: { from: string; text: string; cards: readonly string[]; back?: Back };
+  origin?: { from: string; text: string; cards: readonly string[]; back?: Back; seeds?: readonly SeedCard[] };
   onSeeded?: () => void;
   /**
    * Trail (Labs, trail.ts): the path the work came by, kept with the session on this device. Shown under the title in place of
@@ -1988,13 +1989,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The starting cards a new session from another app came with go into the first lane, once, as the person's own cards.
   const seeded = useRef(false);
   useEffect(() => {
-    const cards = origin?.cards ?? [];
-    if (seeded.current || !cards.length || !ready || !room || rs.readOnly || (rs.status !== "live" && rs.status !== "offline")) return;
+    const cards = origin?.cards ?? [], seeds = origin?.seeds ?? [];
+    if (seeded.current || (!cards.length && !seeds.length) || !ready || !room || rs.readOnly || (rs.status !== "live" && rs.status !== "offline")) return;
     seeded.current = true;
     const [first] = LANES[opening.kind];
     if (first) for (const text of cards) add(first.id, text);
+    // Talk over the differences (Labs, talkOver.ts): each card about a part, in the lane such a card starts in.
+    const about = LANES[opening.kind].find((l) => l.id === aboutLane(opening.kind));
+    if (about) for (const c of seeds) add(about.id, c.text, c.about);
     onSeeded?.();
-    setNotice({ tone: "ok", text: `${cards.length === 1 ? "1 card" : `${cards.length} cards`} from ${origin?.from ?? "another app"} added to ${first.title}.` });
+    setNotice({ tone: "ok", text: seededNotice(cards.length + seeds.length, origin?.from ?? "another app", [...(cards.length && first ? [first.title] : []), ...(seeds.length && about ? [about.title] : [])]) });
   });
   const seenCards = useRef<Set<string> | null>(null);
   const appCardsSeen = useRef(new Map<string, number>());

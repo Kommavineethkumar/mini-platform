@@ -333,7 +333,8 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
       "Tally / Heading · In this frame", "Add / Button · In this frame", "Name / Field · In this frame", "Due date / Field · Not in the current sketch",
       "Export / Button · Only in this frame",
     ]);
-    expect(pop.querySelectorAll("button")).toHaveLength(0);
+    // Its one action is Talk it over (talkOver.ts); the list itself only reads.
+    expect([...pop.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Talk it over"]);
     // Escape closes it, and the focus goes back to the line.
     await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await tick(40);
