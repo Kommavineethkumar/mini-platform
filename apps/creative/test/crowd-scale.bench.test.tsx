@@ -2,9 +2,9 @@
 // Creative with a crowd: a simulated session of 100 people and 300 cards, with the SDK's real live session on it.
 // Guards what a crowd must never do to the board, by counting what is drawn (counts do not wobble with the machine):
 //   - a pointer move or a heartbeat draws nothing at all;
-//   - a reaction or a raised hand draws the live bar and the people list, never a card or a lane;
+//   - a reaction or a raised hand draws the live bar and one row of the people list, never a card or a lane;
 //   - someone joining draws the header and lists, never a card;
-//   - one card edited elsewhere draws that card and its lane only.
+//   - one card edited elsewhere draws that card and its lane only, and no row of the people list.
 // It also logs the time each step took and holds it to a ceiling far above what it takes now, so a slip that makes
 // a crowd ten times slower is caught without the test failing on a slow machine.
 import { options, render, type VNode } from "preact";
@@ -60,6 +60,8 @@ async function crowded() {
 
 const CARD = /^CardItem/;
 const LANE = /^LaneColumn/;
+const LIST = /^LivePeople$/;
+const ROW = /^LivePersonRow/;
 const log = (what: string, n: number, d: { total: number; ms: number }) =>
   console.log(`[creative crowd ${PEOPLE} people, ${CARDS} cards] ${what}: ${n} in ${d.ms.toFixed(0)} ms (${(d.ms / n).toFixed(2)} ms each), ${(d.total / n).toFixed(1)} components drawn each`);
 
@@ -77,12 +79,18 @@ describe(`Creative with ${PEOPLE} people`, () => {
   });
 
   it("draws the live bar for a reaction, never a card or a lane", async () => {
-    const crowd = await crowded();
+    let crowd!: Awaited<ReturnType<typeof crowded>>;
+    const opened = await drawn(async () => { crowd = await crowded(); });
+    // Each person is a row of their own in the people list, so one can be drawn without the rest.
+    expect(opened.of(ROW)).toBeGreaterThanOrEqual(PEOPLE);
     const n = 100;
     const d = await drawn(async () => {
       for (let t = 0; t < n; t++) await act(async () => { crowd.react(t % PEOPLE, 1_700_000_000_000 + t); });
     });
     log("reactions", n, d);
+    // The people list is open, and redraws the one person who reacted, not all hundred.
+    expect(d.of(LIST)).toBeGreaterThan(0);
+    expect(d.of(ROW)).toBeLessThanOrEqual(d.of(LIST));
     expect(d.of(CARD)).toBe(0);
     expect(d.of(LANE)).toBe(0);
     expect(d.of(/^Session$/)).toBe(0);
@@ -98,6 +106,8 @@ describe(`Creative with ${PEOPLE} people`, () => {
     });
     log("people joining", n, d);
     expect(d.of(CARD)).toBe(0);
+    // Each list draws the newcomer's row; everyone already in it stays as drawn.
+    expect(d.of(ROW)).toBeLessThanOrEqual(d.of(LIST));
     expect(d.ms / n).toBeLessThan(60);
   });
 
@@ -108,6 +118,7 @@ describe(`Creative with ${PEOPLE} people`, () => {
       for (let t = 0; t < n; t++) await act(async () => { crowd.edit(t, `Edited idea ${t}`); });
     });
     log("cards edited elsewhere", n, d);
+    expect(d.of(ROW)).toBe(0);
     expect(d.of(CARD)).toBe(n);
     expect(d.of(LANE)).toBe(n);
     expect(d.ms / n).toBeLessThan(60);

@@ -59,3 +59,4 @@ export * from "./parts/listRow";
 export * from "./parts/paneMark";
 export * from "./parts/permissionMark";
 export * from "./parts/toolbar";
+export { encodeQr, qrPath, qrSvg, type QrCode } from "./qr";
