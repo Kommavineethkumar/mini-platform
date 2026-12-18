@@ -21,6 +21,7 @@ import { WeekGrid } from "./WeekGrid";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
+import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
   monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays,
@@ -569,6 +570,16 @@ export function App() {
     return () => window.removeEventListener("keydown", listen);
   }, []);
 
+  // Plan a live session (Creative's Labs "Live sessions from the Schedule"): Creative opens Schedule with what to plan, and
+  // the New event form opens with Live in Mini on, once the shared schedule is open. Nothing is saved until Save.
+  const [livePlan, setLivePlan] = useState<LivePlan | null>(null);
+  useEffect(() => { try { return mini.onViewParams((p) => { const plan = readLivePlan(p); if (plan) setLivePlan(plan); }); } catch { return undefined; } }, []);
+  useEffect(() => {
+    if (!livePlan || !room || rs.status === "loading" || open) return;
+    setLivePlan(null);
+    if (rs.readOnly) { setNotice("Your role cannot add events to this schedule, so the live session was not planned."); return; }
+    setOpen({ mode: "new", id: crypto.randomUUID(), draft: liveDraft(livePlan, now) });
+  }, [livePlan, room, rs.status, rs.readOnly, open]);
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
     <ErrorNote error={openFailure.message} />
     {openFailure.retry && <Button size="sm" kind="primary" onClick={openFailure.retry}>Retry opening Schedule</Button>}
