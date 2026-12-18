@@ -1,0 +1,171 @@
+// @vitest-environment happy-dom
+// Warm-ups (Labs) on the screen: whoever runs the session deals a quick game from More, everyone answers in a panel above
+// the board and sees the room answer as it happens, and when it is over its result goes on the board as one card. Off by
+// default: the menu offers no warm-up and none shows.
+import type { CollabStatus } from "@mini/sdk";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { answerId, resultCardId, WARMUP_ID } from "../src/warmup";
+import { Session } from "../src/Session";
+
+const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[] }));
+
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  return {
+    ...sdk,
+    mini: {
+      collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
+      get settings() { return fx.settings; },
+      on: (event: string, cb: (s: Record<string, unknown>) => void) => { if (event === "settings") fx.heard.push(cb); return () => {}; },
+      ui: { setTitle: () => {} },
+    },
+    liveSession: () => ({
+      snapshot: () => ({
+        state: null, phase: "idle", people: [], hands: [], bursts: [], me: { id: "me", name: "Rico", hand: false, host: false },
+        hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+      }),
+      subscribe: () => () => {}, close() {}, lookAt: vi.fn(),
+    }),
+  };
+});
+
+const by = { id: "me", name: "Rico" };
+type Row = { id: string; value: unknown };
+const ben = { id: "ben", name: "Ben" };
+const cardRow = (id: string, text: string, at: number, who = by): Row => ({ id, value: { t: "card", text, lane: "ideas", by: who, at } });
+
+function fakeRoom(list: Row[]) {
+  const status: CollabStatus = "live";
+  const watch = new Set<() => void>();
+  return {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
+    capabilities: { canArrange: true, canRead: true },
+    entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    subscribe(event: string, cb: () => void) {
+      if (event !== "change") return () => {};
+      watch.add(cb);
+      return () => { watch.delete(cb); };
+    },
+    change: () => { for (const cb of watch) cb(); },
+    get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+  };
+}
+
+let root: HTMLDivElement;
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  fx.settings = {};
+  fx.heard = [];
+  vi.restoreAllMocks();
+});
+const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+const said = () => root.querySelector('main > span.sr-only[role="status"]')?.textContent;
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+
+async function open(settings: Record<string, unknown>, list: Row[]) {
+  fx.settings = settings;
+  fx.room = fakeRoom(list);
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  return fx.room as ReturnType<typeof fakeRoom>;
+}
+const KEY = "abc123xyz0";
+const warmRow = (over: Record<string, unknown> = {}): Row => {
+  const now = Date.now();
+  return { id: WARMUP_ID, value: { t: "warmup", key: KEY, game: "pair", ask: "Coffee or tea?", options: ["Coffee", "Tea"], starts: now - 5000, ends: now + 25_000, by, at: now - 5000, ...over } };
+};
+const pickRow = (who: { id: string; name: string }, pick: number, ago = 1000): Row => ({ id: answerId(KEY, who.id), value: { t: "warm", key: KEY, pick, by: who, at: Date.now() - ago } });
+const menu = async (label: string) => {
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+  await act(() => { items().find((i) => i.textContent?.includes(label))?.click(); });
+};
+
+describe("warm-ups", () => {
+  it("offers no warm-up and shows none while the switch is off", async () => {
+    await open({}, [cardRow("c1", "Hack week", 10), warmRow()]);
+    expect(root.querySelector(".warm")).toBeNull();
+    await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+    expect(items().some((i) => i.textContent?.includes("Warm up"))).toBe(false);
+  });
+
+  it("deals a prompt for the session and starts it for everyone with one press", async () => {
+    const room = await open({ labsWarmups: true }, [cardRow("c1", "Hack week", 10)]);
+    await menu("Warm up");
+    expect(items().map((i) => i.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("This or that"), expect.stringContaining("Quick poll"), expect.stringContaining("One word")]));
+    await act(() => { items().find((i) => i.textContent?.includes("This or that"))?.click(); });
+    const deal = root.querySelector(".warm-deal");
+    expect(deal).not.toBeNull();
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="What the warm-up asks"]')?.value).toBe("Safe bets or wild ideas today?");
+    const start = [...root.querySelectorAll<HTMLButtonElement>(".warm-deal button")].find((b) => b.textContent?.includes("Start for everyone"));
+    expect(document.activeElement).toBe(start);
+    await act(() => { [...root.querySelectorAll<HTMLButtonElement>(".warm-deal button")].find((b) => b.textContent?.includes("Shuffle"))?.click(); });
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="What the warm-up asks"]')?.value).toBe("Many ideas or a few good ones?");
+    await act(() => { start?.click(); });
+    const sent = room.update.mock.calls.at(-1) as unknown as [string, { t: string; game: string; ask: string; options: string[]; starts: number; ends: number }];
+    expect(sent[0]).toBe(WARMUP_ID);
+    expect(sent[1]).toMatchObject({ t: "warmup", game: "pair", ask: "Many ideas or a few good ones?", options: ["Many ideas", "A few good ones"] });
+    expect(sent[1].ends - sent[1].starts).toBe(30_000);
+    expect(root.querySelector(".warm-deal")).toBeNull();
+  });
+
+  it("shows the room's picks live, and your pick goes under your own name", async () => {
+    const room = await open({ labsWarmups: true }, [warmRow(), pickRow(ben, 1)]);
+    const panel = root.querySelector(".warm");
+    expect(panel?.classList.contains("on")).toBe(true);
+    expect(panel?.querySelector(".warm-ask")?.textContent).toBe("Coffee or tea?");
+    expect(panel?.textContent).toContain("1 person has answered");
+    expect(panel?.querySelector('[role="timer"]')).not.toBeNull();
+    const tea = root.querySelector<HTMLButtonElement>('.warm-side[aria-label="Tea, 1 picked"]');
+    expect(tea).not.toBeNull();
+    await act(() => { tea?.click(); });
+    expect(room.update).toHaveBeenCalledWith(answerId(KEY, "me"), expect.objectContaining({ t: "warm", key: KEY, pick: 1, by }));
+  });
+
+  it("says who picked the same, and leans the rope towards the side more picked", async () => {
+    await open({ labsWarmups: true }, [warmRow(), pickRow(ben, 0), pickRow(by, 0), pickRow({ id: "asha", name: "Asha" }, 1)]);
+    expect(root.querySelector(".warm-you")?.textContent).toBe("You and Ben picked Coffee.");
+    const knot = root.querySelector<HTMLElement>(".warm-knot");
+    expect(Number(knot?.style.getPropertyValue("--lean"))).toBeCloseTo(1 / 3, 3);
+    expect(root.querySelector('.warm-side[aria-pressed="true"]')?.textContent).toContain("Coffee");
+  });
+
+  it("puts the result on the board once it is over, as one card, for whoever started it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const now = Date.now();
+      const room = await open({ labsWarmups: true }, [warmRow({ starts: now - 40_000, ends: now - 10_000 }), pickRow(ben, 1, 20_000)]);
+      expect(root.querySelector(".warm")?.classList.contains("over")).toBe(true);
+      await act(async () => { vi.advanceTimersByTime(3500); await Promise.resolve(); });
+      const call = room.batch.mock.calls.at(-1) as unknown as [{ op: string; id: string; value: { t: string; text?: string; lane?: string; landed?: boolean } }[]];
+      expect(call[0][0]).toMatchObject({ op: "set", id: resultCardId(KEY), value: { t: "card", text: "Warm-up · Coffee or tea? Tea 1, Coffee 0", lane: "ideas" } });
+      expect(call[0][1]).toMatchObject({ op: "set", id: WARMUP_ID, value: { t: "warmup", landed: true } });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("finishes early from the panel, for whoever runs the session", async () => {
+    const room = await open({ labsWarmups: true }, [warmRow()]);
+    const finish = [...root.querySelectorAll<HTMLButtonElement>(".warm button")].find((b) => b.textContent === "Finish now");
+    await act(() => { finish?.click(); });
+    const sent = room.update.mock.calls.at(-1) as unknown as [string, { ends: number }];
+    expect(sent[0]).toBe(WARMUP_ID);
+    expect(sent[1].ends).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("says a new warm-up once when it starts", async () => {
+    const list: Row[] = [cardRow("c1", "Hack week", 10)];
+    const room = await open({ labsWarmups: true }, list);
+    await settle();
+    list.push(warmRow({ game: "word", ask: "One word for your week", options: undefined }));
+    const second = list[1];
+    if (second) delete (second.value as { options?: unknown }).options;
+    await act(() => { room.change(); });
+    await settle();
+    expect(said()).toBe("A warm-up has started: One word. One word for your week");
+    expect(root.querySelector('input[aria-label="Your word"]')).not.toBeNull();
+  });
+});

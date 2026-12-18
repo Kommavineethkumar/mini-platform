@@ -177,6 +177,13 @@
       "default": false
     },
     {
+      "key": "labsWarmups",
+      "type": "boolean",
+      "title": "Labs: Warm-ups",
+      "description": "Quick games to start a Creative session: whoever runs it picks This or that, Quick poll or One word from More › Warm up. A prompt for the session's kind is dealt and ready (Shuffle deals another, every word can be changed), and Start begins it for everyone at once. Everyone answers in a panel above the board and watches the room answer as it happens: a knot on a rope leans to the side most people pick, poll bars grow, and a word said again grows in the cloud. After 30 to 60 seconds, or when it is finished early, the result goes on the board as one card. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
