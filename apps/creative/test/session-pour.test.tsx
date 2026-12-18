@@ -12,7 +12,7 @@ import { pourLab } from "@mini/kit";
 import { Session } from "../src/Session";
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("missing"); return x; };
 
-const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
+const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, listeners: new Set<(s: Record<string, unknown>) => void>() }));
 vi.mock("@mini/sdk", async original => {
   const sdk = await original<typeof import("@mini/sdk")>();
   const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
@@ -24,7 +24,10 @@ vi.mock("@mini/sdk", async original => {
     ...sdk,
     mini: {
       collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
-      get settings() { return fx.settings; }, on: () => () => {}, ui: { setTitle: () => {} },
+      get settings() { return fx.settings; }, on: (event: string, listener: (s: Record<string, unknown>) => void) => {
+        if (event === "settings") fx.listeners.add(listener);
+        return () => { fx.listeners.delete(listener); };
+      }, ui: { setTitle: () => {} },
     },
     liveSession: () => ({ snapshot: () => snap, subscribe: () => () => {}, close() {}, lookAt: vi.fn() }),
   };
@@ -239,4 +242,47 @@ it.each([false, true])("retires an old-generation pocket entry (selection queued
   expect(room.update).toHaveBeenCalledTimes(1);
   if (!root.querySelector(".pour-sheet")) await act(() => { must(pill()).click(); });
   expect(option()).toBeNull();
+});
+
+it.each([false, true])("cancels a queued pour when the Lab goes off (immediately back on: %s)", async (rapid) => {
+  fx.settings = { labsPour: true };
+  const room = await open();
+  const changeSetting = (on: boolean) => {
+    fx.settings = { labsPour: on };
+    for (const listener of fx.listeners) listener(fx.settings);
+  };
+  const option = (text: string) => root.querySelector<HTMLButtonElement>(`[aria-label="Pour back ${text}"]`);
+  const keep = async (id: string, text: string) => {
+    await act(async () => { await room.update(id, { t: "card", text, lane: "ideas", by, at: 1 }); });
+    await tick();
+    const fire = (target: Element, names: string[]) => { for (const n of names) target.dispatchEvent(new Event(n, { bubbles: true, cancelable: true })); };
+    await act(async () => { fire(must(root.querySelector(`[data-card="${id}"]`)), ["dragstart", "DragStart"]); });
+    await act(async () => { fire(must(pill()), ["dragenter", "DragEnter", "dragover", "DragOver", "drop", "Drop"]); });
+    await tick();
+    await act(() => { must(pill()).click(); });
+    expect(option(text)).not.toBeNull();
+  };
+  await keep("old", "Earlier card");
+  const deferred: FrameRequestCallback[] = [];
+  const frame = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((f) => deferred.push(f));
+  try {
+    await act(() => {
+      must(option("Earlier card")).click();
+      changeSetting(false);
+      if (rapid) changeSetting(true);
+    });
+    expect(!!pill()).toBe(rapid);
+    expect(room.close).not.toHaveBeenCalled();
+    expect(deferred.length).toBeGreaterThan(0);
+    const held = deferred.splice(0);
+    await act(() => { for (const f of held) f(0); });
+    expect(room.update).toHaveBeenCalledTimes(1);
+  } finally { frame.mockRestore(); }
+  if (!rapid) await act(() => changeSetting(true));
+  await keep("fresh", "Fresh card");
+  expect(option("Earlier card")).toBeNull();
+  await act(() => { must(option("Fresh card")).click(); });
+  await tick();
+  expect(room.update).toHaveBeenCalledTimes(3);
+  expect(must(room.update.mock.calls[2])[1]).toMatchObject({ t: "card", text: "Fresh card", lane: "ideas" });
 });

@@ -1790,7 +1790,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
   const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Pour (Labs): Creative's own `labsPour` setting; on, the hovering Add menu sits at the top of the board (SessionPour.tsx).
-  const pourOn = usePourSwitch();
+  const pour = usePourSwitch();
   useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
   // Light up (Labs): Creative's own `labsLightUp` setting, followed live. Dimming the cards without votes is this
   // screen's view only; nobody else's board changes.
@@ -2877,8 +2877,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           {room && <ReconnectingM reconnecting={reconnecting} />}
-          {pourOn && room && !loading && !rs.readOnly && (
-            <SessionPour key={pourGeneration} isCurrent={() => addEpoch.current === pourGeneration} lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
+          {pour.on && room && !loading && !rs.readOnly && (
+            <SessionPour key={`${pourGeneration}:${pour.generation}`} isCurrent={() => pour.isCurrent() && addEpoch.current === pourGeneration} lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
           )}
           {narrow && !loading && (

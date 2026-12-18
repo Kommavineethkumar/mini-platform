@@ -11,18 +11,34 @@ import { oneLine, type CardView, type LaneView } from "./model";
 /** What the pocket keeps of a card: its words and the lane it came from. */
 export interface KeptCard { text: string; lane: string }
 
-/** Creative's own `labsPour` switch, followed live. */
-export function usePourSwitch(): boolean {
-  const [on, setOn] = useState(() => { try { return pourLab(mini.settings); } catch { return false; /* not hosted yet */ } });
-  useEffect(() => { try { return mini.on("settings", (s) => setOn(pourLab(s))); } catch { return undefined; } }, []);
-  return on;
+/** Creative's own switch. Each enabled lifetime owns the pocket and its deferred actions. */
+export function usePourSwitch(): { on: boolean; generation: number; isCurrent(): boolean } {
+  const [setting, setSetting] = useState(() => {
+    let on = false;
+    try { on = pourLab(mini.settings); } catch { /* not hosted yet */ }
+    return { on, generation: 0 };
+  });
+  const latest = useRef(setting);
+  useEffect(() => {
+    try {
+      return mini.on("settings", (s) => {
+        const on = pourLab(s);
+        if (on === latest.current.on) return;
+        // Fence an action immediately, even when off and back on are rendered together.
+        const next = { on, generation: latest.current.generation + 1 };
+        latest.current = next;
+        setSetting(next);
+      });
+    } catch { return undefined; }
+  }, []);
+  return { ...setting, isCurrent: () => setting.on && latest.current === setting };
 }
 
 export interface SessionPourProps {
   lanes: readonly LaneView[];
   peers: readonly CollabPeerLike[];
   lanesRef: RefObject<HTMLElement>;
-  /** Fence callbacks queued by the menu to the room generation that opened it. */
+  /** Fence callbacks queued by the menu to the room and Lab lifetimes that opened it. */
   isCurrent(): boolean;
   /** On a narrow window, bring lane `i` into view. */
   showLane(i: number): void;
