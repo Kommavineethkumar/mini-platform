@@ -631,6 +631,62 @@ it("retries a saved revised approval locally without opening or approving an art
   expect(request.mock.calls).toHaveLength(calls);
 });
 
+it.each(["original", "revision"] as const)("shows pending local result checks independently of the other check’s failure (%s)", async kind => {
+  const response = verified(); response.proposal.accepted = true;
+  const parts = ["recipient", orgId, userId, conversationId, messageId, 1, response.proposal.reviewDigest];
+  const byKey = new Map([
+    [`partner-result-approval:${createHash("sha256").update(JSON.stringify(parts)).digest("hex")}`, "original"],
+    [`partner-revision-approval:${createHash("sha256").update(JSON.stringify([...parts, 2])).digest("hex")}`, "revision"],
+  ]);
+  const other = kind === "original" ? "revision" : "original";
+  const retry = (name: string) => name === "original" ? "Retry saved result check" : "Retry saved revised approval check";
+  const clue = "Looking for unfinished result checks on this device…";
+  const readers = new Map<string, { succeed: () => void; fail: () => void }>();
+  const calls: string[] = [];
+  const compareExchange = vi.fn(async () => false);
+  device.kv = {
+    get: async (key, workspace) => {
+      expect(workspace).toBe(context.workspace);
+      const name = byKey.get(key);
+      if (!name) throw new Error("Unexpected private read");
+      calls.push(name);
+      return await new Promise((resolve, reject) => readers.set(name, {
+        succeed: () => resolve(undefined), fail: () => reject(new Error("Temporary local read failure")),
+      }));
+    },
+    compareExchange,
+  };
+  request.mockImplementation(async (_a, _m, p) => {
+    if (p.endsWith("/review")) return response;
+    if (p.endsWith("/counter-status")) return { messageId, counter: null };
+    throw new Error(`Unexpected Portal call: ${p}`);
+  });
+  await show();
+  expect(topic()).not.toContain(clue);
+  await click("Check for partner proposal");
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  expect(topic()).toContain(clue);
+  expect([...root.querySelectorAll('p[role="status"]')].filter(node => node.textContent === clue)).toHaveLength(1);
+  await act(() => readers.get(other)?.fail());
+  await vi.waitFor(() => expect(button(retry(other))?.disabled).toBe(false));
+  expect(topic()).toContain(clue);
+  await act(() => readers.get(kind)?.fail());
+  await vi.waitFor(() => expect(button(retry(kind))?.disabled).toBe(false));
+  expect(topic()).not.toContain(clue);
+  const reviewed = request.mock.calls.slice();
+  await click(retry(kind));
+  await vi.waitFor(() => expect(calls).toHaveLength(3));
+  expect(calls.slice().sort()).toEqual(["original", "revision", kind].sort());
+  expect(button(retry(kind))).toBeUndefined();
+  expect(button(retry(other))?.disabled).toBe(false);
+  expect(topic()).toContain(clue);
+  await act(() => readers.get(kind)?.succeed());
+  await vi.waitFor(() => expect(topic()).not.toContain(clue));
+  expect(button(retry(other))?.disabled).toBe(false);
+  expect(request.mock.calls).toEqual(reviewed);
+  expect(compareExchange).not.toHaveBeenCalled();
+});
+
 it("cannot approve a revised partner result from a closed review", async () => {
   const v = verified(); v.proposal.accepted = true;
   const agreement = { revision: 1, digest: v.proposal.reviewDigest };

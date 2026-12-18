@@ -571,6 +571,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     {shownFeedback && <Section title={seenRevision.current ? "Original feedback · Version 1" : "Change request recorded"} sub={fmtTime(shownFeedback.requestedAt)}>
       <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{shownFeedback.note}</p>
     </Section>}
+    {sameWorkspace() && (pending === "loading" || revisionPending === "loading") &&
+      <p role="status">Looking for unfinished result checks on this device…</p>}
     {stored && !decision && <p role="status">A previous result approval is unconfirmed. Check the recorded approval before deciding again.</p>}
     {pending === "unavailable" && !decision && <div role="status">
       The private approval check is unavailable.{" "}
