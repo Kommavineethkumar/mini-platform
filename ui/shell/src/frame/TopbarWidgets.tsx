@@ -32,7 +32,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
     void watchWidgets(HOLDER, list.map((w) => ({ app: w.app, widget: w.widget, input: w.input })));
     return () => { void unwatchWidgets(HOLDER); };
   }, [sig]);
-  const [cur, setCur] = useState(0);
+  const [cur, setCur] = useState<string>();
   const [menu, setMenu] = useState<{ x: number; y: number; w: SidebarWidget; title: string } | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   if (locked || !visible || !list.length) return null;
@@ -48,21 +48,20 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
     return chip ? [{ w, def, chip, state: taken ? "taken" : st.status, note: taken ? takenChipNote(taken) : "" }] : [];
   });
   if (!chips.length) return null;
-  const at = Math.min(cur, chips.length - 1);
+  const at = Math.max(0, chips.findIndex(({ w }) => w.id === cur));
 
-  const move = (to: number) => {
-    const all = bar.current?.querySelectorAll<HTMLButtonElement>("button[data-tbwg]");
-    if (!all?.length) return;
-    const i = (to + all.length) % all.length;
-    setCur(i);
-    all[i]!.focus();
-  };
   const openMenu = (el: HTMLElement, w: SidebarWidget, title: string) => { const r = el.getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 220), y: r.bottom + 6, w, title }); };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "ArrowRight") { e.preventDefault(); move(at + 1); }
-    else if (e.key === "ArrowLeft") { e.preventDefault(); move(at - 1); }
-    else if (e.key === "Home") { e.preventDefault(); move(0); }
-    else if (e.key === "End") { e.preventDefault(); move(chips.length - 1); }
+    if (!(e.target instanceof HTMLButtonElement)) return;
+    const all = [...(bar.current?.querySelectorAll<HTMLButtonElement>("button[data-tbwg]") ?? [])];
+    // A refresh can hide a preceding chip without moving the focused one.
+    const from = all.indexOf(e.target);
+    if (from < 0) return;
+    const to = e.key === "ArrowRight" ? from + 1 : e.key === "ArrowLeft" ? from - 1
+      : e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    all[(to + all.length) % all.length]?.focus();
   };
   const go = (w: SidebarWidget, detail?: { view: string; params?: unknown }) => openWidgetTarget({ app: w.app, view: detail?.view, params: detail?.params });
 
@@ -73,7 +72,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
         const name = `${chip.label}${note || (word ? ` (${word})` : "")}`;
         return (
           <button key={w.id} type="button" class="tb-st tb-wg tb-chip" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
-            aria-label={name} title={name} aria-keyshortcuts="Shift+F10" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(i)}
+            aria-label={name} title={name} aria-keyshortcuts="Shift+F10" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(w.id)}
             onClick={() => go(w, def.detail)}
             onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget as HTMLElement, w, def.title); }}
             onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, w, def.title); } }}>

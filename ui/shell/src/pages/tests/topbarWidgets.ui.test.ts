@@ -185,6 +185,30 @@ describe("the top bar widget chips", () => {
     expect(save).toHaveBeenCalledWith({ "topbar.widgets": { items: [expect.objectContaining({ id: "t1" })] } });
   });
 
+  it("keeps the focused widget as the tab stop when an earlier widget stops showing", async () => {
+    const placed = ["earlier", "focused", "next"].map((id) => ({ id, app: SYS.id, widget: "summary", input: { slot: id } }));
+    const stateFor = (w: (typeof placed)[number]) => st({ key: instanceKey(w.app, w.widget, w.input) });
+    const states = Object.fromEntries(placed.map((w) => [stateFor(w).key, stateFor(w)]));
+    topbarWidgets.value = placed;
+    widgetStates.value = states;
+    vi.mocked(api.widgetRead).mockImplementation(async (app, widget, input) => st({ key: instanceKey(app, widget, input) }));
+    await act(async () => { render(h(TopbarWidgets, { visible: true }), root); });
+    await settle();
+    const focused = must(chips()[1], "second widget");
+    const next = must(chips()[2], "third widget");
+    await act(async () => { focused.focus(); });
+    const watches = vi.mocked(api.widgetWatch).mock.calls.length;
+    const firstKey = stateFor(must(placed[0], "first widget")).key;
+    await act(async () => { widgetStates.value = { ...states, [firstKey]: st({ key: firstKey, status: "off", data: null }) }; });
+    expect(document.activeElement).toBe(focused);
+    expect(chips().map((c) => [c.dataset.tbwg, c.tabIndex])).toEqual([["focused", 0], ["next", -1]]);
+    await act(async () => { focused.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    expect(document.activeElement).toBe(next);
+    expect(chips().map((c) => c.tabIndex)).toEqual([-1, 0]);
+    expect(api.widgetWatch).toHaveBeenCalledTimes(watches);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("tells the host which widgets are on screen and stops when the bar is gone", async () => {
     await mountBar();
     expect(api.widgetWatch).toHaveBeenCalledWith("topbar", [{ app: SYS.id, widget: "summary", input: undefined }]);
