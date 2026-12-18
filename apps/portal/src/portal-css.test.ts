@@ -72,3 +72,8 @@ it("keeps the complete canonical address readable in the Mail members sheet", ()
   expect(address).toContain("white-space: normal");
   expect(address).toContain("overflow-wrap: anywhere");
 });
+
+it("wraps exact destinations in the compact outside-organisation Mail cue", () => {
+  const messages = readFileSync(new URL("./sections/messages.css", import.meta.url), "utf8");
+  expect(messages).toMatch(/^\.msg-outside-compact\s*\{[^}]*overflow-wrap:\s*anywhere;/m);
+});

@@ -1167,7 +1167,7 @@ function OutsideRoute({ hosts, compact = false }: { hosts: string[]; compact?: b
   const here = s.portalHost || "Your portal";
   if (compact) {
     return (
-      <p class="msg-note" role="note">
+      <p class="msg-note msg-outside-compact" role="note">
         <Pill kind="warn" dot>Outside {org}</Pill> Goes from {here} to {hosts.join(", ")}, signed by your portal.
       </p>
     );

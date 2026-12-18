@@ -121,6 +121,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-item[data-mine] .msg-body .msg-mention { color: inherit; background: var(--wash); }
 
 /* Sending outside the organisation (PTL-03): the warn pill and how the message travels. */
+.msg-outside-compact { overflow-wrap: anywhere; }
 .msg-outside { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); }
 .msg-route { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }
 .msg-route i { color: var(--muted); font-style: normal; }
