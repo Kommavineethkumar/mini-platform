@@ -120,7 +120,7 @@ function Faces({ people, me }: { people: Person[]; me: Person }) {
   );
 }
 
-function Ticket({ a, st, onGo, punched, onAnswered }: { a: Ahead; st: LiveAheadState; onGo: (a: Ahead) => void; punched: boolean; onAnswered: (session: string, ans: Answer) => void }) {
+function Ticket({ a, i, st, onGo, punched, onAnswered }: { a: Ahead; i: number; st: LiveAheadState; onGo: (a: Ahead) => void; punched: boolean; onAnswered: (session: string, ans: Answer) => void }) {
   const { opening, host } = a;
   const { now, me } = st;
   const answers = st.answersOf(opening.session);
@@ -142,7 +142,7 @@ function Ticket({ a, st, onGo, punched, onAnswered }: { a: Ahead; st: LiveAheadS
   const choices = !hosting && !st.readOnly && (answers.mine === undefined || changing) && !lit;
   return (
     <li class={`ticket ${opening.kind}`} data-warmth={w} data-mine={answers.mine} aria-labelledby={titleId}
-      style={w === "hour" || w === "soon" ? { "--fuse": fuseOf(opening.starts, now).toFixed(3) } : undefined}>
+      style={{ "--i": Math.min(i, 6), ...(w === "hour" || w === "soon" ? { "--fuse": fuseOf(opening.starts, now).toFixed(3) } : {}) }}>
       {(w === "hour" || w === "soon") && <span class="ticket-fuse" aria-hidden="true"><i /></span>}
       <div class="ticket-stub" aria-hidden="true">
         <span class="ticket-stub-day">{stub.weekday}</span>
@@ -224,7 +224,7 @@ export function LiveTickets({ st, onGo, listedNow, canPlan }: { st: LiveAheadSta
       </div>
       {shown.length > 0 ? (
         <ul class="tickets">
-          {shown.map((a) => <Ticket key={a.opening.session} a={a} st={st} onGo={onGo} punched={punched.has(a.opening.session)}
+          {shown.map((a, i) => <Ticket key={a.opening.session} a={a} i={i} st={st} onGo={onGo} punched={punched.has(a.opening.session)}
             onAnswered={(s, ans) => { if (ans === "in") setPunched((p) => new Set(p).add(s)); }} />)}
         </ul>
       ) : (
@@ -251,22 +251,38 @@ function useTold(): [ReadonlyMap<string, number>, (key: string) => void] {
  */
 export function StartingNow({ st, inSession, onGo }: { st: LiveAheadState; inSession?: string; onGo: (a: Ahead) => void }) {
   const [told, tell] = useTold();
+  const [leaving, setLeaving] = useState<string | null>(null);
   const nudge: Nudge | null = st.on ? nudgeOf(st.aheads, st.answersOf, st.me, st.now, new Set(told.keys()), inSession) : null;
+  // The reminder and the start of the same session are one bar: when the reminder turns into the start, the bar stays put
+  // and its bell turns into the live dot, instead of a second bar dropping in.
+  const lastKind = useRef<{ session: string; kind: Nudge["kind"] } | null>(null);
+  const session = nudge?.ahead.opening.session;
+  const turned = !!nudge && nudge.kind === "start" && lastKind.current?.session === session && lastKind.current?.kind === "remind";
+  useEffect(() => { lastKind.current = nudge && session ? { session, kind: nudge.kind } : null; }, [session, nudge?.kind]);
+  // A dismissed bar slides back up before it is told, so it leaves the way it came; a press of Go in goes straight in.
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => { tell(leaving); setLeaving(null); }, 400);
+    return () => clearTimeout(t);
+  }, [leaving]);
   if (!nudge) return null;
   const words = nudgeWords(nudge, st.answersOf(nudge.ahead.opening.session), st.me, st.now);
   const start = nudge.kind === "start";
+  const out = leaving === nudge.key;
+  const done = () => { if (out) { tell(nudge.key); setLeaving(null); } };
   return (
-    <div key={nudge.key} class={`starting-now ${nudge.ahead.opening.kind}`} data-kind={nudge.kind} role={start ? "alert" : "status"}>
+    <div key={`bar-${session}`} class={`starting-now ${nudge.ahead.opening.kind}${turned ? " turned" : ""}${out ? " leaving" : ""}`} data-kind={nudge.kind}
+      role={start ? "alert" : "status"} onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === "starting-now-out") done(); }}>
       <span class="starting-now-glow" aria-hidden="true" />
-      <span class="starting-now-mark" aria-hidden="true">{start ? <span class="ticket-live-dot" /> : <Icon name="bell" size={14} />}</span>
+      <span key={nudge.kind} class="starting-now-mark" aria-hidden="true">{start ? <span class="ticket-live-dot" /> : <Icon name="bell" size={14} />}</span>
       <span class="starting-now-words">
         <b>{words.head}</b>
         <span class="muted">{words.sub}</span>
       </span>
-      <Button kind={start ? "primary" : "ghost"} size="sm" class="starting-now-go" onClick={() => { tell(nudge.key); onGo(nudge.ahead); }}>
+      <Button kind={start ? "primary" : "ghost"} size="sm" class="starting-now-go" disabled={out} onClick={() => { tell(nudge.key); onGo(nudge.ahead); }}>
         <Icon name="play" size={12} />{start ? "Go in" : "Go in early"}
       </Button>
-      <IconButton icon="x" size={14} label={start ? "Not now" : "Dismiss"} onClick={() => tell(nudge.key)} />
+      <IconButton icon="x" size={14} label={start ? "Not now" : "Dismiss"} disabled={out} onClick={() => setLeaving(nudge.key)} />
     </div>
   );
 }
