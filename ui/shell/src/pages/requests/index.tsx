@@ -292,6 +292,14 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
   // plain words above what is left.
   const [refused, setRefused] = useState<DecideRefusal[]>([]);
   const title = useRef<HTMLHeadingElement>(null);
+  // The countdown can remove the decision bar without a press. Remember focus before it leaves the DOM.
+  const expiringBar = !canDecide && r.expiresAt <= now ? decisionBar.current : null;
+  const expiringFocus = expiringBar?.ownerDocument.activeElement;
+  const lostAtExpiry = expiringFocus && expiringBar?.contains(expiringFocus) ? expiringFocus : null;
+  useLayoutEffect(() => {
+    const doc = lostAtExpiry?.ownerDocument;
+    if (doc && lostAtExpiry && !lostAtExpiry.isConnected && doc.activeElement === doc.body) title.current?.focus();
+  }, [lostAtExpiry]);
   const refusedFocus = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
     const from = refusedFocus.current;

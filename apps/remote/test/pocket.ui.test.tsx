@@ -4,10 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { RemoteCommand, RemoteSnapshot } from "../src/protocol";
-import type { RemoteSource, SourceListener } from "../src/client";
+import { REMOTE_BOOTSTRAP_META, type RemoteCommand, type RemoteSnapshot } from "../src/protocol";
+import type { LinkEnv, LinkSource, RemoteSource, SourceListener } from "../src/client";
 import { POCKET_PREFS_KEY, POCKET_USE_KEY } from "../src/pocket";
-import { RemoteApp } from "../src/ui/App";
+import { RemoteApp, mount as mountRemote } from "../src/ui/App";
 // The phone view is loaded on demand in the app; loading it here first keeps that wait short and steady.
 import "../src/ui/Mobile";
 import type { PrefStore } from "../src/ui/state";
@@ -620,4 +620,183 @@ describe("Pocket Mini on the phone remote", () => {
     expect(stops().filter((s) => s.tabIndex === 0)).toHaveLength(1);
     expect(invokes()).toEqual([]);
   });
+});
+
+describe("Pocket Mini over the Direct Link entry point", () => {
+  const fixtureSession = "pocket-direct-fixture";
+  const base = "/fixture/direct";
+  let searchHistory: ReturnType<typeof stubSearchHistory>;
+  beforeEach(() => { searchHistory = stubSearchHistory(); });
+  afterEach(() => { searchHistory.restore(); });
+  const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
+    status, headers: { "Content-Type": "application/json" },
+  });
+
+  async function directFixture() {
+    const meta = document.createElement("meta");
+    meta.name = REMOTE_BOOTSTRAP_META;
+    meta.content = JSON.stringify({ sessionId: fixtureSession, apiBase: base, via: "direct" });
+    document.head.appendChild(meta);
+    const stored = new Map<string, string>();
+    const sent: { pair: string | null; method?: string; command: Record<string, unknown> }[] = [];
+    let offline = false;
+    let revoked = false;
+    let oldNext = false;
+    let complete!: (r: Response) => void;
+    const oldReply = new Promise<Response>((resolve) => { complete = resolve; });
+    const state = () => ({ ...quietSearchSnapshot(), hostOnline: !offline });
+    const env: LinkEnv = {
+      document,
+      location: { pathname: `/remote/${fixtureSession}`, search: "", hash: "#pair=FIXTUREA" },
+      history: { replaceState: () => {} },
+      storage: [{ getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, removeItem: (key) => { stored.delete(key); } }],
+      fetch: async (path, init) => {
+        if (path === `${base}/pair` && init?.method === "POST") {
+          const { code } = JSON.parse(String(init.body)) as { code: string };
+          const id = code.includes("B") ? "fixture-b" : "fixture-a";
+          return json({ clientToken: id, deviceId: id, snapshot: state() });
+        }
+        if (path === `${base}/state`) {
+          if (revoked) return json({ error: { code: "forbidden", message: "The current phone permission was revoked." } }, 403);
+          return json(state());
+        }
+        if (path === `${base}/command` && init?.method === "POST") {
+          sent.push({ pair: new Headers(init.headers).get("authorization"), method: init.method, command: JSON.parse(String(init.body)) });
+          if (oldNext) { oldNext = false; return oldReply; }
+          return json({ ok: true, status: "ok" });
+        }
+        throw new Error(`Unexpected fixture path: ${path}`);
+      },
+    };
+    let link!: LinkSource;
+    try {
+      await act(async () => { link = await mountRemote(host, { linkEnv: env }) as LinkSource; });
+    } finally { meta.remove(); }
+    await flush();
+    expect(link.deviceId()).toBe("fixture-a");
+    expect($(".remote.via-direct")).not.toBeNull();
+    return {
+      link, sent, complete,
+      pending() { oldNext = true; },
+      hasSavedPairing() { return stored.has(`mini.remote.client.${fixtureSession}`); },
+      restorePermissionFixture() { revoked = false; },
+      async revokeCurrentPermission() {
+        revoked = true;
+        await act(async () => { await link.refresh(); });
+        await flush();
+      },
+      async setOffline(next: boolean) { offline = next; await act(async () => { await link.refresh(); }); await flush(); },
+    };
+  }
+
+  const fan = async (title: string) => {
+    await click(kk());
+    const btn = stops().find((x) => x.querySelector(".pocket-label")?.textContent === title);
+    await click(must(btn, title));
+  };
+  const note = () => $<HTMLTextAreaElement>("form.sheet textarea");
+  async function noteDraft() {
+    await fan("Search Notes");
+    const rows = [...host.querySelectorAll<HTMLButtonElement>(".pocket-row")];
+    await click(must(rows.find((x) => x.querySelector(".pocket-row-t")?.textContent?.startsWith("Create a note")), "Create a note command"));
+  }
+  async function waitPairEntry() {
+    for (let i = 0; i < 100 && !$(".pair-entry"); i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect($(".pair-entry")).not.toBeNull();
+  }
+  async function enterNewPair(link: LinkSource) {
+    // Pairing itself is a fake LinkEnv reply; this mounts the real Direct Link page and never opens a socket.
+    await act(async () => { await link.pair("FIXTUREB"); });
+    await flush();
+    expect(link.deviceId()).toBe("fixture-b");
+    expect($(".remote.via-direct")).not.toBeNull();
+  }
+
+  it("retains a typed draft on reconnect to the same pairing, but drops its sheet on re-pair", async () => {
+    const f = await directFixture();
+    await noteDraft();
+    const input = must(note(), "New note text field");
+    await act(() => { input.value = "Keep this on the original pairing"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await f.setOffline(true);
+    expect(note()?.value).toBe("Keep this on the original pairing");
+    expect(f.sent).toHaveLength(0);
+    await f.setOffline(false);
+    expect(note()?.value).toBe("Keep this on the original pairing");
+    expect(f.sent).toHaveLength(0);
+    await act(() => { f.link.forget(); });
+    await waitPairEntry();
+    await enterNewPair(f.link);
+    expect(note()).toBeNull();
+    expect(f.sent).toHaveLength(0);
+    await noteDraft();
+    expect(note()?.value).toBe("");
+  });
+
+  it.each([401, 200])("ignores an earlier command completion (HTTP %s) after a new pairing", async (status) => {
+    const f = await directFixture();
+    f.pending();
+    await fan("Sync notes");
+    expect(f.sent.map((p) => p.pair)).toEqual(["Bearer fixture-a"]);
+    const apps = must(host.querySelector<HTMLButtonElement>('.m-tabs button[role="tab"]:nth-child(2)'), "Apps tab");
+    expect(apps.textContent).toContain("Apps");
+    await click(apps);
+    await click(must(host.querySelector<HTMLButtonElement>(".m-forget"), "Unpair this phone"));
+    await waitPairEntry();
+    await enterNewPair(f.link);
+    await act(async () => {
+      f.complete(status === 401 ? json({ error: { code: "unauthorized", message: "Earlier phone is no longer paired." } }, 401) : json({ ok: true, status: "pending" }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await flush();
+    expect(f.link.deviceId()).toBe("fixture-b");
+    expect($(".pair-entry")).toBeNull();
+    expect($(".notice")?.textContent).not.toMatch(/Earlier phone|Waiting for approval/);
+    expect(f.sent).toHaveLength(1);
+    await fan("Sync notes");
+    expect(f.sent.map((p) => p.pair)).toEqual(["Bearer fixture-a", "Bearer fixture-b"]);
+    expect($(".pair-entry")).toBeNull();
+  });
+
+  it("still unpairs when a command from the current identity is denied", async () => {
+    const f = await directFixture();
+    f.pending();
+    await fan("Sync notes");
+    expect(f.sent).toHaveLength(1);
+    await act(async () => { f.complete(json({ error: { code: "unauthorized", message: "The current phone was revoked." } }, 401)); });
+    await waitPairEntry();
+    expect(f.link.deviceId()).toBeNull();
+    expect($(".pair-entry")?.textContent).toContain("The current phone was revoked.");
+  });
+  it("honors current identity permission revocation after a same-link reconnect", async () => {
+    const f = await directFixture();
+    await noteDraft();
+    const input = must(note(), "New note text field");
+    await act(() => {
+      input.value = "This draft stays only with its pairing";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await f.setOffline(true);
+    expect(f.link.deviceId()).toBe("fixture-a");
+    expect(note()?.value).toBe("This draft stays only with its pairing");
+    await f.setOffline(false);
+    expect(f.link.deviceId()).toBe("fixture-a");
+    expect(note()?.value).toBe("This draft stays only with its pairing");
+    expect(f.sent).toHaveLength(0);
+
+    await f.revokeCurrentPermission();
+    await waitPairEntry();
+    expect(f.link.deviceId()).toBeNull();
+    expect(f.hasSavedPairing()).toBe(false);
+    expect($(".pair-entry")?.textContent).toContain("The current phone permission was revoked.");
+    expect(note()).toBeNull();
+    expect(f.sent).toHaveLength(0);
+
+    f.restorePermissionFixture();
+    await enterNewPair(f.link);
+    expect(note()).toBeNull();
+    await noteDraft();
+    expect(note()?.value).toBe("");
+    expect(f.sent).toHaveLength(0);
+  });
+
 });

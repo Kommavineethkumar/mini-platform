@@ -171,6 +171,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const userTouchedPref = useRef(false);
   const relayPrefHydrated = useRef(false);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const linkVisit = useRef(0);
 
   useEffect(() => {
     let live = true;
@@ -202,7 +203,20 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     command:setCommandLifecycle,
     snapshot: (s) => { setSnapshot(s); setLoaded(true); },
     pairing: (p) => setPairing(p),
-    state: (c, e) => { setConn(c); setConnError(e); if (c === "unpaired") setLoaded(false); },
+    state: (c, e) => {
+      setConn(c);
+      setConnError(e);
+      if (c !== "unpaired") return; // A temporary disconnect keeps this pairing's typed draft.
+      linkVisit.current++;
+      setLoaded(false);
+      setSnapshot(emptySnapshot());
+      setDraft(null);
+      setFeedback({});
+      setNotice(null);
+      setCommandLifecycle("");
+      timers.current.forEach((t) => { clearTimeout(t); });
+      timers.current.clear();
+    },
     slot: (s) => setSlot(s),
     settings: (s) => setRawSettings(s),
     visibility: (v) => setVisible(v),
@@ -240,11 +254,13 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   }, [settings.hapticFeedback]);
 
   const send = useCallback(async (cmd: RemoteCommand, key?: string) => {
+    const visit = linkVisit.current;
     setCommandLifecycle("sending");
     mark(key, "run");
     const r: RemoteCommandResult = cmd.op === "invoke_action" && !actionProvided(snapshot, cmd.action)
       ? { ok: false, error: { code: "not_found", message: `No installed app provides ${cmd.action} here.` } }
       : await source.send(cmd, actionContext);
+    if (visit !== linkVisit.current || (!r.ok && r.error?.code === "stale_link")) return r;
     setCommandLifecycle(r.ok ? "completed" : "failed");
     if (r.ok) {
       mark(key, "ok");

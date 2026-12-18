@@ -148,6 +148,31 @@ describe("Hands on the desk in Requests", () => {
     expect(decide).toHaveBeenCalledExactlyOnceWith(first.id, "allow_once", undefined);
   });
 
+  it.each([false, true])("keeps keyboard position when the Desktop request's time runs out (moved: %s)", async (moved) => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    try {
+      const request = { ...desktop("snapshot"), expiresAt: Date.now() + 1_500 };
+      vi.mocked(api.requests).mockResolvedValue([{ ...request, detail: { ...request.detail, card: cardFromLegacy(request) } }]);
+      act(() => { render(h(RequestsPage, { navigate() {}, openApp() {}, toast }), root); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+      const allow = must(button("Allow once"), "snapshot decision");
+      const heading = must(root.querySelector<HTMLElement>(".rq-head h2"), "snapshot title");
+      act(() => { allow.focus(); });
+      expect(document.activeElement).toBe(allow);
+      if (moved) act(() => { outside.focus(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+      expect(button("Allow once")).toBeUndefined();
+      expect(root.textContent).toContain("This request expired.");
+      expect(decide).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(moved ? outside : heading);
+    } finally {
+      outside.remove();
+      vi.useRealTimers();
+    }
+  });
+
   it.each([false, true])("keeps keyboard position when a refused Desktop control disappears (moved: %s)", async (moved) => {
     const r = desktop("snapshot");
     vi.mocked(api.requests).mockResolvedValue([{ ...r, detail: { ...r.detail, card: cardFromLegacy(r) } }]);
