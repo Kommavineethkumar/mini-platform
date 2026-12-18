@@ -7,10 +7,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setOverlayHold, setOverlayReady } from "@mini/kit";
+import type { LinkStatus } from "@mini/sdk";
 
 const fx = vi.hoisted(() => ({
   rooms: new Map<string, unknown>(), openView: vi.fn(), apps: [] as unknown, kv: new Map<string, unknown>(),
-  params: null as null | ((p: unknown) => unknown), settings: {} as Record<string, unknown>,
+  params: null as null | ((p: unknown) => unknown), settings: {} as Record<string, unknown>, link: undefined as unknown,
 }));
 vi.mock("@mini/sdk", async (original) => ({
   ...(await original<object>()),
@@ -18,7 +19,7 @@ vi.mock("@mini/sdk", async (original) => ({
     collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async (name: string) => fx.rooms.get(name) ?? fx.rooms.get("*") },
     onViewParams: (fn: (p: unknown) => unknown) => { fx.params = fn; return () => { fx.params = null; }; },
     activeInterval: () => () => {},
-    get settings() { return fx.settings; }, link: undefined, on: () => () => {},
+    get settings() { return fx.settings; }, get link() { return fx.link; }, on: () => () => {},
     request: async () => fx.apps,
     kv: { get: async (k: string) => fx.kv.get(k), set: async (k: string, v: unknown) => { fx.kv.set(k, v); } },
     ui: { setTitle: () => {}, openView: (o: unknown) => fx.openView(o) },
@@ -61,7 +62,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(1_800_000_000_000 + ++tick * 5000);
   root = document.body.appendChild(document.createElement("div"));
-  fx.rooms.clear(); fx.openView.mockReset(); fx.kv.clear(); fx.settings = { labsTrail: true };
+  fx.rooms.clear(); fx.openView.mockReset(); fx.kv.clear(); fx.settings = { labsTrail: true }; fx.link = undefined;
   fx.apps = [{ id: "dev.mini.canvas", enabled: true }, { id: "dev.mini.builder", enabled: true }];
 });
 afterEach(async () => {
@@ -170,6 +171,107 @@ describe("Where this session is", () => {
     fx.settings = {};
     await openSession({ trail: [BOARD, APP], entries: [OUTLINE], kv: { [TALKS_KEY]: { v: 1, talks: [{ key: "ABCDEFGH12345678", session: SESSION, at: 1 }] } } });
     expect(header()?.querySelector("nav.mini-trail")).toBeNull();
+    expect(chip()).toBeNull();
+  });
+});
+
+/** A link whose Canvas answers `boards` with `answer` (or is older and does not list `boards`). Every other link is down. */
+function fakeCanvas(canvas: "older" | ((args: unknown) => unknown)) {
+  const calls: [string, unknown][] = [];
+  fx.link = {
+    consume: (id: string) => {
+      const there = id === "work.feedback.canvas";
+      let status: LinkStatus = { link: id, state: "down", reason: "no_provider" };
+      const subs = new Set<(s: LinkStatus) => void>();
+      setTimeout(() => {
+        if (there) status = { link: id, state: "up", peer: { appId: "dev.mini.canvas", version: canvas === "older" ? "1.5.0" : "1.7.0", features: canvas === "older" ? ["made"] : ["made", "boards"] } };
+        for (const f of subs) f(status);
+      }, 0);
+      return {
+        get status() { return status; },
+        on: (ev: string, fn: (s: LinkStatus) => void) => { if (ev === "status") subs.add(fn); return () => { subs.delete(fn); }; },
+        call: async (name: string, args: unknown) => { calls.push([name, args]); return typeof canvas === "function" ? canvas(args) : null; },
+        close: () => {},
+      };
+    },
+    provide: () => ({ publish() {}, signal() {}, close() {} }),
+  };
+  return calls;
+}
+const settle = async () => { for (let i = 0; i < 4; i++) { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); await flush(); } };
+
+describe("The board knows the session", () => {
+  const OLDER = { name: "Design team", older: true, back: { go: "f:3" } };
+  const COPY = { name: "Copy of the board", older: false, back: { go: "f:7", board: "canvas.copy.abc" } };
+
+  it("a board Canvas says shows the session makes the chip a button on its own; its row opens it, and never offers Update", async () => {
+    const calls = fakeCanvas(() => ({ ok: true, boards: [OLDER, COPY] }));
+    await openSession();
+    await settle();
+    expect(calls).toEqual([["boards", { session: SESSION }]]);
+    expect(chip()?.getAttribute("aria-label")).toBe("Where Spring launch is");
+    await press(chip());
+    await settle();
+    expect(rows()).toEqual([
+      ["board", "Design team", "Older version on the board", "Open"],
+      ["board", "Copy of the board", "Shows this session", "Open"],
+    ]);
+    expect([...document.querySelectorAll(".session-where button")].map((b) => b.textContent)).not.toContain("Update");
+    // Asked again when the panel opened, so what it says is current.
+    expect(calls).toHaveLength(2);
+    await press(document.querySelector<HTMLButtonElement>('[aria-label="Open Copy of the board in Canvas"]'));
+    expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.canvas", view: "main", params: { go: "f:7", board: "canvas.copy.abc" } });
+  });
+
+  it("the board the session came from is one row, its state saying both", async () => {
+    fakeCanvas(() => ({ ok: true, boards: [OLDER] }));
+    await openSession({ trail: [BOARD, APP], entries: [OUTLINE] });
+    await settle();
+    await press(chip());
+    await settle();
+    expect(rows()).toEqual([
+      ["board", "Launch board", "The work was here before · Older version on the board", "Open"],
+      ["app", "Tally", "Reviewing this app", "Open"],
+    ]);
+  });
+
+  it("a way back Creative would not open is left out, and an answer for an earlier ask is dropped", async () => {
+    let n = 0;
+    let release: (v: unknown) => void = () => {};
+    fakeCanvas(() => (++n === 1 ? new Promise((r) => { release = r; }) : { ok: true, boards: [COPY, { name: "Elsewhere", back: { go: "../x" } }] }));
+    await openSession({ trail: [BOARD] });
+    await settle();
+    await press(chip());
+    await settle();
+    // The first answer arrives late: it is dropped.
+    release({ ok: true, boards: [OLDER] });
+    await settle();
+    expect(rows()).toEqual([
+      ["board", "Launch board", "This session started here", "Open"],
+      ["board", "Copy of the board", "Shows this session", "Open"],
+    ]);
+  });
+
+  it("an older Canvas: today's panel, and nothing is called", async () => {
+    const calls = fakeCanvas("older");
+    await openSession();
+    await settle();
+    expect(header()?.querySelector("nav.mini-trail")).toBeNull();
+    expect(calls).toEqual([]);
+    await act(async () => render(null, root));
+    await openSession({ trail: [BOARD] });
+    await settle();
+    await press(chip());
+    expect(rows()).toEqual([["board", "Launch board", "This session started here", "Open"]]);
+    expect(calls).toEqual([]);
+  });
+
+  it("with the lab off, Canvas is not asked", async () => {
+    fx.settings = {};
+    const calls = fakeCanvas(() => ({ ok: true, boards: [OLDER] }));
+    await openSession();
+    await settle();
+    expect(calls).toEqual([]);
     expect(chip()).toBeNull();
   });
 });

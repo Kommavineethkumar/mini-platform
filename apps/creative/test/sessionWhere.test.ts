@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import type { TrailStop } from "@mini/kit";
 import {
-  BOARD_SKETCH, changedWords, MADE_FROM_SKETCH, progressWords, REVIEWING, sessionFacts, sessionWhere, STARTED_HERE, TALK_FRAME, WAS_HERE, whereLabel,
+  BOARD_SKETCH, boardWords, changedWords, MADE_FROM_SKETCH, OLDER_ON_BOARD, progressWords, REVIEWING, sessionFacts, sessionWhere, SHOWS_SESSION, STARTED_HERE,
+  TALK_FRAME, WAS_HERE, whereLabel,
 } from "../src/sessionWhere";
 
 const board = (title = "Launch board", back: Record<string, unknown> | null = { go: "f1:2" }): TrailStop => ({ from: "canvas", title, at: 1, ...(back ? { back } : {}) });
@@ -57,6 +58,39 @@ describe("sessionWhere", () => {
     expect(sessionWhere({ trail: [board()], talk: true })[0]?.state).toBe(TALK_FRAME);
     // A talk record for a session whose sender was not the board: the board stays a board row.
     expect(sessionWhere({ trail: [board(), app()], talk: true }).map((r) => r.kind)).toEqual(["board", "app"]);
+  });
+
+  it("adds each board Canvas says shows the session in the board position, with Open only, older or not", () => {
+    const shown = [{ name: "Design team", older: true, back: { go: "f:3" } }, { name: "Copy of the board", back: { go: "f:7", board: "canvas.copy.abc" } }];
+    const rows = sessionWhere({ trail: [app()], boards: shown });
+    expect(rows.map((r) => [r.kind, r.name, r.state, r.open?.label, r.open?.params])).toEqual([
+      ["board", "Design team", OLDER_ON_BOARD, "Open", { go: "f:3" }],
+      ["board", "Copy of the board", SHOWS_SESSION, "Open", { go: "f:7", board: "canvas.copy.abc" }],
+      ["app", "Tally", STARTED_HERE, "Open", { project: "p1" }],
+    ]);
+    // No path at all: a board alone is a place.
+    expect(sessionWhere({ boards: [shown[1] as (typeof shown)[number]] }).map((r) => [r.kind, r.state])).toEqual([["board", SHOWS_SESSION]]);
+    // No row ever offers Update: Creative has no way to bring a board in step.
+    expect(rows.every((r) => r.open?.label === "Open")).toBe(true);
+    expect(boardWords({ older: true })).toBe("Older version on the board");
+    expect(boardWords({ older: false })).toBe("Shows this session");
+    expect(boardWords({})).toBe("Shows this session");
+  });
+
+  it("merges a board that is also the board the session came from into that one row", () => {
+    const rows = sessionWhere({ trail: [board()], boards: [{ name: "Design team", older: true, back: { go: "f:3" } }] });
+    expect(rows).toEqual([{
+      kind: "board", app: "canvas", name: "Launch board", state: `${STARTED_HERE} · ${OLDER_ON_BOARD}`,
+      open: { label: "Open", title: "Open Launch board in Canvas", to: "canvas", params: { go: "f1:2" } },
+    }]);
+    // A copy is another board: two rows.
+    const two = sessionWhere({ trail: [board()], boards: [{ name: "Copy of the board", back: { go: "f:7", board: "canvas.copy.abc" } }] });
+    expect(two.map((r) => [r.name, r.state])).toEqual([["Launch board", STARTED_HERE], ["Copy of the board", SHOWS_SESSION]]);
+    // The origin on a copy merges with that copy.
+    const copy = sessionWhere({ trail: [board("Launch board", { go: "f1:2", board: "canvas.copy.abc" })], boards: [{ name: "Copy of the board", older: false, back: { go: "f:7", board: "canvas.copy.abc" } }] });
+    expect(copy.map((r) => [r.name, r.state])).toEqual([["Launch board", `${STARTED_HERE} · ${SHOWS_SESSION}`]]);
+    // Without an answer, today's rows.
+    expect(sessionWhere({ trail: [board()], boards: null })).toEqual(sessionWhere({ trail: [board()] }));
   });
 
   it("keeps a stop with no way back as words only", () => {

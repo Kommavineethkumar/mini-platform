@@ -7,15 +7,21 @@
 // mark and name, its state in a short phrase, and Open, through the way back this device kept. Nothing else: the session's
 // header keeps its own actions, and no row does what one of them does.
 //
+// The board knows the session: the boards the session was put on are Canvas's to know. With the lab on, Creative asks Canvas
+// (`boards`, `work.feedback.canvas` 1.7) when the session opens, so a board can make the chip a button on its own, and again each
+// time the panel opens, so what it says is current. Nothing waits for the answer; an answer for an earlier ask or another session is
+// dropped; no answer (Canvas not there, older, its lab off, late) keeps what was last known, which at first is nothing: as before.
+//
 // Motion: the panel fades and scales in as every kit pop-up does, and not with reduced motion; the rows do not move. Kit tokens
 // only (SessionWhereChip.css). Off, or with nothing known: no button and no panel.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { Icon, linkButtonClass, Popover, TRAIL_APP_ICON, type TrailHereOpen, type TrailStop } from "@mini/kit";
-import { mini } from "@mini/sdk";
+import { mini, workFeedbackSource, type MiniLink, type WorkBoards } from "@mini/sdk";
+import { readBack } from "./handoff";
 import type { Kind } from "./model";
 import { readSketchReviews, SKETCH_REVIEWS_KEY } from "./reviewFollows";
-import { sessionFacts, sessionWhere, whereLabel, type SessionPlace } from "./sessionWhere";
+import { sessionFacts, sessionWhere, whereLabel, type SessionBoard, type SessionPlace } from "./sessionWhere";
 import { readTalks, TALKS_KEY } from "./talkAgain";
 import { trailLab } from "./trail";
 import "./SessionWhereChip.css";
@@ -47,8 +53,8 @@ export function SessionWhere(p: SessionWhereProps) {
       <div ref={box} class="session-where" tabIndex={-1}>
         <p class="session-where-head" aria-hidden="true">{label}</p>
         <ul class="session-where-list" aria-label={label}>
-          {p.places.map((place) => (
-            <li key={place.kind} class="session-where-row" data-place={place.kind}>
+          {p.places.map((place, i) => (
+            <li key={`${place.kind}:${i}`} class="session-where-row" data-place={place.kind}>
               <span class="session-where-mark" aria-hidden="true"><Icon name={TRAIL_APP_ICON[place.app]} size={14} /></span>
               <span class="session-where-words">
                 <span class="session-where-name ell" title={place.name}>{place.name}</span>
@@ -70,6 +76,16 @@ export function SessionWhere(p: SessionWhereProps) {
 interface Kept { made: { project: string; name: string } | null; talk: boolean }
 
 const kvApi = () => { try { return mini.kv; } catch { return undefined; } };
+const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
+
+/** The boards of a `boards` answer that Creative would open: each way back read again by Creative's own rule for a Canvas link. */
+export function boardsOf(answer: WorkBoards): SessionBoard[] | null {
+  if (answer.state !== "known") return null;
+  return answer.boards.flatMap((b) => {
+    const back = readBack("canvas", b.back)?.params;
+    return back ? [{ name: b.name, ...(b.older === undefined ? {} : { older: b.older }), back }] : [];
+  });
+}
 const labNow = (): boolean => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } };
 
 /** Read this device's records about one session; nothing when they cannot be read. */
@@ -110,7 +126,22 @@ export function useSessionWhere(o: UseSessionWhere): { chip: TrailHereOpen | und
     void keptFor(o.session).then((k) => { if (live) setKept(k); }, () => undefined);
     return () => { live = false; };
   }, [on, o.session, appName, asked]);
-  const places = useMemo(() => (on ? sessionWhere({ trail: o.trail, ...facts, ...kept }) : []), [on, o.trail, facts, kept]);
+  // The board knows the session: asked of Canvas when the session opens and each time the panel opens; late answers are dropped.
+  const source = useMemo(() => { const link = linkApi(); return on && link ? workFeedbackSource(link) : null; }, [on]);
+  useEffect(() => () => source?.rest(), [source]);
+  const [boards, setBoards] = useState<{ session: string; list: SessionBoard[] } | null>(null);
+  const boardAsk = useRef(0);
+  useEffect(() => {
+    if (!source) return;
+    const n = ++boardAsk.current, session = o.session;
+    void source.boards(session).then((a) => {
+      const list = boardsOf(a);
+      if (n !== boardAsk.current || !list) return;
+      setBoards({ session, list });
+    }, () => undefined).finally(() => { if (n === boardAsk.current) source.rest(); });
+  }, [source, o.session, asked]);
+  const shown = boards && boards.session === o.session ? boards.list : null;
+  const places = useMemo(() => (on ? sessionWhere({ trail: o.trail, ...facts, ...kept, boards: shown }) : []), [on, o.trail, facts, kept, shown]);
   const [at, setAt] = useState<{ x: number; y: number; w: number; chip: HTMLButtonElement } | null>(null);
   const has = places.length > 0;
   useEffect(() => { if (!has) setAt(null); }, [has]);
