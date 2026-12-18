@@ -42,3 +42,7 @@ it("keeps long archived mail subjects readable within the conversation log", () 
 it("keeps long delivery-notice destinations readable within the note", () => {
   expect(css).toMatch(/\.tb-in-notice \{[^}]*overflow-wrap: anywhere;/);
 });
+
+it("wraps Board Mail member addresses instead of hiding their distinguishing suffixes", () => {
+  expect(css).toMatch(/\.tb-in-members code \{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
+});

@@ -594,7 +594,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .tb-in-members li .ib { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
 .tb-in-member-name, .tb-in-members code { grid-column: 1; min-width: 0; }
 .tb-in-member-name { font-size: var(--fs-body); }
-.tb-in-members code { font-size: var(--fs-meta); }
+.tb-in-members code { font-size: var(--fs-meta); white-space: normal; overflow-wrap: anywhere; }
 .tb-in-members-add { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
 @media (pointer: coarse) { .tb-in-row { min-height: 56px; } .tb-in-person { min-height: 40px; } }
 @media (prefers-reduced-motion: reduce) { .tb-in-row { transition: none; } }
