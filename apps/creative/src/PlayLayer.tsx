@@ -15,6 +15,7 @@ import { LIVE_REACTION_MARKS, motionLevel, peerHue, peerInitials, useLiveSession
 import { mini, type LiveSession } from "@mini/sdk";
 import type { CollabPeer } from "@mini/types";
 import { setLiveExtra } from "./liveExtra";
+import { chorusCue, cue, fiveCue, reactionCue, waveCue } from "./playSound";
 import {
   CHORUS_MS_SHOWN, playLab, CHORUS_REST_MS, chorusOf, chorusText, COMBO_MS, comboText, driftOf, FLOAT_MAX, FLOAT_MS, hereText, PLAY_KEY,
   SETTLE_MS, TRAY_MAX, WAVE_MS, waveOf, waveSaid, wavedText, type Chorus, type Heard, type Wave,
@@ -94,6 +95,7 @@ export function PlayAir({ live, host }: { live: LiveSession; host: RefObject<HTM
   const resting = useRef(new Map<LiveReactionLike, number>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const seq = useRef(0);
+  const streak = useRef(new Map<string, { n: number; at: number }>());
   const [floats, setFloats] = useState<Float[]>([]);
   const [chorus, setChorus] = useState<(Chorus & { key: number; hues: (number | null)[]; still: boolean }) | null>(null);
   const [said, setSaid] = useState<{ seq: number; text: string } | null>(null);
@@ -138,15 +140,26 @@ export function PlayAir({ live, host }: { live: LiveSession; host: RefObject<HTM
     heard.current = [...heard.current.filter((h) => now - h.at <= 10_000), ...fresh.map((b) => ({ id: b.id, kind: b.kind, at: now }))];
     const rest = new Set([...resting.current].filter(([, t]) => now - t < CHORUS_REST_MS).map(([k]) => k));
     const c = chorusOf(heard.current, now, snap.people.length, rest);
+    // The streak of each person's same reaction, for the combo's climbing note.
+    let n = 1;
+    for (const b of fresh) {
+      const k = `${b.id}:${b.kind}`;
+      const was = streak.current.get(k);
+      n = was && now - was.at <= COMBO_MS ? was.n + 1 : 1;
+      streak.current.set(k, { n, at: now });
+    }
+    if (streak.current.size > 64) streak.current.clear();
+    const lastFresh = fresh[fresh.length - 1];
     if (c) {
       resting.current.set(c.kind, now);
       const hues = c.ids.map((id) => snap.people.find((p) => p.id === id)?.hue ?? null);
+      cue(chorusCue(hues));
       const key = ++seq.current;
       setChorus({ ...c, key, hues, still: !full });
       setFloats((was) => was.filter((f) => f.kind !== c.kind));
       setSaid((was) => ({ seq: (was?.seq ?? 0) + 1, text: chorusText(c, LIVE_REACTION_MARKS[c.kind].label) }));
       later(CHORUS_MS_SHOWN, () => setChorus((was) => (was?.key === key ? null : was)));
-    }
+    } else if (lastFresh) cue(reactionCue(lastFresh.kind, lastFresh.hue, n));
   }, [bursts]);
 
   return (
@@ -247,6 +260,7 @@ export function PlayTray({ live, room, me }: { live: LiveSession; room: PlayRoom
           act: s.back ? undefined : { label: "Wave back", to: p.id, name: p.name },
         });
         say(s.text);
+        cue(s.back ? fiveCue(p.hue) : waveCue(p.hue));
       }
       for (const k of [...heard.current.keys()]) if (!here.has(k)) heard.current.delete(k);
       // Someone who comes in after I settled can be waved hello. One note per person, never for my own other windows.
