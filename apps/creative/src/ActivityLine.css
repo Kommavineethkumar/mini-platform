@@ -1,0 +1,101 @@
+/* What's happening (Labs, ActivityLine.tsx): the session's activity, told calmly. Kit tokens only.
+   - The header line: a dot in the person's colour and one sentence. A new happening rises in from below and the dot beats
+     once; then the line rests, dimmed, with how long ago. Nothing loops.
+   - "Kenji is writing" under a lane: faces and three dots that breathe slowly, the one thing here that moves for as long as
+     it is true. A card someone is changing wears a ring and their name in their colour.
+   Reduced motion: words swap in place, the dot and the dots hold still. */
+
+.creative-app .act-line {
+  flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: min(26em, 38vw);
+  min-height: var(--seg-h, 28px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent;
+  color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-base) var(--ease);
+}
+.creative-app .act-line:hover, .creative-app .act-line[aria-expanded="true"] { background: var(--fill2); color: var(--ink2); }
+.creative-app .act-line.fresh, .creative-app .act-line.away, .creative-app .act-line.sofar { color: var(--ink); }
+.creative-app .act-line:focus-visible { outline: 2px solid var(--focus, var(--k)); outline-offset: 1px; }
+
+/* The dot: the person's colour; the session's own for a summary; a quiet fill at rest. */
+.creative-app .act-dot { position: relative; flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--peer, var(--k)); opacity: .55; transition: opacity var(--dur-base) var(--ease); }
+.creative-app .act-line.fresh .act-dot, .creative-app .act-line.away .act-dot, .creative-app .act-line.sofar .act-dot { opacity: 1; }
+.creative-app .act-line.away .act-dot, .creative-app .act-line.sofar .act-dot { background: var(--k); }
+/* One beat as a happening lands: the dot swells and a ring of its colour opens out and fades. */
+.creative-app .act-line.fresh .act-dot { animation: act-beat calc(var(--dur-slow) * 2) var(--ease, ease-out) both; }
+.creative-app .act-line.fresh .act-dot::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; outline: 2px solid var(--peer, var(--k)); outline-offset: 0;
+  opacity: 0; animation: act-ring calc(var(--dur-slow) * 3) var(--ease, ease-out) both;
+}
+@keyframes act-beat { 0% { transform: scale(.4); } 35% { transform: scale(1.5); } 100% { transform: scale(1); } }
+@keyframes act-ring { 0% { opacity: .9; outline-offset: 0; } 100% { opacity: 0; outline-offset: 7px; } }
+
+/* The words: each new happening rises in; a count going up in place ("3 cards") just changes. */
+.creative-app .act-swap { display: grid; min-width: 0; overflow: hidden; }
+.creative-app .act-text { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: act-rise var(--dur-enter) var(--ease, ease-out) both; }
+@keyframes act-rise { from { opacity: 0; transform: translateY(70%); } to { opacity: 1; transform: none; } }
+.creative-app .act-ago { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; animation: creative-fade var(--dur-base) var(--ease, ease-out) both; }
+
+/* The list. */
+.creative-app .act-list { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); max-height: min(60vh, 420px); overflow: auto; }
+.creative-app .act-head { margin: 0; padding: 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.creative-app .act-empty { margin: 0; padding: var(--sp-1); font-size: var(--fs-sm); }
+.creative-app .act-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.creative-app .act-row { animation: act-row-in var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .act-row.past { color: var(--ink2); }
+.creative-app .act-row-btn {
+  box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-15) var(--sp-1);
+  border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: start;
+}
+.creative-app button.act-row-btn { cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.creative-app button.act-row-btn:hover, .creative-app button.act-row-btn:focus-visible { background: var(--fill2); }
+.creative-app .act-row-text { flex: 1 1 auto; min-width: 0; text-wrap: pretty; }
+.creative-app .act-row-ago { flex: none; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+@keyframes act-row-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+/* Where I came back, and where I came in: a quiet rule with a few words. */
+.creative-app .act-rule { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.creative-app .act-rule::before, .creative-app .act-rule::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
+
+/* Faces, small and overlapping, in each person's colour. */
+.creative-app .act-faces { display: inline-flex; flex: none; }
+.creative-app .act-face {
+  box-sizing: border-box; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding-inline: var(--sp-05);
+  border: 1.5px solid var(--raised); border-radius: var(--r-round); background: var(--peer, var(--fill2)); color: var(--on-peer);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat);
+}
+.creative-app .act-face + .act-face { margin-inline-start: calc(-1 * var(--sp-1)); }
+.creative-app .act-face-app { background: var(--k-wash); color: var(--k-ink); }
+
+/* "Kenji is writing", under a lane, above its Add box. */
+.creative-app .act-writing {
+  display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-05) var(--sp-1); color: var(--muted);
+  font-size: var(--fs-meta); animation: act-rise var(--dur-enter) var(--ease, ease-out) both;
+}
+.creative-app .act-writing .act-face { min-width: 16px; height: 16px; border-width: 1px; }
+.creative-app .act-writing-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .act-writing-dots { display: inline-flex; gap: 3px; /* style-ok: dot spacing, finer than the smallest token */ }
+.creative-app .act-writing-dots > i { width: 4px; height: 4px; border-radius: var(--r-round); background: currentColor; opacity: .3; animation: act-breathe calc(var(--dur-slow) * 4) var(--ease, ease-in-out) infinite; }
+.creative-app .act-writing-dots > i:nth-child(2) { animation-delay: calc(var(--dur-slow) * .66); }
+.creative-app .act-writing-dots > i:nth-child(3) { animation-delay: calc(var(--dur-slow) * 1.33); }
+@keyframes act-breathe { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
+
+/* A card someone else is changing: a ring in their colour, and their name on a small tab at its top edge. */
+.creative-app .card[data-writer] { position: relative; outline: 2px solid var(--writer, var(--k)); outline-offset: 1px; transition: outline-color var(--dur-base) var(--ease); }
+.creative-app .card[data-writer]::after {
+  content: attr(data-writer); position: absolute; top: 0; inset-inline-start: var(--sp-2); max-width: calc(100% - 2 * var(--sp-2));
+  padding: 0 var(--sp-1); border-radius: var(--r-sm); background: var(--writer, var(--k)); color: var(--on-peer);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; pointer-events: none; transform: translateY(-60%); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .act-line.fresh .act-dot, .creative-app .act-line.fresh .act-dot::after, .creative-app .act-text, .creative-app .act-row,
+  .creative-app .act-writing, .creative-app .act-writing-dots > i { animation: none; }
+  .creative-app .act-writing-dots > i { opacity: .6; }
+}
+:root[data-motion="reduced"] .creative-app :is(.act-line.fresh .act-dot, .act-line.fresh .act-dot::after, .act-text, .act-row, .act-writing, .act-writing-dots > i) { animation: none; }
+:root[data-motion="reduced"] .creative-app .act-writing-dots > i { opacity: .6; }
+@media (forced-colors: active) {
+  .creative-app .act-dot, .creative-app .act-face { border: 1px solid CanvasText; }
+  .creative-app .card[data-writer] { outline-color: Highlight; }
+  .creative-app .card[data-writer]::after { border: 1px solid CanvasText; }
+}
+@media (max-width: 640px) { .creative-app .act-line { max-width: 44vw; } .creative-app .act-ago { display: none; } }
