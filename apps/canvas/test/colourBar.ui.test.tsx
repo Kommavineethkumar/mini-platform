@@ -28,6 +28,7 @@ import { tellGlide } from "../src/glideSignal";
 import { GLIDE_MS } from "../src/motion";
 import type { CanvasRoom } from "../src/collab";
 import { validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
+import { boardAction } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -176,6 +177,32 @@ describe("the colour bar on the board", () => {
       document.documentElement.removeAttribute("data-frame-hidden");
       roomFocus.mockRestore();
     }
+  });
+
+  it("keeps a newer Layers selection when an earlier Done finishes gathering", async () => {
+    mocks.labsDroplet = true;
+    await open({
+      "me1:1": rect({ x: 100, y: 200 }),
+      "me1:2": rect({ x: 300, y: 200, parent: { id: "root", pos: "W" } }),
+    });
+    await boardAction("Layers", el);
+    const row = (id: string) => el.querySelector<HTMLButtonElement>(`ul.layers [data-layer-id="${id}"]`);
+    const first = row("me1:1"), newer = row("me1:2");
+    if (!first || !newer) throw new Error("Missing Layers rows");
+    await act(() => { first.click(); });
+    const done = el.querySelector<HTMLButtonElement>('.canvas-droplet button[title="Done"]');
+    if (!done) throw new Error("Missing Done");
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 550)); });
+    await act(() => { done.focus(); done.click(); newer.focus(); newer.click(); });
+    expect(newer.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 850)); });
+    expect(newer.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(newer);
+    const currentDone = el.querySelector<HTMLButtonElement>('.canvas-droplet button[title="Done"]');
+    if (!currentDone || currentDone === done) throw new Error("Missing fresh Done");
+    await act(() => { currentDone.click(); });
+    await vi.waitFor(() => expect(newer.getAttribute("aria-pressed")).toBe("false"), { timeout: 2000 });
+    expect(fills()).toEqual({ "me1:1": "accent", "me1:2": "accent" });
   });
 
   it("recolours every selected shape as one step that one Undo takes back", async () => {

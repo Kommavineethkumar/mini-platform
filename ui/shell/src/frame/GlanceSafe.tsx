@@ -67,7 +67,19 @@ function AwayCard() {
   useOverlayHold("glance");
   const back = useRef<HTMLButtonElement>(null);
   const [now, setNow] = useState(() => new Date());
-  useEffect(() => { back.current?.focus(); const t = setInterval(() => setNow(new Date()), 20_000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    const previous = document.activeElement;
+    const button = back.current;
+    button?.focus();
+    const timer = setInterval(() => setNow(new Date()), 20_000);
+    return () => {
+      clearInterval(timer);
+      const current = document.activeElement;
+      // The card should return the keyboard only if it still owns it, not override a newer focus move.
+      if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected &&
+          (current === button || current === document.body || !current?.isConnected)) previous.focus({ preventScroll: true });
+    };
+  }, []);
   const line = awayLine({ requests: livePending.value.length, notices: toasts.value.length });
   return (
     <div class="gl-away" role="dialog" aria-modal="true" aria-label="Mini is set to away" data-testid="glance-away"
