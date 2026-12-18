@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Live sessions from the Schedule (Labs, LiveAhead.tsx): the tickets on the list and the "starting now" bar.
+// Live sessions from the Schedule (Labs, LiveTickets.tsx): the tickets on the list and the "starting now" bar.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -92,5 +92,38 @@ describe("the starting-now bar", () => {
     expect(host.querySelector(".starting-now")?.getAttribute("data-kind")).toBe("remind");
     act(() => render(<StartingNow st={state(T0 + MINUTE)} inSession="ev1" onGo={() => {}} />, host));
     expect(host.querySelector(".starting-now")).toBeNull();
+  });
+
+  it("turns the reminder into the start in place, one bar rather than a second one dropping in", () => {
+    act(() => render(<StartingNow st={state(T0 - 4 * MINUTE)} onGo={() => {}} />, host));
+    const bar = host.querySelector(".starting-now");
+    expect(bar?.classList.contains("turned")).toBe(false);
+    act(() => render(<StartingNow st={state(T0 + MINUTE)} onGo={() => {}} />, host));
+    expect(host.querySelectorAll(".starting-now")).toHaveLength(1);
+    expect(host.querySelector(".starting-now")).toBe(bar);
+    expect(bar?.getAttribute("data-kind")).toBe("start");
+    expect(bar?.classList.contains("turned")).toBe(true);
+  });
+
+  it("slides a dismissed bar away before it is told, and tells it even with no animation to wait for", () => {
+    vi.useFakeTimers();
+    try {
+      act(() => render(<StartingNow st={state(T0 - 4 * MINUTE)} onGo={() => {}} />, host));
+      act(() => { (host.querySelector('button[aria-label="Dismiss"]') as HTMLElement).click(); });
+      expect(host.querySelector(".starting-now")?.classList.contains("leaving")).toBe(true);
+      expect(localStorage.getItem(TOLD_KEY)).toBeNull();
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(host.querySelector(".starting-now")).toBeNull();
+      expect(localStorage.getItem(TOLD_KEY)).toContain("remind:ev1");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("brings the tickets in one after another", () => {
+    const more = readAhead({ sessions: [0, 1, 2].map((n) => ({
+      params: { session: `ev${n}`, title: `Session ${n}`, kind: "brainstorm", starts: T0 + (n + 1) * 86_400_000, ends: T0 + (n + 1) * 86_400_000 + 60 * MINUTE },
+      eventId: `ev${n}`, host: { id: "u1", name: "Tomás" }, invited: [], repeating: false,
+    })) });
+    act(() => render(<LiveTickets st={{ ...state(T0 - 3 * 60 * MINUTE), aheads: more }} onGo={() => {}} listedNow={new Set()} canPlan />, host));
+    expect([...host.querySelectorAll<HTMLElement>(".ticket")].map((t) => t.style.getPropertyValue("--i"))).toEqual(["0", "1", "2"]);
   });
 });

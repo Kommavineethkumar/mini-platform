@@ -11050,6 +11050,13 @@
           "default": false
         },
         {
+          "key": "labsInvite",
+          "type": "boolean",
+          "title": "Labs: Invite people to a session",
+          "description": "An Invite button in a shared session gives a link and a QR code that bring someone straight into that session, a message to paste into a chat, and a Show to the room card for a shared screen. The link names only the session and its workspace: it opens for people already in that workspace, who paste it into Mini's search. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLightUp",
           "type": "boolean",
           "title": "Labs: Cards light up with votes",
