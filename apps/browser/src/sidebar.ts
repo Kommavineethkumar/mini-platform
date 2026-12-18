@@ -305,16 +305,24 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       break;
     }
     case "reopenGroup": {
-      // As "Reopen closed tabs": the Labs switch and the ring are read again now, so a stale row reopens only what is left.
-      const enabled = () => closedTabsOn.peek();
+      // Recheck the ring, but an Off retires an in-flight menu press even if Labs comes back before the read does.
+      const wasEnabled = closedTabsOn.peek();
+      let enabled = wasEnabled;
+      let enteredSelection = false;
+      const unwatch = closedTabsOn.subscribe((on) => { if (!on) enabled = false; });
       try {
-        const back = enabled() ? await reopenSessionGroup(e.groupId, sessionStart, enabled) : [];
+        const back = wasEnabled ? await reopenSessionGroup(e.groupId, sessionStart, () => {
+          if (enabled) enteredSelection = true;
+          return enabled;
+        }) : [];
+        if (wasEnabled && !enabled && !back.length) break;
         if (!back.length) { mini.ui.toast("This group has no closed tabs to bring back."); break; }
         const name = groupNameLine(back[0]?.entry.group?.name ?? "");
         mini.ui.toast(`Reopened group${name ? ` “${name}”` : ""} (${back.length} ${back.length === 1 ? "tab" : "tabs"}).`);
       } catch {
-        mini.ui.toastError("Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.");
-      }
+        // A retired read never reached selection; after selection, its write may already have started.
+        if (enabled || enteredSelection) mini.ui.toastError("Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.");
+      } finally { unwatch(); }
       break;
     }
     case "tidyInactive": {
