@@ -15,7 +15,7 @@ vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
 vi.mock("../shell", () => ({ postShell: vi.fn() }));
 vi.mock("../siteLayoutLive", () => ({ editSite: vi.fn(), revertSite: vi.fn(), siteEditCount: () => 0 }));
-vi.mock("./common", () => ({ Popup: ({ children }: { children: preact.ComponentChildren }) => h("div", {}, children) }));
+vi.mock("./common", () => ({ Popup: ({ children }: { children: preact.ComponentChildren }) => h("div", { role: "menu" }, children) }));
 const { PageContextMenu } = await import("./PageContextMenu");
 const { capturePageActionSource } = await import("../integrations");
 const { engines } = await import("../engines/registry");
@@ -61,6 +61,30 @@ it("reveals the page actions, the layout rows and the inspector under More…, a
   expect(document.activeElement?.textContent?.trim()).toBe("Save page to Notes");
   await act(async () => { rows().find((b) => b.textContent?.trim().startsWith("Developer tools"))?.click(); });
   expect(inspectTab).toHaveBeenCalledOnce();
+});
+
+it("blocks held Enter in the expanded menu without blocking a fresh choice or the next menu", () => {
+  const byLabel = (label: string) => {
+    const item = rows().find((row) => row.textContent?.trim() === label);
+    if (!item) throw new Error(`No menu item: ${label}`);
+    return item;
+  };
+  const enter = (item: HTMLElement, repeat: boolean) => {
+    const e = new KeyboardEvent("keydown", { key: "Enter", repeat, cancelable: true, bubbles: true });
+    item.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  show();
+  more();
+  const first = byLabel("Save page to Notes");
+  const next = byLabel("Notes about this page");
+  expect(document.activeElement).toBe(first);
+  expect(enter(first, true)).toBe(true);
+  next.focus();
+  expect(enter(next, true)).toBe(true);
+  expect(enter(next, false)).toBe(false);
+  show();
+  expect(enter(byLabel("More…"), true)).toBe(false);
 });
 
 it("hides the inspector rows where the page cannot be inspected", () => {

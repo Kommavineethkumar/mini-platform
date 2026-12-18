@@ -42,7 +42,13 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
     focusRevealed.current = false;
     let el = revealed.current?.nextElementSibling;
     while (el && el.getAttribute("role") !== "menuitem") el = el.nextElementSibling;
-    (el as HTMLElement | null)?.focus();
+    if (!(el instanceof HTMLElement)) return;
+    // The held Enter that revealed these actions is not a second choice.
+    const ignoreHeldEnter = (e: KeyboardEvent) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); };
+    const owner = el.closest<HTMLElement>("[role=menu]");
+    owner?.addEventListener("keydown", ignoreHeldEnter);
+    el.focus();
+    return () => owner?.removeEventListener("keydown", ignoreHeldEnter);
   }, [more]);
   // Reopen in Built-in only helps a page in another engine; the inspector rows only where the engine can open one (as in Main).
   const engine = engineById(info?.engine);
