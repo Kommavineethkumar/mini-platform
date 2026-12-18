@@ -21,7 +21,7 @@
 }
 
 /* In the people row, the People list and the doorway stack: a pebble with its shape sticker on the bottom right. */
-.creative-app[data-faces] .peer-chip { position: relative; box-sizing: border-box; width: var(--face-size, 26px); min-width: var(--face-size, 26px); height: var(--face-size, 26px); padding: 0; transform: rotate(var(--face-tilt, 0deg)); transition: transform var(--dur-base) var(--ease-pop); }
+.creative-app[data-faces] .peer-chip { position: relative; box-sizing: border-box; width: var(--face-size, 26px); min-width: var(--face-size, 26px); height: var(--face-size, 26px); padding: 0; transform: rotate(var(--face-tilt, 0deg)); transition: transform var(--dur-base) var(--ease-pop), filter calc(var(--dur-slow) * 4) var(--ease), opacity calc(var(--dur-slow) * 4) var(--ease); }
 .creative-app[data-faces] .peer-chip > .peer-glyph { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 12px; height: 12px; border-radius: var(--r-round); background: var(--ground); color: var(--peer, var(--muted)); font-size: calc(var(--fs-micro) * .7); line-height: 1; box-shadow: 0 0 0 1px var(--hair); transform: rotate(calc(var(--face-tilt, 0deg) * -1)); }
 
 /* The people row: the face under the pointer lifts and stands up, and its neighbours lean out of its way. */
@@ -73,17 +73,40 @@
 .creative-app[data-faces] [data-by-hue="6"] { --by-shape: 66% 34% 50% 50% / 50% 46% 54% 50%; }
 .creative-app[data-faces] [data-by-hue="7"] { --by-shape: 30% 50% 30% 50%; }
 
+/* Away (away.ts): someone who stepped away has a pebble that settles a little lower, greys, and after a moment breathes
+   slowly, with a small moon over its shoulder. Calm, not alarming: nothing blinks and nobody is told. */
+.creative-app[data-faces] .people-here > li[data-away] .peer-chip { filter: saturate(.3) brightness(1.05); opacity: .7; transform: translateY(2px) rotate(var(--face-tilt, 0deg)) scale(.88); animation: face-breathe calc(var(--dur-slow) * 18) var(--ease) calc(var(--dur-slow) * 4) infinite alternate; }
+.creative-app[data-faces] .face-moon { position: absolute; top: -4px; left: -3px; width: 11px; height: 11px; border-radius: var(--r-round); background: radial-gradient(circle at 70% 30%, var(--ground) 0 42%, transparent 46%), var(--muted); box-shadow: 0 0 0 1px var(--ground); pointer-events: none; animation: face-moon-in calc(var(--dur-slow) * 3) var(--ease-pop) both; }
+@keyframes face-breathe { from { transform: translateY(2px) rotate(var(--face-tilt, 0deg)) scale(.88); } to { transform: translateY(3px) rotate(calc(var(--face-tilt, 0deg) - 3deg)) scale(.84); } }
+@keyframes face-moon-in { from { opacity: 0; transform: translate(4px, 6px) rotate(-60deg) scale(.4); } to { opacity: 1; transform: none; } }
+
+/* Back: the pebble hops up into its colour, a ring in that colour goes out, and the row says "Ben is back". */
+.creative-app[data-faces] .people-here > li[data-back] .peer-chip { animation: face-hop calc(var(--dur-slow) * 3.5) var(--ease-pop) both; }
+.creative-app[data-faces] .people-here > li[data-back] .peer-chip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; outline: 2px solid var(--peer, var(--muted)); pointer-events: none; animation: face-ripple calc(var(--dur-slow) * 4) var(--ease) calc(var(--dur-slow) * .6) both; }
+@keyframes face-hop {
+  0% { transform: translateY(2px) rotate(var(--face-tilt, 0deg)) scale(.88); }
+  38% { transform: translateY(-8px) rotate(calc(var(--face-tilt, 0deg) - 10deg)) scale(1.16); }
+  64% { transform: translateY(1px) rotate(calc(var(--face-tilt, 0deg) + 4deg)) scale(.96); }
+  100% { transform: rotate(var(--face-tilt, 0deg)); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .creative-app[data-faces] .people-here > li, .creative-app[data-faces] .peer-chip { transition: none; }
   .creative-app[data-faces] .people-here > li[data-here="arriving"] .peer-chip, .creative-app[data-faces] .face-hello { animation: none; }
   .creative-app[data-faces] .face-ripple { display: none; }
+  .creative-app[data-faces] .people-here > li:is([data-away], [data-back]) .peer-chip, .creative-app[data-faces] .face-moon { animation: none; }
+  .creative-app[data-faces] .people-here > li[data-back] .peer-chip::after { display: none; }
 }
 :root[data-motion="reduced"] .creative-app[data-faces] .people-here > li, :root[data-motion="reduced"] .creative-app[data-faces] .people-here .peer-chip { transition: none; }
 :root[data-motion="reduced"] .creative-app[data-faces] .people-here > li[data-here="arriving"] .peer-chip, :root[data-motion="reduced"] .creative-app[data-faces] .face-hello { animation: none; }
 :root[data-motion="reduced"] .creative-app[data-faces] .face-ripple { display: none; }
+:root[data-motion="reduced"] .creative-app[data-faces] .people-here > li:is([data-away], [data-back]) .peer-chip, :root[data-motion="reduced"] .creative-app[data-faces] .face-moon { animation: none; }
+:root[data-motion="reduced"] .creative-app[data-faces] .people-here > li[data-back] .peer-chip::after { display: none; }
 
 @media (forced-colors: active) {
   .creative-app[data-faces] :is(.peer-chip, .vote-sticker, .catch-face, .face-hello) { forced-color-adjust: auto; background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
   .creative-app[data-faces] .card[data-by-hue] { background-image: none; }
+  .creative-app[data-faces] .people-here > li[data-away] .peer-chip { border-style: dashed; }
+  .creative-app[data-faces] .face-moon { forced-color-adjust: auto; background: CanvasText; }
   .creative-app[data-faces] .card[data-by-hue] .by::before, .creative-app[data-faces] .face-ripple, .creative-app[data-faces] .face-hello::before { display: none; }
 }

@@ -44,19 +44,21 @@ export function helloLine(names: readonly string[]): string {
   return `${list[0]} and ${list.length - 1} others are here`;
 }
 
-export interface Hello { names: string[]; hue: number; since: number }
+/** A tag under the people row: who just arrived, or (`back`) who just came back from being away (away.ts). */
+export interface Hello { names: string[]; hue: number; since: number; back?: boolean }
 
 /**
  * The greeting under the people row, folded with the people who just arrived. Someone arriving while a greeting is still
  * up joins it (and keeps it up a little longer); the greeting takes the colour of the first person it names. Names are
- * kept once each, in the order people came.
+ * kept once each, in the order people came. Arrivals and people coming back (`back`) are told apart: one does not fold into
+ * the other, the newer simply takes the place of the older.
  */
-export function addHello(prev: Hello | null, arrived: readonly { name: string; hue: number }[], now: number, hold = HELLO_MS): Hello | null {
+export function addHello(prev: Hello | null, arrived: readonly { name: string; hue: number }[], now: number, hold = HELLO_MS, back = false): Hello | null {
   const fresh = arrived.filter((a) => a.name.trim());
   const first = fresh[0];
   if (!first) return prev && now - prev.since < hold ? prev : null;
-  const live = prev && now - prev.since < hold ? prev : null;
+  const live = prev && now - prev.since < hold && !!prev.back === back ? prev : null;
   const names = [...(live?.names ?? [])];
   for (const a of fresh) if (!names.includes(a.name.trim())) names.push(a.name.trim());
-  return { names, hue: live?.hue ?? peerHue(first.hue), since: now };
+  return back ? { names, hue: live?.hue ?? peerHue(first.hue), since: now, back } : { names, hue: live?.hue ?? peerHue(first.hue), since: now };
 }

@@ -28,6 +28,7 @@ import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { PeopleHere } from "./PeopleHere";
+import { useAwayBeacon } from "./away";
 import { facesLab, writerHue } from "./faces";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
@@ -1918,6 +1919,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setLive(s);
     return () => s.close();
   }, [signalRoom]);
+  // Faces (Labs): say when this window has stepped away, and when it is back (away.ts).
+  useAwayBeacon(live, faces);
   const { running, liveKind, spot, canShow } = useLiveBoardState(live);
   const ended = useLiveEnded(live);
 

@@ -47,7 +47,7 @@
       "key": "labsFaces",
       "type": "boolean",
       "title": "Labs: Faces",
-      "description": "Everyone in a session wears a pebble in their own colour, each colour with a shape of its own. A newcomer drops into the people row with a ripple and a short tag saying they are here, someone who leaves rolls away, and the cards each person wrote carry their colour. Off by default; also in Settings › Labs.",
+      "description": "Everyone in a session wears a pebble in their own colour, each colour with a shape of its own. A newcomer drops into the people row with a ripple and a short tag saying they are here, someone who leaves rolls away, and the cards each person wrote carry their colour. Someone who steps away settles quietly with a small moon and hops back when they return. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
