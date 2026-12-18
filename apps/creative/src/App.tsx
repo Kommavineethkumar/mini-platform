@@ -20,6 +20,7 @@ import { arrivalTalk, keepTalkIn, seedsToAdd, talkSessionIn, type TalkArrival } 
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
+import { LiveNotify } from "./LiveNotify";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
@@ -261,7 +262,10 @@ export function App() {
 
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
-  if (open && opening && !offer) return <SessionScope.Provider value={open.scope}>
+  // Tell me when it's live (Labs, LiveNotify.tsx): the same element on every screen, so it keeps listening as the person moves.
+  const liveNotify = <LiveNotify here={open && !offer ? open.opening.session : null} listed={(s) => index.room?.get(s)?.value}
+    onHop={(o) => { const scope = index.room?.scope.key; setOffer(null); if (scope && scope === mini.collab.scope().key) setOpen({ opening: o, scope, from: "home", listVisit }); }} />;
+  if (open && opening && !offer) return <>{liveNotify}<SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
@@ -277,9 +281,10 @@ export function App() {
         setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
         setOpen(null);
       }} />
-  </SessionScope.Provider>;
+  </SessionScope.Provider></>;
   return (
     <>
+    {liveNotify}
     {offerSheet}
     <Home room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
       back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}

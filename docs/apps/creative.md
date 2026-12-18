@@ -171,6 +171,22 @@ Under reduced motion nothing moves: the board's still line says who reacted, a c
 
 The idea comes from Vinny's live-building prototype, "Apps made together", where people wave, react and see each other at work; Creative takes it further by putting each reaction where its sender is and letting the room answer together.
 
+### Labs: Tell me when it's live
+
+Off by default. Turn it on in Settings › Labs (`Tell me when it's live`) or in Creative's own settings. Nothing is written to any session and no one is messaged.
+
+Each session in the list has a small bell beside it, shown when the row is pointed at or focused and kept once it is rung. Pressing it swings the bell and says `I'll tell you when Design review goes live`; pressing it again quiets it. A person can ring the bells of eight sessions per workspace; ringing a ninth quiets the one rung longest ago and says so.
+
+When someone starts a session whose bell you rang, Creative tells you once:
+
+- **You are looking at Creative:** the bell on that row rings with a soft ring around it, and one calm note appears at the foot of the screen, `Design review is live · Priya is hosting`, with `Hop in`. It goes by itself after twelve seconds, and stays while the pointer or the keyboard is on it.
+- **You are anywhere else in Mini, or Mini is in the background:** Mini's own toast, `Design review just went live · Priya is hosting`, with `Hop in`, which opens Creative straight into that session. When no Mini window is in front, Mini may show it as a system notification, under Mini's usual notification settings and its limit of six an hour per app.
+- **Do Not Disturb is on:** nothing is shown. When it ends, one toast says `While Do Not Disturb was on, Design review went live, and it's still going`, and only if it is still going.
+
+It stays calm: starts that land within a couple of seconds are told together (`Design review and Retro just went live`, `3 sessions you follow just went live`, with `See them`), toasts are at least a minute and a half apart, each start is told once even across reloads, and nothing is told for a session you are already in, one you started yourself, or one that started more than a quarter of an hour ago. Creative listens while it is open, even on another screen or in a hidden pane; it does not wake Mini.
+
+The idea comes from Vinny's live-building prototype, "Apps made together", where people are drawn into a session as it happens; Mini takes it further by letting each person choose the sessions they care about and telling them in the quietest way that still reaches them.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -270,5 +286,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Session marks (Labs) | `apps/creative/src/marks.ts` (the glyph field, `litCount`, `markWhen`, what is kept per session), `SessionMark.tsx`, `Home.tsx`, `Session.tsx`, `styles.css` |
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
+| Tell me when it's live (Labs) | `apps/creative/src/liveNotifyRules.ts` (who is told, how, and the words), `LiveNotify.tsx` (the bell, the listener and the note), `liveNotify.css`, `App.tsx`, `Home.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
