@@ -188,6 +188,22 @@ describe("Full view of the card on screen", () => {
     expect(root.textContent).not.toContain(OFF_SCREEN_TEXT);
   });
 
+  it("does not attribute a removed card to the host while the session is still live", async () => {
+    const cards = [cardRow("a", "Hack week"), cardRow("b", "Customer day")];
+    const room = await open(cards);
+    await live(hosting("a"));
+    await click(fullButton());
+    expect(dialog()).toBeTruthy();
+
+    // A teammate removes the card. The host's spotlight and running session were not changed.
+    cards.splice(0, 1);
+    await act(() => { room.change(); });
+    expect(dialog()).toBeNull();
+    expect(root.querySelector(".creative-notice")?.textContent).toContain("This card is no longer on screen.");
+    expect(root.textContent).not.toContain("The host took");
+    expect(room.update).not.toHaveBeenCalled();
+  });
+
   it("votes through the same path as the card, with the same count", async () => {
     const room = await open([cardRow("a", "Hack week"), voteRow("a")]);
     await live(viewer("a"));

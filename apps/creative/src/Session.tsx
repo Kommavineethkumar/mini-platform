@@ -42,6 +42,7 @@ import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 import { markWhen, onNow, rememberCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { InviteButton, InviteSheet, useInviteLab } from "./InviteSheet";
 import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
@@ -66,6 +67,7 @@ import { unseenSeeds } from "./talkAgain";
 import { CONNECT_TO, LinksLayer } from "./LinksLayer";
 import { IdeaMap, SHOW_MAP } from "./IdeaMap";
 import { linksLab } from "./links";
+import { SessionPins } from "./PinBoard";
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
@@ -1249,8 +1251,8 @@ interface StageView { id: string; text: string; lane: string; by: string }
 export const STAGE_LABEL = "On screen for everyone";
 /** The Full view button's hint: what it does and its key. */
 export const FULL_VIEW_TITLE = "Show the card on screen big (F)";
-/** The line shown when the host takes the card off screen while someone has it in Full view, and how long it stays. */
-export const OFF_SCREEN_TEXT = "The host took this card off screen.";
+/** The line shown when a card leaves Full view while the session is still running, and how long it stays. */
+export const OFF_SCREEN_TEXT = "This card is no longer on screen.";
 export const OFF_SCREEN_MS = 3000;
 const PENDING_TEXT = "This edit is waiting for confirmation. Teammates may still see the previous version.";
 
@@ -1981,6 +1983,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
+  // Invite people (Labs, invite.ts): a button beside the people here, for a shared session only.
+  const inviteOn = useInviteLab();
+  const [inviting, setInviting] = useState(false);
   const loaded = rs.status !== "loading";
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
@@ -3004,6 +3009,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
+        {room && inviteOn && room.scope.kind !== "personal" && <InviteButton open={inviting} onOpen={() => setInviting(true)} />}
         {room && <StatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => { setMenuView("main"); setMenu(menu ? null : menuAt(e)); }} />}
       </header>
@@ -3065,6 +3071,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </Popover>
       )}
+      {inviting && inviteOn && room && <InviteSheet session={opening.session} title={opening.title} kind={kind} scope={room.scope} here={peers.length} onClose={() => setInviting(false)} />}
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
@@ -3169,6 +3176,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               <IdeaMap entries={entries} board={board} cards={cards} hues={hues} lanesRef={lanesRef} onClose={closeMap} />
             )}
             {live && <ReactionFloatM live={live} floats={!playOn} />}
+            {!loading && <SessionPins session={opening.session} lanesRef={lanesRef} me={me} peers={peers} readonly={rs.readOnly} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>

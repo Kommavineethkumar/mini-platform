@@ -280,8 +280,9 @@ describe("the manifest entry", () => {
     expect(a?.output.required).toEqual(["joined"]);
   });
 
-  it("leaves the version and the other three actions as they were", () => {
+  it("leaves the version and the other actions as they were", () => {
     expect(manifest.version).toBe("0.2.0");
-    expect(manifest.actions.map((x) => x.id)).toEqual(["schedule.widget.next.v1", "schedule.reminder.tick.v1", "schedule.reminder.sync.v1", JOIN_ACTION]);
+    // schedule.live.upcoming.v1 (Live sessions from the Schedule) is a read-only action beside the join.
+    expect(manifest.actions.map((x) => x.id)).toEqual(["schedule.widget.next.v1", "schedule.live.upcoming.v1", "schedule.reminder.tick.v1", "schedule.reminder.sync.v1", JOIN_ACTION]);
   });
 });
