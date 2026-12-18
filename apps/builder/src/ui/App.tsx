@@ -71,6 +71,7 @@ import { ArrivedSketch } from "./ArrivedSketch";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
 import { useTellReviewMade } from "./reviewHome";
 import { useWhereItIs } from "./WhereItIs";
+import { useSketchBeside } from "./SketchBeside";
 import { wherePlaces, type NotesFrom } from "../core/whereItIs";
 import { sketchFor } from "../core/arrivedSketch";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
@@ -1273,6 +1274,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const whereIs = useWhereItIs({ on: placesOn, name: activeTitle, places: placesNow, busy: boardInStep.busy,
     onUpdate: (to) => boardInStep.update(to).then((r) => r?.[to]), onOpen: (b) => { void openBack(b, setSendNote); },
     onNotes: (kind, name) => setNotesFrom((f) => ({ kind, name, at: (f?.at ?? 0) + 1, project: draft.projectId })) });
+  // The sketch beside the app (Labs, Trail; ui/SketchBeside.tsx): an app made from a sketch shows it, part for part, beside the preview.
+  const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,
+    onPoint: setPointedPart, onAdd: (ask) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) });
 
   if (atStart) {
     const view = host.openView;
@@ -1422,6 +1426,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       onLeave: (id: string) => { if (running) showWatch(toggleLeft(watchRef.current, id), "running"); },
                     } } : {})}
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
+                    {...(sketchBeside ? { beside: sketchBeside } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
                     busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
