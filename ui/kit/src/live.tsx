@@ -7,7 +7,8 @@
 //
 // Meaning is never carried by colour alone: "Live", the host, a raised hand and a finished countdown are all words.
 import type { JSX } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { memo } from "preact/compat";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { peerHue, peerInitials, peerShape } from "./collab";
 import { Button, Icon, MenuItem, MenuSep, Pill, Popover } from "./components";
 import { frameHidden, onFrameHidden } from "./motion";
@@ -423,57 +424,89 @@ export function LivePeople({ session, focusLabel, doorway = false }: LivePeopleP
     lastIndex.current = next;
   });
   const bind = useDoorMotion(doorway ? rows.map((r) => ({ key: r.person.id, phase: r.phase, since: r.since, delay: r.delay })) : [], { enter: { x: -14 } });
-  const pass = (id: string): void => {
-    void session.passHost(id).then(
+  // One stable callback, so a row that did not change is not drawn again (a hundred rows, one reaction).
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const pass = useCallback((id: string): void => {
+    void sessionRef.current.passHost(id).then(
       (r) => setNotice(r.ok ? null : liveRefusalText(r.reason)),
       () => setNotice(liveRefusalText("failed")),
     );
-  };
+  }, []);
   return (
     <div class="live-people-wrap">
       <ul class="live-people" aria-label={snap.phase === "live" ? "People in this session" : "People here"}>
-        {rows.map(({ person, phase, since }) => {
-          const looking = person.focus === null ? null : focusLabel?.(person.focus) ?? null;
-          // A personal workspace has nobody signed in, so its one person arrives without a name.
-          const given = person.name.trim();
-          const name = given || (person.me ? "You" : "Someone");
-          if (phase === "leaving") {
-            return (
-              <li key={person.id} ref={bind(person.id)} data-door="leaving" aria-hidden="true">
-                <span class="peer-chip" data-peer-hue={person.hue === null ? undefined : peerHue(person.hue)}>
-                  {person.hue !== null && <span class="peer-glyph">{peerShape(person.hue)}</span>}
-                  <span>{peerInitials(name)}</span>
-                </span>
-                <span class="live-person-name">{name}</span>
-                <span class="live-person-left">left</span>
-              </li>
-            );
-          }
-          return (
-            <li key={person.id} ref={doorway ? bind(person.id) : undefined} data-door={doorway ? phase : undefined} data-me={person.me ? "true" : undefined}>
-              <span class="peer-chip door-chip" data-peer-hue={person.hue === null ? undefined : peerHue(person.hue)} aria-hidden="true">
-                {person.hue !== null && <span class="peer-glyph">{peerShape(person.hue)}</span>}
-                <span>{peerInitials(name)}</span>
-                {doorway && (phase === "enter" || phase === "back") && <span key={since} class="door-bloom" />}
-              </span>
-              <span class="live-person-name">{name}{person.me && given !== "" && <span class="live-bar-meta"> (you)</span>}</span>
-              {looking && <span class="live-person-focus">Looking at {looking}</span>}
-              {person.reaction && (
-                <span class="live-person-react" role="img" aria-label={LIVE_REACTION_MARKS[person.reaction].label} title={LIVE_REACTION_MARKS[person.reaction].label}>
-                  {LIVE_REACTION_MARKS[person.reaction].glyph}
-                </span>
-              )}
-              {person.hand !== null && <Pill kind="warn" icon="hand">Hand up</Pill>}
-              {person.host && <Pill kind="neutral" icon="star">Host</Pill>}
-              {snap.canControl && !person.me && (
-                <Button size="sm" kind="ghost" label={`Make ${name} the host`} onClick={() => pass(person.id)}>Make host</Button>
-              )}
-            </li>
-          );
-        })}
+        {rows.map(({ person, phase, since }) => (
+          <LivePersonRow
+            key={person.id} person={person} phase={phase} since={since} doorway={doorway} canControl={snap.canControl}
+            looking={person.focus === null || phase === "leaving" ? null : focusLabel?.(person.focus) ?? null}
+            bindRef={doorway || phase === "leaving" ? bind(person.id) : undefined} onPass={pass}
+          />
+        ))}
       </ul>
       {notice && <p class="live-bar-note" role="alert">{notice}</p>}
       {doorway && <span class="sr-only" role="status" aria-live="polite">{door.said}</span>}
     </div>
   );
 }
+
+interface LivePersonRowProps {
+  person: LivePersonLike;
+  phase?: DoorPlace["phase"];
+  since?: number;
+  doorway: boolean;
+  canControl: boolean;
+  /** What the person is looking at, already in the app's words. */
+  looking: string | null;
+  bindRef?: (el: HTMLElement | null) => void;
+  onPass: (id: string) => void;
+}
+
+/** Each snapshot brings new person objects; a row is the same while what it shows is. */
+function samePerson(a: LivePersonLike, b: LivePersonLike): boolean {
+  return a === b || (a.id === b.id && a.name === b.name && a.hue === b.hue && a.me === b.me && a.host === b.host && a.hand === b.hand && a.reaction === b.reaction && a.focus === b.focus);
+}
+
+function sameRow(a: LivePersonRowProps, b: LivePersonRowProps): boolean {
+  return samePerson(a.person, b.person) && a.phase === b.phase && a.since === b.since && a.doorway === b.doorway && a.canControl === b.canControl
+    && a.looking === b.looking && a.bindRef === b.bindRef && a.onPass === b.onPass;
+}
+
+const LivePersonRow = memo(function LivePersonRow({ person, phase, since, doorway, canControl, looking, bindRef, onPass }: LivePersonRowProps) {
+  // A personal workspace has nobody signed in, so its one person arrives without a name.
+  const given = person.name.trim();
+  const name = given || (person.me ? "You" : "Someone");
+  if (phase === "leaving") {
+    return (
+      <li ref={bindRef} data-door="leaving" aria-hidden="true">
+        <span class="peer-chip" data-peer-hue={person.hue === null ? undefined : peerHue(person.hue)}>
+          {person.hue !== null && <span class="peer-glyph">{peerShape(person.hue)}</span>}
+          <span>{peerInitials(name)}</span>
+        </span>
+        <span class="live-person-name">{name}</span>
+        <span class="live-person-left">left</span>
+      </li>
+    );
+  }
+  return (
+    <li ref={bindRef} data-door={doorway ? phase : undefined} data-me={person.me ? "true" : undefined}>
+      <span class="peer-chip door-chip" data-peer-hue={person.hue === null ? undefined : peerHue(person.hue)} aria-hidden="true">
+        {person.hue !== null && <span class="peer-glyph">{peerShape(person.hue)}</span>}
+        <span>{peerInitials(name)}</span>
+        {doorway && (phase === "enter" || phase === "back") && <span key={since} class="door-bloom" />}
+      </span>
+      <span class="live-person-name">{name}{person.me && given !== "" && <span class="live-bar-meta"> (you)</span>}</span>
+      {looking && <span class="live-person-focus">Looking at {looking}</span>}
+      {person.reaction && (
+        <span class="live-person-react" role="img" aria-label={LIVE_REACTION_MARKS[person.reaction].label} title={LIVE_REACTION_MARKS[person.reaction].label}>
+          {LIVE_REACTION_MARKS[person.reaction].glyph}
+        </span>
+      )}
+      {person.hand !== null && <Pill kind="warn" icon="hand">Hand up</Pill>}
+      {person.host && <Pill kind="neutral" icon="star">Host</Pill>}
+      {canControl && !person.me && (
+        <Button size="sm" kind="ghost" label={`Make ${name} the host`} onClick={() => onPass(person.id)}>Make host</Button>
+      )}
+    </li>
+  );
+}, sameRow);

@@ -1,5 +1,6 @@
 // A small, self-contained QR Code encoder (ISO/IEC 18004): byte mode, error correction level L, versions 1 to 10
-// (up to 271 bytes, plenty for a relay pairing link), with the eight masks scored by the standard penalty rules.
+// (up to 271 bytes, plenty for a relay pairing link or an invite to a Creative session), with the eight masks scored
+// by the standard penalty rules. Moved here from apps/remote so Remote and Creative draw from one encoder.
 // No dependencies: the output is a boolean matrix (`true` = dark) and an SVG string drawn from it.
 
 export const QR_MIN_VERSION = 1;
