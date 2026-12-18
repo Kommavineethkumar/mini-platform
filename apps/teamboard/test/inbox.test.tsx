@@ -1247,6 +1247,51 @@ it.each(["exact row", "removed row", "pointer"] as const)(
   },
 );
 
+it.each(["same ordered list", "refreshed same order", "a teammate's newer row reordered the list"] as const)(
+  "restores only the same narrow Inbox scroll position after explicit pointer Back: %s", async scene => {
+    const reordered = scene === "a teammate's newer row reordered the list";
+    seedTeam();
+    const mail = need(fake.convs[2]);
+    mail.mine = [{ address: ME, readSeq: 1, unread: 0 }];
+    const other = { ...mail, id: "sibling-mail", lastAt: 800 };
+    fake.convs = [mail, other];
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    const narrow = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("tb-in") ? new DOMRect(0, 0, 620, 720) : measure.call(this);
+    });
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const get = vi.spyOn(sdk.mini.messages, "get");
+    const list = vi.spyOn(sdk.mini.messages, "conversations");
+    try {
+      await mount(TEAM);
+      const scroller = () => need(host.querySelector<HTMLElement>(".tb-in-rows"));
+      scroller().scrollTop = 420;
+      const old = scroller();
+      await click(need(rows()[0]));
+      expect(host.querySelector(".tb-in-log")?.textContent).toContain("Dates attached");
+      if (reordered) {
+        const message = { ...msg("sibling-mail", 2, PRIYA, "Newer message in the other Mail", 2_000), subject: "Launch" };
+        await emitHost("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: "sibling-mail", message } });
+      } else if (scene === "refreshed same order") {
+        await emitHost("portal.resync", { account: "acct", orgId: "org1" });
+        await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2), { timeout: 1500 });
+        await flush();
+      }
+      const back = need(host.querySelector<HTMLButtonElement>('button[aria-label="All conversations"]'));
+      const count = [get.mock.calls.length, list.mock.calls.length];
+      await act(() => { back.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+      expect(host.querySelector(".tb-in-log")).toBeNull();
+      expect(scroller()).not.toBe(old);
+      expect(scroller().scrollTop).toBe(reordered ? 0 : 420);
+      expect(rows().map(row => row.dataset.conversation)).toEqual(reordered ? ["sibling-mail", "c3"] : ["c3", "sibling-mail"]);
+      expect(scroller().contains(document.activeElement)).toBe(false);
+      expect([get.mock.calls.length, list.mock.calls.length]).toEqual(count);
+      expect(fake.read).toEqual([]);
+      expect(fake.sent).toEqual([]);
+    } finally { get.mockRestore(); list.mockRestore(); foreground.mockRestore(); narrow.mockRestore(); }
+  },
+);
+
 it.each(["keyboard", "pointer", "unfocused"] as const)(
   "gives the narrow thread log only the exact focused row's keyboard open: %s", async scenario => {
     seedTeam();

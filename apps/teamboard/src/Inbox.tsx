@@ -184,6 +184,7 @@ type Drafts = ReturnType<typeof threadDrafts>;
 
 type InboxRowsProps = { ids: readonly string[]; children: ComponentChildren };
 type FocusedInboxRow = { row: HTMLButtonElement; id: string; visible: boolean };
+type InboxListPosition = { id: string; revision: number; ids: readonly string[]; top: number };
 
 class InboxRows extends Component<InboxRowsProps> {
   private rows = createRef<HTMLUListElement>();
@@ -488,10 +489,15 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     setKind("all");
     setAttention("all");
   };
+  const listPosition = useRef<InboxListPosition>();
   const forwardFocus = useRef<{ id: string; revision: number; origin: HTMLButtonElement; root: HTMLElement }>();
   const openFromRow = (cid: string, event: MouseEvent) => {
     const origin = event.currentTarget;
     const root = origin instanceof HTMLButtonElement ? origin.closest<HTMLElement>(".tb-in") : null;
+    const scroller = narrow && root && origin instanceof HTMLButtonElement ? origin.closest<HTMLElement>(".tb-in-rows") : null;
+    listPosition.current = scroller && scroller.scrollTop > 0
+      ? { id: cid, revision: navigation.revision + 1, ids: shownIds, top: scroller.scrollTop }
+      : undefined;
     forwardFocus.current = narrow && event.detail === 0 && origin instanceof HTMLButtonElement && root
       && origin.ownerDocument.hasFocus() && origin.ownerDocument.activeElement === origin
       ? { id: cid, revision: navigation.revision + 1, origin, root }
@@ -501,6 +507,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   useLayoutEffect(() => {
     const request = forwardFocus.current;
     forwardFocus.current = undefined;
+    if (!narrow) listPosition.current = undefined;
     if (!request || !narrow || request.id !== openId || creating || !navigation.open
       || request.revision !== navigation.revision || request.origin.isConnected || !request.root.isConnected) return;
     // The narrow list disappeared. Hand focus to the exact new thread, not its composer.
@@ -510,24 +517,35 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     }
   }, [navigation, narrow, openId, creating]);
 
-  const backFocus = useRef<{ id: string; revision: number }>();
+  const backReturn = useRef<{ id: string; revision: number; keyboard: boolean; position?: InboxListPosition }>();
   const backToList = (cid: string, keyboard: boolean) => {
     if (!navigation.open || openIdRef.current !== cid) return;
-    backFocus.current = keyboard ? { id:cid, revision:navigation.revision + 1 } : undefined;
+    const remembered = listPosition.current;
+    listPosition.current = undefined;
+    const position = remembered?.id === cid && remembered.revision === navigation.revision ? remembered : undefined;
+    backReturn.current = keyboard || position ? { id: cid, revision: navigation.revision + 1, keyboard, position } : undefined;
     chooseConversation(null);
   };
   useLayoutEffect(() => {
-    const request = backFocus.current;
-    backFocus.current = undefined;
+    const request = backReturn.current;
+    backReturn.current = undefined;
     const list = listRef.current;
     if (!request || !narrow || openId || creating || !navigation.open || request.revision !== navigation.revision || !list) return;
     const document = list.ownerDocument;
     const active = document.activeElement;
     if (active?.isConnected && active !== document.body) return;
+    const { position } = request;
+    // The narrow list is a new element. Restore only an explicit return to the same ordered rows in this Inbox.
+    if (position && document.hasFocus() && shownIds.length === position.ids.length &&
+        shownIds.every((id, index) => id === position.ids[index])) {
+      const scroller = list.querySelector<HTMLElement>(".tb-in-rows");
+      if (scroller) scroller.scrollTop = position.top;
+    }
+    if (!request.keyboard) return;
     const row = [...list.querySelectorAll<HTMLButtonElement>("button[data-conversation]")]
       .find(button => button.dataset.conversation === request.id);
     (row ?? list.querySelector<HTMLInputElement>('input[type="search"]'))?.focus();
-  }, [navigation, narrow, openId, creating]);
+  }, [navigation, narrow, openId, creating, shownIds]);
 
   const opened = (c: Conversation, navigate = true) => {
     if (!navigation.open) return;
