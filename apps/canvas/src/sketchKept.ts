@@ -5,12 +5,11 @@
 // as drawn beside the mark (`sketched`: kinds and words only, page order, 1 to 40, never rewritten; madeIn.ts `madeInOps`).
 //
 // Here the kept parts are read against the parts the frame shows now (the parts not dimmed as "Not in the app now", top to
-// bottom), with the SDK's `compareWorkScreens`, the same answer Builder's Sketch panel and Creative's review session give, and in
-// their words:
+// bottom), with the SDK's `compareWorkScreens`. Builder and Creative can use other input pairs; this one is strictly board-local:
 //
 // - one quiet line beside the mark, "Keeps 4 of 6 sketched parts" (nothing when the frame still shows exactly the sketch);
-// - a short list for the small popover the line opens: the sketch's parts in order with their state ("In the app", "Other words in
-//   the app" as "Sketch: Log in · App: Sign in", "Not in the app yet"), then what only the app has ("Added in the app").
+// - a short list for the small popover the line opens: the sketch's parts in order with their state ("In this frame", "Other words in
+//   this frame" as "Sketch: Log in · Frame: Sign in", "Not in the current sketch"), then parts only in this frame.
 //
 // Pure, no DOM. Only kinds and words; no person, no id leaves here but the frame's own.
 import { compareWorkScreens, type WorkCompareRow, type WorkScreenCompare } from "@mini/sdk";
@@ -28,9 +27,9 @@ export const shownParts = (doc: Doc, frame: ShapeId): SketchedPart[] => framedPa
 /** A part's kind in a plain word. */
 export const KIND_WORD: Readonly<Record<SketchedKind, string>> = { heading: "Heading", button: "Button", field: "Field" };
 
-/** A row's state in a short phrase, as Builder's Sketch panel says it. */
+/** A row compares the saved sketch with this frame, not a live Builder app. */
 export const STATE_WORDS: Readonly<Record<WorkCompareRow["state"], string>> = {
-  same: "In the app", renamed: "Other words in the app", missing: "Not in the app yet", added: "Added in the app",
+  same: "In this frame", renamed: "Other words in this frame", missing: "Not in the current sketch", added: "Only in this frame",
 };
 
 /** One row of the list: its words, and its kind and state in one quiet line ("Button · Not in the app yet"). */
@@ -40,11 +39,11 @@ export interface KeptRow { state: WorkCompareRow["state"]; words: string; meta: 
 export interface KeptCompare {
   /** The quiet line beside the mark: "Keeps 4 of 6 sketched parts". */
   line: string;
-  /** The list's one sentence: "The app keeps 4 of 6 sketched parts, 1 with other words, and adds 1 part that isn't in the sketch." */
+  /** The list's one sentence: "This frame keeps 4 of 6 sketched parts, 1 with other words, and adds 1 part that isn't in the sketch." */
   summary: string;
   /** The sketch's parts, in its order. */
   sketch: KeptRow[];
-  /** The parts only the app has, in the frame's order. */
+  /** The parts only in the current frame, in its order. */
   added: KeptRow[];
   counts: WorkScreenCompare["counts"];
 }
@@ -62,22 +61,22 @@ export function keptLine(c: WorkScreenCompare["counts"]): string {
   return c.added ? `${head}, adds ${c.added}` : head;
 }
 
-/** "The app keeps 4 of 6 sketched parts, 1 with other words, and adds 1 part that isn't in the sketch." One plain sentence. */
+/** "This frame keeps 4 of 6 sketched parts, 1 with other words, and adds 1 part that isn't in the sketch." One plain sentence. */
 export function keptSummary(c: WorkScreenCompare["counts"]): string {
   const n = c.sketched, kept = c.same + c.renamed;
   const head = kept === n
-    ? n === 1 ? "The app keeps the sketched part" : `The app keeps all ${n} sketched parts`
+    ? n === 1 ? "This frame keeps the sketched part" : `This frame keeps all ${n} sketched parts`
     : kept === 0
-      ? n === 1 ? "The app doesn't have the sketched part yet" : `The app doesn't have any of the ${n} sketched parts yet`
-      : `The app keeps ${kept} of ${n} sketched parts`;
+      ? n === 1 ? "This frame doesn't keep the sketched part" : `This frame doesn't keep any of the ${n} sketched parts`
+      : `This frame keeps ${kept} of ${n} sketched parts`;
   const other = c.renamed === 0 ? "" : n === 1 ? ", with other words" : `, ${c.renamed} with other words`;
   const added = c.added === 0 ? "" : `, and adds ${parts(c.added)} that ${c.added === 1 ? "isn't" : "aren't"} in the sketch`;
   return `${head}${other}${added}.`;
 }
 
-/** A row in words: the part's words, or "Sketch: Log in · App: Sign in" for one the app has with other words. */
+/** A row in words: the part's words, or "Sketch: Log in · Frame: Sign in" for one the frame shows with other words. */
 export function keptRow(r: WorkCompareRow): KeptRow {
-  const words = r.state === "renamed" ? `Sketch: ${r.sketch} · App: ${r.app}` : r.state === "added" ? r.app : r.sketch;
+  const words = r.state === "renamed" ? `Sketch: ${r.sketch} · Frame: ${r.app}` : r.state === "added" ? r.app : r.sketch;
   return { state: r.state, words, meta: `${KIND_WORD[r.k]} · ${STATE_WORDS[r.state]}` };
 }
 

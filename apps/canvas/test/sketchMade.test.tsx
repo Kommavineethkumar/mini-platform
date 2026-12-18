@@ -305,7 +305,7 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
     expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1" } }));
   });
 
-  it("the board remembers the sketch: after an Update the mark gains one line that opens the sketch and the app", async () => {
+  it("the board remembers the sketch: after an Update the mark gains one line that opens the saved sketch and current frame", async () => {
     await mount();
     expect(await made()).toEqual({ ok: true });
     const kept = (await board()).get("f:1" as ShapeId)?.sketched;
@@ -317,26 +317,27 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
     expect(await call("update", { project: "p1", outline: { title: "Tally", groups: GROUPS }, screen: drop })).toEqual({ ok: true, added: 1, gone: 1 });
     const line = must(root.querySelector<HTMLButtonElement>("button.sketch-kept"), "line");
     expect(line.textContent).toBe("Keeps 3 of 4 sketched parts, adds 1");
-    expect(line.getAttribute("aria-label")).toBe("Keeps 3 of 4 sketched parts, adds 1, compare the sketch with the app");
+    expect(line.getAttribute("aria-label")).toBe("Keeps 3 of 4 sketched parts, adds 1, compare the saved sketch with this frame");
     expect(line.getAttribute("aria-expanded")).toBe("false");
     expect(line.closest(".pin-at")?.getAttribute("data-frame")).toBe("f:1");
     // Opened: the sketch part for part, states in words, then what the app added.
     line.focus();
     await act(async () => { line.click(); });
     await tick(40);
-    const pop = must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="The sketch and the app"]'), "panel");
+    const pop = must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Saved sketch and current frame"]'), "panel");
     expect(line.getAttribute("aria-expanded")).toBe("true");
-    expect(pop.querySelector(".sketch-kept-sum")?.textContent).toBe("The app keeps 3 of 4 sketched parts, and adds 1 part that isn't in the sketch.");
+    expect(pop.querySelector(".sketch-kept-source")?.textContent).toContain("It doesn’t check the live Builder app.");
+    expect(pop.querySelector(".sketch-kept-sum")?.textContent).toBe("This frame keeps 3 of 4 sketched parts, and adds 1 part that isn't in the sketch.");
     const rows = [...pop.querySelectorAll(".sketch-kept-row")].map((r) => `${r.querySelector(".sketch-kept-words")?.textContent} / ${r.querySelector(".sketch-kept-meta")?.textContent}`);
     expect(rows).toEqual([
-      "Tally / Heading · In the app", "Add / Button · In the app", "Name / Field · In the app", "Due date / Field · Not in the app yet",
-      "Export / Button · Added in the app",
+      "Tally / Heading · In this frame", "Add / Button · In this frame", "Name / Field · In this frame", "Due date / Field · Not in the current sketch",
+      "Export / Button · Only in this frame",
     ]);
     expect(pop.querySelectorAll("button")).toHaveLength(0);
     // Escape closes it, and the focus goes back to the line.
     await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await tick(40);
-    expect(document.querySelector('[aria-label="The sketch and the app"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Saved sketch and current frame"]')).toBeNull();
     expect(document.activeElement).toBe(root.querySelector("button.sketch-kept"));
     // A later Update never rewrites what was first drawn.
     expect(await call("update", { project: "p1", outline: { title: "Tally", groups: GROUPS }, screen: SCREEN })).toMatchObject({ ok: true });

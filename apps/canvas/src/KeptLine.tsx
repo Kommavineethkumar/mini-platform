@@ -1,7 +1,7 @@
 // The board remembers the sketch (Trail, Labs; sketchKept.ts): beside "Made in Builder · Tally" under a frame, one quiet line,
 // "Keeps 4 of 6 sketched parts", when the frame keeps its sketch and no longer shows exactly that. It is a real button: it opens a
-// small panel (the kit's Popover as a dialog, "The sketch and the app") with one sentence and the sketch's parts in order, each its
-// words over its kind and state ("Button · Not in the app yet"), then, under a hairline, what only the app has. States are words,
+// small panel (the kit's Popover as a dialog, "Saved sketch and current frame") with one sentence and the sketch's parts in order, each its
+// words over its kind and state ("Button · Not in the current sketch"), then, under a hairline, what only the app has. States are words,
 // never colour alone. Escape or a press outside closes it and the focus goes back to the line (the kit's pop-up manager). It only
 // reads, so a board this person can only view shows it too; the panel fades in as every kit pop-up does, and not with reduced motion.
 import { useRef, useState } from "preact/hooks";
@@ -10,9 +10,9 @@ import type { KeptCompare, KeptRow } from "./sketchKept";
 import "./sketchKept.css";
 
 /** What the line's button is called: its words, then what pressing it does. */
-export const keptLabel = (k: Pick<KeptCompare, "line">): string => `${k.line}, compare the sketch with the app`;
+export const keptLabel = (k: Pick<KeptCompare, "line">): string => `${k.line}, compare the saved sketch with this frame`;
 /** The panel's name. */
-export const KEPT_TITLE = "The sketch and the app";
+export const KEPT_TITLE = "Saved sketch and current frame";
 
 function Rows({ rows, label }: { rows: readonly KeptRow[]; label: string }) {
   return (
@@ -39,16 +39,17 @@ export function KeptLine({ kept }: { kept: KeptCompare }) {
   return (
     <>
       <button ref={btn} type="button" class="sketch-kept" aria-label={keptLabel(kept)} aria-haspopup="dialog" aria-expanded={at ? "true" : "false"}
-        title="Compare the sketch with the app" onClick={open}>
+        title="Compare the saved sketch with this frame" onClick={open}>
         {kept.line}
       </button>
       {at && (
         <Popover x={at.x} y={at.y} width={300} role="dialog" label={KEPT_TITLE} onClose={() => setAt(null)}>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the panel's body is a scrolling region the keyboard reaches and starts on */}
           <div class="sketch-kept-pop" tabIndex={0} autofocus>
+            <small class="sketch-kept-source muted">Compares the saved sketch with this frame, excluding dimmed parts. It doesn’t check the live Builder app.</small>
             <p class="sketch-kept-sum">{kept.summary}</p>
             <Rows rows={kept.sketch} label="Sketched parts" />
-            {kept.added.length > 0 && <Rows rows={kept.added} label="Added in the app" />}
+            {kept.added.length > 0 && <Rows rows={kept.added} label="Only in this frame" />}
           </div>
         </Popover>
       )}

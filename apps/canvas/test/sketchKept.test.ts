@@ -136,7 +136,7 @@ describe("what the mark says", () => {
     expect(keptCompare(drawn(), F)).toBeNull();
   });
 
-  it("one line and one sentence in the words Builder and Creative use, then the rows: the sketch in order, then what the app added", () => {
+  it("one line and one sentence about the Canvas frame, then the sketch rows and current additions", () => {
     // "Due date" is no longer in the app, "Add" reads "Sign in" now, and the app has a "Help" button the sketch never had.
     let doc = dim(made(), "r:2");
     doc = transact(doc, [{ op: "update", id: "b:1" as ShapeId, patch: { text: "Sign in" } }]).doc;
@@ -144,15 +144,22 @@ describe("what the mark says", () => {
     const k = keptCompare(doc, F);
     expect(k?.counts).toEqual({ sketched: 4, same: 2, renamed: 1, missing: 1, added: 1 });
     expect(k?.line).toBe("Keeps 3 of 4 sketched parts, adds 1");
-    expect(k?.summary).toBe("The app keeps 3 of 4 sketched parts, 1 with other words, and adds 1 part that isn't in the sketch.");
+    expect(k?.summary).toBe("This frame keeps 3 of 4 sketched parts, 1 with other words, and adds 1 part that isn't in the sketch.");
     expect(k?.sketch).toEqual([
-      { state: "same", words: "Tally", meta: "Heading · In the app" },
-      { state: "renamed", words: "Sketch: Add · App: Sign in", meta: "Button · Other words in the app" },
-      { state: "same", words: "Name", meta: "Field · In the app" },
-      { state: "missing", words: "Due date", meta: "Field · Not in the app yet" },
+      { state: "same", words: "Tally", meta: "Heading · In this frame" },
+      { state: "renamed", words: "Sketch: Add · Frame: Sign in", meta: "Button · Other words in this frame" },
+      { state: "same", words: "Name", meta: "Field · In this frame" },
+      { state: "missing", words: "Due date", meta: "Field · Not in the current sketch" },
     ]);
-    expect(k?.added).toEqual([{ state: "added", words: "Help", meta: "Button · Added in the app" }]);
-    expect(keptLabel({ line: "Keeps 3 of 4 sketched parts, adds 1" })).toBe("Keeps 3 of 4 sketched parts, adds 1, compare the sketch with the app");
+    expect(k?.added).toEqual([{ state: "added", words: "Help", meta: "Button · Only in this frame" }]);
+    expect(keptLabel({ line: "Keeps 3 of 4 sketched parts, adds 1" })).toBe("Keeps 3 of 4 sketched parts, adds 1, compare the saved sketch with this frame");
+  });
+
+  it("does not label a board-only annotation as a change in Builder", () => {
+    const doc = add(made(), "annotation:1", { kind: "text", y: 300, text: "Reviewer annotation: check contrast" });
+    const k = keptCompare(doc, F);
+    expect(k?.added).toEqual([{ state: "added", words: "Reviewer annotation: check contrast", meta: "Heading · Only in this frame" }]);
+    expect(k?.summary).toBe("This frame keeps all 4 sketched parts, and adds 1 part that isn't in the sketch.");
   });
 
   it("says the whole and the none plainly", () => {
@@ -162,8 +169,8 @@ describe("what the mark says", () => {
     expect(keptLine(c({ missing: 4 }))).toBe("Keeps none of the 4 sketched parts");
     expect(keptLine(c({ sketched: 1, missing: 1 }))).toBe("Doesn't keep the sketched part");
     expect(keptLine(c({ sketched: 1, renamed: 1 }))).toBe("Keeps the sketched part");
-    expect(keptSummary(c({ same: 3, renamed: 1 }))).toBe("The app keeps all 4 sketched parts, 1 with other words.");
-    expect(keptSummary(c({ missing: 4, added: 2 }))).toBe("The app doesn't have any of the 4 sketched parts yet, and adds 2 parts that aren't in the sketch.");
+    expect(keptSummary(c({ same: 3, renamed: 1 }))).toBe("This frame keeps all 4 sketched parts, 1 with other words.");
+    expect(keptSummary(c({ missing: 4, added: 2 }))).toBe("This frame doesn't keep any of the 4 sketched parts, and adds 2 parts that aren't in the sketch.");
     // Every part dimmed: none kept.
     let doc = made();
     for (const id of ["t:1", "b:1", "r:1", "r:2"]) doc = dim(doc, id);
