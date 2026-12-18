@@ -1,6 +1,6 @@
 // BLD-01: start something new. "What are you making?" (App, Add-on, Theme, Widget), then "Name your …" with Create. App and
 // Widget are made here from the starter blueprints, as a project of their own; the one open now is kept. An add-on and a theme are
-// not made in Builder, and the start says where they are made instead of making something else.
+// not made in Builder, and the start says where they are made. A theme is made here: described, previewed, applied to Mini.
 import { useState } from "preact/hooks";
 import { Banner, Field, Icon, Sheet } from "@mini/kit";
 import { KINDS, addonCommand, checkName, draftForKind, kindInfo, starterFor, type MakeKind } from "../core/kinds";
@@ -8,14 +8,20 @@ import { blueprint } from "../core/blueprints";
 import { uniqueId } from "../core/visual";
 import type { Draft } from "../core/types";
 import { CopyButton } from "./CopyButton";
+import { ThemeMaker } from "./ThemeMaker";
+import type { HostModel } from "../core/app/model";
 
 const ICON: Record<MakeKind, string> = { app: "window", addon: "puzzle", theme: "star", widget: "layers" };
 
-export function StartNew({ draft, onCreate, onClose }: {
+export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme }: {
   draft: Draft;
   /** Opens the new draft (App's applyDrafted). False when it could not, because the project changed meanwhile. */
   onCreate: (next: Draft, base: Draft) => Promise<boolean>;
   onClose: () => void;
+  /** The AI model and theme of the host, for the theme maker. Absent outside Mini. */
+  model?: HostModel | null;
+  themeNow?: "light" | "dark";
+  onTheme?: (f: (t: "light" | "dark") => void) => void;
 }) {
   const [kind, setKind] = useState<MakeKind | null>(null);
   const [name, setName] = useState("");
@@ -64,10 +70,7 @@ export function StartNew({ draft, onCreate, onClose }: {
           ))}
         </ul>
       ) : kind === "theme" ? (
-        <div class="stack" data-testid="start-theme">
-          <p>A theme is a <span class="mono">theme.json</span> file: its colours and the rail. Builder does not make one.</p>
-          <p class="muted small">Add it in Mini's Settings › Appearance › Add theme.json… Mini checks it there before you can pick it.</p>
-        </div>
+        <ThemeMaker model={model} theme={themeNow} onTheme={onTheme} />
       ) : (
         <div class="stack">
           <Field label="Name" value={name} placeholder={kind === "widget" ? "Focus today" : "Focus timer"} autoFocus error={error}

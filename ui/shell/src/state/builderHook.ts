@@ -1,6 +1,7 @@
 // Opens Builder with a widget prefill, or with a sentence for an app to build, and receives requests for the normal install review.
 import { signal } from "@preact/signals";
 import { appById, layout, openView, toast } from "./store";
+import { addUserPack, setThemePack, themePackPref } from "./themePack";
 
 /** The app and the action a widget should be built for, or the sentence an app should be built from. */
 export interface BuilderPrefill {
@@ -87,10 +88,31 @@ export function openAgentToBuild(): boolean {
 
 /** The Builder can request the shell's normal install review, never grant itself permissions. */
 export const builderInstallRequest = signal<{name:string;base64:string}|null>(null);
+/** The Builder pane that sent this message, or null: only its own frame, in a pane that is the Builder app, while it is on. */
+const fromBuilderFrame = (source: MessageEventSource | null): boolean => {
+  const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===source);
+  return !!frame && layout.peek().items.some(item=>item.id===frame.dataset.item&&item.appId===BUILDER_APP) && builderInstalled();
+};
+const THEME_MAX = 64*1024;
+const themeSentence = (errors: readonly string[]): string => errors.some(e=>/contrast|read/i.test(e)) ? "Mini could not use this theme: some text would be hard to read." : "Mini could not use this theme.";
+/** The Builder hands over a theme it made. It is added to the person's own themes and chosen, and a notice with Undo says so. */
+function applyBuilderTheme(pack: unknown, source: MessageEventSource | null): void {
+  const reply = (r: { ok: boolean; name?: string; error?: string }) => { try { (source as Window | null)?.postMessage({ type: "mini.builder.theme.result", ...r }, "*"); } catch { /* frame gone */ } };
+  let size = Infinity;
+  try { size = JSON.stringify(pack)?.length ?? Infinity; } catch { /* not plain data */ }
+  if (size > THEME_MAX) return reply({ ok: false, error: "This theme is too big for Mini to use." });
+  const before = themePackPref.value;
+  const r = addUserPack(pack);
+  if (!r.ok) return reply({ ok: false, error: themeSentence(r.errors) });
+  if (!setThemePack(r.pack.id)) return reply({ ok: false, error: "Mini could not use this theme." });
+  toast(`Builder switched Mini to \u201c${r.pack.name}\u201d`, { action: "Undo", undo: true, onAction: () => { setThemePack(before !== null && before !== r.pack.id ? before : null); } });
+  reply({ ok: true, name: r.pack.name });
+}
 if (typeof window !== "undefined") window.addEventListener("message", (event:MessageEvent) => {
   const value:unknown=event.data;
-  if (!value || typeof value!=="object" || !("type" in value) || value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string" || value.base64.length>8*1024*1024) return;
-  const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===event.source);
-  if (!frame || !layout.peek().items.some(item=>item.id===frame.dataset.item&&item.appId===BUILDER_APP) || !builderInstalled()) return;
+  if (!value || typeof value!=="object" || !("type" in value)) return;
+  if (value.type==="mini.builder.theme") { if (fromBuilderFrame(event.source)) applyBuilderTheme("pack" in value ? value.pack : undefined, event.source); return; }
+  if (value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string" || value.base64.length>8*1024*1024) return;
+  if (!fromBuilderFrame(event.source)) return;
   builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64};
 });

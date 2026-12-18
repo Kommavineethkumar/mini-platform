@@ -1605,7 +1605,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                 </>
               ) : <div class="panel"><Loading what="Loading composer…" /></div>}
-              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={() => setStarting(false)} />}
+              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={() => setStarting(false)} model={host.model} themeNow={theme} onTheme={host.onTheme} />}
             </section>
           )}
 

@@ -82,7 +82,7 @@ describe("the start sheet", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("an add-on shows the command and no Create; a theme points to Settings", async () => {
+  it("an add-on shows the command and no Create; a theme opens the theme maker", async () => {
     const { onCreate } = await mount();
     await act(async () => { ([...document.querySelectorAll(".kind")].find((b) => b.textContent?.startsWith("Add-on")) as HTMLElement).click(); });
     await typeName("Blame lens");
@@ -90,7 +90,8 @@ describe("the start sheet", () => {
     expect(button("Create")).toBeUndefined();
     await press("Back");
     await act(async () => { ([...document.querySelectorAll(".kind")].find((b) => b.textContent?.startsWith("Theme")) as HTMLElement).click(); });
-    expect(document.querySelector("[data-testid=start-theme]")?.textContent).toContain("Settings › Appearance");
+    expect(document.querySelector("[data-testid=start-theme]")).not.toBeNull();
+    expect((document.querySelector("[data-testid=start-theme] input") as HTMLInputElement | null)?.placeholder).toContain("Describe a theme");
     expect(button("Create")).toBeUndefined();
     expect(onCreate).not.toHaveBeenCalled();
   });
