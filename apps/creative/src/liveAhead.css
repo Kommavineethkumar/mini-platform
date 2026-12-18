@@ -1,0 +1,113 @@
+/* Live sessions from the Schedule (Labs, LiveTickets.tsx). A ticket per planned live session, warming as its start nears.
+   Every duration comes from the kit's motion tokens, so Mini's Reduce Motion setting and the system's both still it. */
+
+.creative-app .live-ahead { display: grid; gap: var(--sp-2); margin-block-end: var(--sp-4); }
+.creative-app .live-ahead-head { display: flex; align-items: center; gap: var(--sp-2); }
+.creative-app .live-ahead-head h2 { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-app .live-ahead-head .grow { flex: 1; }
+.creative-app .live-ahead-empty { margin: 0; padding: var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--r-md); font-size: var(--fs-sm); }
+
+/* A row that scrolls sideways and snaps to each ticket, so two or eight read the same. */
+.creative-app .tickets { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(17rem, 21rem); gap: var(--sp-3); margin: 0; padding: var(--sp-1) var(--sp-05) var(--sp-2); list-style: none; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+
+/* ---------------------------------------------------------------- the ticket */
+
+.creative-app .ticket { position: relative; display: grid; grid-template-columns: 3.5rem 1fr; min-height: 9.5rem; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); scroll-snap-align: start; isolation: isolate; transition: border-color var(--dur-slow) var(--ease), background-color var(--dur-slow) var(--ease), transform var(--dur-fast) var(--ease); animation: ticket-in var(--dur-enter) var(--ease-pop) both; }
+.creative-app .ticket:hover { transform: translateY(-1px); }
+
+/* The stub: the day in large type, a perforated edge with two notches, like a ticket you could tear off. */
+.creative-app .ticket-stub { position: relative; display: grid; align-content: center; justify-items: center; gap: var(--sp-05); padding: var(--sp-2) 0; border-inline-end: 1px dashed var(--hair); border-start-start-radius: inherit; border-end-start-radius: inherit; background: var(--k-wash); color: var(--k-ink); }
+.creative-app .ticket-stub::before, .creative-app .ticket-stub::after { content: ""; position: absolute; inset-inline-end: -6px; width: 11px; height: 11px; border: 1px solid var(--hair); border-radius: var(--r-round); background: var(--ground); }
+.creative-app .ticket-stub::before { top: -6px; }
+.creative-app .ticket-stub::after { bottom: -6px; }
+.creative-app .ticket-stub-day { font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .08em; text-transform: uppercase; }
+.creative-app .ticket-stub-date { font-size: var(--fs-title); font-weight: var(--fw-bold); line-height: var(--lh-flat, 1); font-variant-numeric: tabular-nums; }
+/* Saying you're in punches the stub. */
+.creative-app .ticket-hole { position: absolute; bottom: var(--sp-3); width: 9px; height: 9px; border-radius: var(--r-round); background: var(--ground); box-shadow: inset 0 0 0 1px var(--k); }
+.creative-app .ticket-hole.punch { animation: ticket-punch var(--dur-slow) var(--ease-pop) both; }
+.creative-app .ticket:has(.ticket-hole.punch) .ticket-stub { animation: ticket-stamp var(--dur-slow) var(--ease-pop); }
+
+.creative-app .ticket-body { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; padding: var(--sp-2) var(--sp-3) var(--sp-25); }
+.creative-app .ticket-when { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; }
+.creative-app .ticket-near { margin-inline-start: auto; padding: 0 var(--sp-1); border-radius: var(--r-pill); font-weight: var(--fw-semibold); color: var(--ink); white-space: nowrap; }
+.creative-app .ticket-title { margin: 0; overflow: hidden; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .ticket-host { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-micro); }
+.creative-app .ticket-host .kind-chip { font-size: var(--fs-micro); }
+.creative-app .ticket-repeat { padding: 0 var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); }
+.creative-app .ticket-going { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: 1.5rem; margin: 0; font-size: var(--fs-micro); color: var(--muted); }
+.creative-app .ticket-invited { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
+
+/* The pile of faces: a face that joins drops in from above and settles with a small bounce. */
+.creative-app .ticket-faces { display: inline-flex; flex-direction: row-reverse; padding-inline-start: var(--sp-1); }
+.creative-app .ticket-face { display: grid; place-items: center; width: 1.375rem; height: 1.375rem; margin-inline-start: calc(var(--sp-1) * -1); border-radius: var(--r-round); outline: 2px solid var(--raised); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent, var(--ground))); font-size: var(--fs-micro); font-style: normal; font-weight: var(--fw-semibold); }
+.creative-app .ticket-face[data-me] { outline-color: var(--k); }
+.creative-app .ticket-face.more { background: var(--hair); color: var(--ink); }
+.creative-app .ticket-face.drop { animation: ticket-face-drop var(--dur-slow) var(--ease-pop) both; }
+
+.creative-app .ticket-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-block-start: auto; padding-block-start: var(--sp-1); }
+.creative-app .ticket-answers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.creative-app .ticket-answer.out { color: var(--muted); }
+.creative-app .ticket-mine { display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); animation: ticket-in var(--dur-base) var(--ease-pop) both; }
+.creative-app .ticket-mine.out { background: transparent; color: var(--muted); }
+.creative-app .ticket-problem { display: flex; align-items: center; gap: var(--sp-05); margin: 0; font-size: var(--fs-micro); color: var(--danger-ink, var(--danger)); }
+.creative-app .ticket[data-mine="out"] { opacity: .72; }
+
+/* ---------------------------------------------------------------- warmth */
+
+/* Within the hour a fuse burns along the top edge, its spark at the burning end. */
+.creative-app .ticket-fuse { position: absolute; inset: 0 var(--sp-3) auto calc(3.5rem + var(--sp-2)); height: 2px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--k) 16%, transparent); pointer-events: none; }
+.creative-app .ticket-fuse > i { position: absolute; inset: 0 auto 0 0; width: calc(var(--fuse, 0) * 100%); border-radius: inherit; background: var(--k); transition: width var(--dur-slow) var(--ease-linear); }
+.creative-app .ticket-fuse > i::after { content: ""; position: absolute; inset-inline-end: -3px; top: -2px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--k); box-shadow: 0 0 0 2px color-mix(in oklab, var(--k) 30%, transparent); animation: ticket-spark var(--dur-loop-fast, var(--dur-loop)) var(--ease-in-out) infinite alternate; } /* style-ok: the spark's halo in the session's own colour */
+.creative-app .ticket[data-warmth="hour"] .ticket-near { background: var(--k-wash); color: var(--k-ink); }
+
+/* The last ten minutes: the ticket breathes in its colour. */
+.creative-app .ticket::before { content: ""; position: absolute; inset: -1px; z-index: -1; border: 1px solid var(--k); border-radius: inherit; opacity: 0; pointer-events: none; } /* style-ok: local stacking, the glow sits under the ticket's own content */
+.creative-app .ticket[data-warmth="soon"] { border-color: color-mix(in oklab, var(--k) 45%, var(--hair)); }
+.creative-app .ticket[data-warmth="soon"]::before { animation: ticket-breathe var(--dur-loop-slow) var(--ease-in-out) infinite; }
+.creative-app .ticket[data-warmth="soon"] .ticket-near { background: var(--k); color: var(--on-accent, var(--ground)); }
+
+/* Starting now, and on: lit in the kind's colour, with a live dot. */
+.creative-app .ticket[data-warmth="now"], .creative-app .ticket[data-warmth="on"] { border-color: var(--k); background: linear-gradient(135deg, var(--k-wash), var(--raised) 70%); }
+.creative-app .ticket[data-warmth="now"] { animation: ticket-in var(--dur-enter) var(--ease-pop) both, ticket-lit var(--dur-slow) var(--ease-pop); }
+.creative-app .ticket[data-warmth="now"] .ticket-near, .creative-app .ticket[data-warmth="on"] .ticket-near { background: var(--k); color: var(--on-accent, var(--ground)); }
+.creative-app .ticket-live-dot { position: relative; display: inline-block; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--k, var(--danger)); }
+.creative-app .ticket-live-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: ticket-ping var(--dur-loop) var(--ease-exit) infinite; }
+.creative-app .ticket-go { flex: 1; justify-content: center; }
+
+/* ---------------------------------------------------------------- the starting-now bar */
+
+/* The bar stands outside either screen's <main>, so it takes its kind's colours itself (the same as styles.css). */
+.starting-now.meeting { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
+.starting-now.brainstorm { --k: var(--agent); --k-wash: var(--agent-wash); --k-ink: var(--agent-ink); }
+.starting-now.build { --k: var(--ok); --k-wash: var(--ok-wash); --k-ink: var(--ok-ink); }
+.starting-now.review { --k: var(--warn-ink); --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
+.starting-now .ticket-live-dot { position: relative; display: inline-block; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--k, var(--danger)); }
+.starting-now .ticket-live-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: ticket-ping var(--dur-loop) var(--ease-exit) infinite; }
+.starting-now .muted { color: var(--muted); }
+
+.starting-now { position: fixed; inset-block-start: var(--sp-3); inset-inline: 0; z-index: 6; display: flex; align-items: center; gap: var(--sp-2); width: max-content; max-width: min(34rem, calc(100% - var(--sp-6))); margin-inline: auto; padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border: 1px solid var(--k); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow, none); overflow: hidden; isolation: isolate; animation: starting-now-in var(--dur-enter) var(--ease-pop) both; } /* style-ok: local stacking, the bar comes down over whichever screen of Creative is showing */
+.starting-now[data-kind="remind"] { border-color: var(--hair); }
+.starting-now-glow { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, transparent, var(--k-wash), transparent); background-size: 200% 100%; animation: starting-now-sweep var(--dur-loop-slow) var(--ease-in-out) infinite; pointer-events: none; } /* style-ok: local stacking, a light that passes behind the words */
+.starting-now[data-kind="remind"] .starting-now-glow { display: none; }
+.starting-now-mark { display: grid; place-items: center; color: var(--k-ink); }
+.starting-now-words { display: grid; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.starting-now-words b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.starting-now-words .muted { font-size: var(--fs-micro); }
+
+/* ---------------------------------------------------------------- motion */
+
+@keyframes ticket-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes ticket-punch { 0% { transform: scale(0); } 55% { transform: scale(1.5); } 100% { transform: scale(1); } }
+@keyframes ticket-stamp { 0% { transform: none; } 30% { transform: translateY(2px) rotate(-2deg); } 60% { transform: translateY(-1px) rotate(1deg); } 100% { transform: none; } }
+@keyframes ticket-face-drop { 0% { opacity: 0; transform: translateY(-14px) scale(.5); } 60% { opacity: 1; transform: translateY(2px) scale(1.1); } 100% { transform: none; } }
+@keyframes ticket-spark { from { opacity: .55; transform: scale(.8); } to { opacity: 1; transform: scale(1.25); } }
+@keyframes ticket-breathe { 0%, 100% { opacity: 0; transform: scale(1); } 50% { opacity: .9; transform: scale(1.015); } }
+@keyframes ticket-lit { 0% { transform: scale(.97); } 60% { transform: scale(1.02); } 100% { transform: none; } }
+@keyframes ticket-ping { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(2.6); } }
+@keyframes starting-now-in { from { opacity: 0; transform: translateY(-140%); } to { opacity: 1; transform: none; } }
+@keyframes starting-now-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+@media (forced-colors: active) {
+  .creative-app .ticket, .starting-now { border-color: CanvasText; }
+  .creative-app .ticket-fuse > i, .creative-app .ticket-live-dot { background: Highlight; }
+}

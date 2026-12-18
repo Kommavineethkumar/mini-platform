@@ -65,6 +65,7 @@ import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { SessionPins } from "./PinBoard";
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
@@ -1245,8 +1246,8 @@ interface StageView { id: string; text: string; lane: string; by: string }
 export const STAGE_LABEL = "On screen for everyone";
 /** The Full view button's hint: what it does and its key. */
 export const FULL_VIEW_TITLE = "Show the card on screen big (F)";
-/** The line shown when the host takes the card off screen while someone has it in Full view, and how long it stays. */
-export const OFF_SCREEN_TEXT = "The host took this card off screen.";
+/** The line shown when a card leaves Full view while the session is still running, and how long it stays. */
+export const OFF_SCREEN_TEXT = "This card is no longer on screen.";
 export const OFF_SCREEN_MS = 3000;
 const PENDING_TEXT = "This edit is waiting for confirmation. Teammates may still see the previous version.";
 
@@ -3236,6 +3237,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               />
             ))}
             {live && <ReactionFloatM live={live} floats={!playOn} />}
+            {!loading && <SessionPins session={opening.session} lanesRef={lanesRef} me={me} peers={peers} readonly={rs.readOnly} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
