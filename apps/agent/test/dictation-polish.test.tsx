@@ -219,6 +219,19 @@ describe("Escape and the request to start or stop", () => {
     expect(note()).toBeNull();
   });
 
+  it("Escape on the Stop button, where a tap on the microphone leaves the focus, stops listening, keeps the words and goes back to the box", async () => {
+    await listening();
+    await hear(["hello there"]);
+    const stop = root.querySelector<HTMLButtonElement>('[aria-label="Stop dictation"]');
+    if (!stop) throw new Error("no Stop button while listening");
+    stop.focus();
+    expect(document.activeElement).toBe(stop);
+    await act(() => { stop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(root.querySelector(".ag-shade-listen")).toBeNull();
+    expect(box().value).toBe("Hello there");
+    expect(document.activeElement).toBe(box());
+  });
+
   it("Escape does nothing to the box when it is not listening", async () => {
     win.webkitSpeechRecognition = FakeRecognition;
     FakeRecognition.last = undefined;
