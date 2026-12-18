@@ -26,6 +26,7 @@ import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room 
 import { ReactionFloat } from "./liveSignals";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
+import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
@@ -1911,6 +1912,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const roundLabOn = useRoundLab();
   // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
   const playOn = usePlayLab();
+  // Play sounds (playSound.ts): off unless turned on in More, kept on this device.
+  const [soundsOn, setSoundsOn] = useState(soundOn);
+  useEffect(() => onSoundChange(() => setSoundsOn(soundOn())), []);
   // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
   const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
   const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
@@ -2979,6 +2983,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
           {live && playOn && peers.some((p) => p.id !== me.id) && (
             <MenuItem icon="send" onClick={() => { setMenu(null); setTimeout(() => openSay(live), 0); }}>Say something</MenuItem>
+          )}
+          {live && playOn && (
+            <MenuItem icon="speaker" check={soundsOn} onClick={() => { setMenu(null); setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); }}>Play sounds</MenuItem>
           )}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>

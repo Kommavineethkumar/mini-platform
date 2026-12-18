@@ -115,3 +115,39 @@ describe("group moments", () => {
     expect(momentsOf({ ...base, cards: 57 })[0]?.id).toBe("cards-50");
   });
 });
+
+describe("sounds", async () => {
+  const s = await import("../src/playSound");
+  it("gives each colour its own note and me mine", () => {
+    const notes = new Set(Array.from({ length: 8 }, (_, h) => s.noteOf(h)));
+    expect(notes.size).toBe(8);
+    expect(s.noteOf(9)).toBe(s.noteOf(1));
+    expect(s.noteOf(-1)).toBe(s.noteOf(7));
+    expect(s.noteOf(null)).toBe(659.25);
+  });
+  it("plays each kind its own way, quietly and briefly, and climbs with a combo", () => {
+    const kinds = ["agree", "applause", "love", "laugh", "unsure"] as const;
+    const shapes = kinds.map((k) => s.reactionCue(k, 2).map((t) => `${t.wave}:${t.at}:${t.len}:${t.to ? "bend" : ""}`).join(","));
+    expect(new Set(shapes).size).toBe(5);
+    for (const k of kinds) for (const t of s.reactionCue(k, 2)) { expect(t.peak).toBeLessThanOrEqual(0.05); expect(t.at + t.len).toBeLessThan(0.5); }
+    expect(s.reactionCue("agree", 2, 3)[0]?.hz).toBeGreaterThan(s.reactionCue("agree", 2, 1)[0]?.hz ?? 0);
+    expect(s.reactionCue("agree", 2, 40)[0]?.hz).toBe(s.reactionCue("agree", 2, 7)[0]?.hz);
+  });
+  it("sings everyone's notes together for a chorus and rising for a moment", () => {
+    expect(s.chorusCue([0, 2, 2, null]).map((t) => t.hz)).toEqual([523.25, 659.25]);
+    const rise = s.momentCue([4, 0, 2]).map((t) => t.hz);
+    expect(rise.slice(0, 3)).toEqual([523.25, 659.25, 880]);
+    expect(s.momentCue([null]).length).toBeGreaterThan(1);
+  });
+  it("is off until turned on, and remembers the choice on this device", () => {
+    expect(s.soundOn()).toBe(false);
+    const seen: boolean[] = [];
+    const off = s.onSoundChange(() => seen.push(s.soundOn()));
+    s.setSoundOn(true);
+    expect(globalThis.localStorage?.getItem(s.SOUND_STORE) ?? "on").toBe("on");
+    s.setSoundOn(false);
+    off();
+    expect(seen).toEqual([true, false]);
+    expect(s.soundOn()).toBe(false);
+  });
+});
