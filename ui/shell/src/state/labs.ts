@@ -8,7 +8,7 @@ import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchmeup" | "catchup" | "reactions" | "stacks" | "marks" | "round" | "play" | "helper" | "templates" | "holdmove" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tilt" | "fledge" | "study" | "studyreview";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "templates" | "holdmove" | "lanelife" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tilt" | "fledge" | "study" | "studyreview" | "liveahead";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -760,6 +760,14 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the people at the top of a session and the People list",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsDoorway" },
   },
+  // Creative: Invite people (apps/creative/src/invite.ts).
+  {
+    id: "invite",
+    name: "Invite people to a session",
+    sentence: "An Invite button in a shared Creative session gives a link and a QR code that bring someone straight into that session, a message to paste into a chat, and a Show to the room card for a shared screen. The link names only the session and its workspace, so it opens for people who are already in that workspace.",
+    where: "Creative, the Invite button at the top of a shared session",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsInvite" },
+  },
   // Creative: Light up (apps/creative/src/lightUp.ts).
   {
     id: "lightup",
@@ -784,6 +792,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Opening a Creative session you have been in before says in one line what other people added since you were last here, and from whom, marks those cards, and walks you through them one at a time with Show me.",
     where: "Creative, the top of a session's board",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCatchUp" },
+  },
+  // "Apps made together" (Vinny's live-building prototype): comment pins on the board, taken further for Creative: pins on a
+  // card follow it, close pins gather into one bubble, replies wiggle a pin, and resolving lets it go (pins.ts in Creative).
+  {
+    id: "pins",
+    name: "Comment pins",
+    sentence: "Pin a comment on a Creative card or on a spot in a lane, and everyone in the session sees it drop in. Reply in a short thread, mention someone with @, and resolve it when it is done. Pins close together gather into one bubble, and the Comment pill lists them all.",
+    where: "Creative, on a session's board (press C or Comment)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsPins" },
   },
   // Creative: Card reactions (reactions.ts in the Creative app), from a marked.dev reference of reaction pills.
   {
@@ -829,6 +846,16 @@ export const LABS: readonly Lab[] = [
     where: "Creative, in a live session (More › Wave at everyone, Say something, Play sounds)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsPlay" },
   },
+  // "Apps made together" again: a room that marks the moments it gets to. Taken further for Creative: a few days in the year
+  // that belong to everyone, where the decoration is the people in the room (a bulb each), and moments the board did not
+  // mark before, all on Playful sessions' one moment line rather than a second one (occasions.ts).
+  {
+    id: "occasions",
+    name: "Occasions",
+    sentence: "On a few days of the year that belong to everyone (the year's last sessions, a new year, the longest night and the longest day, the first days of spring and autumn) a string of lights hangs across a Creative board, one bulb for each person there in their colour, and it ripples when the group gets somewhere. The board also marks when every lane has a card, when everyone picked the same card, the first card of a new year, and midnight on New Year's Eve if you are together.",
+    where: "Creative, at the top of a session's board",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsOccasions" },
+  },
   // The helper beside the builders in Vinny's "Apps made together" prototype, taken into a Creative session as a bot the
   // group invites: it works on each device from the cards alone, with no model and no new permission (helper.ts).
   {
@@ -855,6 +882,15 @@ export const LABS: readonly Lab[] = [
     sentence: "On a touch screen, rest a finger on a card in a Creative session and it lifts, leans as you carry it, and drops into the lane you let go over. With one lane shown at a time, hold it over another lane's name, or at the side of the screen, and that lane opens under your finger. Over the middle of another card it joins that card's stack when Card stacks is on. Let go in its own lane to put it back.",
     where: "Creative, holding a card in a session on a touch screen",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsHoldMove" },
+  },
+  // Narrow windows and touch, part two: with one lane at a time the other lanes are out of sight, and so is what happens
+  // in them. Their tabs say it instead (laneLife.ts, LaneLifeWatch.tsx).
+  {
+    id: "lanelife",
+    name: "Life on the lane tabs",
+    sentence: "When a narrow window shows one Creative lane at a time, each hidden lane's tab shows small faces of the people in the live session who are on a card there, and how many cards others added there since you last opened it (+2). Opening the lane clears the count, and a screen reader hears new cards once.",
+    where: "Creative, the lane tabs of a session in a narrow window",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLaneLife" },
   },
   // Not from the hub's ranking: a browser's hovering "+ Add" pill whose new panes pour out of it (Dia's Splits). One menu
   // in the kit (pour.tsx), built on the shared springs; one switch per app, as each app reads its own.
@@ -1770,6 +1806,15 @@ export const LABS: readonly Lab[] = [
     sentence: "In a Creative build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side, and the cards move to Building. Builder's own Fan out switch has to be on for the apps to be made.",
     where: "Creative build sessions, the More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsFanOut" },
+  },
+  // Creative: Live sessions from the Schedule (liveAhead.ts in the Creative app), from the "Apps made together" prototype's
+  // build-alongs: a host, a time, who's going and an I'm in button. Schedule hands Creative its coming live events.
+  {
+    id: "liveahead",
+    name: "Live sessions from the Schedule",
+    sentence: "Live sessions planned in Schedule show on Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it, see who else is going, get a quiet nudge five minutes before, and a Starting now bar takes you straight in.",
+    where: "Creative, the top of the list of sessions",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLiveAhead" },
   },
   // Fledge (state/fledge.ts, frame/fledge.css, frame/Standalone.tsx; docs/design/fledge.md): like Open in new window, but the
   // app leaves Mini as an app of its own, with its own process, window and icon, borrowing the Mini that is running.

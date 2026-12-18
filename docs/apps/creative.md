@@ -62,6 +62,7 @@ The rules are one entry of the session's room (`rules`, validated in `model.ts`)
 ### One lane at a time
 
 At 760 px wide or less, the board shows one lane at a time, with a row of lane tabs above it (each with its card count). Swipe the board sideways with one finger to go to the next or previous lane. A card you move to another lane is followed there.
+With `Life on the lane tabs` (Labs) on, the hidden lanes' tabs also show who is there and what is new.
 
 ### Touch
 
@@ -118,6 +119,14 @@ Off by default. Turn it on in Settings › Labs (`Cards light up with votes`) or
 ### Labs: Catch up on a session
 
 Off by default. Turn it on in Settings › Labs (`Catch up on a session`) or in Creative's own settings. Opening a session you have been in before shows one quiet line over the board: the faces of who added things, then `Since you were here: 3 new cards and 5 votes, from Asha and Ben.` The new cards are marked `New`, and cards with new votes say how many (`2 new votes`). `Show me` walks through them one at a time in board order: each press brings the next card into sight (its lane first on a narrow window), lights a ring round it for a moment and says it in the status line, while the keyboard stays on the button; the button then reads `Next (2 of 3)`, and `Done` closes the line. The `X` dismisses it at once. Only other people's cards and votes count, cards that have since left the board are skipped, and while the votes are hidden they are left out of the line and the marks. A first visit says nothing. When you were last here is kept on this device only (local storage), set when the board loads and again as you leave or hide the window; nothing is sent to anyone.
+
+### Labs: Comment pins
+
+Off by default. Turn it on in Settings › Labs (`Comment pins`) or in Creative's own settings. A `Comment` pill sits at the foot of a session's board, with the number of open comments beside it. Press it (or `C`), then choose a card or a spot in a lane, and write: a small pin in your colour drops there for everyone in the session, with a ripple where it lands. `C` on a card that has the keyboard comments on that card at once; `Escape` stops placing.
+
+Open a pin to read its short thread and reply (`Enter` sends, `Shift+Enter` is a new line). Type `@` to mention someone: the names of people in the session and in the thread come up, and the person you mention sees the pin glow and gets a note. While someone is writing a reply, three dots show on the pin and `Ana is replying` in the thread. A new reply gives the pin a little wiggle and a dot until you read it. `Resolve` lets the pin go in a burst of its colour and takes it off the board; it stays in the list, where `Open again` brings it back. A thread only you wrote in can be deleted.
+
+A pin on a card sits on the card's corner and follows it when it moves lane; a pin on a spot keeps its place in its lane. Pins closer than a fingertip gather into one round bubble with their count, which fans them out when pressed, and pins a lane has scrolled away wait at its edge (`2 comments below`). The number beside `Comment` opens the list of every comment, ones that mention you or have news first, with the resolved ones behind `Show resolved`. Comments are kept in a room of their own beside the session (`p.<session>`); which ones you have read is kept on this device only.
 
 ### Labs: Card reactions
 
@@ -185,6 +194,25 @@ Rest a finger on a card for about a third of a second. A soft ring gathers round
 
 A screen reader hears what was picked up and where it went (`Picked up “Try a shorter standup”…`, `Moved to Shortlist.`, `Shortlist is open.`, `Put back.`). Under reduced motion the copy follows without leaning, the board does not scroll by itself, and it goes when you let go, without flying. In forced colours the target tab and card are outlined in the system highlight.
 
+### Labs: Live sessions from the Schedule
+
+Off by default. Turn it on in Settings › Labs (`Live sessions from the Schedule`) or in Creative's own settings. It reads Schedule's planned live events and nothing else. Without Schedule the row says so in a line (`Planned live sessions show here once Schedule is installed and turned on.`), and if Creative has not yet been allowed to read them, the line points to Requests. The rest of Creative is unchanged.
+
+Live events planned in Schedule for the next two weeks show at the top of the list of sessions, under `Coming up live`, as a row of tickets. Each ticket has a stub with the day, the title, the kind of session, the host, `Repeats` for a repeating event and `You're invited` when you are on its list. The tickets arrive one after another along the row. A ticket warms up as its start nears: a thin fuse along its foot burns down over the last hour, the ticket breathes gently in the last ten minutes, and it lights up in the session's kind colour once it starts, with `Go in` (or `Hop in` once it is under way). The ticket's own session drops out of `Coming up` below, so nothing is listed twice.
+
+Under a ticket, `I'm in`, `Maybe` and `Can't make it` answer for you (the host is not asked), and the faces of who is going sit beside a line such as `Ana, Kenji and 3 more are in · 1 maybe`. A face that joins while you look drops in. Your answer punches a hole in the ticket and turns into a pill with `Change`; in the last ten minutes, `Go in early` appears. Each person writes only their own answer; the others in the same place see it, and it is not sent anywhere else.
+
+`Plan a live session` opens Schedule's new event, already marked live and set to the kind you last started; you choose the title, the time and who to invite there. People who can only read the Schedule see a line saying so instead.
+
+Five minutes before a session you host, are invited to, or said `I'm in` or `Maybe` to, a quiet bar slides down (`Design review starts in 5 min`, with `Asha hosts · 2 others are in` under it) and `Go in early`. When it starts, the same bar turns in place: the bell gives way to the live dot, and it says `Design review is starting`, with `Go in` taking you straight into the session. Each nudge comes once, even after a reload, slides back up when closed with its own button, and never shows while you are already in that session. `Can't make it` means no nudge. Under reduced motion the tickets and the bar do not move, and the fuse is a still line.
+
+The idea comes from the build-alongs in Vinny's "Apps made together" prototype, a host, a time and an RSVP; Creative takes it further by letting a planned session warm up on its ticket as the start nears, and by giving the moment it starts its own place.
+
+### Labs: Invite people to a session
+
+Off by default. Turn it on in Settings › Labs (`Invite people to a session`) or in Creative's own settings. A session in a shared workspace or project shows `Invite` beside the people at the top. It opens a sheet with a QR code, one line on who can join (`Anyone in Studio can join with this link.`), the link with `Copy link`, `Copy invite message` (the session's name, how to open it and the link, ready for a chat) and `Show to the room`, which fills the window with a large code, the session's name in its kind's colour and how many people are already here, for a shared screen or a projector; Escape or `Done` goes back to the sheet. The code draws itself as round dots that ripple out from the middle, the three corner eyes landing last; under reduced motion it is simply there. The code is dark on light paper in both themes, so cameras can read it. A session on this device only has no `Invite`, because nobody else could open it.
+
+The link is Mini's own deep link, `mini://open?app=dev.mini.creative&view=main&session=…&ws=…` (`prj=…` for a project's session). It names the session and where it lives, never its title or cards. Pasted into Mini's search, it opens that session for someone already in that workspace or project, with the title the list there has; for anyone else the shell says `That link is for a workspace you are not in.` A session that is no longer in the list says so on the list, and nothing opens. Opening a session by its link never adds it to the list or changes it. Links clicked outside Mini do not open Creative yet, so the hint under the link says to paste it into Mini's search.
 ### Labs: Session templates
 
 Off by default. Turn it on in Settings › Labs (`Session templates`) or in Creative's own settings. The list of sessions gets a `Templates` button in its header (not for someone who can only view the sessions); it opens `Start from a template`.
@@ -198,6 +226,15 @@ In the session, one line over the board says how it goes: before it starts, the 
 Any session can become a template from its More menu: `Save as a template` opens a sheet filled in from the session (its title as the name, what it is for, the session's steps or one step per lane when it ran without, and its first twelve cards ticked). A small board and a ribbon show the template as the gallery will draw it. `Save template` keeps it in the workspace's `templates` room, so everyone in the workspace sees it on a `Made here` shelf at the top of the gallery, with who made it. Your own have a Remove button, and `Undo` puts one back while the gallery is open. A saved template is checked key by key like everything else in a room: cards and steps must sit in lanes the kind of session has, and nothing else rides along.
 
 The idea comes from the ready-to-remix spirit of Vinny's live-building prototype, "Apps made together"; Creative takes it to how a session is run: a template shows the session it becomes before you open it, refits to the time you have, and stays with the session as one calm line.
+
+### Labs: Life on the lane tabs
+
+Off by default. Turn it on in Settings › Labs (`Life on the lane tabs`) or in Creative's own settings. It changes only the lane tabs of a narrow window (one lane at a time); a wide window shows every lane and is unchanged.
+
+- **Who is there:** in a live session, a hidden lane's tab shows a small face in each person's colour, with their shape and initials, for everyone on a card in that lane (two, then `+N`). Faces overlap like a stack of chips and move from tab to tab as people move.
+- **What is new:** when someone else adds cards to a lane you cannot see, its tab shows how many (`+2`, up to `9+`) in the session's colour, popping each time it grows. Opening the lane clears it. Your own cards, and cards added to the lane you have open, never count. A card that is deleted or moved on stops counting.
+
+A screen reader hears each tab's name, its cards, what is new and who is there (`Shortlist, 5 cards, 2 new, Amy Park here`), and one line when cards arrive out of sight (`2 new cards in Shortlist.`). Under reduced motion nothing pops. In forced colours the faces and the count are outlined.
 
 ### Messages
 
@@ -251,6 +288,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | L | On a card | Next label: Idea, Question, Risk, Action, none |
 | F | Anywhere outside a field, while a card is on screen | Open or close Full view |
 | Escape | Full view | Close it |
+| C | On a card, or anywhere outside a field (Comment pins, Labs) | Comment on the card, or start placing a comment pin |
 | F2 | On the title | Rename |
 | Escape | Renaming | Cancel |
 | Left, Right, Home, End | Lane tabs | Show another lane |
@@ -296,9 +334,13 @@ Creative's tests hold most of these; keep them when changing it.
 | Card reactions (Labs) | `apps/creative/src/reactions.ts`, `model.ts` (`reactionsOf`), `Session.tsx`, `styles.css` |
 | Card stacks (Labs) | `apps/creative/src/stacks.ts` (stacks, names, `themesOf`), `model.ts` (`Stack`, `StackName`, `removalOf`), `cardLeave.ts`, `Session.tsx`, `styles.css` |
 | Session marks (Labs) | `apps/creative/src/marks.ts` (the glyph field, `litCount`, `markWhen`, what is kept per session), `SessionMark.tsx`, `Home.tsx`, `Session.tsx`, `styles.css` |
+| Comment pins (Labs) | `apps/creative/src/pins.ts` (pins and replies, threads, mentions, gathering close pins, what you have read), `PinBoard.tsx` (the layer over the lanes, the `Comment` pill, a thread, the list), `pins.css`, `Session.tsx` (one mount, `data-lane`) |
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
+| Invite people to a session (Labs) | `apps/creative/src/invite.ts` (the link, what it may carry, who can join), `InviteSheet.tsx`, `invite.css`, `App.tsx` (opening by link), `Session.tsx`; the shell's copy of the link rules in `ui/shell/src/state/openLink.ts`; the QR encoder in `ui/kit/src/qr.ts` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
+| Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
+| Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
 | Session templates (Labs) | `apps/creative/src/templates.ts` (the gallery's catalogue, refitting steps to a length, starting a session from a template), `guide.ts` (the steps kept in a session, their validation and words), `TemplateGallery.tsx`, `GuideLine.tsx`, `templates.css`, `model.ts` (`Item`, validation), `Home.tsx`, `Session.tsx`; saving your own: `saved.ts`, `SaveTemplate.tsx`, `MadeGallery.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

@@ -11050,6 +11050,13 @@
           "default": false
         },
         {
+          "key": "labsInvite",
+          "type": "boolean",
+          "title": "Labs: Invite people to a session",
+          "description": "An Invite button in a shared session gives a link and a QR code that bring someone straight into that session, a message to paste into a chat, and a Show to the room card for a shared screen. The link names only the session and its workspace: it opens for people already in that workspace, who paste it into Mini's search. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLightUp",
           "type": "boolean",
           "title": "Labs: Cards light up with votes",
@@ -11106,10 +11113,24 @@
           "default": false
         },
         {
+          "key": "labsPins",
+          "type": "boolean",
+          "title": "Labs: Comment pins",
+          "description": "Comment pins on a Creative session's board. Press C, or Comment at the foot of the board, then choose a card or a spot in a lane: a pin in your colour drops there for everyone in the session. Open a pin to reply in a short thread, mention someone with @ (they see the pin glow and get a note), and resolve it when it is done; a resolved pin leaves the board and stays in the list. A pin on a card follows the card, pins close together gather into one bubble that fans out when pressed, and pins a lane has scrolled away wait at its edge. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPlay",
           "type": "boolean",
           "title": "Labs: Playful sessions",
           "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself; a wave that answers yours is a high five. More › Say something puts a short line (80 characters) in a bubble on the card you are on for a few seconds, with writing dots there while you type. When everyone here has added a card, everyone has voted, or the board reaches 10, 25, 50 or 100 cards, one line at the top says so and small cards in everyone's colours pop out of it. More › Play sounds adds soft sounds, off unless you turn it on, kept on this device: each person has a note of their own, so reactions, a chorus and a moment play as a small tune. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsOccasions",
+          "type": "boolean",
+          "title": "Labs: Occasions",
+          "description": "Occasions in a Creative session: on a few days of the year that belong to everyone, a string of lights hangs across the top of the board with one bulb for each person there, in their colour, and the empty sockets as dark glass. The days follow this device's clock and time zone (the southern hemisphere has the longest day in December): the year's last sessions (24 to 31 December), a new year (1 to 3 January), the longest night and the longest day, and the first days of spring and autumn. Someone coming in lights a bulb; whenever the board celebrates, a ripple of light runs along the wire. A tag says the day's occasion once a day, then folds up to a small label. On any day, the board's moment line also marks when every lane has a card, when everyone here picked the same card (not while votes are hidden), the first card of a new year, and Happy new year when you are together as the clock goes past midnight. It adds to Playful sessions' moment line rather than drawing a second one; turned on alone, only these moments show. Nothing is stored or sent. Under reduced motion the bulbs keep still. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -11134,10 +11155,24 @@
           "default": false
         },
         {
+          "key": "labsLaneLife",
+          "type": "boolean",
+          "title": "Labs: Life on the lane tabs",
+          "description": "Life on the lane tabs, when a narrow window shows one Creative lane at a time: each hidden lane's tab shows small faces in the colours of the people in the live session who are on a card in that lane (two, then +N), and how many cards other people added there since you last had it open (+2, up to 9+). Opening the lane clears its count; your own cards and cards added to the lane you have open never count. A screen reader hears the tab's name, its cards, what is new and who is there, and one line when cards arrive out of sight. Wide windows are unchanged. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
           "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLiveAhead",
+          "type": "boolean",
+          "title": "Labs: Live sessions from the Schedule",
+          "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -19174,6 +19209,32 @@
           "handler": "worker"
         },
         {
+          "id": "schedule.live.upcoming.v1",
+          "title": "Live sessions coming up",
+          "description": "The live sessions on your schedule in the next two weeks, with their host and who is invited, for Creative to show before they start. Read only.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sessions": {
+                "type": "array"
+              },
+              "updatedAt": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "sessions",
+              "updatedAt"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "schedule.reminder.tick.v1",
           "title": "Check for events about to start",
           "description": "Looks at your own events and shows a note at the top of Mini a few minutes before one starts. Runs once a minute while reminders are on.",
@@ -19338,7 +19399,13 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "provides": [
+        {
+          "id": "live.events",
+          "version": "1.0.0"
+        }
+      ]
     }
   },
   {

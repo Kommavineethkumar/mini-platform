@@ -26,6 +26,9 @@ import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room 
 import { ReactionFloat } from "./liveSignals";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
+import { OccasionLights, useOccasion, useOccasionsLab } from "./OccasionLights";
+import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
+import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
@@ -33,6 +36,7 @@ import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
+import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
@@ -42,6 +46,7 @@ import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 import { markWhen, onNow, rememberCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { InviteButton, InviteSheet, useInviteLab } from "./InviteSheet";
 import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
@@ -63,10 +68,14 @@ import { AboutChip, AboutDraftChip } from "./AboutChip";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { SessionPins } from "./PinBoard";
 import { GUIDE_ID, guideOf, type Guide } from "./guide";
 import { GuideLine } from "./GuideLine";
 import { useTemplatesLab } from "./TemplateGallery";
 import { SAVE_TITLE, SAVED_SAID, SaveTemplate } from "./SaveTemplate";
+
+/** No moments: what Occasions adds while its lab is off. */
+const NO_OCCASION_MOMENTS: readonly Moment[] = [];
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
@@ -1959,6 +1968,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const veiled = rules.hidden;
   // While the votes are hidden, the cards keep the order they were written in: an order by votes would give the counts away.
   const byVotes = order === "votes" && !veiled;
+  // Occasions (Labs, OccasionLights.tsx): today's occasion on this device, and the group moments it adds to the moment line.
+  const occasionsOn = useOccasionsLab();
+  const occasion = useOccasion(occasionsOn && room !== null, hereIds.length);
+  const laneIds = useMemo(() => LANES[kind].map((l) => l.id), [kind]);
+  const occasionMoments = useMemo(() => (occasionsOn
+    ? occasionMomentsOf({ entries: rs.entries, lanes: laneIds, here: hereIds, veiled, occasion, yearOf: (at) => localDay(new Date(at), deviceZone()).year })
+    : NO_OCCASION_MOMENTS), [occasionsOn, rs.entries, laneIds, hereIds, veiled, occasion]);
   const lastBoard = useRef<Board | null>(null);
   const board = useMemo(() => {
     const read = boardOf(entries, kind, me.id, byVotes);
@@ -1979,6 +1995,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
+  // Invite people (Labs, invite.ts): a button beside the people here, for a shared session only.
+  const inviteOn = useInviteLab();
+  const [inviting, setInviting] = useState(false);
   const loaded = rs.status !== "loading";
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
@@ -2673,6 +2692,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     sameStack: stacks ? (a, b) => (stacks.under.get(a) ?? a) === (stacks.under.get(b) ?? b) : undefined,
     onLift: onDrag, onDrop, onStack: stacks ? onStackDrop : undefined, onCancel: holdCancel,
   });
+  // Life on the lane tabs (Labs; LaneLifeWatch.tsx): with one lane at a time, each hidden lane's tab shows who is on a card
+  // there and how many cards others added there since you last had it open.
+  const lifeLab = useLaneLifeLab();
+  const life = useLaneLife({ on: lifeLab && narrow && !loading, board, shown: board.lanes[at]?.lane.id, title: holdTitle, live, me: me.id });
 
   // Card reactions (Labs): each card's reactions, kept card by card so a reaction re-renders only its own card. While
   // the votes are hidden, each person sees only their own reactions: other people's would give a favourite away.
@@ -2993,6 +3016,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
+        {room && inviteOn && room.scope.kind !== "personal" && <InviteButton open={inviting} onOpen={() => setInviting(true)} />}
         {room && <StatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => { setMenuView("main"); setMenu(menu ? null : menuAt(e)); }} />}
       </header>
@@ -3054,6 +3078,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </Popover>
       )}
+      {inviting && inviteOn && room && <InviteSheet session={opening.session} title={opening.title} kind={kind} scope={room.scope} here={peers.length} onClose={() => setInviting(false)} />}
       {saveOpen && room && (
         <SaveTemplate title={opening.title} kind={kind} cards={saveCards} guide={guide} me={me}
           onClose={() => setSaveOpen(false)} onSaved={() => setSaid(SAVED_SAID)} />
@@ -3134,7 +3159,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
           {narrow && !loading && (
             <LaneSwitch
-              lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}` }))}
+              lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}`, life: life.lives.get(l.lane.id) }))}
               active={at} onPick={showLane}
             />
           )}
@@ -3156,10 +3181,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               />
             ))}
             {live && <ReactionFloatM live={live} floats={!playOn} />}
+            {!loading && <SessionPins session={opening.session} lanesRef={lanesRef} me={me} peers={peers} readonly={rs.readOnly} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
+            {room && !loading && occasion && <OccasionLights occasion={occasion} here={hereIds} hues={hereHues} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
+          {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
               onKeyDown={e => {
@@ -3183,7 +3211,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
       {room && live && playOn && <PlaySayBox live={live} />}
-      {room && playOn && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room} />}
+      {room && (playOn || occasionsOn) && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room}
+        base={playOn} extra={occasionMoments} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
