@@ -123,6 +123,24 @@ const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("b
 const click = (el: Element | null | undefined) => act(() => { expect(el).toBeTruthy(); (el as HTMLElement).click(); });
 
 describe("the recap under the board", () => {
+
+  it("keeps shared app origin with app cards without naming people in the recap", async () => {
+    const text = "Can we launch Monday?";
+    const question: Entry<Item> = { id: "q", value: { t: "card", text, lane: "ideas", at: T0, fromApp: { app: "builder", at: T0, ask: true } } };
+    const update: Entry<Item> = { id: "u", value: { t: "card", text: "Added a checkout step", lane: "ideas", at: T0 + 2, fromApp: { app: "builder", at: T0 + 2 } } };
+    const entries = [question, card("p", { text, at: T0 + 1 }), update, vote("q", rico), vote("q", amy), vote("p", rico)];
+    const room = await open(entries, true);
+    await click(toggle());
+    const origins = (selector: string) => Array.from(recap()?.querySelectorAll(selector) ?? [])
+      .map(row => row.querySelector(".recap-origin")?.textContent ?? null);
+    expect(origins(".recap-top li")).toEqual(["Question from Builder", null]);
+    expect(origins(".recap-item")).toEqual(["Question from Builder", null, "From Builder"]);
+    expect(recap()?.textContent).not.toContain("Rico");
+    expect(recap()?.textContent).not.toContain("Amy");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(recapText("Offsite ideas", "brainstorm", boardOf(entries, "brainstorm", "u1"), "")).not.toContain("Question from Builder");
+  });
+
   it("is folded by default, adds nothing to the header, and opens to cards per lane, the top cards and the total", async () => {
     await open(sample());
     expect(root.querySelector("header.bar")?.textContent).not.toContain("Recap");

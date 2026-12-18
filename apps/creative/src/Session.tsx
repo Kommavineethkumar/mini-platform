@@ -14,7 +14,7 @@ import {
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
-  boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
+  appCardSource, boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
@@ -626,7 +626,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       <div class="card-foot">
         {/* Keeping the session in step (Trail, Labs): Builder's own card names its app the way a Trail chip does. */}
         {card.fromApp
-          ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{card.fromApp.ask ? `Question from ${writerOf(card)}` : `From ${writerOf(card)}`}</span></span>
+          ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{appCardSource(card)}</span></span>
           : <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
@@ -1545,11 +1545,12 @@ const rowIn = (i: number) => ({ "--i": Math.min(i, RECAP_STAGGER_ROWS - 1) } as 
  */
 /** `arrive`: the board was empty on this screen, so the recap row eases in under the board with its first card instead of
  *  pushing the lanes up at once; a board that opens with cards shows it as it is. */
-/** One card in the recap: its words, its label as a chip with the word, its lane (when asked) and its votes. */
+/** One card in the recap: words, app source where applicable, label, lane (when asked) and votes. */
 function RecapLine({ c, lane = false, veiled = false }: { c: RecapCard; lane?: boolean; veiled?: boolean }) {
   return <>
     <span class="recap-text">{c.text}</span>
-    {(c.label || lane || (!veiled && c.votes > 0)) && <span class="recap-meta muted">
+    {(c.origin || c.label || lane || (!veiled && c.votes > 0)) && <span class="recap-meta muted">
+      {c.origin && <span class="recap-origin">{c.origin}</span>}
       {c.label && <span class="label-chip" data-label={c.label}><Icon name={LABEL_ICON[c.label]} size={12} />{LABEL_TEXT[c.label]}</span>}
       {lane && <span>{c.lane}{!veiled && c.votes > 0 ? " · " : ""}</span>}
       {!veiled && c.votes > 0 && <span class="recap-votes"><RecapN n={c.votes} />{c.votes === 1 ? " vote" : " votes"}</span>}

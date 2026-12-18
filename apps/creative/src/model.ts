@@ -131,6 +131,9 @@ export const CARD_APP_NAME: Record<CardApp, string> = { builder: "Builder" };
 export interface FromApp { app: CardApp; at: number; ask?: true }
 /** Who a card says wrote it, in words: a person's name, or the app's ("Builder"). */
 export const writerOf = (c: Pick<Card, "by" | "fromApp">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : "");
+/** App origin shared on the card; no person or voter identity belongs in this label. */
+export const appCardSource = (c: Pick<Card, "fromApp">): string | undefined =>
+  c.fromApp ? `${c.fromApp.ask ? "Question from" : "From"} ${CARD_APP_NAME[c.fromApp.app]}` : undefined;
 /**
  * Keeping the session in step (Trail, Labs): what a session was last told of a Builder app, kept in the session's own room under
  * `appOutlineId(app)`, text only: the app as Builder last described it (its name and its headings, buttons and fields),
@@ -678,7 +681,7 @@ export function oneLine(text: string, max = 60): string {
 /** How many cards the recap names as the ones with the most votes. */
 export const RECAP_TOP = 3;
 
-export interface RecapCard { id: string; text: string; lane: string; votes: number; label?: Label }
+export interface RecapCard { id: string; text: string; lane: string; votes: number; label?: Label; origin?: string }
 /** How many cards each lane of the recap names before it says how many more there are. */
 export const RECAP_LANE_CARDS = 5;
 export interface Recap {
@@ -695,9 +698,13 @@ export interface Recap {
 
 /** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
 const byVotesThenWritten = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const recapCard = (c: CardView, lane: string): RecapCard => ({
-  id: c.id, text: oneLine(c.card.text), lane, votes: c.votes, ...(isLabel(c.card.label) ? { label: c.card.label } : {}),
-});
+const recapCard = (c: CardView, lane: string): RecapCard => {
+  const origin = appCardSource(c.card);
+  return {
+    id: c.id, text: oneLine(c.card.text), lane, votes: c.votes,
+    ...(isLabel(c.card.label) ? { label: c.card.label } : {}), ...(origin ? { origin } : {}),
+  };
+};
 
 export function recapOf(board: Board, max = RECAP_TOP, perLane = RECAP_LANE_CARDS): Recap {
   const all: (RecapCard & { at: number })[] = [];
