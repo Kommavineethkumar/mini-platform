@@ -69,7 +69,7 @@ export function FrameWhereMark({ where, ask, onAct, arriving }: FrameWhereMarkPr
         <Icon name={TRAIL_APP_ICON.builder} size={12} /><span>{madeWords(where.app)}</span>
       </button>
       {at && (
-        <Popover x={at.x} y={at.y} width={at.w} role="dialog" label={WHERE_TITLE} onClose={close}>
+        <Popover x={at.x} y={at.y} width={at.w} role="dialog" label={WHERE_TITLE} modal onClose={close}>
           <div ref={box} class="frame-where" tabIndex={-1}>
             <p class="frame-where-head" aria-hidden="true">{WHERE_TITLE}</p>
             <ul class="frame-where-list" aria-label={WHERE_TITLE}>

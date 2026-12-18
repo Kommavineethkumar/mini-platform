@@ -137,6 +137,24 @@ describe("the made mark as the frame's way in", () => {
     expect(button().getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("Tab stays inside the frame's places so keyboard users can reach more than the first action", async () => {
+    const s = await show([mark({ review: { title: "Sign-up idea" } })]);
+    button().focus();
+    await act(async () => { button().click(); });
+    await tick();
+    const first = actionOf("app");
+    expect(document.activeElement).toBe(first);
+    await act(async () => { first.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+    await tick(20);
+    expect(panel()?.contains(document.activeElement)).toBe(true);
+    expect(actionOf("review")).toBeTruthy();
+    expect(s.open).not.toHaveBeenCalled();
+    expect(s.openReview).not.toHaveBeenCalled();
+    await pressEscape();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(button());
+  });
+
   it("each action closes the panel and does that place's one thing", async () => {
     const s = await show([mark({ kept, talked, review: {} })]);
     const press = async (place: string) => {
