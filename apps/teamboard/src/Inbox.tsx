@@ -1188,9 +1188,14 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   return (<>
     <Dialog title="New conversation" width={520} onClose={close}
       footer={<><Button onClick={leave}>{sentMail ? "Close" : "Cancel"}</Button>
-        {sentMail ? <Button key="open-sent" kind="primary" disabled={busy || !canOpen(sentMail)} onClick={() => void submit(sentMail)}>
+        {sentMail ? <button key="open-sent" type="button" class="btn primary tb-in-open-sent" disabled={!canOpen(sentMail)}
+          aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void submit(sentMail)}
+          onKeyDown={event => {
+            // Keep this read-only recovery control focused without turning a held key into another lookup.
+            if ((event.key === "Enter" || event.key === " ") && (submitting.current || event.repeat)) event.preventDefault();
+          }}>
           {busy ? "Opening…" : "Open sent conversation"}
-        </Button> : <Button key="submit-new" kind="primary" disabled={busy || !!discard || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
+        </button> : <Button key="submit-new" kind="primary" disabled={busy || !!discard || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
         <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>

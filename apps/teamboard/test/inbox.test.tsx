@@ -1381,7 +1381,7 @@ it.each(["keep the next draft", "ignore repeated submit"] as const)("protects In
   }
 });
 
-it.each(["recover", "close", "new scope", "refused", "queued"] as const)(
+it.each(["recover", "keyboard retry", "close", "new scope", "refused", "queued"] as const)(
   "separates first mail delivery from opening the sent conversation: %s", async scenario => {
     seedTeam();
     const subject = "Same subject, separate conversation";
@@ -1401,9 +1401,15 @@ it.each(["recover", "close", "new scope", "refused", "queued"] as const)(
     });
     const read = sdk.mini.messages.get;
     let sentReads = 0;
+    let releaseRetry = () => {};
+    const heldRetry = new Promise<void>(resolve => { releaseRetry = resolve; });
     const get = vi.spyOn(sdk.mini.messages, "get").mockImplementation(async cid => {
       if (cid === sentId) {
         if (++sentReads === 1) throw new Error("Could not open after sending");
+        if (scenario === "keyboard retry" && sentReads === 2) {
+          await heldRetry;
+          throw new Error("Temporary read failure on deliberate retry");
+        }
         if (scenario === "recover" && sentReads === 2) return { ...decoy }; // Same subject is not the receipt ID.
       }
       return read(cid);
@@ -1451,6 +1457,25 @@ it.each(["recover", "close", "new scope", "refused", "queued"] as const)(
           await vi.waitFor(() => expect(host.querySelector(".tb-in-items")?.textContent).toContain(body));
           expect(get.mock.calls).toEqual([[sentId], [sentId], [sentId], [sentId]]); // Last is the ordinary opened thread.
           expect(fake.read.every(row => row.conversation === sentId)).toBe(true);
+        } else if (scenario === "keyboard retry") {
+          await focus(retry);
+          await click(retry);
+          expect(btn("Opening")).toBe(retry);
+          expect(retry.disabled).toBe(false);
+          expect(retry.getAttribute("aria-disabled")).toBe("true");
+          expect(retry.getAttribute("aria-busy")).toBe("true");
+          expect(document.activeElement).toBe(retry);
+          await click(retry);
+          expect(get.mock.calls).toEqual([[sentId], [sentId]]);
+          await act(async () => { releaseRetry(); await heldRetry; });
+          await vi.waitFor(() => expect(host.textContent).toContain("Temporary read failure on deliberate retry"));
+          expect(document.activeElement).toBe(retry);
+          expect(retry.hasAttribute("aria-disabled")).toBe(false);
+          const heldEnter = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+          expect(retry.dispatchEvent(heldEnter)).toBe(false);
+          await click(retry);
+          await vi.waitFor(() => expect(host.querySelector(".tb-in-items")?.textContent).toContain(body));
+          expect(get.mock.calls).toEqual([[sentId], [sentId], [sentId], [sentId]]);
         } else {
           if (scenario === "close") await click(btn("Close"));
           else await mount({ ...TEAM, workspace:"acct/ws2" });
@@ -1463,6 +1488,7 @@ it.each(["recover", "close", "new scope", "refused", "queued"] as const)(
       }
       expect(fake.sent).toEqual([]); // No thread-send fallback.
     } finally {
+      releaseRetry();
       get.mockRestore();
       sent.mockReset();
     }
