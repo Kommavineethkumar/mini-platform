@@ -116,12 +116,26 @@ export function Commons() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const focusFacing = () => { requestAnimationFrame(focusCurrentCard); };
+  const turnFromKey = (e: KeyboardEvent, turn: () => void) => {
+    e.preventDefault();
+    const area = dial.current;
+    const from = e.currentTarget;
+    const ownsFocus = area && from instanceof HTMLElement && area.contains(from) && area.ownerDocument.activeElement === from;
+    turn();
+    if (!ownsFocus || !area || !(from instanceof HTMLElement)) return;
+    requestAnimationFrame(() => {
+      if (dial.current !== area || !area.isConnected || !area.ownerDocument.hasFocus()) return;
+      const doc = area.ownerDocument;
+      const active = doc.activeElement;
+      // Retain the dial's handoff only while the original card still owns focus, or disappeared with no new recipient.
+      if (active === from || (active === doc.body && !from.isConnected)) focusCurrentCard();
+    });
+  };
   const onCardKey = (e: KeyboardEvent, i: number) => {
-    if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); stepCommons(-1, e.shiftKey); focusFacing(); return; }
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); stepCommons(1, e.shiftKey); focusFacing(); return; }
-    if (e.key === "Home") { e.preventDefault(); faceCard(0); focusFacing(); return; }
-    if (e.key === "End") { e.preventDefault(); faceCard(cards.length - 1); focusFacing(); return; }
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") { turnFromKey(e, () => stepCommons(-1, e.shiftKey)); return; }
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") { turnFromKey(e, () => stepCommons(1, e.shiftKey)); return; }
+    if (e.key === "Home") { turnFromKey(e, () => faceCard(0)); return; }
+    if (e.key === "End") { turnFromKey(e, () => faceCard(cards.length - 1)); return; }
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); faceCard(i); }
   };
 
