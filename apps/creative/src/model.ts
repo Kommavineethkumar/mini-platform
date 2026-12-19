@@ -6,6 +6,7 @@
 
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { isCardMedia, type CardMedia } from "./media";
+import { breakoutPlaceProblem, breakoutProblem, joinProblem, type Breakout, type BreakoutJoin } from "./breakout";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
 import { PLAN_ID, planProblem, type Plan } from "./hostPlan";
@@ -243,7 +244,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -319,6 +320,9 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "kudos") return kudosProblem(x);
   // Build-alongs (Labs; along.ts): the host's steps, each person's place and the tries they show.
   if (isAlongKind(x.t)) return alongProblem(x);
+  // Breakout groups (Labs; breakout.ts): the tables, and a person moving themselves to one.
+  if (x.t === "breakout") return breakoutProblem(x);
+  if (x.t === "bjoin") return joinProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -435,6 +439,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A removed card kept to put back (Undo together, Labs) lives under its own ids, and they hold nothing else.
   if (((value as { t?: unknown }).t === "shelf") !== id.startsWith(SHELF_PREFIX)) return id.startsWith(SHELF_PREFIX) ? "This place holds a removed card." : "A removed card has its own place in a session.";
   if (id.startsWith(SHELF_PREFIX) && id !== `${SHELF_PREFIX}${(value as Shelf).card}`) return "A removed card has its own place in a session.";
+  // Breakout groups: the breakout under its own id, a person's move under their own.
+  const breakoutPlace = breakoutPlaceProblem(id, value as { t?: unknown; by?: unknown });
+  if (breakoutPlace !== null) return breakoutPlace;
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;

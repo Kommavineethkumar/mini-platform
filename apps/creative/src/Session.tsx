@@ -68,6 +68,8 @@ import { LEAD_ID, leadOf, type Lead } from "./lead";
 import { LeadControls, LeadMark, useFollowHostLab } from "./SessionLead";
 import { FLOOR_ID, floorOf, type Floor } from "./floor";
 import { FloorControls, useGiveFloorLab } from "./SessionFloor";
+import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "./BreakoutGroups";
+import { BREAKOUT_ID, bringBack, withoutOtherTables } from "./breakout";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
@@ -2062,7 +2064,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
-  const entries = useMemo(() => withoutDown(rs.entries, down), [rs.entries, down]);
+  // Breakout groups (Labs, breakout.ts): while the tables are on, the cards other tables write are left out of a seated
+  // person's board, so each table works on its own patch of the shared board until everyone comes back.
+  const bo = useBreakout(rs.entries, me.id);
+  const entries = useMemo(() => withoutOtherTables(withoutDown(rs.entries, down), bo.tables, bo.view), [rs.entries, down, bo.tables, bo.view]);
   const piles = useMemo(() => pilesOf(down), [down]);
   const roundTally = useMemo(() => roundCount(rs.entries, round), [rs.entries, round]);
   // Session plan (Labs, hostPlan.ts): Creative's own `labsHostPlan` setting. The plan is one entry of the room; its path
@@ -3216,6 +3221,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     track(r.update(FLOOR_ID, next)).then(() => retried(FLOOR_ID, FLOOR_FAILED), failed(FLOOR_FAILED, FLOOR_ID));
   }, [failed, retried, track]);
   const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, Date.now()));
+  // Breakout groups (Labs): the breakout is one entry written whole by whoever runs the session; a person moving to a
+  // table writes their own entry.
+  const [boSetup, setBoSetup] = useState(false);
+  const writeBreakout = useCallback<BreakoutWrite>((id, value, failure) => {
+    const { room: r } = ctxRef.current;
+    if (!r) return;
+    track(r.update(id, value)).then(() => retried(id, failure), failed(failure, id));
+  }, [failed, retried, track]);
   // Session helper (Labs, helper.ts): invited from More, it then keeps its own line above the board.
   const helperOn = useHelperLab();
   const helper = useMemo(() => (helperOn ? helperOf(rs.entries) : null), [helperOn, rs.entries]);
@@ -3421,6 +3434,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {canRun && roundLabOn && (roundLive
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
+          {canRun && bo.lab && (bo.live && bo.b
+            ? <MenuItem icon="users" onClick={() => { setMenu(null); if (bo.b) writeBreakout(BREAKOUT_ID, bringBack(bo.b, ctxRef.current.me, Date.now()), BREAKOUT_FAILED); }}>Bring everyone back</MenuItem>
+            : <MenuItem icon="users" onClick={() => { setMenu(null); setBoSetup(true); }}>Breakout groups</MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
           {sortOn && board.cards > 1 && (
@@ -3516,6 +3532,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && alongLabOn && (
         <BuildAlong room={room} entries={rs.entries} session={opening.session} me={me} canRun={canRun} readOnly={rs.readOnly} here={alongHere}
           suggested={alongSuggested} setup={alongSetup} onSetupClose={closeAlongSetup} onSay={setSaid} />
+      )}
+      {room && !loading && bo.lab && (
+        <BreakoutHere bo={bo} entries={rs.entries} board={board} here={peers} me={me} canRun={canRun} ready={loaded && rs.room === room}
+          lanes={lanesRef} setup={boSetup} onSetupClose={() => setBoSetup(false)} write={writeBreakout} />
       )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
