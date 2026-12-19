@@ -30,7 +30,7 @@ vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn() }
 
 const S = await import("../state");
 const Live = await import("../live");
-const { TabStrip } = await import("./TabStrip");
+const { TabStrip, VIRTUAL_TAB_THRESHOLD } = await import("./TabStrip");
 
 const STRIP_W = 300, CHIP_W = 200;
 const ids = ["a", "b", "c", "d", "e"];
@@ -116,6 +116,96 @@ describe("a pointer to an asking chip scrolled out of the strip", () => {
     expect(Live.prompts.value).toHaveLength(1);
     await act(async () => { strip().dispatchEvent(new Event("scroll")); });
     expect(edge("right")).toBeNull();
+  });
+
+  it("shows the asking edge for a background tab outside the virtual chip window", async () => {
+    const virtualIds = Array.from({ length: VIRTUAL_TAB_THRESHOLD + 4 }, (_, index) => `virtual-${index}`);
+    const targetIndex = virtualIds.length - 5;
+    const targetId = `virtual-${targetIndex}`;
+    const currentId = "virtual-0";
+    const virtualWidth = 160;
+    const record = ask(targetId, { origin: "https://calendar.example", permission: "notifications" }) as Prompt;
+    const expectedLine = "calendar.example is asking to show notifications";
+    S.tabs.value = { tabs: virtualIds.map(id => tab(id)) as Tab[], groups: [], activeId: currentId, rev: 0 };
+    Live.prompts.value = [record];
+
+    const fixtureRect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const id = this.dataset.tabId;
+      const index = id ? virtualIds.indexOf(id) : -1;
+      return index < 0 ? fixtureRect.call(this) : box(index * virtualWidth - scroll, virtualWidth);
+    };
+    await show();
+    expect(root.querySelectorAll("[data-tab-id]").length).toBeLessThan(virtualIds.length);
+    expect(edge("left")).toBeNull();
+    const beforeScroll = edge("right")?.getAttribute("aria-label");
+
+    // The same inert record becomes a normal, visible chip pulse after a local scroll. No permission control is mounted or pressed.
+    const scroller = strip();
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: STRIP_W });
+    await act(async () => {
+      scroll = targetIndex * virtualWidth - 24;
+      scroller.scrollLeft = scroll;
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    expect(chip(targetId)?.querySelector("[data-asking]")?.getAttribute("aria-label")).toBe(expectedLine);
+    expect(edge("right")).toBeNull();
+    expect(edge("left")).toBeNull();
+    expect(S.tabs.peek().activeId).toBe(currentId);
+    expect(Live.prompts.peek()).toEqual([record]);
+    expect(activate).not.toHaveBeenCalled();
+    expect(beforeScroll).toBe(`Show the asking tab to the right: ${expectedLine}`);
+  });
+
+  it("reveals and focuses an asking virtual chip without activating it", async () => {
+    const virtualIds = Array.from({ length: VIRTUAL_TAB_THRESHOLD + 4 }, (_, i) => `reveal-${i}`);
+    const index = virtualIds.length - 5;
+    const id = `reveal-${index}`;
+    const current = "reveal-0";
+    const width = 160;
+    S.tabs.value = { tabs: virtualIds.map((key, i) => tab(key, { openedAt: i + 1 })) as Tab[], groups: [], activeId: current, rev: 0 };
+    const record = ask(id, { origin: "https://calendar.example", permission: "notifications" }) as Prompt;
+    Live.prompts.value = [record];
+    const priorGrants = Live.sitePerms.peek();
+    const { mini } = await import("../mini");
+    const api = vi.mocked(mini.cap);
+    const open = vi.mocked(mini.ui.openView);
+    api.mockClear();
+    open.mockClear();
+
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const at = this.dataset.tabId ? virtualIds.indexOf(this.dataset.tabId) : -1;
+      return at < 0 ? rect.call(this) : box(at * width - scroll, width);
+    };
+    await show();
+    expect(chip(id)).toBeNull();
+    const scroller = strip();
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: STRIP_W });
+    const by = vi.fn((options: ScrollToOptions) => {
+      scroll += options.left ?? 0;
+      scroller.scrollLeft = scroll;
+    });
+    scroller.scrollBy = by as unknown as HTMLElement["scrollBy"];
+    const pointer = edge("right");
+    if (!pointer) throw new Error("Expected the local reveal pointer");
+    pointer.focus();
+    await act(() => pointer.click());
+
+    expect(by).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ left: (index + 1) * width - STRIP_W + 32 }));
+    expect(document.activeElement).toBe(chip(id));
+    expect(root.querySelectorAll("[data-tab-id]").length).toBeLessThan(virtualIds.length);
+    expect(S.tabs.peek().activeId).toBe(current);
+    expect(Live.prompts.peek()).toEqual([record]);
+    expect(Live.sitePerms.peek()).toBe(priorGrants);
+    expect(activate).not.toHaveBeenCalled();
+    expect(api).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+
+    // Complete the ordinary local scroll event; the chip is already safe to focus and nothing else is activated.
+    await act(() => { scroller.dispatchEvent(new Event("scroll")); });
+    expect(edge("right")).toBeNull();
+    expect(document.activeElement).toBe(chip(id));
   });
 
   it("goes with the request and with the switch off", async () => {
