@@ -244,21 +244,27 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
   const setStep = (id: string | undefined) => setPicked(id ? { turn, id } : undefined);
   const [world, setWorld] = useState<WorldAt | undefined>(undefined);
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<{ owner: object; text: string }>();
   // One cache of snapshot texts for this chat, so moving back and forth reads each kept copy once.
   const cache = useMemo<WorldCache>(() => new Map(), [conv.id, conv.checkpoints]);
   // Disk comparisons are relative to what the active branch last left, not to the scrubber's currently shown turn.
   const diskScope = useMemo(() => ({}), [c, cache, conv.items, conv.projectId, conv.projectWorkspace]);
   const seq = useRef(0);
+  const preview = useMemo(() => ({ c, conv, runs, turn, step, cache }), [c, conv, runs, turn, step, cache]);
+  // A previous failure is not a result for the newly selected preview, even before the next effect runs.
+  const error = failure?.owner === preview ? failure.text : "";
 
   useEffect(() => {
     const n = ++seq.current;
+    const { c, conv, turn, step, cache } = preview;
     setBusy(true);
     c.replayWorld(conv, { turn, ...(step ? { step } : {}) }, cache).then(
-      (w) => { if (n === seq.current) { setWorld(w); setError(""); setBusy(false); } },
-      (e: unknown) => { if (n === seq.current) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); } },
+      (w) => { if (n === seq.current) { setWorld(w); setFailure(undefined); setBusy(false); } },
+      (e: unknown) => {
+        if (n === seq.current) { setFailure({ owner: preview, text: e instanceof Error ? e.message : String(e) }); setBusy(false); }
+      },
     );
-  }, [c, conv, runs, turn, step, cache]);
+  }, [preview]);
 
   // While the next point loads, the last one stays up (marked busy) rather than flickering away.
   const at = world;
