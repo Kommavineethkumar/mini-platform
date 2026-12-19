@@ -465,10 +465,10 @@ export function App() {
     invalidate();
   };
   const setTool = (t: Tool) => {
-    const sproutChanged = sproutRef.current && (toolRef.current === "select") !== (t === "select");
+    const hoverChanged = (sproutRef.current || turnRef.current) && (toolRef.current === "select") !== (t === "select");
     toolRef.current = t;
     setToolState(t);
-    if (sproutChanged) { refreshHover(); invalidate(); }
+    if (hoverChanged) { refreshHover(); invalidate(); }
   };
 
   // Every change goes through `commit` (useEditHistory.ts), so it is undoable and is written as the room ops of its diff.
