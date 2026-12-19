@@ -36,6 +36,7 @@ import { INK_KEY } from "./ink";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { OccasionLights, useOccasion, useOccasionsLab } from "./OccasionLights";
+import { HeardChip, useHeardLab } from "./HeardRing";
 import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
 import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
@@ -2376,6 +2377,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const byVotes = order === "votes" && !veiled;
   // Occasions (Labs, OccasionLights.tsx): today's occasion on this device, and the group moments it adds to the moment line.
   const occasionsOn = useOccasionsLab();
+  // Everyone heard (Labs, HeardRing.tsx): the host's private ring of who is being heard, while the session runs.
+  const heardOn = useHeardLab();
   const occasion = useOccasion(occasionsOn && room !== null, hereIds.length);
   const laneIds = useMemo(() => LANES[kind].map((l) => l.id), [kind]);
   const occasionMoments = useMemo(() => (occasionsOn
@@ -4160,6 +4163,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} onPart={aboutOpen ? startAbout : undefined} />
         </div>
         <span class="grow" />
+        {room && heardOn && live && running && canShow && (
+          <HeardChip live={live} session={opening.session} entries={rs.entries} peers={peers} me={me} wave={playOn}
+            onRound={canRun && roundLabOn && !roundLive ? () => startRound(ROUND_MINUTES[0]) : undefined} />
+        )}
         {room && namesOff && <NamesPill canRun={canRun} people={hereIds.length} onTurnOn={() => setNames(false)} />}
         {room && activityOn && <ActivityLine activity={activity} hues={hues} onShowCard={showCard} hasCard={hasCard} />}
         {room && kudosOn && <KudosLayer room={room} entries={rs.entries} me={me} peers={peers} session={opening.session} title={opening.title} readonly={rs.readOnly} opener={kudosOpen} />}

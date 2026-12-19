@@ -382,6 +382,28 @@ More › `Turn names back on`, or the button in the pill's note, brings names ba
 
 The idea comes from Vinny's live-building prototype, "Apps made together", where everyone in the room adds ideas; Mini's take makes the anonymity real (no name is stored, not merely hidden), lets a writer step forward later, and makes every other live signal keep the secret.
 
+### Labs: Everyone heard
+
+Off by default. Turn it on in Settings › Labs (`Everyone heard`) or in Creative's own settings. It is for whoever runs a live session, and only they ever see it.
+
+While the session runs, a small ring sits beside the people in the header with a count beside it (`4 of 6`, how many people here have added a card). Each dot is one person here, in their colour and in the order they came in, never sorted by how much they wrote:
+
+- **Filled:** they have added a card since the session started. The dot blooms the moment they add their first one.
+- **A small centre:** they are joining in with votes, reactions or stacks, with no card yet.
+- **Open:** quiet so far. Someone who came in less than two minutes ago shows faint and is never called quiet.
+- **A soft halo:** the one person writing most of the cards, once there are at least six cards and three people here.
+
+When something becomes worth a look (someone quiet for a while, or one person writing most of the cards), the ring's edge warms and the chip glows once. It does not glow again for the same thing.
+
+Pressing the ring opens a short panel titled `Everyone heard`, `Only you see this`, with a larger ring (each dot says who and how they are taking part) and a few calm sentences, such as `Ravi and Ben have not added anything yet.` or `Asha has written about half of the cards so far.` Then gentle ways to bring people in, each shown only when it fits:
+
+- `Give everyone 2 minutes` starts the live timer for everyone, labelled `Everyone adds one card`. It names nobody, and it is not offered while a timer is running.
+- `Wave at Ravi` (with Playful sessions on) sends Playful sessions' own wave, which only that person sees.
+- `Start a writing round` (with Writing round on) starts a three-minute round so everyone writes at the same time.
+- `Hide for this session` puts the ring away on this device until the next session.
+
+The session's first two minutes say nothing about balance. When it is the host who is writing most of the cards, the panel says so to them alone and suggests asking the room first. While names are off on the board, the ring does not show at all, since saying who has not written would tell who wrote the anonymous cards. It works from the board on the host's device, and stores and sends nothing except the timer or the wave the host chooses. Under reduced motion nothing blooms, breathes or glows.
+
 ### Labs: Live sessions from the Schedule
 
 Off by default. Turn it on in Settings › Labs (`Live sessions from the Schedule`) or in Creative's own settings. It reads Schedule's planned live events and nothing else. Without Schedule the row says so in a line (`Planned live sessions show here once Schedule is installed and turned on.`), and if Creative has not yet been allowed to read them, the line points to Requests. The rest of Creative is unchanged.
@@ -729,6 +751,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Names off (Labs) | `apps/creative/src/namesOff.ts` (the names entry, anonymous cards, signing, which are yours on this device, words), `NamesMask.tsx` (pill, mask, card foot), `namesOff.css`, `model.ts` (`Card.anon`, validation), `round.ts`, `catchUp.ts`, `helper.ts`, `Session.tsx` |
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
+| Everyone heard (Labs) | `apps/creative/src/heard.ts` (who has added a card, who is joining in, who is quiet, who is carrying a lot, and the words), `HeardRing.tsx` (the ring, the panel and its actions), `heard.css`, one mount in `Session.tsx` |
 | Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
 | Welcome home (Labs) | `apps/creative/src/welcome.ts` (greeting, headline, templates), `WelcomeHome.tsx`, `WelcomeHome.css`, `Home.tsx`, `App.tsx`, `Session.tsx` (placing a template's cards) |
 | Cards you can pick up (Labs) | `apps/creative/src/tactile.ts` (springs, a card's lean, the card in the hand, landing and settling), `tactile.css` (loaded after `styles.css` in `main.tsx`), `Session.tsx`, `flipSettled.ts` |

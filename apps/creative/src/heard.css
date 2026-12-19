@@ -1,0 +1,54 @@
+/* Everyone heard (Labs, HeardRing.tsx): the host's private ring in the session's header, and its panel. */
+
+.heard-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sp-6); padding: 0 var(--sp-2) 0 var(--sp-05); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.heard-chip:hover { background: var(--hover); color: var(--ink); }
+.heard-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.heard-chip[aria-expanded="true"] { border-color: var(--ink); color: var(--ink); }
+.heard-chip-text { font-variant-numeric: tabular-nums; }
+/* Something worth a look: the ring's track warms a little, and glows once each time what is worth a look changes. */
+.heard-chip[data-glow="0"] { animation: heard-glow-a var(--dur-loop-slow) var(--ease-in-out) 1 both; }
+.heard-chip[data-glow="1"] { animation: heard-glow-b var(--dur-loop-slow) var(--ease-in-out) 1 both; }
+
+.heard-ring { display: block; overflow: visible; flex: none; }
+.heard-track { fill: none; stroke: var(--hair); stroke-width: 1; vector-effect: non-scaling-stroke; transition: stroke var(--dur-slow) var(--ease); }
+.heard-chip[data-look] .heard-track { stroke: color-mix(in oklab, var(--warn) 55%, var(--hair)); }
+
+/* A dot: an open circle in its person's colour (mine in the accent). Filled once they add a card; a small centre while they
+   join in only with votes or reactions; faint while they have just arrived; a soft halo on whoever writes most. */
+.heard-dot { --c: var(--peer, var(--accent)); }
+.heard-dot[data-me] { --c: var(--accent); }
+.heard-dot-ring { fill: var(--raised); stroke: var(--c); stroke-width: 1.5; vector-effect: non-scaling-stroke; transition: fill var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
+.heard-dot-core { fill: var(--c); }
+.heard-dot[data-voice="added"] .heard-dot-ring { fill: var(--c); }
+.heard-dot[data-voice="new"] { opacity: .45; }
+.heard-halo { fill: color-mix(in oklab, var(--c) 22%, transparent); stroke: none; animation: heard-breathe var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
+/* The first card: the dot blooms, swelling past its size and settling, with a ring of its colour spreading out once. */
+.heard-dot[data-bloom] { animation: heard-bloom var(--dur-loop) var(--ease-pop) both; animation-delay: calc(var(--i, 0) * var(--dur-fast) * .3); }
+.heard-dot[data-bloom] .heard-dot-ring { animation: heard-fill var(--dur-loop) var(--ease) both; }
+
+.heard-panel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); }
+.heard-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-1); }
+.heard-head .heard-ring { animation: heard-open var(--dur-slow) var(--ease-pop) both; }
+.heard-head .heard-dot { animation: heard-pop var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--i, 0) * var(--dur-fast) * .25); }
+.heard-title { margin: 0; font-weight: 600; color: var(--ink); }
+.heard-private { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.heard-line { margin: 0; color: var(--ink); line-height: 1.45; }
+.heard-hint { margin: 0; color: var(--muted); line-height: 1.45; }
+.heard-said { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.heard-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
+.heard-acts:empty { display: none; }
+.heard-foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--hair); padding-top: var(--sp-2); margin-top: var(--sp-1); }
+
+@keyframes heard-glow-a { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 40% { box-shadow: 0 0 0 var(--sp-1) color-mix(in oklab, var(--warn) 28%, transparent); } }
+@keyframes heard-glow-b { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 40% { box-shadow: 0 0 0 var(--sp-1) color-mix(in oklab, var(--warn) 28%, transparent); } }
+@keyframes heard-breathe { from { opacity: .55; } to { opacity: 1; } }
+@keyframes heard-bloom { 0% { transform: scale(1); } 35% { transform: scale(1.7); } 65% { transform: scale(.9); } 100% { transform: scale(1); } }
+@keyframes heard-fill { from { fill: var(--raised); } to { fill: var(--c); } }
+@keyframes heard-open { from { opacity: 0; transform: rotate(-30deg) scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes heard-pop { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: none; } }
+
+/* Under reduced motion nothing blooms, breathes or glows: the dots simply change. */
+[data-motion-off] .heard-chip[data-glow], [data-motion-off] .heard-dot[data-bloom], [data-motion-off] .heard-dot[data-bloom] .heard-dot-ring, [data-motion-off] .heard-dot .heard-halo, [data-motion-off] .heard-head .heard-ring, [data-motion-off] .heard-head .heard-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .heard-chip[data-glow], .heard-dot[data-bloom], .heard-dot[data-bloom] .heard-dot-ring, .heard-dot .heard-halo, .heard-head .heard-ring, .heard-head .heard-dot { animation: none; }
+}
