@@ -57,6 +57,7 @@ import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackCh
 import { markWhen, onNow, rememberCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
 import { InviteButton, InviteSheet, useInviteLab } from "./InviteSheet";
+import { RemixLine, useRemixLab, type RemixHooks } from "./RemixLine";
 import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { PLAN_ID, planOf, type Plan } from "./hostPlan";
@@ -1954,9 +1955,11 @@ interface SessionProps {
   onCards?: (cards: number) => void;
   /** What's happening (Labs): whether I keep this session's door closed (Knock first), for Live now on Home. */
   onDoor?: (closed: boolean) => void;
+  /** Remix (Labs, RemixLine.tsx): the list's sessions and the way to start and open a remix; absent where the list is not here. */
+  remix?: RemixHooks;
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, template, onTemplated, trail, onDoing, onCards, onDoor }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, template, onTemplated, trail, onDoing, onCards, onDoor, remix }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -2115,6 +2118,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const doorShut = !!door.mine;
   useEffect(() => { onDoor?.(doorShut); return () => onDoor?.(false); }, [doorShut, onDoor]);
   const loaded = rs.status !== "loading";
+  // Remix (Labs, RemixLine.tsx): the credit under the title and the invitation, and a just-made remix dealing its cards in.
+  const remixOn = useRemixLab() && !!remix;
+  const [dealing, setDealing] = useState(() => !!remix?.arrived);
+  useEffect(() => {
+    if (!dealing || !loaded) return;
+    const t = setTimeout(() => setDealing(false), 2400);
+    return () => clearTimeout(t);
+  }, [dealing, loaded]);
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
   stacksNow.current = stacks ?? NO_STACKS;
@@ -3312,13 +3323,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
     <AboutLab.Provider value={togetherOn}>
     <TactileOn.Provider value={tactile}>
-    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}`} data-faces={faces ? "" : undefined}>
+    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}${remixOn && dealing ? " remix-arrive" : ""}`} data-faces={faces ? "" : undefined}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}</p>
+          {remixOn && remix && <RemixLine source={{ session: opening.session, title: opening.title, kind }} board={board} votesShown={!veiled} loaded={loaded} hooks={remix} />}
           {(!!trail?.length || !!where.chip) && (
             <div class="session-trail">
               <Trail stops={(trail ?? []).map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(trailHere[i] ? { here: trailHere[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openSource(s.from, b); } } : {}) }))}

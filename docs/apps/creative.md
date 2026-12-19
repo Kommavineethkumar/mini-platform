@@ -298,6 +298,18 @@ Under reduced motion nothing glides or breathes: the board jumps to where it goe
 
 The idea comes from Vinny's live-building prototype, "Apps made together", where the whole build is in view with everyone on it. Mini takes it further with a map that shows where the room's attention is, not only where people are, and a way to go there in one press.
 
+### Labs: Remix a session
+
+Off by default. Turn it on in Settings › Labs (`Remix a session`) or in Creative's own settings. Anyone who can start a session here sees a `Remix` button under a session's title. It opens an invitation, `Remix this session`: the cards that would come along fan out like a hand of cards and deal again as the choice changes. Choose `Every card`, `The ones people voted for` (offered only while votes are shown and some cards have them) or `Just the lanes`, what kind of session it becomes, and its title (`Remix of …`). The line under the choices names who stays credited. `Start my remix` gathers the hand and lifts it away, and the new session opens with its cards dealing onto the board.
+
+A remix copies the words of the cards people wrote, their labels and who wrote them, so every card is still credited to its writer. Votes, reactions, stacks, rounds and cards an app wrote stay with the original. A remix of the same kind keeps each card's lane; a remix of another kind starts every card in its first lane, ready to sort again.
+
+Under a remix's title, `Remix of Team retro · made by Asha, Ben and 2 others` says where it came from, with their faces; a session that has been remixed says `Remixed 3 times`. On the list of sessions, a remix's row says `Remix of …`. When someone else remixes a session you have open, a soft line says so (`Ben just remixed this`, with `Open theirs`) for two minutes, and screen readers hear it once.
+
+Pressing either line opens `How this session travelled`: a family tree from the first session down through every remix, a generation per row, with curved lines in each session's colour. The lines draw in a generation at a time; pointing at or focusing any session lights its path back to the first. Each session shows who started it and how many cards it carried; yours says `You are here`. Pressing one opens it. A session no longer on the list stays in the tree as a dashed outline, named from its remix's credit line. The tree keeps up to 40 sessions and 8 generations and says how many more there are. Reduced motion draws it at once.
+
+The credit line is all a remix stores of its source: the source's id, title and kind, up to 8 of the people who wrote its cards (most cards first), how many people wrote cards, and how many cards came along. It sits on the new session's entry in the list (`SessionInfo.from`, checked by `isRemixFrom`), so the family can be drawn from the list alone. The idea comes from Vinny's "Apps made together" prototype, where a remix always credits the people who built the original and a profile shows how an app travelled; Creative takes it from apps to sessions and makes the remix an invitation with a dealt hand rather than a copy command.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -408,5 +420,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Welcome home (Labs) | `apps/creative/src/welcome.ts` (greeting, headline, templates), `WelcomeHome.tsx`, `WelcomeHome.css`, `Home.tsx`, `App.tsx`, `Session.tsx` (placing a template's cards) |
 | Cards you can pick up (Labs) | `apps/creative/src/tactile.ts` (springs, a card's lean, the card in the hand, landing and settling), `tactile.css` (loaded after `styles.css` in `main.tsx`), `Session.tsx`, `flipSettled.ts` |
 | Zoom and board map (Labs) | `apps/creative/src/boardMap.ts` (zoom steps, fit, heat that cools, the busiest spot, flights), `BoardZoom.tsx`, `BoardZoom.css`, `Session.tsx` |
+| Remix a session (Labs) | `apps/creative/src/remix.ts` (what comes along, credit, the family and its layout, writing the cards), `RemixLine.tsx` (the line under the title, the invitation, the family tree), `remix.css`, `model.ts` (`RemixFrom`, `SessionInfo.from`), `App.tsx`, `Session.tsx`, `Home.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

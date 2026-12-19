@@ -113,7 +113,17 @@ export interface Person { id: string; name: string }
  * the app came from", reviewFollows.ts): Builder's own way back to the app, exactly `{ project }` (its random project id), and
  * nothing else, so any device that lists the session knows which app it became the review of. Read strictly (`listedMadeOf`).
  */
-export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number; talk?: string; review?: string; made?: { project: string } }
+export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number; talk?: string; review?: string; made?: { project: string }; from?: RemixFrom }
+
+/**
+ * Remix (Labs; remix.ts): where a remixed session came from, kept so its makers stay credited. The source's id, title
+ * and kind as they were when it was remixed, up to `REMIX_MAKERS` of the people who wrote its cards (most cards first),
+ * how many people wrote cards in all, and how many cards came along. Nothing else of the source is copied here.
+ */
+export interface RemixFrom { session: string; title: string; kind: Kind; makers: Person[]; people: number; cards: number }
+export const REMIX_MAKERS = 8;
+/** The most cards a remix carries over. */
+export const REMIX_CARDS = 400;
 
 /**
  * The one optional label a card can carry: a small fixed set whose words suit every kind of session. A card written
@@ -263,7 +273,17 @@ export function sessionProblem(x: unknown): string | null {
   if (!isPerson(x.by) || !isTime(x.at)) return "The session does not say who made it.";
   if ((x.starts === undefined) !== (x.ends === undefined)) return "A session has both a start and an end time, or neither.";
   if (x.starts !== undefined && (!isTime(x.starts) || !isTime(x.ends) || (x.ends as number) <= x.starts)) return "The session's times cannot be read.";
+  if (x.from !== undefined && !isRemixFrom(x.from)) return "The session does not say clearly which session it was remixed from.";
   return null;
+}
+
+const isCount = (x: unknown, max: number): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0 && x <= max;
+/** Whether a value is a remix's credit line, as `RemixFrom` describes it. */
+export function isRemixFrom(x: unknown): x is RemixFrom {
+  if (!isRecord(x) || typeof x.session !== "string" || !SESSION_ID.test(x.session)) return false;
+  if (!isText(x.title, LIMITS.title) || !isKind(x.kind)) return false;
+  if (!Array.isArray(x.makers) || x.makers.length > REMIX_MAKERS || !x.makers.every(isPerson)) return false;
+  return isCount(x.people, 10_000) && x.people >= x.makers.length && isCount(x.cards, REMIX_CARDS);
 }
 
 /** Why a value cannot be stored in a session's room; null when it can. */
@@ -465,7 +485,7 @@ export function earliestListed(sessions: Iterable<{ id: string; value: unknown }
   return best?.id ?? null;
 }
 
-export interface Listed extends Opening { by: Person; at: number }
+export interface Listed extends Opening { by: Person; at: number; from?: RemixFrom }
 export interface SessionList { now: Listed[]; next: Listed[]; earlier: Listed[] }
 
 /**
@@ -476,8 +496,8 @@ export function listSessions(entries: Iterable<Entry<SessionInfo>>, now: number)
   const out: SessionList = { now: [], next: [], earlier: [] };
   for (const e of entries) {
     if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null) continue;
-    const { title, kind, starts, ends, by, at } = e.value;
-    const row: Listed = { session: e.id, title, kind, by, at, ...(starts !== undefined && ends !== undefined ? { starts, ends } : {}) };
+    const { title, kind, starts, ends, by, at, from } = e.value;
+    const row: Listed = { session: e.id, title, kind, by, at, ...(starts !== undefined && ends !== undefined ? { starts, ends } : {}), ...(from ? { from } : {}) };
     if (starts !== undefined && ends !== undefined && starts <= now && now < ends) out.now.push(row);
     else if (starts !== undefined && starts > now) out.next.push(row);
     else out.earlier.push(row);
