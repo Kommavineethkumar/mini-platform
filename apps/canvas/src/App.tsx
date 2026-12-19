@@ -842,6 +842,8 @@ export function App() {
           if (roomRef.current === room && field?.dataset.shape === m.id) keepRemovedText(m.id, field.value);
           dispatch({ type: "cancel" });
         }
+        // A donor may have moved away from the stationary pointer in this board update.
+        if (roomRef.current === room && borrowRef.current && borrowHot.current) refreshHover();
         invalidate();
       }),
       // The marker says which entries hold canvas coordinates: a new one changes how every entry reads.
