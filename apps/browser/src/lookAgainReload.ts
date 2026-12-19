@@ -7,7 +7,7 @@
 import { CHURN_VISITS, mayKeep, normalisePageUrl } from "./core/lookAgain";
 import { hasStops } from "./core/lookAgainGaps";
 import { baselineSince } from "./core/lookAgainPlace";
-import { changeNotes, hasKeptReading, lookAgainOn, lookingAgain, neverHosts, nextRead, openChanges, snapshots, type LookingAgain, type ReadResult } from "./lookAgain";
+import { changeNotes, hasKeptReading, lookAgainOffRevision, lookAgainOn, lookingAgain, neverHosts, nextRead, openChanges, snapshots, type LookingAgain, type ReadResult } from "./lookAgain";
 import { showMarks } from "./lookAgainMarks";
 import { tabs } from "./state";
 import { mini } from "./mini";
@@ -31,12 +31,18 @@ export async function lookAgain(tabId: string, reload: (tabId: string) => Promis
   const tab = tabOf(tabId);
   const url = tab ? normalisePageUrl(tab.url) : null;
   if (!tab || !url || !hasKeptReading(tab)) return false;
+  const revision = lookAgainOffRevision();
   const { account, workspace, project } = mini.context ?? {};
   const before = await snapshots().read(url, tab.profile).catch(() => undefined);
   const current = tabOf(tabId);
   // This press was for the original page and workspace. Do not fall back to reloading a replacement.
   if (!current || current.private || current.agent || current.profile !== tab.profile || normalisePageUrl(current.url) !== url
     || mini.context?.account !== account || mini.context?.workspace !== workspace || mini.context?.project !== project) return true;
+  // Keep the person's reload of this destination, but not a comparison whose baseline was retired.
+  if (!lookAgainOn.peek() || revision !== lookAgainOffRevision()) {
+    await reload(tabId);
+    return true;
+  }
   const since = before ? (before.pending && before.prev ? before.prev.seen : before.latest.seen) : Date.now();
   const s = ++seq;
   lookingAgain.value = { tabId, url, since, state: "reading", seq: s };

@@ -175,6 +175,66 @@ describe("with the switch on", () => {
     } finally { read.mockRestore(); }
   });
 
+  it("does not bring a held Look again back after the lab is turned off and on", async () => {
+    const stopLookAgain = L.startLookAgain();
+    let finishOldRead: (() => void) | undefined;
+    let restoreRead: (() => void) | undefined;
+    try {
+      await visit(P("Alpha"), P("Obsolete"));
+      const store = L.snapshots();
+      const baseline = must(await store.read(URL_), "original baseline");
+      expect(baseline.latest.text).toContain("Obsolete");
+      const older = new Promise<typeof baseline>(resolve => { finishOldRead = () => resolve(baseline); });
+      const read = vi.spyOn(store, "read").mockReturnValueOnce(older);
+      restoreRead = () => { read.mockRestore(); };
+      await click(must(button(LOOK_AGAIN_LABEL)));
+      expect(read).toHaveBeenCalledWith(URL_, undefined);
+      expect(reload).not.toHaveBeenCalled();
+
+      await act(() => { settings.value = { ...settings.value, labsLookAgain: false }; });
+      await settle();
+      expect(reloadButton()?.getAttribute("aria-label")).toBe("Reload");
+      expect(await store.read(URL_)).toBeUndefined();
+      await act(() => { settings.value = { ...settings.value, labsLookAgain: true }; });
+      await settle();
+      t += DAY;
+      await visit(P("Alpha"), P("Bravo"));
+      const current = must(await store.read(URL_), "fresh baseline");
+      expect(current.latest.text).toContain("Bravo");
+      expect(current.latest.text).not.toContain("Obsolete");
+
+      let atReload: unknown;
+      afterReload = html(P("Alpha"), P("Bravo"));
+      reload.mockImplementationOnce(async () => {
+        atReload = L.lookingAgain.peek();
+        pageHtml = afterReload;
+        setTimeout(() => L.noteLoaded("t1", page, 0), 1);
+      });
+      await act(() => { finishOldRead?.(); });
+      await settle();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(atReload).toBeNull();
+      expect(status()).toBe("");
+      expect(panel()).toBeNull();
+      expect(marks).toEqual([]);
+
+      t += DAY;
+      afterReload = html(P("Alpha"), P("Charlie"));
+      await click(must(button(LOOK_AGAIN_LABEL)));
+      await vi.waitFor(() => expect(panel()?.textContent).toContain("Charlie"));
+      expect(panel()?.textContent).toContain("Bravo");
+      expect(panel()?.textContent).not.toContain("Obsolete");
+      expect(reload).toHaveBeenCalledTimes(2);
+      expect(marks).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      finishOldRead?.();
+      await settle();
+      restoreRead?.();
+      stopLookAgain();
+    }
+  });
+
   it("a page whose response now says no-store: Look again says Mini forgot it, and the control goes back to Reload", async () => {
     await visit(P("Alpha"), P("Bravo"));
     expect(reloadButton()?.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);

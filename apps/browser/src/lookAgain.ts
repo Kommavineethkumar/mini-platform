@@ -50,6 +50,10 @@ import { ready, settings, tabs } from "./state";
 /** The Browser app's own Labs switch (manifest setting `labsLookAgain`, off by default). */
 export const lookAgainOn = computed(() => settings.value.labsLookAgain === true);
 
+let offRevision = 0;
+/** A comparison started before the switch went off belongs to the old setting, even if it is on again. */
+export const lookAgainOffRevision = (): number => offRevision;
+
 let store: SnapshotStore | null = null;
 /** The snapshot store over the Browser's storage.kv. */
 export function snapshots(): SnapshotStore {
@@ -1069,6 +1073,7 @@ export function startLookAgain(): () => void {
       void syncKeptFromElsewhere();
       return;
     }
+    if (was === true) offRevision++;
     if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }
     stopElsewhere();
     leaveReads.clear();
