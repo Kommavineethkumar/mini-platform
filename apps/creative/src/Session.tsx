@@ -102,6 +102,8 @@ import { CoinStack, useCoinsLab } from "./CoinStack";
 import { ParkLot, useParkLab } from "./ParkLot";
 import { LookField, LookPicker, LookShift, lookIdOf, useLooksLab, useSessionLook, type Origin } from "./SessionLook";
 import { DARK_LOOKS, LOOK_ID, LOOK_NAME, lookOf, newLook, type LookId } from "./looks";
+import { CardStickers, StickerPick, StickerSheet } from "./StickerSheet";
+import { newSticker, peelText, putText, stampsText, stickerId, stickersLab, stickersOf as cardStickersOf, type StickerKind, type StickerView } from "./stickers";
 
 import { KudosLayer, useKudosSwitch, type KudosOpener } from "./KudosLayer";
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
@@ -169,6 +171,8 @@ export const START_FAILED = "Could not start the session. Try again.";
 const VOTE_FAILED = "Your vote was not counted";
 const UNVOTE_FAILED = "Your vote could not be taken back";
 const REACT_FAILED = "Your reaction did not go through";
+const STICKER_FAILED = "The sticker did not go on";
+const PEEL_FAILED = "The sticker did not come off";
 const STACK_FAILED = "The stack did not change";
 const NO_THEMES: readonly Theme[] = [];
 const DELETE_FAILED = "The card was not deleted";
@@ -271,6 +275,9 @@ interface CardActions {
   label(c: CardView, label: Label | null): void;
   /** Card reactions (Labs): adds this person's reaction of that kind, or takes it back when it is already theirs. */
   react(c: CardView, kind: ReactionKind): void;
+  /** Stickers and stamps (Labs): puts this person's sticker of that kind on the card ("toggle" takes it off again when it
+   *  is there; a spot puts it, or moves it, where the card was pressed), or takes it off ("off"). */
+  sticker(c: CardView, kind: StickerKind, how: "toggle" | "off" | { x: number; y: number }): void;
   move(c: CardView, lane: string): void;
   /** Settles true once the new text is stored, false when it was not (the board says why). */
   rewrite(c: CardView, text: string): Promise<boolean>;
@@ -459,6 +466,8 @@ interface CardProps {
   reactions?: readonly ReactionView[];
   /** Card reactions: this person, to say "you" in a reaction's names. */
   meId?: string;
+  /** Stickers and stamps (Labs): the card's stickers; left out while the lab is off, so no Add a sticker row shows. */
+  stuck?: readonly StickerView[];
   /** Card stacks (Labs): how many cards are under this one, and the votes of the whole stack; left out otherwise. */
   stackMore?: number;
   stackVotes?: number;
@@ -485,6 +494,7 @@ interface CardProps {
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
 const NO_REACTS: readonly ReactionView[] = [];
+const NO_STICKERS: readonly StickerView[] = [];
 const ON_BOARD = () => true;
 const NO_CHOICES: readonly CardView[] = [];
 /** Drag events a card took as a drop into a stack: the lane under it then leaves them alone. */
@@ -493,7 +503,7 @@ const stackClaims = new WeakSet<Event>();
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, coins = false, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed, fixed = false, ownAnon = false }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, coins = false, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stuck, stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed, fixed = false, ownAnon = false }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -604,6 +614,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   // Card reactions (Labs): the row of reactions to pick from, under the card's React button.
   const [reactAt, setReactAt] = useState<MenuAt | null>(null);
   const reactPick = (k: ReactionKind) => () => { setReactAt(null); act.react(view, k); };
+  // Stickers and stamps (Labs): the set to pick from, opened from the card's menu.
+  const [stickAt, setStickAt] = useState<MenuAt | null>(null);
   // Replace rows in place; Back returns to the opener in this card's menu.
   const [menuView, setMenuView] = useState<"main" | "label" | "stack">("main");
   const labelRow = useRef<HTMLSpanElement>(null), stackRow = useRef<HTMLSpanElement>(null), backRow = useRef<HTMLSpanElement>(null);
@@ -811,6 +823,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         <span class="stack-edge" aria-hidden="true" />
         {stackMore > 1 && <span class="stack-edge second" aria-hidden="true" />}
       </>}
+      {/* Stickers and stamps (Labs; Stickers.tsx): what people put on the card, where they put it. */}
+      {stuck && stuck.length > 0 && <CardStickers list={stuck} onPeel={readonly ? undefined : (s) => act.sticker(view, s.kind, "off")} />}
       <div class="card-foot">
         {/* Keeping the session in step (Trail, Labs): Builder's own card names its app the way a Trail chip does. */}
         {card.fromApp
@@ -877,6 +891,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           </div>
         </Popover>
       )}
+      {stickAt && stuck && (
+        <StickerPick x={stickAt.x} y={stickAt.y} label={`Stickers for ${short}`} list={stuck} onClose={() => setStickAt(null)}
+          onPick={(k) => { setStickAt(null); act.sticker(view, k, "toggle"); }} />
+      )}
       {menu && menuView === "label" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
           <MenuItem icon="left" onClick={showMenu("main")}><span ref={backRow}>Back</span></MenuItem>
@@ -910,7 +928,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {/* A card in a locked lane (Keep the room calm) keeps only what does not change it. */}
           {!fixed && <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>}
           {!fixed && <MenuItem icon="tag" sub={label ? LABEL_TEXT[label] : undefined} onClick={showMenu("label")}><span ref={labelRow}>Label</span></MenuItem>}
-          {!fixed && laneOptions.filter((o) => o.value !== lane.id).map((o) => (
+          {!fixed && stuck && <MenuItem icon="star" onClick={pick(() => setStickAt(menu))}>Add a sticker</MenuItem>}
+          {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}
           {!fixed && choices.length > 0 && <MenuItem icon="layers" onClick={showMenu("stack")}><span ref={stackRow}>Stack onto</span></MenuItem>}
@@ -986,6 +1005,8 @@ interface LaneProps {
   marks?: ReadonlyMap<string, string>;
   /** Card reactions (Labs): each card's reactions, by card id; left out while the lab is off. */
   reacts?: ReadonlyMap<string, readonly ReactionView[]>;
+  /** Stickers and stamps (Labs): each card's stickers, by card id; left out while the lab is off. */
+  stuck?: ReadonlyMap<string, readonly StickerView[]>;
   meId?: string;
   /** Whether a card is still somewhere on the board: one that left this lane for another does not fold away here. */
   onTheBoard?: (id: string) => boolean;
@@ -1016,7 +1037,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewOnly, lock, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, writing, called = false, namesOff = false, mineAnon }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewOnly, lock, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, stuck, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, writing, called = false, namesOff = false, mineAnon }: LaneProps) {
   // Keep the room calm (Labs): a lane the host locked takes no new cards and no changes from anyone else, but its cards
   // can still be voted on and reacted to. The host's own board stays open.
   const shut = lock !== undefined && !lock.free;
@@ -1242,6 +1263,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewO
               veiled={veiled} spent={spent} coins={coins} reveal={revealing ? i : undefined} most={most} hues={hues}
               mark={marks?.get(c.id)} pulse={pulse?.id === c.id ? pulse.n : undefined}
               reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
+              stuck={stuck ? stuck.get(c.id) ?? NO_STICKERS : undefined}
               {...(stacks ? stackProps(c, stacks, views, openStacks, dragTop, readonly) : null)} stackName={stackNames?.get(c.id)}
               stackChoices={stacks && !readonly ? choicesOf : undefined} onStackToggle={onStackToggle} onStackDrop={onStackDrop}
               turn={turning?.get(c.id)} sealed={sealed?.get(c.id)} ownAnon={mineAnon?.has(c.id) ?? false}
@@ -2796,6 +2818,22 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))))
         .then(() => { retried(c.id, REACT_FAILED); setSaid(`Took back your ${REACTION_NAME[kind]} on ${short}`); }, failed(REACT_FAILED, c.id));
     },
+    sticker(c, kind, how) {
+      const { room: r, entries, me: self } = ctxRef.current;
+      if (!r || r.readOnly) return;
+      const short = oneLine(c.card.text, 40);
+      const id = stickerId(c.id, self.id, kind);
+      const there = entries.some((e) => e.id === id);
+      setSaid("");
+      if (how === "off" || (how === "toggle" && there)) {
+        if (!there) return;
+        track(r.batch([{ op: "del", id }])).then(() => { retried(c.id, PEEL_FAILED); setSaid(peelText(kind, short)); }, failed(PEEL_FAILED, c.id));
+        return;
+      }
+      // Pressed onto a spot, it goes (or moves) there; from the menu, it takes its own place on the card.
+      const value = newSticker(c.id, kind, self, Date.now(), how === "toggle" ? undefined : how);
+      track(r.update(id, value)).then(() => { retried(c.id, STICKER_FAILED); setSaid(putText(kind, short)); }, failed(STICKER_FAILED, c.id));
+    },
     move(c, lane) {
       if (lane === c.card.lane) return;
       movedByMe.current = c.id;
@@ -3094,11 +3132,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // Weigh up a choice (Labs) adds what was decided, and why, after that.
       + (decideOn ? decisionsText(rs.entries, (id) => cards.get(id)?.card.text) : "")
       // Idea maps (Labs) add the links between cards, as "A → leads to → B" lines.
-      + (linksOn ? linksText(linksOf(entries, read), (id) => cards.get(id)?.card.text) : "");
+      + (linksOn ? linksText(linksOf(entries, read), (id) => cards.get(id)?.card.text) : "")
+      // Stickers and stamps (Labs) add the cards stamped Ship it and Later.
+      + (stickersNow.current ? stampsText(stickersNow.current, (id) => cards.get(id)?.card.text) : "");
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   // Action items (Labs) add theirs after the awards: what, who, by when, and whether each is in Tasks.
   const actionsNow = useRef<readonly ActionView[]>([]);
+  const stickersNow = useRef<ReadonlyMap<string, readonly StickerView[]> | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
   saveRecapNow.current = () => room !== null && canCopy() && saveText(recapFileName(opening.title), summaryText());
   const onRecapSave = useCallback(() => saveRecapNow.current(), []);
@@ -3342,6 +3383,25 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The recap's small awards: the card with the most of each reaction, once the votes can be seen.
   const awards = useMemo(() => (reacts && !veiled ? awardsOf(reacts, (id) => cards.get(id)?.card.text) : undefined), [reacts, veiled, cards]);
   awardsNow.current = awards;
+
+  // Stickers and stamps (Labs; stickers.ts): each card's stickers, kept card by card so a sticker re-renders only its own
+  // card. Unlike reactions they stay in sight while the votes are hidden: a sticker is a mark put on the card on purpose.
+  const [stickerOn, setStickerOn] = useState(() => { try { return stickersLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setStickerOn(stickersLab(s))); } catch { return undefined; } }, []);
+  const lastStickers = useRef<ReadonlyMap<string, readonly StickerView[]> | undefined>(undefined);
+  const stuck = useMemo(() => {
+    if (!stickerOn) { lastStickers.current = undefined; return undefined; }
+    const out = cardStickersOf(entries, me.id, lastStickers.current);
+    lastStickers.current = out;
+    return out;
+  }, [stickerOn, entries, me.id]);
+  stickersNow.current = stuck;
+  const [sheetOpen, setSheetOpen] = useState(false);
+  useEffect(() => { if (!stickerOn || rs.readOnly) setSheetOpen(false); }, [stickerOn, rs.readOnly]);
+  const onStamp = useCallback((id: string, kind: StickerKind, spot: { x: number; y: number }) => {
+    const c = cardsNow.current.get(id);
+    if (c) act.sticker(c, kind, spot);
+  }, [act]);
 
   // Catch up (Labs): the first time the board has loaded on this visit, what came in from other people since this
   // person was last here (on this device) is read once and kept for the visit; things that come in while the session
@@ -4039,6 +4099,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {canRun && looksOn && <MenuItem icon="sunmoon" sub={LOOK_NAME[lookWant]} onClick={() => { setMenu(null); setLookOpen(true); }}>Session look</MenuItem>}
           {commandsOn && <MenuItem icon="search" shortcut="K" onClick={() => { setMenu(null); setTimeout(() => setCommandsAsked((n) => n + 1), 0); }}>{COMMANDS_TITLE}</MenuItem>}
           {calm.canCalm && live && <MenuItem icon="shield" onClick={() => { setMenu(null); setCalmOpen(true); }}>Keep the room calm</MenuItem>}
+          {stickerOn && !rs.readOnly && <MenuItem icon="star" check={sheetOpen} onClick={() => { setMenu(null); setSheetOpen(!sheetOpen); }}>Sticker sheet</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {voiceOn && <MenuItem icon="history" shortcut={RECENT_KEYS} onClick={() => { setMenu(null); setTimeout(() => setRecentOpen(true), 0); }}>{RECENT_TITLE}</MenuItem>}
           {/* Tips while you learn (Labs, SessionTips.tsx): only once they were turned off. */}
@@ -4218,7 +4279,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined || faces ? hues : undefined}
-                marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
+                marks={marks} pulse={pulse} reacts={reacts} stuck={stuck} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} sealed={agreeLabOn ? agreement.sealed : undefined} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} coins={coinsOn} revealing={revealing}
                 pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} writing={writers.lanes.get(l.lane.id)} called={running && l.lane.id === calledId}
@@ -4293,6 +4354,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
+      {room && sheetOpen && <StickerSheet host={lanesRef} onStamp={onStamp} onClose={() => setSheetOpen(false)} />}
       {room && live && playOn && <PlaySayBox live={live} />}
       {room && (playOn || occasionsOn) && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room}
         base={playOn} extra={occasionMoments} />}
