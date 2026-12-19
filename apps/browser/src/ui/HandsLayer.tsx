@@ -3,7 +3,7 @@
 // cursor's last three targets, and after a grab a small hint by the cursor. The engine still draws the cursor, outline and label
 // in the page (overlay.ts); this layer adds only what the person can press and the trail. Native pages sit above the Browser's
 // own document, so nothing here would show there; Main only mounts it over off-screen pages. With `labsHands` off it is empty.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { onMotion, reducedMotion } from "@mini/kit";
 import { pauseAgent } from "../agent";
 import { HINT_MS, HINT_TEXT, TRAIL_FADE, grabOutcome, hintShown, trailShown, type HandsTarget } from "../core/hands";
@@ -54,7 +54,22 @@ export function HandsLayer({ tab, wvId }: { tab: Tab; wvId: string }) {
   const track = handsTracks.value[wvId];
   const at = grabbedAt.value[tab.id];
   const paused = !!tab.paused && tab.control === "person";
-  const hint = on && hintShown(at, paused);
+  const visibleReceipt = useRef<{ tabId: string; viewId: string; at: number; shown: boolean; retired: boolean }>();
+  const receipt = visibleReceipt.current;
+  const sameReceipt = receipt?.tabId === tab.id && receipt.viewId === wvId && receipt.at === at;
+  const hint = on && hintShown(at, paused) && !(sameReceipt && receipt.retired);
+  useLayoutEffect(() => {
+    if (!on || !tab.agent || at === undefined) {
+      visibleReceipt.current = undefined;
+    } else if (!sameReceipt) {
+      visibleReceipt.current = { tabId: tab.id, viewId: wvId, at, shown: hint, retired: false };
+    } else if (hint) {
+      receipt.shown = true;
+    } else if (!paused && receipt.shown) {
+      // Only a hint already shown for this pause retires. A fresh grab can still wait for the first paused snapshot.
+      receipt.retired = true;
+    }
+  }, [at, hint, on, paused, receipt, sameReceipt, tab.agent, tab.id, wvId]);
   // The hint goes on its own after a moment, and with it the record of the grab. The pause lands a moment after the press (the
   // control state is saved first), so the record is kept for the whole moment, not dropped while the tab still reads as driving.
   useEffect(() => {
