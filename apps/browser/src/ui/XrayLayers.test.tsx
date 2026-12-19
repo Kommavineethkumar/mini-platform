@@ -74,6 +74,70 @@ describe("X-ray, scripts by layer", () => {
     expect(root.textContent).not.toContain("Checking scripts…");
   });
 
+  it("keeps focus on Retry scripts across a pending reread and never reclaims it from outside", async () => {
+    let refuseFirst!: (error: Error) => void;
+    let refuseSecond!: (error: Error) => void;
+    const first = new Promise<never>((_resolve, reject) => { refuseFirst = reject; });
+    const second = new Promise<never>((_resolve, reject) => { refuseSecond = reject; });
+    network.mockRejectedValueOnce(new Error("Fixture temporarily unavailable"))
+      .mockReturnValueOnce(first).mockReturnValueOnce(second)
+      .mockResolvedValueOnce({ entries: [e("https://news.test/accepted.js", 1024)] });
+    const outside = document.createElement("button");
+    outside.textContent = "Outside control";
+    document.body.appendChild(outside);
+    const findRetry = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Retry scripts");
+    const requireRetry = () => {
+      const button = findRetry();
+      if (!button) throw new Error("Missing Retry scripts button");
+      return button;
+    };
+    const expectedRead = ["wv_1", { limit: LOG_READ }];
+    try {
+      await show();
+      const retry = requireRetry();
+      expect(retry).toBeDefined();
+      retry.focus();
+      expect(document.activeElement).toBe(retry);
+
+      await act(async () => { retry.click(); retry.click(); });
+      await settle();
+      expect(network.mock.calls).toEqual([expectedRead, expectedRead]);
+      expect(root.textContent).toContain("Checking scripts…");
+      const pending = { button: findRetry(), focused: document.activeElement, disabled: retry.getAttribute("aria-disabled"), nativeDisabled: retry.disabled };
+
+      await act(async () => { refuseFirst(new Error("Fixture still unavailable")); await first.catch(() => {}); });
+      await settle();
+      const current = requireRetry();
+      expect(current).toBeDefined();
+      const refused = { button: current, focused: document.activeElement, disabled: current.getAttribute("aria-disabled") };
+      expect(root.textContent).toContain("Couldn’t read the scripts for this page.");
+
+      await act(() => { current.click(); });
+      await settle();
+      expect(network.mock.calls).toEqual([expectedRead, expectedRead, expectedRead]);
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      await act(async () => { refuseSecond(new Error("Fixture still unavailable")); await second.catch(() => {}); });
+      await settle();
+      expect(document.activeElement).toBe(outside);
+
+      const activeRetry = requireRetry();
+      await act(async () => { activeRetry.focus(); activeRetry.click(); });
+      await settle();
+      expect(network.mock.calls).toEqual([expectedRead, expectedRead, expectedRead, expectedRead]);
+      expect(layers()).toEqual(["This site · 1 script · 1 kB"]);
+      expect(findRetry()).toBeUndefined();
+
+      expect(pending.button).toBe(retry);
+      expect(pending.focused).toBe(retry);
+      expect(pending.disabled).toBe("true");
+      expect(pending.nativeDisabled).toBe(false);
+      expect(refused.button).toBe(retry);
+      expect(refused.focused).toBe(retry);
+      expect(refused.disabled).toBeNull();
+    } finally { outside.remove(); }
+  });
+
   it("ignores a delayed script-layer retry from a former page", async () => {
     let finish!: (value: { entries: ReturnType<typeof e>[] }) => void;
     const next = new Promise<{ entries: ReturnType<typeof e>[] }>(resolve => { finish = resolve; });

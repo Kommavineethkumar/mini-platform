@@ -42,7 +42,7 @@ export function XrayLayers(props: XrayLayersProps) {
 }
 
 function PageLayers({ wvId, top, since, cutting, onRead }: XrayLayersProps) {
-  const [l, setL] = useState<Layers | "failed" | "unsupported" | null>(null);
+  const [l, setL] = useState<Layers | "failed" | "retrying" | "unsupported" | null>(null);
   const [attempt, setAttempt] = useState(0);
   const canRetry = useRef(false);
   useLayoutEffect(() => {
@@ -65,19 +65,20 @@ function PageLayers({ wvId, top, since, cutting, onRead }: XrayLayersProps) {
     return () => { live = false; canRetry.current = false; };
   }, [wvId, top, since, attempt]);
   const retry = () => {
-    if (!canRetry.current) return;
+    if (l !== "failed" || !canRetry.current) return;
     canRetry.current = false;
-    setL(null);
+    setL("retrying");
     setAttempt(n => n + 1);
   };
   if (l === "unsupported") return null;
-  if (!l || l === "failed") return (
+  if (!l || l === "failed" || l === "retrying") return (
     <div class="xray-layers" style={{ paddingTop: "var(--sp-15)" }}>
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Scripts by layer</div>
-      {l === "failed" ? <>
-        <div role="alert" class="muted">Couldn’t read the scripts for this page.</div>
-        <Button size="sm" kind="ghost" onClick={retry}>Retry scripts</Button>
-      </> : <div role="status" class="muted">Checking scripts…</div>}
+      {l === "failed"
+        ? <div key="failure" role="alert" class="muted">Couldn’t read the scripts for this page.</div>
+        : <div key="progress" role="status" class="muted">Checking scripts…</div>}
+      {/* A native disabled button can drop keyboard focus; retry itself blocks repeated presses. */}
+      {l && <button type="button" class="btn ghost sm" aria-disabled={l === "retrying" || undefined} onClick={retry}>Retry scripts</button>}
     </div>
   );
   return (
