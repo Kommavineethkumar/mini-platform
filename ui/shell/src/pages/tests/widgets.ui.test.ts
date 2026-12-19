@@ -9,7 +9,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CatalogEntry, Context, InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
 import { api, bootstrap, HostError } from "../../api/client";
-import { apps, contexts, eventTaps, layout } from "../../state/store";
+import { apps, contexts, eventTaps, handleEvent, layout } from "../../state/store";
 import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience";
 import { protection } from "../../state/lock";
 import { moveInSidebar, readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
@@ -231,6 +231,120 @@ describe("the Widget Gallery", () => {
     expect(card("dev.test.notes/recent").querySelector(".wg-chip-t")?.textContent).toBe("Recent notes");
     expect(invoke).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it("updates the still-open Schedule preview when its River setting changes", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(2_000_000);
+    const preview = { kind: "timeline", title: "Up next", items: [{ id: "sample", title: "Fixture agenda sample", subtitle: "Static fixture preview", time: 2_060_000, icon: "cal" }] };
+    const schedule = app("dev.mini.schedule", "Schedule", [def("next", "Up next", { placements: ["sidebar", "dashboard"], preview })]);
+    apps.value = [NOTES, schedule];
+    vi.mocked(api.widgets).mockResolvedValue([
+      info(NOTES, must(NOTES.manifest.widgets)[0] as never, metric("12", "notes this week")),
+      info(schedule, must(schedule.manifest.widgets)[0] as never, preview),
+    ]);
+    let lab = { labsRiver: true };
+    const settings = vi.spyOn(api, "settings").mockImplementation(async (appId) => {
+      expect(appId).toBe(schedule.id);
+      return lab;
+    });
+    const saveAppSettings = vi.spyOn(api, "saveSettings").mockResolvedValue({});
+    const privateTitle = "Private fixture record outside the gallery";
+    read.mockResolvedValue({
+      key: instanceKey(schedule.id, "next"), appId: schedule.id, widget: "next", status: "ok",
+      data: { kind: "timeline", title: "Live fixture", items: [{ title: privateTitle, private: true }] },
+      updatedAt: 2_000_000, refreshSec: 60, effectiveRefreshSec: 60, throttled: false, visible: true,
+    });
+
+    const previewTitle = () => card("dev.mini.schedule/next").querySelector(".wg-chip-t")?.textContent;
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    const scheduleCard = card("dev.mini.schedule/next");
+    const notesCard = card("dev.test.notes/recent");
+    expect(previewTitle()).toBe("Next two islands");
+    expect(settings).toHaveBeenCalledWith(schedule.id);
+    const medium = must(scheduleCard.querySelector<HTMLButtonElement>('[aria-label="Medium"]'));
+    await act(async () => { medium.click(); });
+    expect(medium.getAttribute("aria-checked")).toBe("true");
+    expect(scheduleCard.textContent).toContain("45 minutes free before the next island");
+
+    lab = { labsRiver: false };
+    await act(async () => { handleEvent({ type: "app.settings", at: 2_000_001, appId: schedule.id, settings: lab }); });
+    await settle();
+    expect(card("dev.mini.schedule/next")).toBe(scheduleCard);
+    expect(card("dev.test.notes/recent")).toBe(notesCard);
+    expect(medium.getAttribute("aria-checked")).toBe("true");
+    expect(notesCard.querySelector(".wg-chip-t")?.textContent).toBe("Recent notes");
+    expect(scheduleCard.querySelector(".wg-head .tt")?.textContent).toBe("Up next");
+    expect(root.textContent).not.toContain(privateTitle);
+    expect(widgetStates.peek()).toEqual({});
+    expect(invoke).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(saveAppSettings).not.toHaveBeenCalled();
+    expect(root.querySelectorAll("iframe")).toHaveLength(0);
+    expect(previewTitle()).toBe("Up next");
+    expect(scheduleCard.textContent).not.toContain("free before the next island");
+    expect(scheduleCard.textContent).toContain("Static fixture preview");
+  });
+
+  it("keeps the latest River preview when an earlier setting read finishes later", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(2_000_000);
+    const preview = { kind: "timeline", title: "Up next", items: [] };
+    const schedule = app("dev.mini.schedule", "Schedule", [def("next", "Up next", { placements: ["sidebar", "dashboard"], preview })]);
+    apps.value = [schedule];
+    const example = info(schedule, must(schedule.manifest.widgets)[0] as never, preview);
+    const metadata = vi.mocked(api.widgets)
+      .mockResolvedValueOnce([{ ...example, description: "Initial fixture metadata" }])
+      .mockResolvedValueOnce([{ ...example, description: "Retired fixture metadata" }])
+      .mockResolvedValueOnce([{ ...example, description: "Current fixture metadata" }]);
+    let releaseOff: (settings: Record<string, unknown>) => void = () => {};
+    const heldOff = new Promise<Record<string, unknown>>((resolve) => { releaseOff = resolve; });
+    const settings = vi.spyOn(api, "settings")
+      .mockResolvedValueOnce({ labsRiver: true })
+      .mockImplementationOnce(() => heldOff)
+      .mockResolvedValueOnce({ labsRiver: true });
+    const saveAppSettings = vi.spyOn(api, "saveSettings").mockResolvedValue({});
+    const openCard = () => card("dev.mini.schedule/next");
+    const title = () => openCard().querySelector(".wg-chip-t")?.textContent;
+
+    try {
+      await act(async () => { render(h(WidgetsPage, props()), root); });
+      await settle();
+      const original = openCard();
+      const medium = must(original.querySelector<HTMLButtonElement>('[aria-label="Medium"]'));
+      await act(async () => { medium.click(); });
+      expect(title()).toBe("Next two islands");
+      expect(original.textContent).toContain("Initial fixture metadata");
+      expect(settings.mock.calls).toEqual([[schedule.id]]);
+
+      await act(async () => { handleEvent({ type: "app.settings", at: 2_000_001, appId: schedule.id, settings: { labsRiver: false } }); });
+      expect(settings.mock.calls).toEqual([[schedule.id], [schedule.id]]);
+      expect(original.textContent).toContain("Initial fixture metadata");
+
+      await act(async () => { handleEvent({ type: "app.settings", at: 2_000_002, appId: schedule.id, settings: { labsRiver: true } }); });
+      await settle();
+      expect(settings.mock.calls).toEqual([[schedule.id], [schedule.id], [schedule.id]]);
+      expect(metadata).toHaveBeenCalledTimes(3);
+      // This metadata is a mock commit witness; an unchanged headline alone would not show that the new On read settled.
+      expect(original.textContent).toContain("Current fixture metadata");
+      expect(title()).toBe("Next two islands");
+
+      await act(async () => { releaseOff({ labsRiver: false }); });
+      await settle();
+      expect(openCard()).toBe(original);
+      expect(medium.getAttribute("aria-checked")).toBe("true");
+      expect(title()).toBe("Next two islands");
+      expect(original.textContent).toContain("Current fixture metadata");
+      expect(original.textContent).not.toContain("Retired fixture metadata");
+      expect(widgetStates.peek()).toEqual({});
+      expect(invoke).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+      expect(saveAppSettings).not.toHaveBeenCalled();
+      expect(root.querySelectorAll("iframe")).toHaveLength(0);
+    } finally {
+      releaseOff({ labsRiver: false });
+    }
   });
 
   it("adds one widget to the sidebar and another to the Dashboard", async () => {
