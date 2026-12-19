@@ -444,7 +444,9 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say((last) => last === text ? `${text}\u00a0` : text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot,
+    flowRef, sayFlow: (text) => say((last) => last === text ? `${text}\u00a0` : text),
+    flowSpeechQuiet: () => nav.presenting || past.open || canvasRef.current?.hidden === true,
+    lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);

@@ -87,8 +87,10 @@ export interface DrawLoopHost {
   /** Borrow a look (Labs): the shape lending its look while Alt is held over it; the selection is drawn wearing it. */
   borrowRef?: { current: boolean };
   borrowHot?: { current: ShapeId | null };
-  /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
+  /** What the current selection's visible flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
+  /** Another view owns the status line, even while the board underneath is still painted. */
+  flowSpeechQuiet?: () => boolean;
 }
 
 export interface DrawLoopApi {
@@ -522,17 +524,17 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   };
   // Follow the flow (Labs): the flow is worked out again only when the doc or the selection changes; it ripples out from
   // the selection a step at a time, then its dots travel for a few seconds and come to rest, so an idle board goes quiet.
-  const flowSeen = useRef<{ doc: Doc; sel: readonly ShapeId[]; flow: Flow; t0: number } | null>(null);
+  const flowSeen = useRef<{ doc: Doc; sel: readonly ShapeId[]; flow: Flow; summary: string | null; t0: number } | null>(null);
   const flowNow = (t: number, m: Mode, doc: Doc): { look: FlowLook | null; easing: boolean } => {
     const sel = selRef.current;
     if (!host.flowRef?.current || !sel.length || (m.kind !== "idle" && m.kind !== "editingText")) { flowSeen.current = null; return { look: null, easing: false }; }
     let seen = flowSeen.current;
-    if (!seen || seen.sel !== sel) {
-      const flow = followFlow(doc, sel), said = flowSummary(flow);
-      seen = flowSeen.current = { doc, sel, flow, t0: t };
-      if (said) host.sayFlow?.(said);
-    } else if (seen.doc !== doc) {
-      seen.flow = followFlow(doc, sel); seen.doc = doc;
+    if (!seen || seen.sel !== sel || seen.doc !== doc) {
+      const newSelection = !seen || seen.sel !== sel, previousSummary = seen?.summary;
+      const flow = followFlow(doc, sel), summary = flowSummary(flow);
+      seen = flowSeen.current = { doc, sel, flow, summary, t0: !seen || newSelection ? t : seen.t0 };
+      // Refresh the words when the visible result changes, not on every replica update or animation frame.
+      if (summary && (newSelection || summary !== previousSummary) && !host.flowSpeechQuiet?.()) host.sayFlow?.(summary);
     }
     const { flow } = seen;
     if (!flow.out.size && !flow.in.size) return { look: null, easing: false };
