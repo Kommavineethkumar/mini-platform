@@ -594,7 +594,11 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
             </ol>
           </section>
         ))}
-        {pages.length > shown.length && <p class="hl-empty">Showing the {PAGES_SHOWN} pages marked most recently. Search to find the others.</p>}
+        {pages.length > shown.length && <p class="hl-empty">
+          {q.trim()
+            ? `Showing ${shown.length} of ${pages.length} matching pages. Narrow your search to find the others.`
+            : `Showing the ${PAGES_SHOWN} pages marked most recently. Search to find the others.`}
+        </p>}
       </>}
       <span id={hintId} class="sr-only">{RECOLOR_HINT}</span>
       <span class="sr-only" role="status" aria-live="polite"><span key={said.n}>{said.text}</span></span>

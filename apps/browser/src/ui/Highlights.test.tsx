@@ -757,6 +757,48 @@ describe("gathered across your reading", () => {
     expect(openedPages).toEqual([[other, "q1"]]);
   });
 
+  it("reports the full match count when All reading shows only its page cap", async () => {
+    const allMatches = Array.from({ length: 41 }, (_, i) => {
+      const n = i + 1;
+      const url = `https://reading.invalid/${n}`;
+      const title = n === 1 ? "Oldest fixture" : `Fixture ${n}`;
+      return [url, kept(url, title, [{ id: `passage-${n}`, text: "A shared phrase in this passage." }], n)] as const;
+    });
+    const unrelated = "https://reading.invalid/unrelated";
+    const snapshot = Object.fromEntries([
+      ...allMatches,
+      [unrelated, kept(unrelated, "Unrelated fixture", [{ id: "unrelated", text: "Something different." }], 42)],
+    ]);
+    kv.m.set(KV.highlights, snapshot);
+    const write = vi.spyOn(kv, "set");
+    const postedBefore = posted.length;
+    const titles = () => [...root.querySelectorAll(".hl-page-title")].map(node => node.textContent);
+    const overflow = () => root.querySelector(".hl-page + .hl-empty")?.textContent ?? null;
+
+    await show({ url: article.url, title: article.title });
+    await act(() => must(tab("All reading"), "All reading").click());
+    await settle();
+    expect(titles()).toHaveLength(40);
+    expect(titles()[0]).toBe("Unrelated fixture");
+    expect(root.querySelector(".hl-head")?.textContent).toContain("Highlights · 42");
+    expect(overflow()).toBe("Showing the 40 pages marked most recently. Search to find the others.");
+    const queries = () => root.querySelector<HTMLInputElement>('input[aria-label="Search highlights"]');
+
+    await typeInto(queries(), "shared phrase");
+    expect(titles()).toEqual(Array.from({ length: 40 }, (_, i) => `Fixture ${41 - i}`));
+    expect(root.querySelectorAll(".hl-page .hl-card")).toHaveLength(40);
+    const cappedMatchSummary = overflow();
+
+    await typeInto(queries(), "shared phrase oldest");
+    expect(titles()).toEqual(["Oldest fixture"]);
+    expect(overflow()).toBeNull();
+    expect(root.querySelector(".hl-head")?.textContent).toContain("Highlights · 1");
+    expect(write).not.toHaveBeenCalled();
+    expect(kv.m.get(KV.highlights)).toBe(snapshot);
+    expect([copied.length, sent.length, opened.length, openedPages.length, posted.length - postedBefore]).toEqual([0, 0, 0, 0, 0]);
+    expect(cappedMatchSummary, "distinguishes the display cap from the number of pages found").toMatch(/\b40 of 41 matching pages\b/);
+  });
+
   it("a passage on the page you are reading glows in place instead", async () => {
     await show({ url: article.url, title: article.title });
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
