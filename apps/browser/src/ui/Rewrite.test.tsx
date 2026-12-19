@@ -403,6 +403,61 @@ it("keeps the user's new keyboard focus when a rewrite finishes in the backgroun
   } finally { finish(); elsewhere.remove(); }
 });
 
+it("only focuses a newly completed rewrite in the same displayed tab and run", async () => {
+  const ready = (item: typeof article, text: string, run: number) => {
+    const ask = { mode: "shorter", local: true } as const;
+    const words = text.split(/\s+/).length;
+    return { article: item, front: true, ask, status: "ready", restored: [], run, rewrite: {
+      ask, engine: "local",
+      sentences: [{ id: 0, block: 0, para: 1, start: 0, end: text.length, text, kind: "p" }],
+      paragraphs: [{ sentences: [{ text, sources: [0] }] }],
+      unchecked: [], dropped: [], sourceWords: words, words,
+    } } satisfies RewriteState;
+  };
+  const other = { ...article, url: "https://rewrite-fixture.invalid/garden", title: "Garden notes",
+    blocks: [{ t: "p" as const, text: "The garden opens at dawn." }] };
+  const first = ready(article, "Heat the oven to 160 °C.", 101);
+  const second = ready(other, "The garden opens at dawn.", 102);
+  const working = { ...first, status: "working", rewrite: undefined } satisfies RewriteState;
+  const preparing = vi.mocked(makeRewrite);
+  preparing.mockClear();
+  rewrites.value = { t1: working, t2: second };
+  const present = (tabId: string, item: typeof article) => act(async () => {
+    render(h(RewriteView, { tabId, article: item, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root);
+  });
+
+  await present("t1", article);
+  expect(root.querySelector(".rw-wait")).not.toBeNull();
+  expect(document.activeElement).toBe(document.body);
+  await present("t2", other);
+  const headingB = must(root.querySelector<HTMLElement>("h1.rt"), "already-ready garden heading");
+  expect(headingB.textContent).toBe(other.title);
+  const focusOnArrival = document.activeElement;
+  headingB.blur();
+
+  await present("t1", article);
+  expect(root.querySelector(".rw-wait")).not.toBeNull();
+  expect(document.activeElement).toBe(document.body);
+  await act(() => { rewrites.value = { ...rewrites.peek(), t1: first }; });
+  const headingA = must(root.querySelector<HTMLElement>("h1.rt"), "newly completed heading");
+  expect(headingA.textContent).toBe(article.title);
+  expect(document.activeElement).toBe(headingA);
+  const outside = document.body.appendChild(document.createElement("button"));
+  try {
+    await act(() => { rewrites.value = { ...rewrites.peek(), t1: { ...working, run: 103 } }; });
+    expect(root.querySelector(".rw-wait")).not.toBeNull();
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+    await present("t2", other);
+    expect(root.querySelector("h1.rt")?.textContent).toBe(other.title);
+    expect(document.activeElement).toBe(outside);
+  } finally { outside.remove(); }
+
+  expect(rewrites.peek().t2).toBe(second);
+  expect(preparing).not.toHaveBeenCalled();
+  expect(focusOnArrival).toBe(document.body);
+});
+
 it("announces why a model answer with nothing in the page is not shown, in the same region", async () => {
   await show(condenser("Aliens landed in Rome."));
   await rewriteNow();

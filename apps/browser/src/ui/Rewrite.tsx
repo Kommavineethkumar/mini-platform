@@ -35,7 +35,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const askForm = useRef<HTMLFormElement>(null);
   const changeFocus = useRef<{ from: HTMLButtonElement; tabId: string; article: Article }>();
   const dropsList = useRef<HTMLUListElement>(null);
-  const prevStatus = useRef(st?.status);
+  const previousView = useRef({ tabId, article, run: st?.run, status: st?.status, isPrivate });
   const composingGoal = useSignal(false);
   useLayoutEffect(() => { composingGoal.value = false; }, [tabId, article]);
   const rw = st?.rewrite;
@@ -58,12 +58,16 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     const top = first.offsetTop - box.offsetTop;
     if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - first.offsetHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
   }, [lit]);
-  // Recover focus lost when the form went away without taking it from a control the person moved to.
+  // Recover focus lost when the form went away, but do not treat another tab's already-ready view as a completion.
   const status = st?.status;
+  const runId = st?.run;
   useEffect(() => {
-    if (prevStatus.current === "working" && status === "ready" && document.activeElement === document.body) headEl.current?.focus();
-    prevStatus.current = status;
-  }, [status]);
+    const previous = previousView.current;
+    previousView.current = { tabId, article, run: runId, status, isPrivate };
+    if (previous.tabId === tabId && previous.article === article && previous.run === runId &&
+        !previous.isPrivate && !isPrivate && previous.status === "working" && status === "ready" &&
+        document.activeElement === document.body) headEl.current?.focus();
+  }, [tabId, article, runId, status, isPrivate]);
   const askMode = st?.ask.mode;
   useLayoutEffect(() => {
     const focus = changeFocus.current;
