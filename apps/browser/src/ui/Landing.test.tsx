@@ -29,7 +29,7 @@ const { mini } = await import("../mini");
 const { copyText } = await import("../tabActions");
 const { DownloadLanding } = await import("./Landing");
 const { DownloadsPopover } = await import("./Downloads");
-const { SETTLE_MS } = await import("../core/landing");
+const { addLanded, SETTLE_MS } = await import("../core/landing");
 
 let root: HTMLElement;
 const on = (v: boolean) => { state.settings.value = { ...DEFAULT_SETTINGS, labsDownloads: v }; };
@@ -199,6 +199,41 @@ describe("Downloads land", () => {
     await act(() => { btn("Shelf · 4")!.click(); });
     expect(cards()).toHaveLength(4);
     expect(btn("Hide shelf")!.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("keeps keyboard focus at the shelf when a new landing displaces the focused fresh card", async () => {
+    vi.useFakeTimers();
+    on(true);
+    const now = Date.now();
+    const row = (id: string, age: number) => ({
+      id, name: `Display ${id.toUpperCase()}`, url: "", state: "completed" as const,
+      startedAt: now - age - 1, endedAt: now - age,
+    });
+    const a = row("a", 4), b = row("b", 3), c = row("c", 2), d = row("d", 1);
+    live.downloads.value = [c, b, a];
+    L.landedIds.value = ["c", "b", "a"];
+    await show();
+    const freshIds = () => cards().filter(card => card.classList.contains("fresh")).map(card => card.dataset.download);
+    expect(freshIds()).toEqual(["c", "b", "a"]);
+
+    const from = must(btn("Put Display A on the shelf"));
+    await act(() => { from.focus(); });
+    expect(document.activeElement).toBe(from);
+    // Only project the regular cap update into the local view. No download event, files, or Shelf action.
+    await act(() => {
+      live.downloads.value = [d, c, b, a];
+      L.landedIds.value = addLanded(L.landedIds.peek(), d.id);
+    });
+
+    expect(freshIds()).toEqual(["d", "c", "b"]);
+    expect(from.isConnected).toBe(false);
+    expect(L.shelf.peek().map(item => item.id)).toEqual(["d", "c", "b", "a"]);
+    expect(L.shelfOpen.peek()).toBe(false);
+    expect(mini.intents.send).not.toHaveBeenCalled();
+    expect(mini.cap).not.toHaveBeenCalled();
+    expect(copyText).not.toHaveBeenCalled();
+    expect(storage.size).toBe(0);
+    expect(document.activeElement).toBe(must(strip()?.querySelector(".dll-shelf-toggle")));
   });
 
   it("takes a download off the shelf without touching the Downloads list, and remembers only its id", async () => {
