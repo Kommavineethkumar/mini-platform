@@ -87,6 +87,8 @@ import { anonCard, anonPlaceholder, NAMES_ID, NAMES_OFF_SAID, NAMES_ON_SAID, nam
 import { AddMask, CardWriter, NamesPill, useMineAnon, useNamesLab } from "./NamesMask";
 import { GameStage, useGamesLab } from "./GameStage";
 import { gameOf } from "./games";
+import { DraftStrip, EchoLine, RevealCount, useDraftPeople, useEchoes, useMyDraft, useRevealLab, WritingGhost } from "./RevealTogether";
+import { allDone, COUNT_MS, endSoon, finisherOf, writingByLane } from "./reveal";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { ActionItemsContext, ActionItemsLayer, ActionItemsRecap, ActionStamp, useActionItems, useActionItemsHere, useActionItemsLab } from "./ActionStamps";
 import { actionItemsText, type ActionView } from "./actionItems";
@@ -967,6 +969,8 @@ interface LaneProps {
   /** Writing round (Labs): the lane's face-down pile while a round is on, and the cards turning over once it ends. */
   pile?: Pile;
   turning?: ReadonlyMap<string, number>;
+  /** Reveal together (Labs): how many other people are writing in this lane right now. */
+  writing?: number;
   /** The session plan's step calls this lane now (Labs, hostPlan.ts): its floor is lit. */
   called?: boolean;
   view: LaneView; laneOptions: LaneOption[]; readonly: boolean; /** Keep the room calm (Labs): this lane is locked, or the whole board is paused. */ lock?: LaneLock; spot: string | null; canShow: boolean; act: CardActions;
@@ -1046,7 +1050,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewOnly, lock, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, stuck, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, writing, called = false, namesOff = false, mineAnon }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewOnly, lock, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, stuck, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, writing, called = false, namesOff = false, mineAnon, writing }: LaneProps) {
   // Keep the room calm (Labs): a lane the host locked takes no new cards and no changes from anyone else, but its cards
   // can still be voted on and reacted to. The host's own board stays open.
   const shut = lock !== undefined && !lock.free;
@@ -1285,6 +1289,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewO
       <InkGhosts lane={lane.id} />
       {pile && <FacePile pile={pile} />}
       {writing && writing.length > 0 && <WritingLine writers={writing} />}
+      {writing ? <WritingGhost n={writing} /> : null}
       {!readonly && about && <AboutDraftChip about={about.about} onRemove={() => { onAboutClear?.(); field()?.focus(); }} />}
       {!readonly && (
         <form ref={form} class={`lane-add${namesOff ? " names-off" : ""}`} onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
@@ -3283,6 +3288,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     add: (lane, text, media) => add(lane, text, undefined, media),
     say: (text) => setNotice({ tone: "ok", text }),
   });
+  // Reveal together (Labs, reveal.ts): it adds to the Writing round. While a round is on, everyone sees who is writing, in
+  // which lane and who is done (never a word); every ending runs a shared "3, 2, 1"; and cards from different people that
+  // say the same thing light up together once they have turned over.
+  const revealOn = useRevealLab() && roundLabOn;
+  const draftRound = revealOn && roundLive ? round : null;
+  const { mine: myDraft, done: imDone, setDone: setImDone } = useMyDraft(live, lanesRef, draftRound);
+  const drafters = useDraftPeople(room, me, myDraft, draftRound);
+  const writingIn = useMemo(() => writingByLane(drafters), [drafters]);
+  const echoes = useEchoes(revealOn, round, roundLive, rs.entries);
   // Dragging a card near the top or bottom of a lane's list scrolls it that way, a little faster nearer the edge, and
   // stops with the drop. Under reduced motion lists do not scroll on their own.
   useEffect(() => {
@@ -3815,7 +3829,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const t = setTimeout(() => setSaid(text), 0);
     return () => clearTimeout(t);
   }, [warm?.key, warmLive, ready, warmLabOn]);
-  const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
+  const finishRound = useCallback(() => {
+    if (round) setRound(revealOn ? endSoon(round, ctxRef.current.me, Date.now()) : finished(round, ctxRef.current.me, Date.now()));
+  }, [round, setRound, revealOn]);
+  // Reveal together: when everyone here is done, one window (see finisherOf) ends the round on the shared count.
+  const everyoneDone = revealOn && roundLive && allDone(drafters);
+  useEffect(() => {
+    if (!everyoneDone || !round || !canRun || finisherOf(drafters, round) !== me.id) return;
+    if (round.ends - Date.now() <= COUNT_MS + 250) return;
+    setRound(endSoon(round, ctxRef.current.me, Date.now()));
+  }, [everyoneDone, round, canRun, me.id]);
   // Rewind: opens at the start of the session, so Play or the arrow keys walk it forward from the first card.
   const openRewind = () => {
     const now = Date.now();
@@ -4374,6 +4397,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           onAnswer={answerWarm} onIdea={(text) => add(RESULT_LANE[kind], text)} onFinish={finishWarm} onLand={landWarm} onClose={() => setWarmClosed(warm.key)}
           onAgain={() => { setDealFrom(nextDeal(warm.game, kind, warm.ask)); setDealing(warm.game); }} />
       )}
+      {room && !loading && draftRound && <DraftStrip people={drafters} done={imDone} onDone={setImDone} />}
+      {room && !loading && <EchoLine echoes={echoes} me={me.name} host={lanesRef} />}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} coins={coinsOn} />
       )}
@@ -4430,7 +4455,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 marks={marks} pulse={pulse} reacts={reacts} stuck={stuck} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} sealed={agreeLabOn ? agreement.sealed : undefined} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} coins={coinsOn} revealing={revealing}
-                pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} writing={writers.lanes.get(l.lane.id)} called={running && l.lane.id === calledId}
+                pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} writing={writers.lanes.get(l.lane.id)} called={running && l.lane.id === calledId} writing={writingIn.get(l.lane.id)}
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
                 namesOff={namesOff} mineAnon={mineAnon}
               />
@@ -4447,6 +4472,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {live && <ReactionFloatM live={live} floats={!playOn} />}
             {!loading && <SessionPins session={opening.session} lanesRef={lanesRef} me={me} peers={peers} readonly={rs.readOnly} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
+            {draftRound && <RevealCount round={draftRound} />}
             {room && !loading && occasion && <OccasionLights occasion={occasion} here={hereIds} hues={hereHues} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
             {sortOn && room && !loading && (
