@@ -325,8 +325,12 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     const el = inEl.current?.querySelector<HTMLElement>(`[data-b="${block}"]`);
     if (block > 0) el?.scrollIntoView?.({ block: "start" });
   }, [paged]);
+  // A saved note can reflow its column without changing the number of notes or which blocks own them.
+  const noteLayoutKey = useMemo(() => paged ? JSON.stringify(
+    [...mine].map(([block, notes]) => [block, notes.map(note => note.editing ? null : note.note)]),
+  ) : "", [mine, paged]);
   // Lay the pages out again whenever their size or the text changes, and come back to the same text.
-  const layoutKey = geom ? `${geom.pageW}x${geom.height}x${geom.perView}x${geom.margin ? 1 : 0}|${scale.base}|${prefs.font}|${justify ? 1 : 0}|${level}|${mine.size}|${editing ?? ""}|${items.length}|${article.blocks.length}` : "";
+  const layoutKey = geom ? `${geom.pageW}x${geom.height}x${geom.perView}x${geom.margin ? 1 : 0}|${scale.base}|${prefs.font}|${justify ? 1 : 0}|${level}|${editing ?? ""}|${items.length}|${article.blocks.length}` : "";
   useLayoutEffect(() => {
     const g = geomRef.current;
     const box = inEl.current;
@@ -340,7 +344,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     setTurning(false);
     setAt(next);
     atRef.current = next;
-  }, [layoutKey]);
+  }, [layoutKey, noteLayoutKey]);
   // Reveal after Full has restored the exact original mark and the Typeset columns have been measured again.
   useLayoutEffect(() => {
     const jump = revealJump.current;

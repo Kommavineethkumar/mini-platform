@@ -449,6 +449,62 @@ describe("in pages, the rest keeps working", () => {
     expect(root.querySelector('mark[data-hl]')?.textContent).toBe("Paragraph 1");
   });
 
+  it("remeasures narrow Pages after the text of the same received margin note grows or shrinks", async () => {
+    const write = vi.fn(async (_key: string, _value: unknown) => { throw new Error("No write for a received fixture note."); });
+    S.resetHighlightsForTests({ async get() { return undefined; }, set: write });
+    await show({}, 560);
+    expect(must(root.querySelector(".ts-page"), "page").classList.contains("ts-pmargin")).toBe(false);
+
+    const columns = must(root.querySelector<HTMLElement>(".ts-in"), "columns");
+    const measuredWidth = must(Object.getOwnPropertyDescriptor(Element.prototype, "scrollWidth")?.get, "fixture column measurement");
+    const noteText = () => columns.querySelector(".ts-mine-text")?.textContent;
+    const long = Array.from({ length: 16 }, () => "A longer fixture line.").join("\n");
+    // Keep the existing synthetic column width, plus one supplied column only while the expanded in-flow note is drawn.
+    Object.defineProperty(columns, "scrollWidth", { configurable: true, get() {
+      const pitch = px("--ts-page-w") + px("--ts-gap");
+      return measuredWidth.call(this) + (noteText() === long ? pitch : 0);
+    } });
+    const quote = "Paragraph 0 marker0";
+    const id = "same-fixture-margin-note";
+    let updatedAt = 0;
+    const receive = async (note: string) => {
+      await act(() => {
+        S.highlightStore.value = { [page.url]: { ...page, updatedAt: ++updatedAt, items: [
+          { id, color: "yellow", at: 1, note, parts: [{ block: 0, start: 0, end: quote.length, text: quote }] },
+        ] } };
+      });
+      await settle();
+      expect(noteText()).toBe(note);
+      expect(columns.querySelectorAll(".ts-mine-text")).toHaveLength(1);
+      expect(columns.querySelector("mark[data-hl]")?.getAttribute("data-hl")).toBe(id);
+    };
+    await receive("Short thought");
+    const base = pageCountNow();
+    expect(base).toBeGreaterThan(1);
+    expect(label()).toBe(`Page 1 of ${base}`);
+
+    await receive("Other thought");
+    expect(label()).toBe(`Page 1 of ${base}`);
+    const box = must(root.querySelector<HTMLInputElement>(".ts-jump"), "page number field");
+    expect(box.getAttribute("aria-label")).toBe(`Go to page, 1 to ${base}`);
+
+    await receive(long);
+    const grown = { label: label(), range: box.getAttribute("aria-label") };
+    await key("End");
+    const grownEnd = { at: shownAt(), label: label() };
+
+    await key("Home");
+    await receive("Short again");
+    expect(label()).toBe(`Page 1 of ${base}`);
+    expect(box.getAttribute("aria-label")).toBe(`Go to page, 1 to ${base}`);
+    await key("End");
+    expect(label()).toBe(`Page ${base} of ${base}`);
+    expect(write).not.toHaveBeenCalled();
+
+    expect(grown).toEqual({ label: `Page 1 of ${base + 1}`, range: `Go to page, 1 to ${base + 1}` });
+    expect(grownEnd).toEqual({ at: base, label: `Page ${base + 1} of ${base + 1}` });
+  });
+
   it("puts the length switch under the pages, where it can be reached from any page", async () => {
     const asked: string[] = [];
     const condenser = { text: async (req: { text: string; level: "short" | "line" }) => { asked.push(req.level); return { text: "A short walk.", level: req.level, words: 3, sourceWords: 2400, unchanged: false }; } };
