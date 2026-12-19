@@ -65,7 +65,25 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
   const lengthScope = zoom?.private ? article.url : article;
   const [length, setLength] = useState<{ scope: typeof lengthScope; level: ZoomLevel }>();
   const level = length?.scope === lengthScope ? length.level : "full";
-  const setLevel = (next: ZoomLevel) => setLength({ scope: lengthScope, level: next });
+  const revealJump = useRef<{ article: typeof article; id: string; current: () => boolean }>();
+  const setLevel = (next: ZoomLevel) => {
+    revealJump.current = undefined;
+    setLength({ scope: lengthScope, level: next });
+  };
+  const revealHighlight = (id: string, current: () => boolean) => {
+    if (!zoom || zoom.private || !gather || level === "full" || !inEl.current?.querySelector(".zoom-shrunk") ||
+        !anchored.some(({ found, highlight }) => found && highlight.id === id)) return false;
+    // Shortened words have no source highlight IDs. Restore the original blocks before jumping to the exact mark.
+    revealJump.current = { article, id, current };
+    setLength({ scope: lengthScope, level: "full" });
+    return true;
+  };
+  useLayoutEffect(() => {
+    const jump = revealJump.current;
+    revealJump.current = undefined;
+    if (!jump || jump.article !== article || !zoom || zoom.private || !gather || level !== "full" || !jump.current()) return;
+    if (!jumpTo(inEl.current, jump.id)) quietToast("That passage isn't on the page any more.");
+  }, [article, gather, level, zoom]);
   useEffect(() => setLength(undefined), [lengthScope, !!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
@@ -108,6 +126,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
         ) : blocks}
       </div>
       {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
+        onRevealHighlight={revealHighlight}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} />}
     </article>

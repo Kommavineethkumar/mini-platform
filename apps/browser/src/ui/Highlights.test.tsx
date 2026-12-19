@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, KV, type Settings } from "../core/types";
+import type { CondenseRequest, CondenseResult } from "@mini/types";
 import type { Article } from "../core/reader";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
@@ -328,6 +329,48 @@ const key = async (el: Element | null, k: string, shiftKey = false) => {
   const target = must(el, "The field");
   await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true })); }); await settle();
 };
+
+it("jumps to a verbatim Gathered highlight while the Reader is shortened", async () => {
+  const quote = "I went to the woods";
+  const blocks = [...article.blocks, ...article.blocks.slice(1)];
+  const sourceText = blocks.map(b => b.text).join("\n\n");
+  const reading = { ...article, blocks, words: sourceText.split(/\s+/).length };
+  const page = { url: reading.url, title: reading.title };
+  const saved = { [page.url]: kept(page.url, page.title, [{ id: "keep-me", text: quote }], 5) };
+  kv.m.set(KV.highlights, saved);
+  const write = vi.spyOn(kv, "set");
+  const short = `${quote} because I wanted to live deliberately.`;
+  const condense = vi.fn(async (_req: CondenseRequest): Promise<CondenseResult> => ({
+    text: short, level: "short", words: short.split(/\s+/).length, sourceWords: reading.words, unchanged: false,
+  }));
+  await act(() => render(h(ReaderView, {
+    article: reading, prefs: DEFAULT_READER, gather: page, zoom: { condenser: { text: condense }, private: false },
+  }), root));
+  await settle();
+  expect(root.querySelector('mark[data-hl="keep-me"]')?.textContent).toBe(quote);
+  expect(condense).not.toHaveBeenCalled();
+
+  const shortButton = must([...root.querySelectorAll<HTMLButtonElement>(".reader-zoom button")]
+    .find(b => b.textContent?.trim() === "Short"), "Short button");
+  await act(() => shortButton.click());
+  await settle();
+  expect(condense).toHaveBeenCalledExactlyOnceWith({ text: sourceText, kind: "article", level: "short", keep: [quote] });
+  expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toBe(short);
+  expect([...root.querySelectorAll(".zoom-keep")].map(el => el.textContent).join("")).toBe(quote);
+  const jump = must(byLabel(`Jump to “${quote}”`), "jump to the kept passage");
+  expect(jump.disabled).toBe(false);
+  await act(() => jump.click());
+  await settle();
+
+  expect(toasts).not.toContain("That passage isn't on the page any more.");
+  expect([...root.querySelectorAll(".hl-flash")].map(el => el.textContent).join("")).toBe(quote);
+  expect(condense).toHaveBeenCalledTimes(1);
+  expect(write).not.toHaveBeenCalled();
+  expect(kv.m.get(KV.highlights)).toEqual(saved);
+  expect(sent).toEqual([]);
+  expect(opened).toEqual([]);
+  expect(openedPages).toEqual([]);
+});
 
 describe("a thought beside a highlight", () => {
   it.each(["Escape", "Cancel", "Enter"] as const)("returns %s to the thought action on the exact highlight row", async (action) => {

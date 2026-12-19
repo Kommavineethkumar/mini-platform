@@ -315,6 +315,8 @@ export interface RailProps {
   items: RailItem[];
   page: HighlightPage;
   articleRoot: () => HTMLElement | null;
+  /** Optionally reveal an original mark hidden by the current presentation; true means the reveal owns the jump. */
+  onRevealHighlight?(id: string, current: () => boolean): boolean;
   /** The article's text, handed to the Agent with the highlights when the person asks about them. */
   articleText?: string;
   /** Highlights kept on other pages that this article touches. */
@@ -337,7 +339,7 @@ export interface RailProps {
  */
 export type RailTab = { id: string; private?: boolean; agent?: boolean; url?: string };
 
-export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen, tab }: RailProps) {
+export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen, onRevealHighlight, tab }: RailProps) {
   const [confirmClear, paintConfirmClear] = useState<readonly string[]>();
   const activeClear = useRef<readonly string[]>();
   const setConfirmClear = (review?: readonly string[]) => {
@@ -441,9 +443,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const kinTab = tab && !tab.private && !tab.agent && !page.private ? tab.id : null;
   const kinRows = kinTab ? kinPageFor(kinTab) : [];
   const openFrom = onOpen ? (url: string) => onOpen(url) : undefined;
+  const jumpHere = (id: string) => {
+    if (!currentRail()) return;
+    if (!jumpTo(articleRoot(), id) && !onRevealHighlight?.(id, currentRail)) quietToast("That passage isn't on the page any more.");
+  };
   /** A highlight from the gathered view or an echo: here, it glows; on another page, that page opens in Reader at it. */
   const open = (url: string, id: string) => {
-    if (pageKey(url) === here) { if (!jumpTo(articleRoot(), id)) quietToast("That passage isn't on the page any more."); return; }
+    if (pageKey(url) === here) { jumpHere(id); return; }
     onOpen?.(url, id);
   };
   const askPage = () => {
@@ -512,7 +518,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                 aria-label={h.found ? `Jump to “${short(quoteOf(h))}”` : undefined}
                 aria-describedby={h.found ? hintId : undefined} aria-keyshortcuts={h.found ? "1 2 3 4 C Shift+C" : undefined}
                 onKeyDown={recolorKey(page, h)}
-                onClick={() => { if (!jumpTo(articleRoot(), h.id)) quietToast("That passage isn't on the page any more."); }}>
+                onClick={() => jumpHere(h.id)}>
                 {quoteOf(h)}
               </button>
               {!h.found && <div class="hl-lost">No longer on this page</div>}
