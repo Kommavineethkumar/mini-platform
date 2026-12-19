@@ -21,6 +21,7 @@ import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 import { useDuplicate } from "./labs/useDuplicate";
 import { useGravity } from "./labs/useGravity";
 import { useKin } from "./labs/useKin";
+import { useLiveWindowLab, useLiveWindows } from "./liveWindows";
 import { usePlace } from "./labs/usePlace";
 import { useSurface } from "./labs/useSurface";
 import { useBaton, useBatonState } from "./labs/useBaton";
@@ -1131,6 +1132,10 @@ export function App() {
     }
     mdActs.current.toggleTask(line, checked);
   }, [announce, previewActor, previewContext, previewDraft, previewScope, previewVisit, room, sel]);
+  // Live windows (labs): Creative sessions linked on a line of their own, followed while the preview shows them.
+  const liveWindowOn = useLiveWindowLab();
+  const liveWindows = useLiveWindows(deferredDraft, liveWindowOn && mode !== "write");
+
   // Stain (labs): the values the Agent wrote into Notes from web pages, as the shell said (stainMarks.ts). Marks only show.
   const [stainMarks, setStainMarks] = useState(stainLab.marks);
   useEffect(() => stainLab.subscribe(setStainMarks), []);
@@ -1269,7 +1274,7 @@ export function App() {
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={openLinkInWrite}
           backlinks={backlinks} openNote={openNote} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
-          rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />
+          rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} liveWindows={liveWindowOn ? liveWindows : undefined} />
       )}
 
       </div>

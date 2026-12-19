@@ -12,6 +12,7 @@ import { StartOffer } from "./StartOffer";
 import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
 import { useServeSessionFeedback } from "./feedbackLink";
 import { useServeSessionCards } from "./cardsLink";
+import { useLiveWindowLab, useServeSessionGlance } from "./glanceLink";
 import { arrivalOutline, arrivalScreen, keepArrivalOutline } from "./sessionInStep";
 import { arrivalSketch, keepSketch } from "./sketchSession";
 import { arrivalSketchKey, keepSketchReviewIn, listedMadeOf, listReviewOn, reviewSessionHere, reviewSketchOf } from "./reviewFollows";
@@ -340,6 +341,9 @@ export function App() {
   const doorScope = index.room?.scope.key ?? null;
   useLiveDoor({ on: liveDoorOn, entries: list.entries, ready: !!index.room && list.status !== "loading", scope: doorScope, me: index.room?.scope.self?.id,
     inSession: open && open.scope === doorScope ? open.opening.session : null, hidden: frameAway });
+  // Live windows (Labs): a session's link pasted in a note becomes a small window on it, served from here while the lab is on.
+  const liveWindowOn = useLiveWindowLab();
+  useServeSessionGlance(liveWindowOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
   const offerSheet = offer && (!offer.talk || offer.talk.checked) && (!offer.sketchKey || !!offer.talk || offer.reviewChecked) && (
     <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}

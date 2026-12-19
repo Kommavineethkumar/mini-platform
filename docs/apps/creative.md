@@ -653,6 +653,13 @@ Under reduced motion nothing travels, grows or turns: the moments become short f
 
 For contributors: the moments are `--cr-<moment>-dur` and `--cr-<moment>-ease` on `:root`, always defined. With the switch off they equal the kit's own timings, so using them changes nothing until it is on. In script, `crMotion(moment)` gives the timing for the current motion level and `crAnimate(el, frames, moment)` plays a Web Animation that drops movement under reduced motion. Distances (`--cr-rise`, `--cr-pop-from`, `--cr-nudge-by`, `--cr-lift-scale`) go to nothing under reduced motion, so a keyframe built on them is safe without its own reduced rule.
 
+### Labs: Live windows
+
+Off by default. Turn it on in Settings › Labs (`Live windows`), and turn on `Live windows in Notes` too. A session's More menu
+has `Copy a live window`; pasted on a line of its own in a note, the session shows there as a small live window: lanes filling,
+the newest card arriving, who is there and `Hop in`. Watching from a note never shows you in the session. The rules are in
+[design/live-windows.md](../design/live-windows.md).
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -792,5 +799,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Session templates (Labs) | `apps/creative/src/templates.ts` (the gallery's catalogue, refitting steps to a length, starting a session from a template), `guide.ts` (the steps kept in a session, their validation and words), `TemplateGallery.tsx`, `GuideLine.tsx`, `templates.css`, `model.ts` (`Item`, validation), `Home.tsx`, `Session.tsx`; saving your own: `saved.ts`, `SaveTemplate.tsx`, `MadeGallery.tsx` |
 | Warm-ups (Labs) | `apps/creative/src/warmup.ts` (the warm-up and answer entries, prompts, counts, the cloud, the result card and words), `WarmPanel.tsx` (dealing one and the live panel), `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Lively motion in Creative (Labs) | `apps/creative/src/motion.ts` (the springs, `crMotion`, `crAnimate`, the switch), `motion.css` (the `--cr-*` moments, reduced motion), `motionAlign.css` (existing animations on the shared moments) |
+| Live windows (Labs) | `apps/creative/src/glanceLink.ts` (what a window shows, serving and watching `work.glance.creative`), `App.tsx`, `Session.tsx` (Copy a live window); Notes' side: `apps/notes/src/liveWindows.ts`, `ui/LiveWindowBlock.tsx`, `markdown.tsx`; the window: `ui/kit/src/liveWindow.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

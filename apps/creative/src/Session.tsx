@@ -128,6 +128,8 @@ import { SessionPour, usePourSwitch } from "./SessionPour";
 import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 import { togetherLab } from "./together";
 import { cardIdOf } from "./cardsLink";
+import { COPY_LIVE_WINDOW, LIVE_WINDOW_COPIED, LIVE_WINDOW_NOT_COPIED, useLiveWindowLab } from "./glanceLink";
+import { inviteLink, invitePlaceOf } from "./invite";
 import { calmPresence, keepOffBoard, rawRoom, sameMapOr } from "./calmPresence";
 import { PLAY_KEY, SAY_KEY } from "./play";
 import { HostNotesDialog, useHostNotesLab, useSeenWhileHosting } from "./HostNotesDialog";
@@ -3206,6 +3208,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const saveRecapNow = useRef<() => boolean>(() => false);
   saveRecapNow.current = () => room !== null && canCopy() && saveText(recapFileName(opening.title), summaryText());
   const onRecapSave = useCallback(() => saveRecapNow.current(), []);
+  // Live windows (Labs): the session's link, to paste in a note, where it becomes a small window on the session as it fills.
+  const liveWindowOn = useLiveWindowLab();
+  const liveWindowLink = liveWindowOn ? inviteLink(opening.session, invitePlaceOf(mini.context)) : null;
+  const copyLiveWindow = async () => {
+    if (!liveWindowLink || !room) return;
+    const session = opening.session;
+    const ok = await copyText(liveWindowLink, () => ctxRef.current.room === room && ctxRef.current.session === session);
+    if (ctxRef.current.room !== room) return;
+    dropUndo();
+    setNotice(ok ? { text: LIVE_WINDOW_COPIED, tone: "ok" } : { text: LIVE_WINDOW_NOT_COPIED, tone: "error" });
+  };
   const copy = async () => {
     const ok = await copyRecap();
     if (ok === null) return;
@@ -4234,6 +4247,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
           {linksOn && board.cards > 1 && <MenuItem icon="map" check={mapOpen} onClick={() => { setMenu(null); setMapOpen(!mapOpen); }}>{SHOW_MAP}</MenuItem>}
           {copyable && <MenuItem icon="note" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
+          {liveWindowLink && <MenuItem icon="link" onClick={() => { setMenu(null); void copyLiveWindow(); }}>{COPY_LIVE_WINDOW}</MenuItem>}
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canRun && rules.hidden && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
