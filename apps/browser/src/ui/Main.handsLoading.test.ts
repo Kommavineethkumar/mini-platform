@@ -53,6 +53,7 @@ vi.mock("../state", async (orig) => ({
 
 import { Main } from "./Main";
 import { handsTracks } from "../hands";
+import { linkChanges, linksPanel } from "../lookAgainLinks";
 import { activeShellPage } from "../pageSelectors";
 import { pages } from "../pages";
 import { activeTab, settings, tabs } from "../state";
@@ -63,6 +64,70 @@ const original: Tab = {
 };
 const replacement: Tab = { ...original, url: "https://hands-fixture.invalid/new", title: "Replacement document" };
 const wvId = "hands-synthetic-view";
+
+it("keeps keyboard focus in the Browser when the last linked change retires", async () => {
+  vi.stubGlobal("fetch", deny.bridge);
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const source: Tab = {
+    id: "links-fixture", url: "https://links.fixture.invalid/current", title: "Fixture reading",
+    pinned: false, private: false, agent: false, lastActive: 1,
+  };
+  const previous = { settings: settings.peek(), tabs: tabs.peek(), pages: pages.peek(), links: linkChanges.peek(), panel: linksPanel.peek() };
+  const accepted = { tabId: source.id, url: source.url, rows: [{
+    url: "https://links.fixture.invalid/linked", text: "Only linked result",
+    change: { since: 1, added: 1, removed: 0, changed: 0 },
+  }] };
+  const chip = () => root.querySelector(".lal-chip");
+  const row = () => root.querySelector<HTMLButtonElement>(".lal-row");
+  const showAccepted = async () => {
+    await act(() => { linkChanges.value = { [source.id]: accepted }; linksPanel.value = source.id; });
+    const target = row();
+    if (!target) throw new Error("Missing the accepted linked result");
+    target.focus();
+    expect(document.activeElement).toBe(target);
+    expect(chip()?.textContent).toBe("1 linked page changed");
+    return target;
+  };
+  const retire = () => { linkChanges.value = {}; linksPanel.value = null; };
+
+  try {
+    settings.value = { ...settings.peek(), labsLookAgain: true };
+    tabs.value = { ...tabs.peek(), tabs: [source], activeId: source.id };
+    pages.value = { [source.id]: { loading: false } };
+    await act(() => { render(h(Main, {}), root); });
+    const address = root.querySelector<HTMLInputElement>('input[aria-label="Address and search"]');
+    const outside = root.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+    if (!address || !outside) throw new Error("Missing the Browser toolbar's connected focus controls");
+
+    const first = await showAccepted();
+    await act(() => { outside.focus(); retire(); });
+    expect(first.isConnected).toBe(false);
+    expect(chip()).toBeNull();
+    expect(document.activeElement).toBe(outside);
+
+    const last = await showAccepted();
+    await act(retire);
+    expect(last.isConnected).toBe(false);
+    expect(row()).toBeNull();
+    expect(chip()).toBeNull();
+    expect(address.isConnected).toBe(true);
+    expect(activeTab.peek()?.id).toBe(source.id);
+    expect(root.querySelector("iframe,canvas")).toBeNull();
+    expect(deny.agent).not.toHaveBeenCalled();
+    expect(deny.bridge).not.toHaveBeenCalled();
+    expect(document.activeElement, "the vanished row still owned keyboard focus").toBe(address);
+  } finally {
+    await act(() => { render(null, root); });
+    root.remove();
+    settings.value = previous.settings;
+    tabs.value = previous.tabs;
+    pages.value = previous.pages;
+    linkChanges.value = previous.links;
+    linksPanel.value = previous.panel;
+    vi.unstubAllGlobals();
+  }
+});
 
 it("does not show the previous document's Visible hands on a replacement that is still loading", async () => {
   vi.stubGlobal("fetch", deny.bridge);
