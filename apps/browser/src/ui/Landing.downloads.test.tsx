@@ -127,6 +127,72 @@ describe("Downloads land: unhappy paths", () => {
     }
   });
 
+  it("shows a closed shelf count only after its removals have been confirmed", async () => {
+    const now = Date.now();
+    const row = (id: string, name: string, endedAt: number) => ({ id, name, url: "", state: "completed" as const, startedAt: endedAt - 100, endedAt });
+    const cached = [
+      row("fresh", "Fresh fixture.txt", now - 100),
+      row("hidden", "Previously hidden fixture.txt", now - 500),
+      row("retained", "Retained fixture.txt", now - 900),
+    ];
+    on(true);
+    await act(() => {
+      live.downloads.value = cached;
+      L.landedIds.value = ["fresh"];
+    });
+    await show();
+
+    const label = () => must(root.querySelector<HTMLButtonElement>(".dll-shelf-toggle")).textContent?.trim();
+    const ids = () => cards().map(card => card.dataset.download);
+    let release!: (ids: string[]) => void;
+    const removals = new Promise<string[]>(resolve => { release = resolve; });
+    const get = mini.kv.get.bind(mini.kv);
+    let historyReads = 0;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation((key, workspace) => {
+      if (key === "browser.downloadShelf") return removals;
+      if (key === "browser.downloads" && ++historyReads === 2) return Promise.reject(new Error("Fixture history read failed"));
+      return get(key, workspace);
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    let first: Promise<void> | undefined;
+    try {
+      expect(ids()).toEqual(["fresh"]);
+      const beforeFirstRead = label();
+      await act(() => { first = L.openShelf(); });
+      expect(root.querySelector('[role="status"]')?.textContent).toBe("Loading the download shelf…");
+      await act(() => { btn("Hide shelf").click(); });
+      expect(L.shelfOpen.peek()).toBe(false);
+      expect(L.shelfRemovalsKnown.peek()).toBe(false);
+      expect(ids()).toEqual(["fresh"]);
+      const whileFirstReadIsHeld = label();
+
+      await act(async () => { release(["hidden"]); await first; });
+      expect(L.shelfHistory.peek()).toBe("ready");
+      expect(L.shelfRemovalsKnown.peek()).toBe(true);
+      expect(ids()).toEqual(["fresh"]);
+      expect(label()).toBe("Shelf · 2");
+
+      await act(async () => { await L.openShelf(); });
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe("Couldn’t load the download shelf.");
+      expect(ids()).toEqual(["fresh", "retained"]);
+      await act(() => { btn("Hide shelf").click(); });
+      expect(ids()).toEqual(["fresh"]);
+      expect(label()).toBe("Shelf · 2");
+      expect(read.mock.calls.map(([key]) => key)).toEqual(["browser.downloadShelf", "browser.downloads", "browser.downloads"]);
+      expect(live.downloads.peek()).toBe(cached);
+      expect(write).not.toHaveBeenCalled();
+      expect(mini.intents.send).not.toHaveBeenCalled();
+      expect(mini.cap).not.toHaveBeenCalled();
+      expect(copyText).not.toHaveBeenCalled();
+      expect({ beforeFirstRead, whileFirstReadIsHeld }).toEqual({ beforeFirstRead: "Shelf", whileFirstReadIsHeld: "Shelf" });
+    } finally {
+      release(["hidden"]);
+      await first;
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   it("keeps confirmed cached shelf cards after a later history read fails", async () => {
     const now = Date.now();
     const cached = [

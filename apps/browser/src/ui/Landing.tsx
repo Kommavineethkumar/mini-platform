@@ -85,8 +85,9 @@ export function DownloadLanding() {
     void openShelf();
   };
   if (!drawn) return null;
-  const rest = open && shelfRemovalsKnown.value ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
-  const count = onShelf.length;
+  const removalsKnown = shelfRemovalsKnown.value;
+  const rest = open && removalsKnown ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
+  const count = removalsKnown ? onShelf.length : 0;
   return (
     <section ref={strip} class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
       onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
