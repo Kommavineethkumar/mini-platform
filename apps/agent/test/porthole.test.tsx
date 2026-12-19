@@ -7,9 +7,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readSettings } from "../src/core/settings";
-import type { Run, Step } from "../src/core/types";
+import type { FanoutChild, Run, Step } from "../src/core/types";
 import { Composer } from "../src/ui/parts";
-import { ENDED_KEEP_MS, STOP_RETRY_MS, cardRun } from "../src/ui/Porthole";
+import { ENDED_KEEP_MS, PortholeCard, STOP_RETRY_MS, cardRun } from "../src/ui/Porthole";
 import { PEEK_GAP_MS, currentStep, hostOf, lastPicture, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, verbFor, wakeOf } from "../src/ui/portholeModel";
 
 const step = (o: Partial<Step> & { id: string }): Step => ({ kind: "tool", title: "Working", status: "ok", startedAt: 1_000, ...o } as Step);
@@ -82,9 +82,9 @@ describe("Porthole: what the card says", () => {
     expect(hostOf("not a url")).toBeUndefined();
   });
 
-  it("says how many sub-agents are at work while the run splits the task (Crew)", () => {
+  it("distinguishes working and returned sub-agents (Crew)", () => {
     const kids = [{ id: "a", subRunId: "s1", task: "x", status: "done", startedAt: 1 }, { id: "b", subRunId: "s2", task: "y", status: "running", startedAt: 1 }, { id: "c", subRunId: "s3", task: "z", status: "running", startedAt: 1 }];
-    expect(statusLine(run([step({ id: "f", virtual: "delegate", virtualKind: "fanout", status: "running", children: kids as never })]))).toBe("3 sub-agents at work, 1 done");
+    expect(statusLine(run([step({ id: "f", virtual: "delegate", virtualKind: "fanout", status: "running", children: kids as never })]))).toBe("Sub-agents: 2 working, 1 returned");
     expect(statusLine(run([step({ id: "d", virtual: "delegate", status: "running" })]))).toBe("A sub-agent is working on it");
   });
 
@@ -171,6 +171,51 @@ const browsing = (o: Partial<Run> = {}) => run([
   step({ id: "n", action: "browser.navigate.v1", title: "Open x.com", output: { ok: true, tabId: "t1", url: "https://x.com/LukeW", title: "LukeW" } }),
   step({ id: "r", action: "browser.read.v1", title: "Read the post · x.com", status: "running", output: undefined }),
 ], { tabId: "t1", todo: [{ text: "Read the post", status: "in_progress" }, { text: "Build it", status: "pending" }], ...o });
+
+it("reports the actual Crew phases on a mounted Porthole card", async () => {
+  vi.useFakeTimers({ now: 10_000, toFake: ["Date", "setInterval", "clearInterval"] });
+  const invoked = vi.fn(async () => { throw new Error("Unexpected app action in a Porthole display fixture"); });
+  const net = vi.fn(async () => { throw new Error("Unexpected network in a Porthole display fixture"); });
+  vi.stubGlobal("fetch", net);
+  const stopped = vi.fn();
+  const c = { mini: { settings: { labsPorthole: true }, invoke: invoked }, stop: stopped };
+  const draw = (states: readonly FanoutChild["status"][]) => {
+    const children = states.map((status, i): FanoutChild => ({
+      id: `local-child-${i}`, subRunId: "", task: "Local fixture task", startedAt: 1_000, status,
+    }));
+    const r = run([step({ id: "local-crew", title: "Fixture grouping", status: "running", virtual: "delegate", virtualKind: "fanout", children })], {
+      id: "local-porthole-run", title: "Local Porthole fixture",
+    });
+    const s = { conv: { id: "local-chat" }, session: { running: true, runId: r.id, queue: [] }, runs: { [r.id]: r }, actions: [] };
+    return act(async () => { render(<PortholeCard c={c as never} s={s as never} />, root); });
+  };
+  try {
+    const reported: (string | null | undefined)[] = [];
+    await draw(["waiting", "waiting", "waiting", "waiting", "waiting"]);
+    const card = root.querySelector(".ph-card");
+    if (!card) throw new Error("Expected the local Porthole card");
+    expect(card.getAttribute("aria-label")).toBe("Run: Local Porthole fixture");
+    reported.push(card.querySelector(".ph-status")?.textContent);
+    await draw(["running", "waiting", "done", "error", "stopped"]);
+    expect(root.querySelector(".ph-card")).toBe(card);
+    reported.push(card.querySelector(".ph-status")?.textContent);
+    await draw(["done", "done", "done", "error", "stopped"]);
+    expect(root.querySelector(".ph-card")).toBe(card);
+    reported.push(card.querySelector(".ph-status")?.textContent);
+
+    expect(card.querySelector("img, iframe")).toBeNull();
+    expect(invoked).not.toHaveBeenCalled();
+    expect(stopped).not.toHaveBeenCalled();
+    expect(net).not.toHaveBeenCalled();
+    expect(reported).toEqual([
+      "Sub-agents: 5 waiting",
+      "Sub-agents: 1 working, 1 waiting, 1 returned, 1 failed, 1 stopped",
+      "Sub-agents: 3 returned, 1 failed, 1 stopped",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("Porthole in the composer", () => {
   it("shows no Porthole card while the switch is off; the Browser preview card takes its place", async () => {
