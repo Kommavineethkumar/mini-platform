@@ -230,6 +230,43 @@ describe("with two engines", () => {
     expect(say()).toBe("Point at a lens to see what changes before you turn it.");
   });
 
+  it("does not revive a hover preview when the same option is listed again", async () => {
+    await panel();
+    const prompt = "Point at a lens to see what changes before you turn it.";
+    const hover = (choice: HTMLButtonElement) => act(() => {
+      choice.dispatchEvent(new MouseEvent("mouseenter"));
+    });
+    const first = must(opt("Chromium"), "first Chromium option");
+    expect(say()).toBe(prompt);
+    await hover(first);
+    expect(say()).toContain("This tab reloads in Chromium");
+
+    await act(() => { engines.value = [{ ...builtIn }, { ...chromium }]; });
+    expect(opt("Chromium")).toBe(first);
+    expect(say()).toContain("This tab reloads in Chromium");
+
+    await act(() => { engines.value = [builtIn]; });
+    expect(first.isConnected).toBe(false);
+    expect(opt("Chromium")).toBeUndefined();
+    expect(say()).toBe("Only one engine can run on this computer, so there is no other lens to turn to yet.");
+
+    await act(() => { engines.value = [builtIn, chromium]; });
+    const replacement = must(opt("Chromium"), "new Chromium option");
+    expect(replacement).not.toBe(first);
+    const beforeNewHover = say();
+    await hover(replacement);
+    expect(say()).toContain("This tab reloads in Chromium");
+    await act(() => { replacement.focus(); });
+    await act(() => { engines.value = [{ ...builtIn }, { ...chromium }]; });
+    expect(document.activeElement).toBe(replacement);
+    expect(say()).toContain("This tab reloads in Chromium");
+    expect(requestEngine).not.toHaveBeenCalled();
+    expect(saveRule).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onMore).not.toHaveBeenCalled();
+    expect(beforeNewHover).toBe(prompt);
+  });
+
   it("does nothing on a press of the lens already in use", async () => {
     await panel();
     expect(opt("Built-in").getAttribute("aria-checked")).toBe("true");

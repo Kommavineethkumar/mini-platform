@@ -3,7 +3,7 @@
 // sentence on why this tab uses its engine and what turning to another would change, and a tick to remember it for the site.
 // When fewer than two engines can run on this computer the ring still shows, and the switch and the tick say plainly that they
 // are unavailable instead of pretending.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { currentEngineTab, profileIssue, profileUnconfirmed, type EngineTabContext } from "./engineTabPresentation";
 import { lensChange, lensOptions, lensSite, type LensOption } from "../engines/lens";
@@ -37,7 +37,15 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
   const held = driving(tab);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
-  const shown = options.find((o) => o.id === (hovered ?? focused));
+  const hoverOption = options.find((o) => o.id === hovered);
+  const focusOption = options.find((o) => o.id === focused);
+  const hoverListed = !!hoverOption, focusListed = !!focusOption;
+  useLayoutEffect(() => {
+    // A removed control cannot still own the preview, even if its ID is listed again later.
+    if (hovered !== null && !hoverListed) setHovered(null);
+    if (focused !== null && !focusListed) setFocused(null);
+  }, [hovered, focused, hoverListed, focusListed]);
+  const shown = hoverOption ?? focusOption;
   const host = view.remembered ?? siteOf(tab.url);
 
   const change = (): string => {
