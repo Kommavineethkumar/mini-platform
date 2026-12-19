@@ -3,7 +3,7 @@
 // (#tags with counts) filter the stream. Off unless the Agent's `labsStream` setting is on (Settings › Labs).
 //
 // Seams for companions (Companions.tsx): `StreamView` takes `renderReplies(entry, tools)`, drawn under each entry in its
-// `.st-replies` slot, `renderEntryTools(entry)`, drawn beside an entry's time, `renderEnd(tools)`, drawn after the last day by
+// `.st-replies` slot, `renderEntryTools(entry, tools)`, drawn beside an entry's time, `renderEnd(tools)`, drawn after the last day by
 // the box, `railExtra`, drawn in the rail under Lists, and `onPosted`, told about each entry the composer posts. `tools` can
 // look up any entry and jump to one (it comes into view and is marked for a moment, showing All when the list hides it).
 //
@@ -30,7 +30,10 @@ export type StreamViewMini = StreamMini & Pick<Mini, "settings" | "on"> & Partia
 
 /** What the seams can do with the stream: look up an entry, jump to one, and the clock the day headings use. */
 export interface StreamTools {
+  /** Minute bucket for day grouping and relative copy. */
   now: number;
+  /** One render snapshot for due-time comparisons, without rounding. */
+  dueNow: number;
   entries: ReadonlyMap<string, StreamEntry>;
   /**
    * The entries companions' words may point at here: in a Room, the shared ones and this Room's, never one walled in another
@@ -46,7 +49,7 @@ export interface StreamViewProps {
   /** Part 2 seam: what goes under an entry (a companion's replies). Return nothing to leave the slot out. */
   renderReplies?: (entry: StreamEntry, tools: StreamTools) => ComponentChildren;
   /** Beside an entry's time: small controls for that entry (Come back to it). */
-  renderEntryTools?: (entry: StreamEntry) => ComponentChildren;
+  renderEntryTools?: (entry: StreamEntry, tools: StreamTools) => ComponentChildren;
   /** After the last day, by the box: what is back for you now. */
   renderEnd?: (tools: StreamTools) => ComponentChildren;
   /** Part 2 seam: more of the rail under Lists (the companions). */
@@ -179,8 +182,9 @@ function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, o
     }
   }, [current, entries, list, state.kind]);
   const shown = useMemo(() => inList(inView, current), [inView, current]);
-  // The clock, to the minute: day headings and what is due move on with it, without a new layout on every render.
-  const at = Math.floor((now?.() ?? Date.now()) / 60_000) * 60_000;
+  // Keep the calendar grouping on its minute bucket, but judge due state from one exact time throughout this render.
+  const dueNow = now?.() ?? Date.now();
+  const at = Math.floor(dueNow / 60_000) * 60_000;
   const days = useMemo(() => groupByDay(shown, at), [shown, at]);
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
   const reach = useMemo(() => companionReach(byId, noteRooms, here), [byId, noteRooms, here]);
@@ -196,7 +200,7 @@ function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, o
     pinned.current = false;
     setFlash((f) => ({ id, n: (f?.n ?? 0) + 1 }));
   }, [byId, current, thisRoom, here, noteRooms]);
-  const tools = useMemo<StreamTools>(() => ({ now: at, entries: byId, reach, jump }), [at, byId, reach, jump]);
+  const tools = useMemo<StreamTools>(() => ({ now: at, dueNow, entries: byId, reach, jump }), [at, dueNow, byId, reach, jump]);
   const walledIn = useCallback((id: string) => (walledFrom(id, noteRooms, here) ? noteRooms.get(id)?.roomName ?? "" : undefined), [noteRooms, here]);
   const end = state.kind === "ready" ? renderEnd?.(tools) : null;
   // Newest is at the bottom, by the box: keep the view there unless the person scrolled up to read. Replies arriving under the
@@ -279,7 +283,7 @@ function Body({ state, days, filtered, capped, tools, flash, renderReplies, rend
         <section class="st-day" key={d.key} aria-labelledby={`st-day-${d.key}`}>
           <h2 class="st-day-head" id={`st-day-${d.key}`}>{d.label}</h2>
           <ol class="st-entries">
-            {d.entries.map((e) => <Entry key={e.id} e={e} flash={flash === e.id} replies={renderReplies?.(e, tools)} tools={renderEntryTools?.(e)} walledIn={walledIn?.(e.id)} />)}
+            {d.entries.map((e) => <Entry key={e.id} e={e} flash={flash === e.id} replies={renderReplies?.(e, tools)} tools={renderEntryTools?.(e, tools)} walledIn={walledIn?.(e.id)} />)}
           </ol>
         </section>
       ))}

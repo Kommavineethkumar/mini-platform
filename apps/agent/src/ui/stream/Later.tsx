@@ -86,13 +86,12 @@ const anchor = (e: MouseEvent) => {
 };
 
 /** Beside an entry's time: the clock button that sends it forward, pressed while it waits. */
-export function LaterButton({ entry, item, clock, api }: { entry: StreamEntry; item?: Later; clock: () => number; api: LaterApi }) {
+export function LaterButton({ entry, item, clock, dueNow, api }: { entry: StreamEntry; item?: Later; clock: () => number; dueNow: number; api: LaterApi }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const now = clock();
-  const waiting = item && item.at > now ? item : undefined;
+  const waiting = item && item.at > dueNow ? item : undefined;
   return (
     <span class="st-later-btn" data-on={waiting ? "true" : undefined}>
-      <IconButton icon="clock" size={14} label={waiting ? `Change when this comes back (${whenLabel(waiting.at, now)})` : "Come back to this"} haspopup="menu" expanded={!!at} pressed={!!waiting}
+      <IconButton icon="clock" size={14} label={waiting ? `Change when this comes back (${whenLabel(waiting.at, dueNow)})` : "Come back to this"} haspopup="menu" expanded={!!at} pressed={!!waiting}
         onClick={(e) => setAt(at ? null : anchor(e))} />
       {at && <LaterMenu at={at} clock={clock} current={item} label={`Come back to your entry from ${timeLabel(entry.createdAt)}`} onPick={(t) => void api.set(entry.id, t)} onClear={() => void api.clear(entry.id)} onClose={() => setAt(null)} />}
     </span>
@@ -100,8 +99,8 @@ export function LaterButton({ entry, item, clock, api }: { entry: StreamEntry; i
 }
 
 /** Under an entry that waits: when it comes back, and a way to keep it here instead. */
-export function LaterLine({ item, now, api }: { item: Later; now: number; api: LaterApi }) {
-  if (item.at <= now) return null;
+export function LaterLine({ item, now, dueNow, api }: { item: Later; now: number; dueNow: number; api: LaterApi }) {
+  if (item.at <= dueNow) return null;
   return (
     <div class="st-later-line">
       <span>{`Comes back ${whenLabel(item.at, now)}${item.by ? `, as ${item.by.botName} suggested` : ""}.`}</span>
@@ -111,8 +110,8 @@ export function LaterLine({ item, now, api }: { item: Later; now: number; api: L
 }
 
 /** Under a companion's reply: its suggested time as one button. Not shown once the entry has a time, or when the time has passed. */
-export function LaterSuggestion({ noteId, followUpAt, botId, botName, item, now, api }: { noteId: string; followUpAt?: number; botId: string; botName: string; item?: Later; now: number; api: LaterApi }) {
-  if (followUpAt === undefined || followUpAt <= now || item) return null;
+export function LaterSuggestion({ noteId, followUpAt, botId, botName, item, now, dueNow, api }: { noteId: string; followUpAt?: number; botId: string; botName: string; item?: Later; now: number; dueNow: number; api: LaterApi }) {
+  if (followUpAt === undefined || followUpAt <= dueNow || item) return null;
   return (
     <div class="st-suggest">
       <span>{`${botName} suggests coming back to this ${whenLabel(followUpAt, now)}.`}</span>
@@ -124,7 +123,7 @@ export function LaterSuggestion({ noteId, followUpAt, botId, botName, item, now,
 /** By the box: the entries whose time has come, oldest first, each with Mark done, Later again and Go to entry. */
 export function BackForYou({ api, tools, clock }: { api: LaterApi; tools: StreamTools; clock: () => number }) {
   const headId = useFieldId("st-back");
-  const { due } = splitLater(api.list, tools.now, (id) => tools.entries.has(id));
+  const { due } = splitLater(api.list, tools.dueNow, (id) => tools.entries.has(id));
   if (!due.length) return null;
   return (
     <section class="st-back" aria-labelledby={headId}>
