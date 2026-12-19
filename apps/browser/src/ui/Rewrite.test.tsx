@@ -181,6 +181,64 @@ it("does not carry a hovered source highlight into another already-ready rewrite
   expect(returnedLit).toEqual([]);
 });
 
+it("keeps an unchecked-sentence disclosure open only for the same ready rewrite", async () => {
+  const ready = (title: string, text: string, unchecked: string, run: number) => {
+    const item = { ...article, url: `https://rewrite-fixture.invalid/disclosure-${run}`, title,
+      blocks: [{ t: "p" as const, text }] };
+    const ask = { mode: "shorter", local: false } as const;
+    const words = text.split(/\s+/).length;
+    return { article: item, front: true, ask, status: "ready", restored: [], run, rewrite: {
+      ask, engine: "model",
+      sentences: [{ id: 0, block: 0, para: 1, start: 0, end: text.length, text, kind: "p" }],
+      paragraphs: [{ sentences: [{ text, sources: [0] }] }],
+      unchecked: [{ text: unchecked, why: "Not in the fixture article." }], dropped: [], sourceWords: words, words,
+    } } satisfies RewriteState;
+  };
+  const oldUnchecked = "The archive has a hidden ballroom.";
+  const nextUnchecked = "The garden has a hidden lantern.";
+  const first = ready("Archive notes", "The archive opens at noon.", oldUnchecked, 201);
+  const second = ready("Garden notes", "The garden opens at dawn.", nextUnchecked, 202);
+  const preparing = vi.mocked(makeRewrite);
+  preparing.mockClear();
+  rewrites.value = { t1: first, t2: second };
+  const present = (tabId: string, current: typeof first, size = DEFAULT_READER.size) => act(() => {
+    render(h(RewriteView, { tabId, article: current.article, prefs: { ...DEFAULT_READER, size }, condenser: null, isPrivate: false }), root);
+  });
+  const disclosure = () => must(root.querySelector<HTMLDetailsElement>("details.rw-unchecked"), "unchecked sentence disclosure");
+
+  await present("t1", first);
+  expect(disclosure().querySelector("s")?.textContent).toBe(oldUnchecked);
+  expect(disclosure().open).toBe(false);
+  disclosure().open = true;
+  expect(disclosure().open).toBe(true);
+
+  const changedSize = DEFAULT_READER.size + 2;
+  await present("t1", first, changedSize);
+  expect(root.querySelector<HTMLElement>(".rw-out")?.style.fontSize).toBe(`${changedSize}px`);
+  expect(disclosure().open).toBe(true);
+
+  await present("t2", second, changedSize);
+  expect(root.querySelector(".rw-out h1")?.textContent).toBe(second.article.title);
+  expect(disclosure().querySelector("s")?.textContent).toBe(nextUnchecked);
+  const arrivedOpen = disclosure().open;
+  disclosure().open = true;
+  expect(disclosure().open).toBe(true);
+  expect(preparing).not.toHaveBeenCalled();
+  expect(rewrites.peek()).toEqual({ t1: first, t2: second });
+  expect(arrivedOpen).toBe(false);
+
+  const freshUnchecked = "The garden has a hidden reservoir.";
+  const nextRun = { ...second, run: 203, rewrite: {
+    ...second.rewrite, unchecked: [{ text: freshUnchecked, why: "Still not in the fixture article." }],
+  } };
+  await act(() => { rewrites.value = { t1: first, t2: nextRun }; });
+  await present("t2", nextRun, changedSize);
+  expect(disclosure().querySelector("s")?.textContent).toBe(freshUnchecked);
+  expect(disclosure().open).toBe(false);
+  expect(preparing).not.toHaveBeenCalled();
+  expect(rewrites.peek()).toEqual({ t1: first, t2: nextRun });
+});
+
 it("lists what it dropped, restores a passage where it stood and drops it again", async () => {
   await show(condenser("Heat the oven to 160 °C. Boil the spaghetti for 9 minutes and toss it with the tomatoes."));
   await rewriteNow();

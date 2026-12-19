@@ -219,7 +219,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
                   ? <h3 key={`p${it.key}`}>{it.para.sentences.map((s, k) => sentence(s, `p${it.key}.${k}`))}</h3>
                   : <p key={`p${it.key}`}>{it.para.sentences.map((s, k) => sentence(s, `p${it.key}.${k}`))}</p>)}
               {rw.unchecked.length > 0 && (
-                <details class="rw-unchecked">
+                <details key={`unchecked:${tabId}:${st.run}`} class="rw-unchecked">
                   <summary class="rw-unchecked-sum">{rw.unchecked.length === 1 ? "1 sentence Mini couldn't find in the page" : `${rw.unchecked.length} sentences Mini couldn't find in the page`}</summary>
                   <p>Your model wrote {rw.unchecked.length === 1 ? "this" : "these"}, but Mini couldn't match {rw.unchecked.length === 1 ? "it" : "them"} to the page, so {rw.unchecked.length === 1 ? "it isn't" : "they aren't"} part of the rewrite. Don't take {rw.unchecked.length === 1 ? "it" : "them"} as what the page says.</p>
                   <ul class="rw-unchecked-list">{rw.unchecked.map((u, k) => <li key={k}><s class="rw-unchecked-s">{u.text}</s> <span class="rw-why">{u.why}</span></li>)}</ul>
