@@ -19,6 +19,9 @@ import {
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
+import { CardMedia } from "./CardMedia";
+import { mediaLab, type CardMedia as CardMediaValue } from "./media";
+import { useMediaDrop } from "./mediaDrop";
 import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
@@ -664,6 +667,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       ) : stackMore > 0 && stackName && (
         <p class="stack-name"><span class="stack-name-mark" aria-hidden="true"><Icon name="layers" size={12} /></span><span>{stackName}</span></p>
       )}
+      {/* Pictures, links and files on the board (Labs; CardMedia.tsx): the card's preview, for everyone in the session. */}
+      <CardMedia media={card.media} at={card.at} words={card.text} />
       {draft === null ? (
         <>
           <p ref={textEl} id={textId} class={`card-text${open ? "" : " clamped"}`}>{card.text}</p>
@@ -2651,14 +2656,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => { for (const remove of off) remove?.(); retire(); };
   }, [room, opening.session, me.id]);
 
-  const add = useCallback((lane: string, text: string, about?: CardAbout) => {
+  const add = useCallback((lane: string, text: string, about?: CardAbout, media?: CardMediaValue) => {
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return;
     const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
     // A card about a part keeps it only while a lab that offers it is on (the chip that offered it is gone otherwise): Trail's,
     // or in a build session Build an app together's, whose stage points at parts too.
     const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
-    const card: Card = { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}) };
+    const card: Card = { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}), ...(media ? { media } : {}) };
     void track(r.update(id, card)).catch((e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
@@ -2800,6 +2805,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const lanesRef = useRef<HTMLDivElement>(null);
   // Sort together (Labs): while I drag a card, the room sees where it goes.
   useMyHold(sortOn && !rs.readOnly, live, lanesRef, dragging?.id ?? null);
+  // Pictures, links and files on the board (Labs; mediaDrop.ts): a paste or a drop of files makes cards with previews.
+  const [mediaOn, setMediaOn] = useState(() => { try { return mediaLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setMediaOn(mediaLab(s))); } catch { return undefined; } }, []);
+  const laneIds = useMemo(() => board.lanes.map((l) => l.lane.id), [board.lanes]);
+  useMediaDrop({
+    on: mediaOn && ready && !rs.readOnly, lanes: lanesRef, laneIds,
+    add: (lane, text, media) => add(lane, text, undefined, media),
+    say: (text) => setNotice({ tone: "ok", text }),
+  });
   // Dragging a card near the top or bottom of a lane's list scrolls it that way, a little faster nearer the edge, and
   // stops with the drop. Under reduced motion lists do not scroll on their own.
   useEffect(() => {

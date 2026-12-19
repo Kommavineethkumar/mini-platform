@@ -11972,6 +11972,13 @@
           "default": false
         },
         {
+          "key": "labsMediaCards",
+          "type": "boolean",
+          "title": "Labs: Pictures, links and files on the board",
+          "description": "Paste or drop a picture, a link or a file onto a Creative session's board and it becomes a card everyone sees live. A picture is made small on your device first, which also leaves out where and when it was taken, and develops on the card like an instant photo; press it to see it larger. A link shows its site and the words it came with, and is never fetched. A file shows its name, kind and size, with the first lines of a text file. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
