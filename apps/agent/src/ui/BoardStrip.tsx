@@ -25,10 +25,12 @@ export function useBoardSettings(c: Controller): Record<string, unknown> | undef
   return settings;
 }
 
-/** The task the strip is about: the open chat's running one, else its last one (so a finished board can be continued). */
+/** The current task, or the last completed task only when the chat is idle. */
 export function stripRun(s: UiState): Run | undefined {
-  const live = s.session.running && s.session.runId ? s.runs[s.session.runId] : undefined;
-  if (live) return live.parentRunId ? undefined : live;
+  if (s.session.running) {
+    const current = s.session.runId ? s.runs[s.session.runId] : undefined;
+    return current && !current.parentRunId ? current : undefined;
+  }
   const last = s.conv?.lastRunId ? s.runs[s.conv.lastRunId] : undefined;
   return last && !last.parentRunId ? last : undefined;
 }
@@ -64,7 +66,8 @@ export function BoardStrip({ c, s }: { c: Controller; s: UiState }) {
     if (run && drawing && frame) c.openBoard(run.id, true);
   }, [run?.id, drawing, frame]);
 
-  if (!on) return null;
+  // Until the running task's record has arrived, neither the previous board nor setup for the next task applies.
+  if (!on || (s.session.running && (!s.session.runId || !s.runs[s.session.runId]))) return null;
   const act = async (fn: () => Promise<unknown>) => {
     if (acting.current) return;
     acting.current = true;
