@@ -223,6 +223,40 @@ it.each(["same turn", "after repaint"] as const)("keeps the note editor open whe
   expect(notes()[0]?.value).toBe("中央に配置");
 });
 
+it("disables just the composing note's Remove part button until composition ends", async () => {
+  const original = draftOf(part(1, "Keep this exact note."), part(2, "Keep this other note."));
+  await show(original);
+  const note = notes()[0];
+  const ownRemove = button("Remove part 1");
+  const otherRemove = button("Remove part 2");
+  if (!note || !ownRemove || !otherRemove) throw new Error("Missing the design note or its local row controls");
+  note.focus();
+  expect(document.activeElement).toBe(note);
+  expect(ownRemove.disabled).toBe(false);
+  expect(otherRemove.disabled).toBe(false);
+
+  await act(() => { note.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  const disabledWhileComposing = ownRemove.disabled;
+  expect(button("Remove part 1")).toBe(ownRemove);
+  expect(otherRemove.disabled).toBe(false);
+  expect(document.activeElement).toBe(note);
+  expect(note.value).toBe("Keep this exact note.");
+  expect(designDraft.peek()).toBe(original);
+
+  await act(() => { note.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+  expect(button("Remove part 1")).toBe(ownRemove);
+  expect(ownRemove.disabled).toBe(false);
+  expect(otherRemove.disabled).toBe(false);
+  expect(document.activeElement).toBe(note);
+  expect(notes().map(item => item.value)).toEqual(["Keep this exact note.", "Keep this other note."]);
+  expect(designDraft.peek()).toBe(original);
+  expect(flow.pointOutElement).not.toHaveBeenCalled();
+  expect(flow.sendDesignDraft).not.toHaveBeenCalled();
+  expect(toasts.quiet).not.toHaveBeenCalled();
+  expect(toasts.error).not.toHaveBeenCalled();
+  expect(disabledWhileComposing, "the active note owns its row during composition").toBe(true);
+});
+
 it("Ask the Agent sends once while a send is in flight, and says it was sent", async () => {
   let done: (v: string) => void = () => {};
   flow.sendDesignDraft.mockImplementationOnce(() => new Promise<string>((r) => { done = r; }));
