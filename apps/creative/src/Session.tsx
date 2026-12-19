@@ -41,6 +41,7 @@ import { drop as dropHeld, landOn, letGo, pickUp, restTilt, TactileOn, useTactil
 import { HuddleDock, HuddleHalos, inHuddle, joinHuddle, leaveHuddle, useHuddleLab } from "./HuddleLayer";
 import { HUDDLE_KEY } from "./huddle";
 import { LaunchSheet, useLaunchCardLab } from "./LaunchSheet";
+import { useSessionSound } from "./useSound";
 import { PeopleHere } from "./PeopleHere";
 import { useAwayBeacon } from "./away";
 import { type FaceInfo, facesLab, writerHue } from "./faces";
@@ -2435,6 +2436,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     }, ARRIVED_MS);
     arrivedTimers.current.add(t);
   }, [board, ready, me.id]);
+  // Sound for live moments (Labs, useSound.ts): off unless Creative's `labsSound` is on; other streams call cue() from sound.ts.
+  useSessionSound({ kind, meId: me.id, peers, board, arrived, hidden: rules.hidden, roundLive, live, ready, playOn });
 
   useEffect(() => {
     if (!full || stageId !== null) return;
@@ -3814,7 +3817,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {live && playOn && peers.some((p) => p.id !== me.id) && (
             <MenuItem icon="send" onClick={() => { setMenu(null); setTimeout(() => openSay(live), 0); }}>Say something</MenuItem>
           )}
-          {live && playOn && (
+          {live && (playOn || soundsOn) && (
             <MenuItem icon="speaker" check={soundsOn} onClick={() => { setMenu(null); setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); }}>Play sounds</MenuItem>
           )}
           {live && huddleOn && (inHuddle(live)
