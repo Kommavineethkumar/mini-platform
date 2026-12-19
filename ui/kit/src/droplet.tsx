@@ -294,6 +294,24 @@ export function Droplet(props: DropletProps) {
   const radio = options.length > 0 && options.every((o) => o.checked !== undefined);
   const menuId = `${gooId}-menu`;
 
+  // Recover only an option that vanished from the same open sheet, not focus on opening or closing it.
+  const committedMenu = useRef<{ id: string | null; open: boolean; setKey: string } | null>(null);
+  const previous = committedMenu.current;
+  const sheetBefore = sheetRef.current;
+  const focusedBefore = sheetBefore?.ownerDocument.activeElement;
+  const optionSelector = 'button[role^="menuitem"]';
+  const lostAt = open && !props.gathered && options.length && previous?.open && previous.id === menuFor
+    && previous.setKey === setKey && sheetBefore?.isConnected && focusedBefore
+    ? [...sheetBefore.querySelectorAll(optionSelector)].indexOf(focusedBefore) : -1;
+  useLayoutEffect(() => {
+    committedMenu.current = { id: menuFor, open, setKey };
+    if (lostAt < 0 || !sheetBefore?.isConnected || sheetBefore !== sheetRef.current || focusedBefore?.isConnected) return;
+    const doc = sheetBefore.ownerDocument;
+    if (doc.activeElement !== doc.body || !doc.hasFocus() || sheetBefore.closest("[inert], [hidden]")) return;
+    const rows = [...sheetBefore.querySelectorAll<HTMLButtonElement>(`${optionSelector}:not(:disabled):not([aria-disabled="true"])`)];
+    rows[Math.min(lostAt, rows.length - 1)]?.focus({ preventScroll: true });
+  });
+
   const sheetKey = (e: KeyboardEvent) => {
     const rows = [...(sheetRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
     const i = rows.indexOf(e.target as HTMLElement);

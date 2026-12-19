@@ -132,6 +132,66 @@ describe("the bar over a selection", () => {
     expect(props.clear).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps keyboard focus when a More option goes away", async () => {
+    const rejectRun = vi.fn(() => { throw new Error("Only option metadata is expected in this focus test"); });
+    const removeOutside = commands.register(cmd("test.outside", { label: "Outside case", enabled: needsSelection, run: rejectRun }));
+    const removeOwned = commands.register(cmd("test.owned", { label: "Owned case", enabled: needsSelection, run: rejectRun }));
+    off.push(removeOutside, removeOwned);
+    const { stage, props } = mount();
+    const before = JSON.stringify([...props.doc]);
+    const outside = document.createElement("button");
+    outside.textContent = "Elsewhere";
+    el.append(outside);
+    const need = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a mounted Liquid control"); return v; };
+    const more = need(stage.querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label="More"]'));
+    const sheet = () => stage.querySelector<HTMLElement>('[role="menu"][aria-label="More for the selection"]');
+    const row = (label: string) => need([...need(sheet()).querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === label));
+    const key = (target: HTMLElement, name: string) => act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+    });
+    const open = () => act(async () => { more.focus(); more.click(); }); // Native button activation; no menu option activated.
+
+    try {
+      await open();
+      const stable = row("Something else");
+      expect(document.activeElement).toBe(stable);
+      await key(stable, "ArrowDown");
+      const first = row("Outside case");
+      expect(document.activeElement).toBe(first);
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      await act(async () => removeOutside());
+      expect(first.isConnected).toBe(false);
+      expect(sheet()).not.toBeNull();
+      expect(document.activeElement).toBe(outside);
+
+      // An unchanged live sheet still has ordinary navigation and Escape to More.
+      row("Owned case").focus();
+      expect(document.activeElement).toBe(row("Owned case"));
+      await key(row("Owned case"), "Escape");
+      expect(sheet()).toBeNull();
+      expect(document.activeElement).toBe(more);
+      await open();
+      const sameMenu = need(sheet());
+      const remaining = row("Something else"), removed = row("Owned case");
+      expect(document.activeElement).toBe(remaining);
+      await key(remaining, "ArrowDown");
+      expect(document.activeElement).toBe(removed);
+      await act(async () => removeOwned());
+      expect(removed.isConnected).toBe(false);
+      expect(sheet()).toBe(sameMenu);
+      expect(remaining.isConnected).toBe(true);
+      expect(rejectRun).not.toHaveBeenCalled();
+      expect(props.run).not.toHaveBeenCalled();
+      expect(props.commit).not.toHaveBeenCalled();
+      expect(props.clear).not.toHaveBeenCalled();
+      expect(JSON.stringify([...props.doc])).toBe(before);
+      expect(document.activeElement).toBe(remaining);
+    } finally {
+      outside.remove();
+    }
+  });
+
   it("offers no colour to people who can only read, and nothing while off", () => {
     const { stage } = mount({ readOnly: true });
     expect(names(stage)[0]).not.toMatch(/^Colour/);
