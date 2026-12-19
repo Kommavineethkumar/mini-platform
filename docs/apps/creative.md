@@ -284,6 +284,20 @@ With reduced motion, or with the lab off, cards lie flat and drag as before. On 
 
 The idea comes from the sticker-board revamp of Vinny's live-building prototype, "Apps made together", where cards sit tilted on a pinboard and straighten when touched. Creative takes it from a hover to the whole life of a card: picked up, carried, put down and arriving.
 
+### Labs: Zoom and board map
+
+Off by default. Turn it on in Settings › Labs (`Zoom and board map`) or in Creative's own settings. It changes how you move around a session's board on a window wide enough for the lanes side by side; on a narrow window, where one lane shows at a time, the board is as before. Nothing new is saved to the board, and nobody else's view moves.
+
+The lanes stop scrolling one by one: the whole board is one plane that scrolls together. Pinch on a trackpad, or hold Ctrl (⌘ on a Mac) and scroll, to zoom at the pointer, from 30% to 200%. Drag any empty part of the board (between cards, a lane's title, the space under its cards) to move it; a quick drag throws it and it slides to a stop. The middle mouse button drags from anywhere. Double-click empty board to see the whole board at once, and again to go back to 100% where you clicked. Cards keep every press, drag and key they have without the lab, at any zoom. Zoomed out, the lane titles grow back so they stay readable.
+
+A small pill at the bottom left zooms out (`−`), says the zoom and goes back to 100% when pressed, zooms in (`+`), fits the whole board (`Fit`), and shows or hides the map. The same keys work outside a field: `−`, `+` (or `=`), `0` for 100% and Shift+1 for the whole board. The status line says the new zoom (`Zoom 80%`).
+
+While some of the board is out of view, a map rises in at the bottom right: the lanes, every card, the part of the board on screen, a dot in each person's colour on the card they are looking at, and a soft glow, breathing slowly, where things have just happened. A card glows when it is added, edited, moved, labelled or voted on, and while people are looking at it; the glow cools over a minute or two. Press the map to glide there, or drag on it to move the view as you go. Under the map, a face for each person on the board (up to five) flies to the card they are looking at, and `Busiest` flies to the warmest part of the board. Long trips rise a little in the middle, so the board passes under you, and on arrival a ring blooms around the card in that person's colour; the status line says where you are (`Ben is looking at: Ship on Friday`, `Busiest spot: …`). Whether the map shows is kept on this device.
+
+Under reduced motion nothing glides or breathes: the board jumps to where it goes and the map is still. Under forced colours, the part on screen and the arrival ring use the system highlight.
+
+The idea comes from Vinny's live-building prototype, "Apps made together", where the whole build is in view with everyone on it. Mini takes it further with a map that shows where the room's attention is, not only where people are, and a way to go there in one press.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -393,5 +407,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
 | Welcome home (Labs) | `apps/creative/src/welcome.ts` (greeting, headline, templates), `WelcomeHome.tsx`, `WelcomeHome.css`, `Home.tsx`, `App.tsx`, `Session.tsx` (placing a template's cards) |
 | Cards you can pick up (Labs) | `apps/creative/src/tactile.ts` (springs, a card's lean, the card in the hand, landing and settling), `tactile.css` (loaded after `styles.css` in `main.tsx`), `Session.tsx`, `flipSettled.ts` |
+| Zoom and board map (Labs) | `apps/creative/src/boardMap.ts` (zoom steps, fit, heat that cools, the busiest spot, flights), `BoardZoom.tsx`, `BoardZoom.css`, `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
