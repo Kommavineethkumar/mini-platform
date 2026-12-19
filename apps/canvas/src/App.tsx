@@ -1044,6 +1044,9 @@ export function App() {
     if (!scope) return;
     const name = copyBoard ?? CANVAS_ROOM;
     const key = copyBoard ? collabScopeKey("personal", scope) : scope.key;
+    const doc = stageRef.current?.ownerDocument ?? document;
+    const focusedBefore = doc.activeElement;
+    const frameWasFocused = doc.hasFocus();
     const r = await boardReady();
     if (!r || roomRef.current !== r || r.name !== name || r.scope.key !== key || collab?.scope().key !== scope.key ||
       blockSeamReturn() || mode.current.kind !== "idle") return;
@@ -1052,7 +1055,10 @@ export function App() {
     const { w, h } = stageSize(), zoom = vpRef.current.zoom;
     setSelection([want]);
     setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
-    canvasRef.current?.focus();
+    // The return can show its shape without taking the keyboard from a newer control.
+    const target = canvasRef.current;
+    if (target?.isConnected && target.ownerDocument === doc && doc.activeElement === focusedBefore
+      && (!frameWasFocused || doc.hasFocus())) target.focus();
   };
   // Quote the selection onto the board (seams.ts, labs): only the person's press of "Quote into Canvas" on the Lasso card
   // beside a pane next to this one sends `seam.quote`. The quote becomes a sticky with its source, in the middle of what this
