@@ -528,6 +528,7 @@ export function App() {
     return {
       status: st.status, path: st.path, name: st.name, title: st.title, pages: st.pages, page: st.page, model: st.model,
       textless: st.textless, extracted: st.extracted, outline: st.outline, view: ui.current.view(), prefs: prefsRef.current, recent,
+      folderTaken: session.folderTaken(),
     };
   });
 

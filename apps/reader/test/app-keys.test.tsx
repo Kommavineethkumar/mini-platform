@@ -7,6 +7,8 @@ import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
 import type { LifecycleInfo } from "@mini/sdk";
 import type { Context } from "@mini/types";
+import { FOLDER_CAP, type AccessWord } from "../src/accessTaken";
+import type { BarLike } from "../src/BarDryRun";
 import { cleanPrefs, DEFAULT_PREFS, FONT_STEP, type Prefs } from "../src/core";
 import type { ReaderSession } from "../src/session";
 import type { PageScrollerHandle } from "../src/view/PageScroller";
@@ -18,11 +20,14 @@ import * as printEngine from "../src/view/print";
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
 
 type ViewCommand = { name: string; args?: unknown };
+type PreviewHandler = Parameters<NonNullable<BarLike["onPreview"]>>[0];
 const h = vi.hoisted(() => ({
   sessions: [] as ReaderSession[],
   lifecycle: undefined as ((info: LifecycleInfo) => void) | undefined,
   context: undefined as Context | undefined,
   contextListeners: new Set<() => void>(),
+  accessListeners: new Set<(word: AccessWord) => void>(),
+  preview: undefined as PreviewHandler | undefined,
   commands: new Set<(command: ViewCommand) => void>(),
   download: vi.fn((_bytes: Uint8Array, _name: string) => true),
   saved: [] as Partial<Prefs>[],
@@ -44,7 +49,12 @@ const h = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => ({
   mini: {
     theme: "light", view: { params: {}, slot: "full-page" }, get context() { return h.context; },
-    on: (name: string, cb: (info: LifecycleInfo | ViewCommand) => void) => {
+    on: (name: string, cb: (info: LifecycleInfo | ViewCommand | AccessWord) => void) => {
+      if (name === "access") {
+        const listener = (word: AccessWord) => cb(word);
+        h.accessListeners.add(listener);
+        return () => { h.accessListeners.delete(listener); };
+      }
       if (name === "command") {
         h.commands.add(cb);
         return () => { h.commands.delete(cb); };
@@ -59,6 +69,12 @@ vi.mock("@mini/sdk", () => ({
       return () => { h.lifecycle = undefined; };
     },
     handle: () => () => {},
+    bar: {
+      onPreview: (preview: PreviewHandler) => {
+        h.preview = preview;
+        return () => { if (h.preview === preview) h.preview = undefined; };
+      },
+    },
     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
     intents: { initial: () => null, send: (input: unknown) => h.send(input) },
     typed: () => ({ call: () => new Promise(() => {}) }),
@@ -2113,4 +2129,81 @@ it("does not capture a dragged PDF passage or link as a file drop", async () => 
     expect(overlay()).toBeNull();
     expect(open).toHaveBeenCalledExactlyOnceWith(pdf);
   } finally { open.mockRestore(); }
+});
+
+it("previews a blocked different PDF while the Reader's workspace folder is taken back", async () => {
+  const reader = session(), previous = reader.state, previousDoc = reader.doc, previousContext = h.context;
+  const currentPath = "books/current-fixture.pdf";
+  const otherPath = "books/other-fixture.pdf";
+  const openPath = vi.spyOn(reader, "openPath").mockRejectedValue(new Error("A preview must not open a PDF"));
+  const openFile = vi.spyOn(reader, "openFile").mockRejectedValue(new Error("A preview must not open a file"));
+  const prepare = vi.spyOn(reader, "ensureModel").mockRejectedValue(new Error("A preview must not prepare text"));
+  const getPage = vi.fn().mockRejectedValue(new Error("A preview must not parse a PDF page"));
+  const sayAccess = (word: AccessWord) => act(() => {
+    expect(h.accessListeners.size).toBeGreaterThan(0);
+    for (const listener of h.accessListeners) listener(word);
+  });
+  const preview = async (action: string, input: Record<string, string | number | boolean>) => {
+    let drawing: ReturnType<PreviewHandler> = null;
+    await act(() => { drawing = must(h.preview)({ action, input }); });
+    return must(drawing as ReturnType<PreviewHandler>);
+  };
+  const strip = () => must(host.querySelector<HTMLElement>(".bar-dry"));
+  const askOther = () => preview("reader.open.v1", { path: otherPath, page: 2 });
+  try {
+    h.context = { workspace: "fixture-workspace" };
+    reader.doc = { getPage } as unknown as PdfDocument;
+    await act(() => {
+      reader.state = { ...previous, status: "ready", path: currentPath, page: 2, title: "Current fixture", pages: 5 };
+      reader.goto(2);
+    });
+    expect(reader.folder.closed).toBe(false);
+    const allowed = await askOther();
+    expect(allowed.label).toBe("Would open another PDF at page 2");
+    expect(strip().getAttribute("data-refused")).toBeNull();
+    await act(() => { allowed.end(); });
+
+    // This is a received fake SDK observation, not a permission operation or action invocation.
+    await sayAccess({ lost: [FOLDER_CAP], back: [] });
+    expect(reader.folder.closed).toBe(true);
+    expect(host.querySelector('[data-access-taken="word"]')).not.toBeNull();
+    const refused = await askOther();
+    const held = { flag: strip().getAttribute("data-refused"), label: refused.label, words: strip().textContent };
+    await act(() => { refused.end(); });
+
+    // Existing pages in the same ready document remain available from memory.
+    const localPage = await preview("reader.goto.v1", { page: 3 });
+    expect(localPage.label).toBe("Would go to page 3 of 5, from page 2");
+    expect(strip().getAttribute("data-refused")).toBeNull();
+    await act(() => { localPage.end(); });
+
+    // Explicitly naming the already-open PDF still previews its ready page without a folder read.
+    const localOpen = await preview("reader.open.v1", { path: currentPath, page: 3 });
+    expect(localOpen.label).toBe(localPage.label);
+    expect(strip().getAttribute("data-refused")).toBeNull();
+    await act(() => { localOpen.end(); });
+
+    await sayAccess({ lost: [], back: [FOLDER_CAP] });
+    const again = await askOther();
+    expect(again.label).toBe(allowed.label);
+    expect(strip().getAttribute("data-refused")).toBeNull();
+    await act(() => { again.end(); });
+    expect(reader.state).toMatchObject({ status: "ready", path: currentPath, page: 2, generation: previous.generation });
+    expect(openPath).not.toHaveBeenCalled();
+    expect(openFile).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(getPage).not.toHaveBeenCalled();
+    expect(h.saved).toEqual([]);
+    expect(held.flag).toBe("true");
+    expect(held.words).toMatch(/folder|access/i);
+    expect(held.label).not.toMatch(/^Would open/i);
+  } finally {
+    if (reader.folder.closed) await sayAccess({ lost: [], back: [FOLDER_CAP] });
+    openPath.mockRestore();
+    openFile.mockRestore();
+    prepare.mockRestore();
+    reader.state = previous;
+    reader.doc = previousDoc;
+    h.context = previousContext;
+  }
 });

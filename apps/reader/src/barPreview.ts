@@ -25,6 +25,8 @@ export interface ReaderDryContext {
   status: "idle" | "loading" | "password" | "ready" | "error";
   /** Workspace-relative path of the open PDF, or "" for one picked from the computer. */
   path: string;
+  /** Whether the session already knows its workspace folder is unavailable. */
+  folderTaken?: boolean;
   name: string;
   title: string;
   pages: number;
@@ -133,6 +135,10 @@ function gotoRun(ask: DryAsk, ctx: ReaderDryContext, kind: "goto" | "open"): Out
   const wantPage = typeof rawPage === "number" && Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : null;
   const badPage = (detail: string) => refuse(kind, "The Reader would refuse this page", [detail], "The Reader would refuse this page");
   if (rawPage !== undefined && wantPage === null) return badPage("Give a whole page number starting at 1.");
+  // Like the open handler, only a named path that needs opening depends on the workspace folder here.
+  if (kind === "open" && ctx.folderTaken && p && (p.path !== ctx.path || ctx.status === "idle" || ctx.status === "error")) {
+    return refuse(kind, "Workspace folder unavailable", ["The Reader can’t open another PDF from this workspace right now."], "The Reader can’t open this PDF while the workspace folder is unavailable");
+  }
   if (kind === "goto") {
     const blockId = str(ask.input.blockId);
     if (!blockId && !wantPage) return refuse(kind, "Nothing to go to yet", ["Give a page number, or a passage id from a search."], "Give a page or a passage to go to");
