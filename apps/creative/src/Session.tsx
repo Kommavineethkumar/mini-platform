@@ -45,6 +45,8 @@ import { useSessionSound } from "./useSound";
 import { PeopleHere } from "./PeopleHere";
 import { useAwayBeacon } from "./away";
 import { type FaceInfo, facesLab, writerHue } from "./faces";
+import { PointerLayer } from "./PointerLayer";
+import { canPointHere, pointHere } from "./PointMarks";
 import { Reconnecting } from "./Reconnecting";
 import { Steady, useSteadyLab } from "./SteadyLayer";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
@@ -916,6 +918,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {actionItems && !readonly && <MenuItem icon="flag" onClick={pick(() => actionItems.edit(view.id, textEl.current))}>{actionItems.of(view.id) ? "Who and when" : "Make it an action"}</MenuItem>}
           {act.connect && !readonly && <MenuItem icon="link" onClick={pick(() => act.connect?.(view))}>{CONNECT_TO}</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
+          {canPointHere() && <MenuItem icon="cursor" onClick={pick(() => pointHere(view.id))}>Point here for everyone</MenuItem>}
           {ownAnon && !view.card.by && <MenuItem icon="user" onClick={pick(() => act.sign(view))}>{SIGN}</MenuItem>}
           {act.canKudos(view) && <MenuItem icon="sun" onClick={pick(() => act.kudos(view))}>{`Give ${view.card.by?.name ?? ""} kudos`}</MenuItem>}
           {act.canCall() && !sealed && <MenuItem icon="flag" onClick={pick(() => act.call(view))}>Put on the table</MenuItem>}
@@ -3809,6 +3812,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       ?? open(lanes?.querySelector<HTMLElement>("section.lane:not([hidden]) .lane-add textarea"));
     to?.focus();
   });
+  const laneOfCard = useCallback((id: string) => cards.get(id)?.card.lane, [cards]);
+  // Everyone's pointers: what "look here" brings into view and what a screen reader hears.
+  const showLaneId = useCallback((id: string) => { const i = board.lanes.findIndex((l) => l.lane.id === id); if (narrow && i >= 0) showLane(i); }, [board.lanes, narrow, showLane]);
+  const pointNames = useMemo(() => ({ card: (id: string) => cards.get(id)?.card.text, lane: (id: string) => board.lanes.find((l) => l.lane.id === id)?.lane.title }), [cards, board.lanes]);
   const focusLabel = useCallback((id: string): string | null => {
     const c = cards.get(id);
     return c ? oneLine(c.card.text, 40) : null;
@@ -4231,6 +4238,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 textOf={textOfCard} topOf={topOfCard} />
             )}
             {signalRoom && live && huddleOn && <HuddleHalos live={live} room={signalRoom} me={me} host={lanesRef} />}
+            {/* Everyone's pointers (Labs, PointerLayer.tsx): draws nothing while its switch is off. */}
+            {room && <PointerLayer room={room} live={live} board={lanesRef} laneOf={laneOfCard} showLane={showLaneId} names={pointNames} />}
           </div>
           </InkScope>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}

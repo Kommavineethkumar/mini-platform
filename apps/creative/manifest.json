@@ -157,6 +157,13 @@
       "default": false
     },
     {
+      "key": "labsPointers",
+      "type": "boolean",
+      "title": "Labs: Everyone's pointers",
+      "description": "Everyone's pointers in a Creative session: each person's pointer on the board, with their name and colour, gliding as they move. A pointer is placed by the card or lane it is over, so it lands on the same card on every screen. It stays calm in a crowd: a still pointer folds its name away and fades, only the few people moving most recently show their names, and pointers bunched together share one name. Moving by keyboard puts your pointer on the card you are on. P (or a card's menu) points at a card for everyone, with a ring, a frame and your name for a few seconds; someone who cannot see it gets a chip that brings it into view. Nothing is stored. Press someone's name, or Shift+P, to follow their view: the card they rest on comes into sight on your screen until you move the board yourself. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPour",
       "type": "boolean",
       "title": "Labs: Pour in from the top",
