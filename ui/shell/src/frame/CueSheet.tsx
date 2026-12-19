@@ -276,7 +276,12 @@ function Ahead({ s, i }: { s: Sheet; i: number }) {
       <p class="cs-note">{previewWords(p)}</p>
       <div class="cs-row">
         {!live && <button type="button" class="cs-go" onClick={() => { goToCue(i); }}>Go to this cue</button>}
-        <button type="button" class="cs-quiet" onClick={() => { lookAhead(null); }}>Done looking</button>
+        <button type="button" class="cs-quiet" onClick={(e) => {
+          const button = e.currentTarget;
+          // This footer is about to disappear; leave focus in Look ahead only if it was here.
+          if (document.activeElement === button) button.closest(".cs-panel")?.querySelector<HTMLInputElement>("#cs-ahead")?.focus({ preventScroll: true });
+          lookAhead(null);
+        }}>Done looking</button>
       </div>
     </div>
   );
