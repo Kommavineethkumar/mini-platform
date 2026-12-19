@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import { DEFAULT_SETTINGS, type Settings } from "../core/types";
+import type { CondenseRequest, CondenseResult } from "@mini/types";
+import { DEFAULT_SETTINGS, KV, type Settings } from "../core/types";
 import type { Article } from "../core/reader";
 const must = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
@@ -413,6 +414,82 @@ describe("in pages, the rest keeps working", () => {
     await act(async () => { short.click(); });
     await settle();
     expect(asked).toEqual(["short"]);
+  });
+
+  it("lands on the exact original highlight page after shortening in Typeset Reader", async () => {
+    const targetBlock = 25;
+    const quote = "Paragraph 25 marker25";
+    const id = "typeset-short-kept-25";
+    const saved = { [page.url]: { ...page, updatedAt: 1, items: [
+      { id, color: "yellow", at: 1, parts: [{ block: targetBlock, start: 0, end: quote.length, text: quote }] },
+    ] } };
+    const write = vi.fn(async (_key: string, _value: unknown) => { throw new Error("Jump must not write a highlight."); });
+    S.resetHighlightsForTests({
+      async get<T>(key: string) { return key === KV.highlights ? saved as T : undefined; },
+      set: write,
+    });
+    settings.value = { ...settings.peek(), labsGathered: true, labsZoom: true };
+    const shortText = `${quote} stands out in these notes.`;
+    const sourceText = article.blocks.map(b => b.text).join("\n\n");
+    const condense = vi.fn(async (_req: CondenseRequest): Promise<CondenseResult> => ({
+      text: shortText, level: "short", words: shortText.split(/\s+/).length, sourceWords: article.words, unchanged: false,
+    }));
+    const notify = vi.spyOn(await import("../live"), "quietToast");
+    const { mini } = await import("../mini");
+    const send = vi.spyOn(mini.intents, "send").mockRejectedValue(new Error("No app intent in this fixture."));
+    const open = vi.spyOn(mini.ui, "openView").mockImplementation(() => { throw new Error("No app hand-off in this fixture."); });
+    const openPage = vi.fn();
+    const rects = vi.mocked(Element.prototype.getClientRects);
+    const originalRects = must(rects.getMockImplementation(), "synthetic block geometry");
+    const markSelector = `mark[data-hl="${id}"]`;
+    // In this fixture the saved range starts at character zero of its block. Give only that exact mark the block's geometry.
+    rects.mockImplementation(function (this: Element) {
+      const owner = this.matches(markSelector) ? this.closest("[data-b]") ?? this : this;
+      return originalRects.call(owner);
+    });
+
+    await show({ gathered: true, onOpenPage: openPage, zoom: { condenser: { text: condense }, private: false } }, 560);
+    const wantedPage = pageOfBlock(targetBlock);
+    expect(wantedPage).toBeGreaterThan(0);
+    expect(Math.abs(shownAt())).toBe(0);
+    expect(root.querySelector(markSelector)?.textContent).toBe(quote);
+    expect(root.querySelector(".hl-rail")).toBeNull();
+    await act(() => button("Show highlights").click());
+    await settle();
+    const jump = () => button(`Jump to “${quote}”`);
+
+    // Control: the actual Full jump and synthetic column geometry reach the wanted page before Short replaces the marks.
+    await act(() => jump().click());
+    await settle();
+    expect(shownAt()).toBe(wantedPage);
+    expect(root.querySelector(markSelector)?.classList.contains("hl-flash")).toBe(true);
+    await key("Home");
+    expect(Math.abs(shownAt())).toBe(0);
+    expect(condense).not.toHaveBeenCalled();
+    notify.mockClear();
+
+    const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-pager .ts-zoom button")]
+      .find(b => b.textContent?.trim() === "Short"), "Short");
+    await act(() => short.click());
+    await settle();
+    expect(condense).toHaveBeenCalledExactlyOnceWith({ text: sourceText, kind: "article", level: "short", keep: [quote] });
+    expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toBe(shortText);
+    expect([...root.querySelectorAll(".zoom-keep")].map(el => el.textContent).join("")).toBe(quote);
+    expect(root.querySelector(markSelector)).toBeNull();
+    expect(jump().disabled).toBe(false);
+    expect(Math.abs(shownAt())).toBe(0);
+
+    await act(() => jump().click());
+    await settle();
+    expect(notify).not.toHaveBeenCalledWith("That passage isn't on the page any more.");
+    expect(root.querySelector(markSelector)?.classList.contains("hl-flash")).toBe(true);
+    expect(shownAt()).toBe(wantedPage);
+    expect(label()).toBe(`Page ${wantedPage + 1} of ${pageCountNow()}`);
+    expect(condense).toHaveBeenCalledTimes(1);
+    expect(write).not.toHaveBeenCalled();
+    expect(openPage).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("opens a note's page when its reference is pressed", async () => {

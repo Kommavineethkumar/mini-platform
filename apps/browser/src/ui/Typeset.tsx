@@ -224,7 +224,20 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   // Pinch to shorten: a new article starts in full; your highlights stay word for word in the short version.
   const [length, setLength] = useState<{ url: string; level: ZoomLevel }>();
   const level = length?.url === article.url ? length.level : "full";
-  const setLevel = (next: ZoomLevel) => setLength({ url: article.url, level: next });
+  const revealJump = useRef<{ article: typeof article; id: string; paged: boolean; current: () => boolean }>();
+  const revealFlash = useRef<Set<Element>>();
+  const setLevel = (next: ZoomLevel) => {
+    revealJump.current = undefined;
+    setLength({ url: article.url, level: next });
+  };
+  const revealHighlight = (id: string, current: () => boolean) => {
+    if (!rail || !gathered || !page || !zoom || zoom.private || level === "full" ||
+        !inEl.current?.querySelector(".zoom-shrunk") ||
+        !anchored.some(({ found, highlight }) => found && highlight.id === id)) return false;
+    revealJump.current = { article, id, paged, current };
+    setLength({ url: article.url, level: "full" });
+    return true;
+  };
   // Do not let the previous article's selection start a request before this reset.
   useEffect(() => setLength(undefined), [article.url, !!zoom]);
   const plain = useMemo(() => (zoom ? article.blocks.map((b) => b.text).join("\n\n") : ""), [article.blocks, !!zoom]);
@@ -251,6 +264,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const flash = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (flash.current) clearTimeout(flash.current); }, []);
   const showNote = (id: string) => {
+    revealJump.current = undefined;
     const el = inEl.current?.querySelector<HTMLElement>(`#ts-note-${CSS.escape(id)}`);
     if (geomRef.current && el) goToEl(el); else el?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
     el?.focus({ preventScroll: true });
@@ -284,6 +298,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const goTo = useCallback((p: number, move = true) => {
     const g = geomRef.current;
     if (!g) return;
+    revealJump.current = undefined;
     const next = viewStart(p, g.perView, countRef.current);
     setTurning(move && next !== atRef.current && !reducedMotion());
     setAt(next);
@@ -326,6 +341,28 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     setAt(next);
     atRef.current = next;
   }, [layoutKey]);
+  // Reveal after Full has restored the exact original mark and the Typeset columns have been measured again.
+  useLayoutEffect(() => {
+    const jump = revealJump.current;
+    if (!jump) return;
+    if (jump.article !== article || jump.paged !== paged || !rail || !gathered || !page ||
+        !zoom || zoom.private || level !== "full" || !jump.current()) {
+      revealJump.current = undefined;
+      return;
+    }
+    if (paged && !geomRef.current) return;
+    revealJump.current = undefined;
+    const box = inEl.current;
+    if (paged && box) {
+      const marks = [...box.querySelectorAll(`mark[data-hl="${CSS.escape(jump.id)}"]`)];
+      if (marks[0]) {
+        // Turn now. Do not let the flash observer turn again after newer navigation, or choose another marked fragment.
+        revealFlash.current = new Set(marks);
+        goToEl(marks[0], false);
+      }
+    }
+    if (!jumpTo(box, jump.id)) quietToast("That passage isn't on the page any more.");
+  });
   const onScroll = () => {
     const box = scrollEl.current;
     if (paged || !box || !inEl.current) return;
@@ -348,7 +385,9 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   // A wheel or a trackpad swipe turns one view at a time (a pinch, with Ctrl, is the length switch's).
   const wheel = useRef({ sum: 0, until: 0 });
   const onWheel = (e: WheelEvent) => {
-    if (!geomRef.current || e.ctrlKey || e.defaultPrevented || (e.target as Element | null)?.closest?.(OWN_KEYS)) return;
+    if (e.ctrlKey || e.defaultPrevented || (e.target as Element | null)?.closest?.(OWN_KEYS)) return;
+    if (!paged) { revealJump.current = undefined; return; }
+    if (!geomRef.current) return;
     // Compare distances in the same units: some wheel devices report lines or pages, not pixels.
     const unit = e.deltaMode;
     const scale = unit === WheelEvent.DOM_DELTA_LINE ? 40 : unit === WheelEvent.DOM_DELTA_PAGE ? 800 : 1;
@@ -370,10 +409,12 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     const box = inEl.current;
     if (!paged || !box || typeof MutationObserver === "undefined") return;
     const mo = new MutationObserver((list) => {
-      for (const m of list) if (m.target instanceof Element && m.target.classList.contains("hl-flash")) { goToEl(m.target, false); return; }
+      const revealed = revealFlash.current;
+      revealFlash.current = undefined;
+      for (const m of list) if (m.target instanceof Element && !revealed?.has(m.target) && m.target.classList.contains("hl-flash")) { goToEl(m.target, false); return; }
     });
     mo.observe(box, { subtree: true, attributes: true, attributeFilter: ["class"] });
-    return () => mo.disconnect();
+    return () => { mo.disconnect(); revealFlash.current = undefined; };
   }, [paged]);
   const [typed, setTyped] = useState<string | null>(null);
   const [jumpInvalid, setJumpInvalid] = useState(false);
@@ -396,6 +437,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const finder = useRef<(text: string, backwards: boolean) => FindResult>(() => ({ found: false, count: 0 }));
   finder.current = (text, backwards) => {
     if (!text) { found.current = { q: "", i: -1, matches: [] }; markFound(null); return { found: false, count: 0 }; }
+    revealJump.current = undefined;
     const fresh = text !== found.current.q || found.current.blocks !== article.blocks;
     const matches = fresh ? findMatches(article.blocks, text) : found.current.matches;
     const from = geomRef.current ? anchor.current?.block ?? 0 : scrollAnchor.current;
@@ -468,7 +510,8 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   });
 
   const meta = [article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ");
-  const railButton = gathered && page ? <IconButton icon="note" size={14} label={rail ? "Hide highlights" : "Show highlights"} active={rail} pressed={rail} onClick={() => setRail((r) => !r)} /> : null;
+  const railButton = gathered && page ? <IconButton icon="note" size={14} label={rail ? "Hide highlights" : "Show highlights"} active={rail} pressed={rail}
+    onClick={() => { revealJump.current = undefined; setRail((r) => !r); }} /> : null;
   const lengthSwitch = zoom ? <ZoomControl level={level} onLevel={setLevel} label="Article length" /> : null;
   const px = (n: number) => `${n}px`;
   const pageVars = geom ? { "--ts-page-w": px(geom.pageW), "--ts-page-h": px(geom.height), "--ts-view-w": px(geom.viewW), "--ts-gap": px(geom.gap), "--ts-cols": String(geom.perView), "--ts-shift": px(-at * geom.pitch) } : {};
@@ -477,7 +520,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   return (
     <div ref={scrollEl} class={`reader typeset ${prefs.theme} ${prefs.font}${paged ? " paged" : ""}${gathered && rail && page ? " gathered" : ""}`} role="article" aria-label={article.title}
       lang={article.lang} style={{ ...scaleVars(scale), ...pageVars }} tabIndex={paged ? 0 : undefined} onKeyDown={paged ? onKey : undefined}
-      onWheel={paged ? onWheel : undefined} onScroll={paged ? undefined : onScroll}>
+      onWheel={onWheel} onScroll={paged ? undefined : onScroll}>
       <div ref={pageEl} class={`ts-page${wide ? " ts-wide" : ""}${geom ? ` ts-pages${geom.margin ? " ts-pmargin" : ""}${geom.perView === 2 ? " ts-spread" : ""}` : ""}`}>
         {railButton && !paged && <div class="ts-tools">{railButton}</div>}
         <div class="ts-view">
@@ -522,6 +565,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
         {railButton}
       </nav>}
       {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
+        onRevealHighlight={revealHighlight}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} onNote={setEditing} />}
     </div>
