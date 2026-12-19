@@ -36,6 +36,7 @@ mod accounts;
 mod agentcmd;
 mod appdev;
 mod appdev_build;
+mod appdev_source;
 mod appdev_watch;
 mod apppublish;
 mod appsign;
@@ -99,14 +100,15 @@ const USAGE: &str = "Usage:
                                                      save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
   mini restore FILE.minibackup [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
                                                      add a backup's data to this computer (approve it in Mini)
-  mini app install <file.minipkg> [--scope user|workspace|project] [--yes]
+  mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--sha256 HASH]
   mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status] [--script]
                       [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
                                                      scaffold a new app, add-on (plugin), service, pack or browser extension
   mini app check [<folder>|<file.minipkg>] [--json] check a package the way an install would (same errors); exit 1 on error
   mini app schema [--out FILE|-]                     write the manifest JSON Schema (default manifest.schema.json) for editors
   mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
-  mini app dev [<folder>] [--json] [--profile DIR]   link a folder into a host started with --dev and relink on every save
+  mini app dev [<folder>] [--git URL] [--ref BRANCH-OR-TAG] [--build CMD] [--patch FILE-OR-SHA256] [--dev-key PEM] [--json] [--profile DIR]
+                                                     clone into a new folder or watch an existing build on a --dev host
   mini app test [<folder>] [--run COMMAND]           run that check, then the app's own tests (the test script in its
                                                      package.json, or COMMAND); exit 1 when either fails
   mini app sign <file.minipkg> --key FILE [--key-id ID] [--out FILE]
@@ -985,11 +987,13 @@ fn publisher_name(p: &Value) -> &str {
 fn app_install(mut p: lexopt::Parser) -> Result<()> {
     let mut file: Option<PathBuf> = None;
     let mut scope = "user".to_string();
+    let mut expected = None;
     let mut profile = None;
     let mut yes = false;
     while let Some(arg) = p.next()? {
         match arg {
             Long("scope") => scope = p.value()?.string()?,
+            Long("sha256") => expected = Some(p.value()?.string()?),
             Long("profile") => profile = Some(p.value()?.into()),
             Long("yes") | Short('y') => yes = true,
             Value(v) if file.is_none() => file = Some(v.into()),
@@ -999,13 +1003,16 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
     if !matches!(scope.as_str(), "user" | "workspace" | "project") {
         bail!("--scope must be user, workspace or project");
     }
+    if expected.as_ref().is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit())) {
+        bail!("--sha256 needs a 64-digit hex checksum");
+    }
     let file = file.ok_or_else(|| anyhow!("missing <file.minipkg>"))?;
     let file = std::fs::canonicalize(&file).with_context(|| format!("cannot open {}", file.display()))?;
     let client = Client::from_profile(profile)?;
     let (status, r) = client.send(
         "POST",
         "/api/v1/apps/install",
-        Some(&json!({ "source": { "kind": "file", "path": file }, "scope": { "kind": scope } })),
+        Some(&json!({ "source": { "kind": "file", "path": file, "sha256": expected }, "scope": { "kind": scope } })),
     )?;
     if status != 200 {
         bail!("{}", error_text(&r));
@@ -1157,20 +1164,37 @@ fn app_dev(mut p: lexopt::Parser) -> Result<()> {
     let mut profile = None;
     let mut json_out = false;
     let mut build: Option<String> = None;
+    let mut git = None;
+    let mut reference = None;
+    let mut patch = None;
+    let mut key = None;
     while let Some(arg) = p.next()? {
         match arg {
             Long("json") => json_out = true,
             Long("build") => build = Some(p.value()?.string()?),
+            Long("git") => git = Some(p.value()?.string()?),
+            Long("ref") => reference = Some(p.value()?.string()?),
+            Long("patch") => patch = Some(PathBuf::from(p.value()?)),
+            Long("dev-key") => key = Some(PathBuf::from(p.value()?)),
             Long("profile") => profile = Some(p.value()?.into()),
             Value(v) if folder.is_none() => folder = Some(v.into()),
             other => return Err(other.unexpected().into()),
         }
     }
+    let patch = appdev_source::Patch::load(patch, key)?;
+    if let Some(url) = git {
+        appdev_source::clone_into(&url, reference.as_deref(), folder.as_deref().context("give --git a new destination folder")?)?;
+    } else if reference.is_some() {
+        bail!("--ref requires --git");
+    }
     let folder = folder.unwrap_or_else(|| PathBuf::from("."));
     let folder = std::fs::canonicalize(&folder).with_context(|| format!("cannot open {}", folder.display()))?;
     let client = Client::from_profile(profile)?;
     let link = |root: &std::path::Path| -> Result<()> {
-        let (status, r) = client.send("POST", "/api/v1/dev/link", Some(&json!({ "path": root })))?;
+        let (status, r) = match &patch {
+            Some(patch) => patch.send(root, &client)?,
+            None => client.send("POST", "/api/v1/dev/link", Some(&json!({ "path": root })))?,
+        };
         if status != 200 {
             bail!("{}", error_text(&r));
         }
@@ -1356,6 +1380,7 @@ mod tests {
 
     #[test]
     fn licenses_print_licence_notice_components_and_texts() {
+        register_assets();
         let mut out = Vec::new();
         print_licenses(&mut out).unwrap();
         let s = String::from_utf8(out).unwrap();

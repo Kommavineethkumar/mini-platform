@@ -1539,3 +1539,72 @@ async fn platform_tools_reach_git_only_inside_the_workspace_and_no_files_outside
     assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{e}");
     t.host.stop().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dev_patches_require_the_installed_policy_and_exact_bytes() {
+    use ed25519_dalek::{Signer, SigningKey};
+    use sha2::{Digest, Sha256};
+    let ordinary = start().await;
+    assert_eq!(ordinary.post("/api/v1/dev/patch", &ordinary.shell, json!({})).await.0, 403);
+
+    let t = start_with(true, |_| {}).await;
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let id = "dev.test.edit";
+    let mut m = manifest(id, "acme", json!([]), json!([]));
+    m["devKeys"] = json!([hex::encode(key.verifying_key().to_bytes())]);
+    let original = pkg(&t.pkgs, "original", m.clone());
+    let pinned = json!({"source":{"kind":"file", "path":original, "sha256":"00".repeat(32)}});
+    assert_eq!(t.install_raw(&original, pinned).await.0, 409);
+    let installed = t.install(&original, &[]).await;
+    let base = installed["sha256"].as_str().unwrap();
+    let token = t.app_token(id).await;
+    std::fs::write(t.pkgs.join("manifest.json"), m.to_string()).unwrap();
+    assert_eq!(t.post("/api/v1/dev/link", &t.shell, json!({"path":t.pkgs})).await.0, 403);
+    let build = t.pkgs.join("build.minipkg");
+    let write = |manifest: &Value, body: &str| {
+        zip_files(&build, &[("manifest.json", manifest.to_string().into_bytes()), ("ui/index.html", body.as_bytes().to_vec()),
+            ("worker.js", b"export default {}".to_vec())], zip::CompressionMethod::Deflated);
+        hex::encode(Sha256::digest(std::fs::read(&build).unwrap()))
+    };
+    let sign = |digest: &str| hex::encode(key.sign(mini_host::apps::dev_patch::payload(base, digest).as_bytes()).to_bytes());
+    let digest = write(&m, "new");
+    let mut req = json!({"path": build, "base": base});
+    let route = "/api/v1/dev/patch";
+    assert_eq!(t.post(route, &t.shell, req.clone()).await.0, 403);
+    req["signature"] = json!(sign(&digest));
+    assert_eq!(t.post(route, &token, req.clone()).await.0, 403);
+    write(&m, "tampered");
+    assert_eq!(t.post(route, &t.shell, req.clone()).await.0, 403);
+    let mut changed = m.clone();
+    changed["devKeys"] = json!(["*"]);
+    req["signature"] = json!(sign(&write(&changed, "new")));
+    assert_eq!(t.post(route, &t.shell, req.clone()).await.0, 400);
+    req["signature"] = json!(sign(&write(&m, "new")));
+    let (status, result) = t.post(route, &t.shell, req).await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(hex::encode(Sha256::digest(std::fs::read(original).unwrap())), base);
+    let (_, apps) = t.get("/api/v1/apps", &t.shell).await;
+    let app = apps["__body"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap();
+    assert_eq!(app["sha256"], digest);
+    assert_eq!(app["source"], "dev");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn development_is_locked_by_default_and_only_the_installed_manifest_can_open_it() {
+    let t = start_with(true, |_| {}).await;
+    for (name, expected) in [("locked", 403), ("open", 200)] {
+        let mut m = manifest(&format!("dev.test.{name}"), "acme", json!([]), json!([]));
+        if name == "open" {
+            m["devKeys"] = json!(["*"]);
+        }
+        let installed = t.install(&pkg(&t.pkgs, name, m.clone()), &[]).await;
+        m["devKeys"] = json!(["*"]);
+        let build = pkg(&t.pkgs, "edited", m);
+        let route = "/api/v1/dev/patch";
+        let wrong = json!({"path": build, "base": "00".repeat(32)});
+        assert_eq!(t.post(route, &t.shell, wrong).await.0, 403);
+        let request = json!({"path": build, "base": installed["sha256"]});
+        let (status, result) = t.post(route, &t.shell, request).await;
+        assert_eq!(status, expected, "{result}");
+    }
+}

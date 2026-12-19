@@ -8,14 +8,67 @@
 | `mini app check [<folder>\|<file.minipkg>] [--json]` | Check a package the way an install would; exit status 1 on error |
 | `mini app schema [--out FILE\|-]` | Write the manifest JSON Schema (default `manifest.schema.json`) |
 | `mini app pack <built-folder> [--out FILE]` | Zip a built folder into a deterministic `.minipkg` |
-| `mini app install <file.minipkg> [--scope S] [--yes]` | Install into a running Mini |
-| `mini app dev [<folder>] [--json] [--build CMD] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save of its built files (`dist/`). `--build` also runs your build command (for example `pnpm build --watch`) in the folder and reports its output lines as `build` events; it stops with the watch. Every relink reloads the app's open views in the desktop shell. It stops when its output is closed |
+| `mini app install <file.minipkg> [--scope S] [--yes] [--sha256 HASH]` | Install into a running Mini |
+| `mini app dev [<folder>] [--git URL] [--ref NAME] [--patch FILE-OR-HASH] [--dev-key PEM] [--json] [--build CMD] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save of its built files (`dist/`). `--build` also runs your build command (for example `pnpm build --watch`) in the folder and reports its output lines as `build` events; it stops with the watch. Every relink reloads the app's open views in the desktop shell. It stops when its output is closed |
 | `mini skill install [DIR] [--force]` | Write the agent skill for building apps to `DIR/.claude/skills/mini-app/SKILL.md` (default: this folder). Replaces a changed copy only with `--force` |
 | `mini app test [<folder>] [--run COMMAND]` | Run the same check as `mini app check`, then the app's own tests; exit status 1 when either fails |
 | `mini app sign <file.minipkg> --key FILE [--key-id ID] [--out FILE]` | Add your signature (`signature.json`) to a package |
 | `mini app publish <file.minipkg> --scope SCOPE [--required] [--account ID]` | Publish through the running Mini with the portal account you are signed in to |
 | `mini app publish <file.minipkg> --scope SCOPE --portal URL [--token-file FILE\|--token-stdin] [--list-only] [--json]` | Publish straight to a portal, for scripts |
 | `mini completions bash\|zsh\|fish` | Print a completion script for your shell |
+
+## Develop from Git
+
+Start Mini with `--dev`. Use a profile for development so builds run away from personal data.
+For a trusted repository with a watch script, run
+
+```sh
+mini app dev my-app --git https://example.org/team/app.git --ref main \
+  --build 'pnpm install --frozen-lockfile && pnpm run watch'
+```
+
+Git clones a branch or tag into a new folder. Omit `--ref` for the default branch.
+Mini runs only the build command you supply, with your computer account's permissions.
+Review unfamiliar code before running it. A new development folder gets all the capabilities
+it requests. For a project with `package.json`, have the watcher write `dist/manifest.json`
+and the built files. For a ready-to-run folder, edit files directly and omit `--build`.
+Resume with `mini app dev my-app --build 'pnpm run watch'`. This leaves Git and local edits alone.
+
+## Patch an installed app
+
+The publisher chooses who can patch a release by setting `devKeys` in its manifest before shipping.
+
+* Omit the field or use `[]` to lock it. Existing releases default to locked.
+* Use `["*"]` to allow everyone with local developer access.
+* For selected developers, list each developer's Ed25519 public key as 64 lowercase hex digits.
+  Each developer makes their own private key outside the project and shares only the public line.
+
+```sh
+openssl genpkey -algorithm ed25519 -out "$HOME/mini-dev.pem"
+openssl pkey -in "$HOME/mini-dev.pem" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n'
+echo
+```
+
+Keep release signing keys separate. Install the publisher's release through a trusted catalog or
+check its SHA-256 from a trusted channel with `mini app install original.minipkg --sha256 HASH`.
+A local file without a trusted checksum does not establish publisher identity.
+
+```sh
+mini app dev my-app --patch original.minipkg --dev-key "$HOME/mini-dev.pem" \
+  --build 'pnpm run watch'
+```
+
+You can also pass the installed archive's SHA-256 as `--patch HASH`, combine this with
+`--git` on the first run, and omit `--dev-key` for an open release. The app must be enabled
+and installed in one scope. Mini's bundled apps are excluded. Keep the manifest unchanged.
+Each accepted build runs with the installed permissions and can change real app data.
+A rejected build leaves the last good snapshot active. Stopping the watcher stops updates.
+Restart the host to return to the installed files. A new release needs a fresh patch against
+its own hash and can revoke keys by removing them.
+
+Mini preserves the original archive during development. Pack into a new file each time.
+An existing signature is protected from in-place replacement. These checks protect Mini's
+workflows. Someone who controls the filesystem can still edit a local copy outside Mini.
 
 ## new
 
@@ -49,7 +102,7 @@ Warnings (unknown top-level fields, no icon, no description) never change the ex
 
 ## sign
 
-`mini app sign` reads an Ed25519 private key in PEM form (the file `openssl genpkey -algorithm ed25519 -out key.pem` writes) and puts a `signature.json` into the package: a list of `{keyid, sig}` in the format of `tools/sign-catalog-metadata.mjs`, where `sig` signs the package's content digest (every file's name and bytes except `signature.json`). The package is checked the way an install checks it before it is signed, the file is replaced in place unless you pass `--out`, and signing again with the same key gives the same bytes. The command prints the key id, the public key and the content digest; it never prints the private key or the key file's text. `--key-id` names the key for a verifier (letters, digits, `-` and `_`); the default is the SHA-256 of the public key.
+`mini app sign` reads an Ed25519 private key in PEM form (the file `openssl genpkey -algorithm ed25519 -out key.pem` writes) and puts a `signature.json` into the package: a list of `{keyid, sig}` in the format of `tools/sign-catalog-metadata.mjs`, where `sig` signs the package's content digest (every file's name and bytes except `signature.json`). The package is checked the way an install checks it before it is signed, an unsigned writable file is signed in place by default. Use `--out` with a new filename to preserve the input or sign an already signed package. The command prints the key id, the public key and the content digest; it never prints the private key or the key file's text. `--key-id` names the key for a verifier (letters, digits, `-` and `_`); the default is the SHA-256 of the public key.
 
 What the signature does today: `mini-trust` verifies it against a publisher's public key and key id. Mini does not check it when a package is installed yet, and a listing does not show it.
 

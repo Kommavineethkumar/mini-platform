@@ -33,7 +33,7 @@ fn list_files(dir: &Path) -> Result<Vec<String>> {
         names.sort_by_key(|e| e.file_name());
         for e in names {
             let name = e.file_name().to_string_lossy().into_owned();
-            if name == ".DS_Store" {
+            if name == ".DS_Store" || name.eq_ignore_ascii_case(".git") {
                 continue;
             }
             let p = e.path();
@@ -188,10 +188,7 @@ pub fn pack(dir: &Path, out: Option<&Path>) -> Result<Packed> {
     let path = out
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from(format!("{id}.minipkg")));
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&tmp, &bytes)
-        .and_then(|_| std::fs::rename(&tmp, &path))
-        .with_context(|| format!("cannot write {}", path.display()))?;
+    write_package(&path, &bytes, false)?;
     Ok(Packed {
         path,
         id,
@@ -199,6 +196,22 @@ pub fn pack(dir: &Path, out: Option<&Path>) -> Result<Packed> {
         size: bytes.len(),
         sha256: hex::encode(Sha256::digest(&bytes)),
     })
+}
+
+/// Publish complete bytes without following a predictable temporary path or replacing another build.
+pub fn write_package(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(bytes)?;
+    if replace {
+        if path.symlink_metadata()?.permissions().readonly() || path.is_symlink() {
+            bail!("{} is protected. Choose a new --out file.", path.display());
+        }
+        tmp.persist(path)?;
+    } else {
+        tmp.persist_noclobber(path).with_context(|| format!("Cannot create {}. Choose a new --out file.", path.display()))?;
+    }
+    Ok(())
 }
 
 /// What `mini app new` needs. `kind` `None` means an app.

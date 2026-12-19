@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub mod additions;
+pub mod dev_patch;
 pub mod migrate;
 #[cfg(feature = "first-party-release-review")]
 pub mod release_review;
@@ -206,6 +207,10 @@ fn check_entry_name(name: &str) -> MiniResult<()> {
 /// Unpack to `<profile>/packages/<id>/<sha256>/`. A published generation is never overwritten.
 pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
     let base = state.packages_dir().join(&pkg.manifest.id);
+    unpack_into(&base, pkg)
+}
+
+fn unpack_into(base: &Path, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
     let dest = base.join(&pkg.sha256);
     let marker = dest.join(".sha256");
     let matches = || std::fs::read_to_string(&marker).is_ok_and(|s| s.trim() == pkg.sha256);
@@ -213,7 +218,7 @@ pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
         return if matches() { Ok(dest) } else { Err(MiniError::internal("The installed package generation is damaged.")) };
     }
     let io = |e: std::io::Error| MiniError::internal(format!("Could not unpack the package: {e}"));
-    std::fs::create_dir_all(&base).map_err(io)?;
+    std::fs::create_dir_all(base).map_err(io)?;
     let tmp = base.join(format!(".tmp-{}", new_id("u")));
     std::fs::create_dir_all(&tmp).map_err(io)?;
     let result = (|| -> MiniResult<()> {
@@ -1959,7 +1964,11 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     let scope = Scope { kind: ScopeKind::User, id: None };
     // Linking over an app that is already there (`mini app dev` after each build) is told apart from a first link: the shell
     // reloads the open views of a relinked app, and has nothing to reload for one that was just added.
-    let relinked = state.store.app_get(&manifest.id, &scope)?.is_some();
+    let installs = state.store.apps_by_id(&manifest.id)?;
+    if installs.iter().any(|app| app.source != DEV_SOURCE || app.required || app.scope != scope || app.dir.starts_with(state.packages_dir())) {
+        return Err(MiniError::forbidden("This app is installed. Use mini app dev --patch with the original package or choose a new app id."));
+    }
+    let relinked = !installs.is_empty();
     state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
     for c in &manifest.capabilities {
         if AUTO_GRANTED.contains(&c.id.as_str()) {

@@ -293,6 +293,7 @@ impl ActionIndex {
 /// Versioned in-memory read-through caches on `HostState`, automatically invalidated by `Store`'s atomic revision counters.
 #[derive(Default)]
 pub struct HostCaches {
+    pub(crate) patches: RwLock<HashMap<String, crate::apps::dev_patch::Patch>>,
     pub apps: RwLock<Option<(u64, Arc<Vec<InstalledApp>>)>>,
     /// Per-context action lookups over `apps` (at most [`ACTION_INDEX_CONTEXTS`]), see [`HostState::action_index`].
     pub action_index: RwLock<Vec<Arc<ActionIndex>>>,
@@ -655,6 +656,14 @@ impl HostState {
         for app in &mut apps {
             if app.enabled && crate::apps::legacy_package_mismatch(self, app) {
                 app.enabled = false;
+            }
+        }
+        if self.dev {
+            let patches = self.caches.patches.read().unwrap_or_else(|e| e.into_inner());
+            for app in &mut apps {
+                if let Some(patch) = patches.get(&app.id) {
+                    patch.apply(app);
+                }
             }
         }
         let list = Arc::new(apps);
