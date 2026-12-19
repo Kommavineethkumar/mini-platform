@@ -27,6 +27,7 @@ import { ANON_NAME, anonCardProblem, NAMES_ID, namesProblem, type NamesEntry } f
 import { buildProblem, gameEntryProblem, gameProblem, pickProblem, type Build, type Game, type Pick as GamePick } from "./games";
 import { stickerProblem, type Sticker } from "./stickers";
 import { SHOW_ID, showProblem, type Show } from "./showItems";
+import { answerAt, answerProblem, WARMUP_ID, warmupProblem, type WarmAnswer, type Warmup } from "./warmup";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -277,7 +278,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -394,6 +395,9 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "names") return namesProblem(x);
   // Stickers and stamps (Labs; stickers.ts): one person's sticker on one card, where it sits.
   if (x.t === "sticker") return stickerProblem(x);
+  // Warm-ups (Labs; warmup.ts): the warm-up itself, and each person's answer to it.
+  if (x.t === "warmup") return warmupProblem(x);
+  if (x.t === "warm") return answerProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -546,6 +550,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (link && id !== linkId((value as CardLink).from, (value as CardLink).to)) return "A link has its own place in a session.";
   // Whether names are off lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "names") !== (id === NAMES_ID)) return id === NAMES_ID ? "This place says whether names are off." : "Whether names are off has its own place in a session.";
+  // A warm-up lives under its own id, and that id holds nothing else; an answer only under its warm-up's key and its person.
+  if (((value as { t?: unknown }).t === "warmup") !== (id === WARMUP_ID)) return id === WARMUP_ID ? "This place holds the warm-up." : "The warm-up has its own place in a session.";
+  if ((value as { t?: unknown }).t === "warm" && !answerAt(id, value as WarmAnswer)) return "An answer is kept under the person who gave it.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
