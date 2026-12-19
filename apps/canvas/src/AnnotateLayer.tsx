@@ -4,7 +4,7 @@
 import type { Ref } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Checkbox, Icon, IconButton, Kbd, formatShortcut } from "@mini/kit";
+import { Button, Checkbox, Icon, IconButton, Kbd, formatShortcut, frameHidden } from "@mini/kit";
 import { AgentReplies, readSent, sentByShape, sentLine, storedSent, type Sent, type SentState } from "./agentReplies";
 import {
   MAX_ANNOTATION, MAX_QUEUE, enqueue, keyAction, launchChat, launchNow, launchQueued, readQueue, removeIds, renumber, storedQueue, toggle,
@@ -178,6 +178,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
   }, [sentReadAttempt]);
   const [draft, setDraft] = useState("");
   const field = useRef<HTMLTextAreaElement | null>(null);
+  const recoveryField = useRef<HTMLTextAreaElement | null>(null);
   const composing = useRef(false);
   const consumed = useRef(false);
   const queueRef = useRef<Annotation[]>([]);
@@ -378,6 +379,19 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
   };
 
   const at = composeFor !== null ? describe(composeFor) : null;
+  // Capture the editor that owns keyboard focus before it is replaced by the readonly recovery field.
+  const editable = field.current;
+  const recoverFrom = composeFor !== null && !at && draft.trim() && editable?.isConnected &&
+    editable.dataset.annotationTarget === composeFor && editable.value === draft &&
+    editable.ownerDocument.activeElement === editable ? editable : null;
+  useLayoutEffect(() => {
+    const recovery = recoveryField.current;
+    if (!recoverFrom || recoverFrom.isConnected || !recovery?.isConnected || recovery.value !== draft) return;
+    const doc = recoverFrom.ownerDocument;
+    if (recovery.ownerDocument !== doc || doc.activeElement !== doc.body || !doc.hasFocus() ||
+      frameHidden(doc) || recovery.closest("[hidden], [inert]")) return;
+    recovery.focus({ preventScroll: true });
+  }, [recoverFrom, draft]);
   const shown = answerFor !== null ? describe(answerFor) : null;
   const answers = answerFor !== null ? sent.get(answerFor) ?? [] : [];
   const cardPos = shown && {
@@ -489,13 +503,13 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
       {composeFor !== null && !at && draft.trim() && (
         <section class="annot-composer" aria-label="Unsent annotation" style={{ left: 8, top: 8, width: COMPOSER_W, maxWidth: "calc(100% - 16px)" }}>
           <p class="annot-hint" role="status">This shape was removed. Your annotation was not sent. Copy it before closing.</p>
-          <textarea class="inp" aria-label="Private annotation for a removed shape" rows={3} value={draft} readOnly />
+          <textarea ref={recoveryField} class="inp" aria-label="Private annotation for a removed shape" rows={3} value={draft} readOnly />
           <Button size="sm" kind="ghost" label="Close private annotation" onClick={onComposeClose}>Close</Button>
         </section>
       )}
       {at && pos && (
         <div key={composeFor} class="annot-composer" role="dialog" aria-label={`Comment for the Agent on ${at.label}`} style={{ left: pos.left, top: pos.top, width: COMPOSER_W }}>
-          <textarea class="inp" aria-label="Comment for the Agent" rows={3} maxLength={MAX_ANNOTATION} value={draft} placeholder={`About ${at.label}`}
+          <textarea class="inp" aria-label="Comment for the Agent" data-annotation-target={composeFor} rows={3} maxLength={MAX_ANNOTATION} value={draft} placeholder={`About ${at.label}`}
             ref={(el) => { field.current = el; if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
             onInput={(e) => { composerRevision.current++; setAppendMessage(undefined); setDraft(e.currentTarget.value); }}
             onCompositionStart={() => { composing.current = true; }}
