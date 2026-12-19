@@ -168,9 +168,11 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
   class?: string;
 }) {
   const { level: regionLevel, condenser } = useContext(ZoomContext);
-  // "Show all" on one item, until the region's level changes again.
-  const [own, setOwn] = useState<{ at: ZoomLevel; level: ZoomLevel } | null>(null);
-  const level = own && own.at === regionLevel ? own.level : regionLevel;
+  // "Show all" belongs to this visit to the region level, not a later return to the same level.
+  const visit = useMemo(() => ({}), [regionLevel]);
+  const [own, setOwn] = useState<typeof visit | null>(null);
+  const showAll = own === visit;
+  const level = showAll ? "full" : regionLevel;
   const clip = useMemo(() => clipForCondense(text), [text]);
   const want: CondenseLevel | null = condenser && worthCondensing(clip.text, level) ? (level as CondenseLevel) : null;
   const keepList = useMemo(() => (want === "short" && keep?.length ? keepPassages(clip.text, keep) : []), [want, clip.text, (keep ?? []).join("\u0000")]);
@@ -196,11 +198,11 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
   }, [key, blocked, retry]);
 
   const back = regionLevel !== "full" && (
-    <button type="button" class="zoom-link" onClick={() => setOwn(level === "full" ? null : { at: regionLevel, level: "full" })}>
+    <button type="button" class="zoom-link" onClick={() => setOwn(showAll ? null : visit)}>
       {level === "full" ? "Shorten again" : "Show all"}
     </button>
   );
-  if (!want) return own && own.at === regionLevel && regionLevel !== "full"
+  if (!want) return showAll && regionLevel !== "full"
     ? <div class={`zoom-item${cls ? ` ${cls}` : ""}`}>{children}<div class="zoom-meta">{back}</div></div>
     : <>{children}</>;
 

@@ -72,6 +72,39 @@ describe("semantic zoom", () => {
     expect(root.querySelector(".zoom-link")!.textContent).toBe("Shorten again");
   });
 
+  it("keeps Show all for one region-level visit, not a return to the same level", async () => {
+    const { c, calls } = fakeCondenser(r => r.level === "line" ? "Fixture one line." : "Fixture shortened reply.");
+    const control = async (selector: string, label: string) => {
+      const target = [...root.querySelectorAll<HTMLButtonElement>(selector)].find(button => button.textContent === label);
+      if (!target) throw new Error(`missing button: ${label}`);
+      await act(async () => { target.click(); });
+      await flush();
+    };
+    const shown = () => root.querySelector(".zoom-shrunk .zoom-sr")?.textContent;
+    const display = () => { act(() => { render(<Thread condenser={c} start="short" />, root); }); };
+    display();
+    await flush();
+    expect(shown()).toBe("Fixture shortened reply.");
+
+    await control(".zoom-link", "Show all");
+    expect(root.querySelector(".full")?.textContent).toBe(LONG);
+    display(); // A same-level rerender is still the visit where Show all was chosen.
+    await flush();
+    expect(root.querySelector(".full")?.textContent).toBe(LONG);
+    expect(root.querySelector(".zoom-link")?.textContent).toBe("Shorten again");
+    expect(calls.map(call => call.level)).toEqual(["short"]);
+
+    await control('.zoom-control button[role="tab"]', "One line");
+    expect(region().dataset.zoom).toBe("line");
+    expect(shown()).toBe("Fixture one line.");
+    await control('.zoom-control button[role="tab"]', "Short");
+    expect(region().dataset.zoom).toBe("short");
+    expect(root.querySelector(".tiny")?.textContent).toBe("Done.");
+    expect(shown()).toBe("Fixture shortened reply.");
+    expect(root.querySelector(".full")).toBeNull();
+    expect(calls.map(call => call.level)).toEqual(["short", "line", "short"]);
+  });
+
   it("steps once per pinch, both ways, and from the keyboard", async () => {
     vi.useFakeTimers();
     const { c } = fakeCondenser();
