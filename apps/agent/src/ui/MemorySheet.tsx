@@ -295,6 +295,20 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   // Notebook (labs): with the lab on, the sheet opens on the notebook.
   const notebookOn = readSettings(c.mini.settings).labsNotebook;
   const [tab, setTab] = useState<Tab>(notebookOn ? "notebook" : "items");
+  const tabs = useRef<HTMLDivElement>(null);
+  const notebook = useRef<HTMLElement>(null);
+  const retiringNotebook = !notebookOn && tab === "notebook";
+  const visibleTab = retiringNotebook ? "items" : tab;
+  // Check who owns the keyboard before this commit removes the Notebook.
+  const before = retiringNotebook ? notebook.current?.ownerDocument.activeElement : null;
+  const retiringFocus = before && notebook.current?.contains(before) ? before : null;
+  useLayoutEffect(() => {
+    if (!retiringFocus || retiringFocus.isConnected) return;
+    const doc = retiringFocus.ownerDocument;
+    const active = doc.activeElement;
+    if (active && active !== doc.body && active !== retiringFocus) return;
+    tabs.current?.querySelector<HTMLElement>('button[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  }, [retiringFocus]);
   const pickedIn = useRef<number>();
   const pickTab = (next: Tab) => { pickedIn.current = m.focusVisit; setTab(next); };
   const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
@@ -424,13 +438,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     { value: "files", label: "Files", shown: false },
     { value: "history", label: "History", shown: false },
   ];
-  const moreViews = views.filter((v) => !v.shown && v.value !== tab);
+  const moreViews = views.filter((v) => !v.shown && v.value !== visibleTab);
   return (
     <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
       {off && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Tabs<Tab> label="Memory" value={tab} onChange={pickTab} items={views.filter((v) => v.shown || v.value === tab)} />
+        <div ref={tabs} style={{ flex: 1, minWidth: 0 }}>
+          <Tabs<Tab> label="Memory" value={visibleTab} onChange={pickTab} items={views.filter((v) => v.shown || v.value === visibleTab)} />
         </div>
         {moreViews.length > 0 && (
           <IconButton icon="more" size={14} label="More memory views" haspopup="menu" expanded={!!moreAt}
@@ -459,7 +473,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : m.readFailed ? null : tab === "notebook" && notebookOn ? (
-        <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} />
+        <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} root={notebook} />
       ) : tab === "items" || tab === "notebook" ? (
         <>
           <Field label="Add something" value={note} onInput={value => { noteText.current = value; noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />

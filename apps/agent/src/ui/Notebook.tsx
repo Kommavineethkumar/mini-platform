@@ -5,6 +5,7 @@
 // the person keeps them. "Show what the last answer used" lights up the lines put in front of the agent for the last
 // answer in this chat. The model is `core/memory/notebook.ts`; this view only reads it and calls the controller.
 import { Button, Empty, Field, Icon, IconButton } from "@mini/kit";
+import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { notebookPage, saidBy, saidByWords, whereWords, type MemoryItem } from "../core/memory";
 import type { Run } from "../core/types";
@@ -104,9 +105,8 @@ function Line({ c, s, it, used, forget, waiting }: { c: Controller; s: UiState; 
   );
 }
 
-export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: boolean }) {
+export function Notebook({ c, s, hold, root }: { c: Controller; s: UiState; hold: boolean; root: RefObject<HTMLElement> }) {
   const [showUsed, setShowUsed] = useState(false);
-  const root = useRef<HTMLElement>(null);
   const focusAfterForget = useRef<{ from: HTMLButtonElement; neighbors: Element[]; done: boolean }>();
   const [, reconsiderFocus] = useState(0);
   useLayoutEffect(() => {
