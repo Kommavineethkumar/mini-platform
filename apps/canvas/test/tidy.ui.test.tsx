@@ -28,7 +28,7 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isBox, validShape, type BoxShape, type Shape } from "../src/model";
-import { arrangeRow, closeMenus, menuRows } from "./fixtures/boardMenus";
+import { arrangeRow, boardAction, closeMenus, menuRows } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -118,6 +118,65 @@ beforeEach(async () => {
 afterEach(async () => {
   await keyboard("keyup", { key: "`", code: "Backquote" });
   render(null, el);
+});
+
+it("returns keyboard focus when the Inspect Lab hides a focused panel", async () => {
+  const before = await saved();
+  const set = vi.spyOn(host.kv, "set");
+  const del = vi.spyOn(host.kv, "delete");
+  const exchange = vi.spyOn(host.kv as CollabHost["kv"] & Pick<ReturnType<typeof fakeKv>, "compareExchange">, "compareExchange");
+  const settings = (labsReviewRound: boolean) => act(async () => {
+    for (const receive of mocks.settings) receive({ labsReviewRound });
+  });
+  const inspectClose = () => el.querySelector<HTMLButtonElement>('[data-mini-region="inspect"] button[aria-label="Close inspect"]');
+  const waitForClose = () => vi.waitFor(() => {
+    const close = inspectClose();
+    if (!close) throw new Error("no mounted Close inspect button");
+    return close;
+  }, { timeout: 4000 });
+  const openInspect = async () => {
+    await boardAction("Inspect", el);
+    return waitForClose();
+  };
+
+  try {
+    await settings(true);
+    const more = button("More");
+    const explicit = await openInspect();
+    explicit.focus();
+    expect(document.activeElement).toBe(explicit);
+    await act(async () => { explicit.click(); });
+    expect(explicit.isConnected).toBe(false);
+    expect(document.activeElement).toBe(more);
+
+    const outside = await openInspect();
+    const stage = canvas();
+    stage.focus();
+    expect(document.activeElement).toBe(stage);
+    await settings(false);
+    expect(outside.isConnected).toBe(false);
+    expect(document.activeElement).toBe(stage);
+
+    await settings(true);
+    // Use whatever panel is visible after re-enabling; this test does not prescribe reopen behavior.
+    const owned = inspectClose() ?? await openInspect();
+    owned.focus();
+    expect(document.activeElement).toBe(owned);
+    await settings(false);
+    expect(owned.isConnected).toBe(false);
+    expect(more.isConnected).toBe(true);
+
+    expect(set).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
+    expect(exchange).not.toHaveBeenCalled();
+    expect(await saved()).toEqual(before);
+    expect(document.activeElement).toBe(more);
+  } finally {
+    await closeMenus();
+    set.mockRestore();
+    del.mockRestore();
+    exchange.mockRestore();
+  }
 });
 
 describe("snapping a drag on the canvas", () => {

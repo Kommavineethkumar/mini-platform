@@ -458,18 +458,21 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });
 
-  // A notice, the liquid selection bar, Comments or Chat can go while it has keyboard focus: Done, a dismiss
+  // A notice, the liquid selection bar, Inspect, Comments or Chat can go while it has keyboard focus: Done, a dismiss
   // button, a time-out, Escape, the "Close without keeping…" dialog inside it. Remember the focused element before the DOM
-  // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (Comments, or
-  // Chat while it shows), else to the board, never to nothing. Focus moving inside a panel that stays is the panel's own
+  // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (More for
+  // Inspect, Comments, or Chat while it shows), else to the board, never to nothing. Focus moving inside a panel that stays is the panel's own
   // business: this only acts once the whole notice, bar or panel is gone.
-  const lostFocus = useRef<{ from: Element; to: "board" | "comments" | "chat" } | null>(null);
+  const lostFocus = useRef<{ from: Element; to: "board" | "comments" | "chat" | "inspect" } | null>(null);
   {
     const at = stageRef.current?.ownerDocument.activeElement;
     const app = stageRef.current?.closest(".canvas-app");
     const overlay = at && app?.contains(at) ? at.closest(".mini-toast, .canvas-droplet") : null;
     const panel = at && app?.contains(at) && !overlay ? at.closest('.chat.feedback, .chat[data-mini-region="chat"]') : null;
-    lostFocus.current = overlay ? { from: overlay, to: "board" } : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" } : null;
+    // Explicit Close still owns its return. This covers only the Inspect panel retired by the Lab switch.
+    const inspect = !reviewOn && at && app?.contains(at) ? at.closest('[data-mini-region="inspect"]') : null;
+    lostFocus.current = overlay ? { from: overlay, to: "board" } : inspect ? { from: inspect, to: "inspect" }
+      : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" } : null;
   }
   useLayoutEffect(() => {
     const lost = lostFocus.current;
@@ -478,14 +481,15 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const leaving = !!lost?.from.isConnected && !!lost.from.closest("[data-leaving]");
     if (!lost || (lost.from.isConnected && !leaving)) return;
     const doc = lost.from.ownerDocument;
-    // Done can finish gathering after the shell has parked this Canvas.
-    if (lost.from.matches(".canvas-droplet") && (!doc.hasFocus() || frameHidden(doc))) return;
+    // Done can finish gathering, or Inspect can retire, after the shell has parked this Canvas.
+    if ((lost.to === "inspect" || lost.from.matches(".canvas-droplet")) && (!doc.hasFocus() || frameHidden(doc))) return;
     const active = doc.activeElement;
     if (active && active !== doc.body && !(leaving && lost.from.contains(active))) return;
     const board = canvasRef.current;
     const label = lost.to === "comments" ? "Comments" : lost.to === "chat" ? "Chat" : null;
-    const toggle = label ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>(`.bar button[aria-label^="${label}"]`) : null;
-    toggle?.focus({ preventScroll: true });
+    const selector = lost.to === "inspect" ? '.bar button[aria-label="More"]' : label ? `.bar button[aria-label^="${label}"]` : null;
+    const toggle = selector ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>(selector) : null;
+    if (toggle?.isConnected) toggle.focus({ preventScroll: true });
     if (doc.activeElement === toggle && toggle) return;
     if (board?.isConnected && !board.hidden) board.focus({ preventScroll: true });
   });
