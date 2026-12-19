@@ -95,10 +95,10 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
  * roving grid's inactive cell, grid.ts). `busy` says its work is running (`aria-busy`) and changes nothing else:
  * `BusyButton` (pending.tsx) adds the look, by how long the work has run.
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean }) {
+export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; role?: "menuitem" }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
+    <button type={props.type ?? "button"} class={cls} role={props.role} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
       aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
@@ -166,12 +166,12 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
   );
 }
 
-export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void }) {
+export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef, role }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void; role?: "menuitemcheckbox" }) {
   // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
   const [touched, setTouched] = useState(false);
   return (
     <label class={`mini-check${touched ? " touched" : ""}${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
-      <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+      <input id={id} ref={inputRef} type="checkbox" role={role} aria-checked={role ? checked : undefined} checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {checked && <Icon name="check" size={11} />}
       </span>

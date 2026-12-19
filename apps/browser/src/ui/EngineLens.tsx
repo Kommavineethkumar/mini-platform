@@ -19,7 +19,7 @@ const report = (e: unknown) => quietToast((e as Error).message);
 export function LensRing({ view, onOpen }: { view: LensView; onOpen(el: HTMLElement): void }) {
   const label = lensLabel(view);
   return (
-    <button type="button" class={`omni-lens lens-${view.kind}`} aria-label={label} title={view.why} data-testid="lens-ring"
+    <button type="button" class={`omni-lens lens-${view.kind}`} aria-label={label} title={view.why} data-testid="lens-ring" aria-haspopup="menu"
       onMouseDown={(e) => e.preventDefault()} onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
       <i class="lens-dot" aria-hidden="true" />
       <span>{view.name}</span>
@@ -65,7 +65,7 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
       <p class="lens-why" data-testid="lens-why"><b>{view.name}.</b> {view.why}</p>
       <div class="lens-opts" role="group" aria-label="Engine lens" onMouseLeave={() => setHovered(null)}>
         {options.map((o) => (
-          <button key={o.id} type="button" class={`lens-opt lens-${o.kind}`} aria-pressed={o.state === "here"} aria-describedby="lens-change"
+          <button key={o.id} type="button" class={`lens-opt lens-${o.kind}`} role="menuitemradio" aria-checked={o.state === "here"} aria-describedby="lens-change"
             aria-disabled={held || !!o.issue || (o.state !== "ready" && o.state !== "here")}
              data-state={o.issue === profileUnconfirmed ? "unconfirmed" : o.issue ? "unavailable" : o.state} title={(o.issue ?? o.note) || `Turn to ${o.name}`}
             onMouseEnter={() => setHovered(o.id)} onFocus={() => { setHovered(null); setFocused(o.id); }}
@@ -76,17 +76,17 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
           </button>
         ))}
         {!list.length && (
-          <button type="button" class="lens-opt lens-builtin" aria-pressed="true" aria-disabled="true" data-state="here">
+          <button type="button" class="lens-opt lens-builtin" role="menuitemradio" aria-checked="true" aria-disabled="true" data-state="here">
             <i class="lens-dot" aria-hidden="true" /><span>Built-in</span><small>This tab</small>
           </button>
         )}
       </div>
       <p class="lens-change" id="lens-change" aria-live="polite" data-testid="lens-change">{change()}</p>
       <div class="lens-site">
-        <Checkbox checked={!!view.remembered} disabled={!site.can} onChange={(on) => void rememberSite(tab, on).catch(report)}
+        <Checkbox role="menuitemcheckbox" checked={!!view.remembered} disabled={!site.can} onChange={(on) => void rememberSite(tab, on).catch(report)}
           label={host ? `Always open ${host} in ${view.name}` : "Always open this site in this engine"} sub={site.can ? undefined : site.note} />
       </div>
-      <div class="lens-foot"><Button size="sm" kind="ghost" onClick={onMore}>How Mini browses</Button></div>
+      <div class="lens-foot"><Button role="menuitem" size="sm" kind="ghost" onClick={onMore}>How Mini browses</Button></div>
     </div>
   );
 }
