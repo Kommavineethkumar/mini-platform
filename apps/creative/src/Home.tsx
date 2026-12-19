@@ -22,6 +22,7 @@ import { KudosWallButton } from "./KudosWall";
 import { useKudosSwitch } from "./KudosLayer";
 import { ProfileButton, ProfileSheet, useProfileLab } from "./ProfileSheet";
 import { useRemixLab } from "./RemixLine";
+import { Asks, useAsksLab } from "./OpenAsks";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -243,6 +244,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const profileOn = useProfileLab();
   const [profileOpen, setProfileOpen] = useState(false);
   const remix = useRemixLab();
+  // Open asks (Labs, asks.ts): people post what they need help with; others hop in, and the asker starts a session with them.
+  const asks = useAsksLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -619,6 +622,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           onPick={(t, from) => { const typed = title.trim(); void start(typed || templateTitle(t, Date.now()), t.kind, typed !== "", from, seedOf(t)); }} />
       )}
       {rooms.length > 0 && <LiveNow rooms={rooms} rows={byId} now={now} onOpen={(row) => onOpen(row)} />}
+      {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o) => onOpen(o)} />}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
