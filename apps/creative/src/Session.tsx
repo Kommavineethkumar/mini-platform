@@ -82,6 +82,11 @@ const NO_OCCASION_MOMENTS: readonly Moment[] = [];
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
+import { sortTogetherLab, type HandPeer } from "./hands";
+import { HandsLayer, useMyHold } from "./HandsLayer";
+import { findGroups, foldedText, groupedText, groupWrites, unfoldedText, type Found } from "./clusters";
+import { FindGroups } from "./FindGroups";
+import { PeerGathers, shareGather } from "./PeerGathers";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -1995,7 +2000,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // and stacks made while it was on come back when it is turned on again.
   const [stacksOn, setStacksOn] = useState(() => { try { return stacksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setStacksOn(stacksLab(s))); } catch { return undefined; } }, []);
-  const stacks = useMemo(() => (stacksOn ? stacksOf(entries, board) : undefined), [stacksOn, entries, board]);
+  // Sort together (Labs, hands.ts): Creative's own `labsSortTogether` setting, followed live. It shows who is moving which
+  // card as it happens, and brings card stacks with it, since gathering cards into groups is what people sort for.
+  const [sortOn, setSortOn] = useState(() => { try { return sortTogetherLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setSortOn(sortTogetherLab(s))); } catch { return undefined; } }, []);
+  // Find groups (Sort together): the tray of groups the board sees, open from the More menu.
+  const [finding, setFinding] = useState(false);
+  const stacks = useMemo(() => (stacksOn || sortOn ? stacksOf(entries, board) : undefined), [stacksOn, sortOn, entries, board]);
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
@@ -2009,13 +2020,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
   stacksNow.current = stacks ?? NO_STACKS;
+  // Sort together (Labs): what the hands on the board show of a card, and the stack a card is in.
+  const textOfCard = useCallback((id: string) => cardsNow.current.get(id)?.card.text ?? null, []);
+  const topOfCard = useCallback((id: string) => stacksNow.current.under.get(id) ?? id, []);
   const stackNames = useMemo(() => (stacks ? stackNamesOf(entries, stacks) : undefined), [stacks, entries]);
+  const findOpen = finding && sortOn && !!stacks;
+  const found = useMemo<readonly Found[]>(() => (findOpen && stacks ? findGroups(board, stacks, stackNames ?? new Map()) : []), [findOpen, board, stacks, stackNames]);
   // The recap's themes: each stack by its name, with how many cards it holds and their votes.
   const themes = useMemo(() => (stacks ? themesOf(board, stacks, stackNames ?? new Map()) : NO_THEMES), [stacks, stackNames, board]);
   const themesNow = useRef<readonly Theme[]>(NO_THEMES);
   themesNow.current = themes;
   // Which stacks are open, for this person only: opening one shows its cards to you, not to the room.
   const [openStacks, setOpenStacks] = useState<ReadonlySet<string>>(NONE);
+  // Sort together: every stack open, so "Open all stacks" turns to "Close all stacks".
+  const allStacksOpen = !!stacks && stacks.piles.size > 0 && [...stacks.piles.keys()].every((id) => openStacks.has(id));
   const onStackToggle = useCallback((id: string) => setOpenStacks((was) => {
     const next = new Set(was);
     if (!next.delete(id)) next.add(id);
@@ -2411,6 +2429,33 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     },
   }), [failed, retried, host, patchCard, track, offerUndo, dropUndo]);
 
+  // Find groups: the group in view is shown to the room in this person's colour (PeerGathers.tsx).
+  const lookFound = useCallback((g: Found | null) => { if (!rs.readOnly) shareGather(live, g); }, [live, rs.readOnly]);
+  // Find groups: every group in one write, the names with them, and one Undo that puts each card back as it was.
+  const groupFound = useCallback((groups: readonly Found[]) => {
+    const { room: r, me: self } = ctxRef.current;
+    if (!r || r.readOnly || groups.length === 0) return;
+    const st = stacksNow.current;
+    const at = Date.now();
+    const writes = groups.flatMap((g) => groupWrites(g, st, self, at));
+    if (writes.length === 0) return;
+    const before = writes.map((w) => ({ id: w.id, value: r.get(w.id)?.value }));
+    const text = groupedText(groups);
+    setSaid("");
+    track(r.batch(writes.map((w) => ({ op: "set" as const, id: w.id, value: w.value }))))
+      .then(() => {
+        retried(groups[0]?.top ?? "", STACK_FAILED);
+        setSaid(text);
+        offerUndo(r, {
+          text, items: [],
+          restore: async () => {
+            await r.batch(before.map((b) => (b.value === undefined ? { op: "del" as const, id: b.id } : { op: "set" as const, id: b.id, value: b.value })));
+            return true;
+          },
+        });
+      }, failed(STACK_FAILED, groups[0]?.top));
+  }, [failed, retried, track, offerUndo]);
+
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
   const draggingRef = useRef<Dragging | null>(null);
@@ -2626,6 +2671,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
   const lanesRef = useRef<HTMLDivElement>(null);
+  // Sort together (Labs): while I drag a card, the room sees where it goes.
+  useMyHold(sortOn && !rs.readOnly, live, lanesRef, dragging?.id ?? null);
   // Dragging a card near the top or bottom of a lane's list scrolls it that way, a little faster nearer the edge, and
   // stops with the drop. Under reduced motion lists do not scroll on their own.
   useEffect(() => {
@@ -3113,6 +3160,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
+          {sortOn && board.cards > 1 && (
+            <MenuItem icon="layers" check={finding} onClick={() => { setMenu(null); setFinding(!finding); }}>Find groups</MenuItem>
+          )}
+          {sortOn && stacks && stacks.piles.size > 1 && (allStacksOpen
+            ? <MenuItem icon="up" onClick={() => { setMenu(null); setOpenStacks(NONE); setSaid(foldedText(stacks.piles.size)); }}>Close all stacks</MenuItem>
+            : <MenuItem icon="down" onClick={() => { setMenu(null); setOpenStacks(new Set(stacks.piles.keys())); setSaid(unfoldedText(stacks.piles.size)); }}>Open all stacks</MenuItem>)}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3211,6 +3264,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               active={at} onPick={showLane}
             />
           )}
+          {findOpen && !loading && (
+            <FindGroups found={found} lanes={lanesRef} textOf={textOfCard} onGroup={groupFound} readonly={rs.readOnly} onLook={lookFound}
+              onClose={() => { setFinding(false); screen.current?.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]')?.focus(); }} />
+          )}
           {/* Once the lane that came in has slid into place, its cards play their own arrivals again (styles.css). */}
           <div class={`lanes${narrow ? " one" : ""}${most !== undefined ? " lit" : ""}${dimmed ? " dim-cold" : ""}`} ref={lanesRef} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}
             onAnimationEnd={(e) => { if (e.animationName === "creative-lane-in" && (e.target as Element).parentElement === e.currentTarget) setEnterFrom(null); }}
@@ -3233,6 +3290,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
             {room && !loading && occasion && <OccasionLights occasion={occasion} here={hereIds} hues={hereHues} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
+            {sortOn && room && !loading && (
+              <HandsLayer peers={rs.peers as readonly HandPeer[]} meId={me.id} lanes={lanesRef} onBoard={onTheBoard}
+                textOf={textOfCard} topOf={topOfCard} />
+            )}
+            {sortOn && room && !loading && (
+              <PeerGathers peers={rs.peers as readonly HandPeer[]} meId={me.id} lanes={lanesRef} onBoard={onTheBoard}
+                textOf={textOfCard} topOf={topOfCard} />
+            )}
           </div>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
