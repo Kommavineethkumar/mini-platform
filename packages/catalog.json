@@ -11972,6 +11972,13 @@
           "default": false
         },
         {
+          "key": "labsLaunchCard",
+          "type": "boolean",
+          "title": "Labs: Launch cards",
+          "description": "Launch cards: turn a Creative session into a card that credits everyone who took part, worked out from who wrote cards, voted and reacted (the host first, then whoever wrote the top pick). The card's picture is the session drawn small: its lanes as columns, each card a tile that is brighter the more votes it got, and the top pick as a sticker. Make a launch card in the recap lets you change the title, the one-line pitch and the colour, then Post to Launches puts it on the Launches shelf on Creative's Home, where everyone in the workspace sees it (a personal workspace keeps it on this device). Nothing leaves Mini. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLaneLife",
           "type": "boolean",
           "title": "Labs: Life on the lane tabs",
