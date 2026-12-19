@@ -58,6 +58,18 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
   }, [waiting, loadedNow]);
   const scroller = useCallback(() => scrollEl.current, []);
   const [bar, closeBar] = useHighlightBar(scroller, article.blocks, colors, !!gather);
+  useEffect(() => {
+    const frame = inEl.current;
+    if (!zoom || !frame || bar?.kind !== "selection") return;
+    const retire = () => {
+      // Only the shortened result removes the source blocks; the pending view still has them.
+      if (frame.querySelector(".zoom-shrunk") && !frame.querySelector("[data-b]")) closeBar(bar);
+    };
+    const observer = new MutationObserver(retire);
+    observer.observe(frame, { childList: true, subtree: true });
+    retire();
+    return () => observer.disconnect();
+  }, [bar, closeBar, zoom]);
   const page = gather ? { ...gather, title: gather.title || article.title } : undefined;
   // Pinch to shorten: a new article starts in full. The text sent is the article's blocks; your highlights are kept word for word.
   // For a private tab the length choice opens a review, and Condensed rechecks consent for changed text.

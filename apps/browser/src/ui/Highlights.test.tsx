@@ -372,6 +372,61 @@ it("jumps to a verbatim Gathered highlight while the Reader is shortened", async
   expect(openedPages).toEqual([]);
 });
 
+it("retires the unsaved Gathered toolbar when Pinch replaces the selected source blocks", async () => {
+  const blocks = [...article.blocks, ...article.blocks.slice(1)];
+  const sourceText = blocks.map(b => b.text).join("\n\n");
+  const reading = { ...article, blocks, words: sourceText.split(/\s+/).length };
+  const page = { url: reading.url, title: reading.title };
+  const result: CondenseResult = {
+    text: "The writer chose to live deliberately.", level: "short", words: 6, sourceWords: reading.words, unchanged: false,
+  };
+  let finish!: (value: CondenseResult) => void;
+  const held = new Promise<CondenseResult>(resolve => { finish = resolve; });
+  const condense = vi.fn((_req: CondenseRequest) => held);
+  const write = vi.spyOn(kv, "set");
+  const toolbar = () => root.querySelector('[aria-label="Highlight the selection"]');
+  await act(() => render(h(ReaderView, {
+    article: reading, prefs: DEFAULT_READER, gather: page, zoom: { condenser: { text: condense }, private: false },
+  }), root));
+  await settle();
+  select(0, 0, 6);
+  await mouseup(block(0));
+  expect(document.getSelection()?.toString()).toBe("I went");
+  expect(toolbar()).not.toBeNull();
+  expect(condense).not.toHaveBeenCalled();
+
+  const pinch = new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true });
+  Object.defineProperty(pinch, "ctrlKey", { value: true });
+  await act(() => { must(root.querySelector(".reader"), "Reader").dispatchEvent(pinch); });
+  await settle();
+  expect(pinch.defaultPrevented).toBe(true);
+  expect(condense).toHaveBeenCalledExactlyOnceWith({ text: sourceText, kind: "article", level: "short" });
+  expect(root.querySelector(".zoom-pending")).not.toBeNull();
+  expect(root.querySelector("[data-b]")).not.toBeNull();
+  expect(toolbar()).not.toBeNull();
+  await act(async () => { finish(result); await held; });
+  await settle();
+
+  expect(root.querySelector(".zoom-shrunk .zoom-sr")?.textContent).toBe(result.text);
+  expect(root.querySelector("[data-b]")).toBeNull();
+  const retiredToolbar = toolbar();
+  const full = must([...root.querySelectorAll<HTMLButtonElement>(".reader-zoom button")]
+    .find(b => b.textContent?.trim() === "Full"), "Full button");
+  await act(() => full.click());
+  await settle();
+  select(1, 0, 8);
+  await mouseup(block(1));
+  expect(document.getSelection()?.toString()).toBe("Our life");
+  expect(toolbar()).not.toBeNull();
+  expect(condense).toHaveBeenCalledTimes(1);
+  expect(write).not.toHaveBeenCalled();
+  expect(kv.m.size).toBe(0);
+  expect(sent).toEqual([]);
+  expect(opened).toEqual([]);
+  expect(openedPages).toEqual([]);
+  expect(retiredToolbar).toBeNull();
+});
+
 describe("a thought beside a highlight", () => {
   it.each(["Escape", "Cancel", "Enter"] as const)("returns %s to the thought action on the exact highlight row", async (action) => {
     await show({ url: article.url, title: article.title });
