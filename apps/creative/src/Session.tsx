@@ -116,6 +116,9 @@ import { ActivityLine, NO_WRITERS, useActivity, useCardWriters, useWritingPresen
 import { activityLab, type WritingAt } from "./activity";
 import { BoardZoom, useBoardMapLab } from "./BoardZoom";
 import { LiveVoice, RECENT_KEYS, RECENT_TITLE, useBoardVoice, useVoiceLab, VoiceLine } from "./LiveVoice";
+import { FIND_LABEL } from "./find";
+import { findKeys, openFind, SessionFind, useFindLab } from "./SessionFind";
+import "./find.css";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -2006,6 +2009,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Pour (Labs): Creative's own `labsPour` setting; on, the hovering Add menu sits at the top of the board (SessionPour.tsx).
   const pourOn = usePourSwitch();
+  // Find on the board (Labs, SessionFind.tsx): Creative's own `labsFind` setting; on, Mod+F finds cards, words and people.
+  const findOn = useFindLab();
   useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
   // Light up (Labs): Creative's own `labsLightUp` setting, followed live. Dimming the cards without votes is this
   // screen's view only; nobody else's board changes.
@@ -3426,6 +3431,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             : <MenuItem icon="down" onClick={() => { setMenu(null); setOpenStacks(new Set(stacks.piles.keys())); setSaid(unfoldedText(stacks.piles.size)); }}>Open all stacks</MenuItem>)}
           {canRun && alongLabOn && <MenuItem icon="flag" onClick={() => { setMenu(null); setAlongSetup(true); }}>{alongRunning ? "Edit the build-along" : "Run a build-along"}</MenuItem>}
           {history.on && <MenuItem icon="history" sub={history.shelf.length > 0 ? `${history.shelf.length} removed` : undefined} onClick={() => { setMenu(null); setHistoryOpen(true); }}>{HISTORY_TITLE}</MenuItem>}
+          {findOn && board.cards > 0 && <MenuItem icon="search" shortcut={findKeys()} onClick={() => { setMenu(null); setTimeout(openFind, 0); }}>{FIND_LABEL}</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {voiceOn && <MenuItem icon="history" shortcut={RECENT_KEYS} onClick={() => { setMenu(null); setTimeout(() => setRecentOpen(true), 0); }}>{RECENT_TITLE}</MenuItem>}
           {sortable && <MenuSep />}
@@ -3531,6 +3537,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {pourOn && room && !loading && !rs.readOnly && (
             <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
+          )}
+          {findOn && room && !loading && board.cards > 0 && (
+            <SessionFind board={board} stacks={stacks} openStacks={openStacks} onStackToggle={onStackToggle} lanesRef={lanesRef} narrow={narrow} showLane={showLane}
+              here={hues} onShow={running && canShow ? act.show : undefined} say={setSaid} />
           )}
           {narrow && !loading && (
             <LaneSwitch
