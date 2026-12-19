@@ -6,6 +6,8 @@ import { hopFrom } from "./hop";
 import { MiniApiError } from "@mini/sdk";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
+import { liveRooms } from "./liveNow";
+import { LiveNow } from "./LiveRooms";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { HOME_SHORTCUTS, KEYS } from "./shortcuts";
 import { explain, ME, type Room } from "./rooms";
@@ -222,9 +224,11 @@ export interface HomeProps {
   ahead?: ComponentChildren;
   /** Sessions a ticket already shows, left out of "Coming up" so one session is not shown twice. */
   aheadSessions?: ReadonlySet<string>;
+  /** What's happening (Labs): show Live now, the sessions others are in right now. */
+  live?: boolean;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, live = false }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const welcome = useWelcomeLab();
@@ -248,6 +252,13 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
   const count = sessionCount(all);
+  // Live now (Labs, What's happening): the sessions others are in right now, from their presence on this list.
+  const byId = useMemo(() => new Map([...all.now, ...all.next, ...all.earlier].map((r) => [r.session, r] as const)), [all]);
+  const known = useMemo(() => new Set(byId.keys()), [byId]);
+  const me = room?.scope.self?.id ?? "";
+  // A session a Schedule ticket already shows is not shown again here.
+  const rooms = useMemo(() => (live ? liveRooms(rs.peers, me, known, now).filter((r) => !aheadSessions?.has(r.session)) : []),
+    [live, rs.peers, me, known, now, aheadSessions]);
   const [query, setQuery] = useState("");
   /** The one kind the list is narrowed to by its chips, or null for every kind. */
   const [only, setOnly] = useState<Kind | null>(null);
@@ -587,6 +598,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         <TemplateDeck disabled={busy || room.status === "closed"} personal={room.scope.kind === "personal"} place={place}
           onPick={(t, from) => { const typed = title.trim(); void start(typed || templateTitle(t, Date.now()), t.kind, typed !== "", from, seedOf(t)); }} />
       )}
+      {rooms.length > 0 && <LiveNow rooms={rooms} rows={byId} now={now} onOpen={(row) => onOpen(row)} />}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
