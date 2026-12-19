@@ -12,6 +12,7 @@ import { FLOOR_ID, floorProblem, type Floor } from "./floor";
 import { LEAD_ID, leadProblem, type Lead } from "./lead";
 import { kudosProblem, type Kudos } from "./kudos";
 import { alongPlaceProblem, alongProblem, isAlongKind, type Along, type AlongMe, type AlongShow } from "./along";
+import { SHELF_PREFIX, shelfProblem, type Shelf } from "./history";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -229,7 +230,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -267,6 +268,8 @@ export function itemProblem(x: unknown): string | null {
   if (!isRecord(x)) return "This is not a card.";
   if (x.t === "outline") return isAppOutline(x) ? null : "What the app said of itself cannot be read.";
   if (x.t === "sketch") return isSketchEntry(x) ? null : "The sketch from the board cannot be read.";
+  // Undo together (Labs; history.ts): a removed card kept so anyone can put it back.
+  if (x.t === "shelf") return shelfProblem(x);
   // A card an app wrote names the app and no person; every other item names who wrote it.
   if (x.t === "card" && x.by === undefined && x.fromApp !== undefined) {
     if (!isFromApp(x.fromApp) || !isTime(x.at)) return "The card does not say which app wrote it.";
@@ -404,6 +407,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
     const along = alongPlaceProblem(id, value as { t?: unknown });
     if (along !== null) return along;
   }
+  // A removed card kept to put back (Undo together, Labs) lives under its own ids, and they hold nothing else.
+  if (((value as { t?: unknown }).t === "shelf") !== id.startsWith(SHELF_PREFIX)) return id.startsWith(SHELF_PREFIX) ? "This place holds a removed card." : "A removed card has its own place in a session.";
+  if (id.startsWith(SHELF_PREFIX) && id !== `${SHELF_PREFIX}${(value as Shelf).card}`) return "A removed card has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
