@@ -11986,6 +11986,13 @@
           "default": false
         },
         {
+          "key": "labsVoice",
+          "type": "boolean",
+          "title": "Labs: Hear live sessions calmly",
+          "description": "For people who use a screen reader or the keyboard: what other people do in a live session (new cards, cards moved or taken off, votes once they are shown, reactions) is told in short, calm lines through one voice that never talks over itself. A burst becomes one line (\"Asha and Ben added 3 cards to Ideas\"), news waits while you type and is said when you pause, and time running out always comes first. Alt+Shift+H, or More \u203a Recently said, lists everything said lately, with a way to the card each line is about, and lets you choose how much of other people's news to hear; the choice is kept on this device. Off by default; also in Settings \u203a Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
