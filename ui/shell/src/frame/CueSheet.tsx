@@ -104,6 +104,11 @@ export function CueSheetMount() {
   return <CueSheetPanel />;
 }
 
+function dismissCueSheetAndRestoreFocus() {
+  cueOpen.value = false;
+  document.querySelector<HTMLElement>("[data-cuesheet-chip]")?.focus();
+}
+
 function CueSheetPanel() {
   const s = cueSheet.value;
   const roomName = cueRoom.value?.name ?? "";
@@ -117,13 +122,12 @@ function CueSheetPanel() {
   }, []);
   // Escape closes; so does a press outside the sheet (it holds native pages aside while it is open).
   useEffect(() => {
-    const close = () => { cueOpen.value = false; (document.querySelector("[data-cuesheet-chip]") as HTMLElement | null)?.focus(); };
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || composing(e)) return;
       if ((e.target as Element | null)?.closest?.(".cs-edit")) return; // an edit in a row closes itself first
       e.preventDefault();
       e.stopPropagation();
-      close();
+      dismissCueSheetAndRestoreFocus();
     };
     const down = (e: PointerEvent) => {
       const t = e.target as Element | null;
@@ -145,7 +149,7 @@ function CueSheetPanel() {
         <section class="cs-panel" role="dialog" aria-label={`Cue sheet for ${roomName}`}>
           <header class="cs-head">
             <span class="cs-title">Cue sheet · {roomName}</span>
-            <button type="button" class="cs-x" aria-label="Close the cue sheet" onClick={() => { cueOpen.value = false; }}><Icon name="x" size={12} /></button>
+            <button type="button" class="cs-x" aria-label="Close the cue sheet" onClick={dismissCueSheetAndRestoreFocus}><Icon name="x" size={12} /></button>
           </header>
           {!s?.cues.length ? <Empty /> : (
             <>
@@ -242,8 +246,9 @@ function LookAhead({ s }: { s: Sheet }) {
         onInput={(e) => { lookAhead(Number((e.currentTarget as HTMLInputElement).value)); }} />
       <div class="cs-row">
         <span class="cs-note" id="cs-ahead-v" aria-live="polite">{words}</span>
-        {k === null && c && <button type="button" class="cs-quiet" onClick={() => { lookAhead(value); }}>Show cue {value + 1}</button>}
-        {k !== null && <button type="button" class="cs-quiet" onClick={() => { lookAhead(null); }}>Done looking</button>}
+        {(k !== null || c) && <button key="look-ahead-toggle" type="button" class="cs-quiet" onClick={() => { lookAhead(k === null ? value : null); }}>
+          {k === null ? `Show cue ${value + 1}` : "Done looking"}
+        </button>}
       </div>
     </div>
   );
