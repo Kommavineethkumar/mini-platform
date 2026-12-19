@@ -39,26 +39,38 @@ export const PINCH_IDLE_MS = 320;
  * Alt + equals from the keyboard (not while typing). Calls `step("out")` to shrink and `step("in")` to grow, once per gesture.
  * Returns a function that stops listening.
  */
-export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => void): () => void {
+export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => void, ownerOf?: () => string | undefined): () => void {
   let sum = 0, stepped = false, timer: ReturnType<typeof setTimeout> | undefined;
+  let gesture = false;
+  let owner = ownerOf?.();
+  const refreshOwner = ownerOf ? () => {
+    const next = ownerOf();
+    if (next === owner) return;
+    owner = next;
+    clearTimeout(timer);
+    sum = 0;
+    stepped = false;
+    gesture = false;
+  } : undefined;
   const settle = () => { clearTimeout(timer); timer = setTimeout(() => { sum = 0; stepped = false; }, PINCH_IDLE_MS); };
   const wheel = (e: WheelEvent) => {
     if (!e.ctrlKey) return;
+    refreshOwner?.();
     e.preventDefault(); // otherwise the pinch zooms the whole page
     settle();
     if (stepped) return;
     sum += e.deltaY;
     if (Math.abs(sum) >= PINCH_STEP) { stepped = true; step(sum > 0 ? "out" : "in"); }
   };
-  let gesture = false;
-  const gStart = (e: Event) => { e.preventDefault(); gesture = true; stepped = false; };
+  const gStart = (e: Event) => { refreshOwner?.(); e.preventDefault(); gesture = true; stepped = false; };
   const gChange = (e: Event) => {
+    refreshOwner?.();
     e.preventDefault();
     const scale = (e as Event & { scale?: number }).scale ?? 1;
     if (!gesture || stepped) return;
     if (scale <= 0.8) { stepped = true; step("out"); } else if (scale >= 1.25) { stepped = true; step("in"); }
   };
-  const gEnd = () => { gesture = false; stepped = false; };
+  const gEnd = () => { refreshOwner?.(); gesture = false; stepped = false; };
   const key = (e: KeyboardEvent) => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target as HTMLElement | null;
@@ -87,7 +99,7 @@ const LEVEL_WORDS: Record<ZoomLevel, string> = { full: "Full text", short: "Shor
  * A region whose long items shorten together. Controlled: the app keeps `level` (so it can remember it) and gets `onLevel`.
  * With no `condenser` (the switch is off, or the app lacks `condense`) it draws its children as they are and hears nothing.
  */
-export function ZoomRegion({ level, onLevel, condenser, label, target, children, class: cls, ...rest }: {
+export function ZoomRegion({ level, onLevel, condenser, label, target, gestureOwner, children, class: cls, ...rest }: {
   level: ZoomLevel;
   onLevel(level: ZoomLevel): void;
   condenser: Condenser | null;
@@ -95,21 +107,24 @@ export function ZoomRegion({ level, onLevel, condenser, label, target, children,
   label?: string;
   /** A wider element to hear the pinch on (the scroller around the region), so a pinch in its margins counts too. */
   target?: () => HTMLElement | null;
+  /** An optional identity for pending gestures on a scroller reused by different content. */
+  gestureOwner?: string;
   children: ComponentChildren;
   class?: string;
   [attr: string]: unknown;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const live = useRef({ level, onLevel });
-  live.current = { level, onLevel };
+  const live = useRef({ level, onLevel, gestureOwner });
+  live.current = { level, onLevel, gestureOwner };
+  const tracksOwner = gestureOwner !== undefined;
   useEffect(() => {
     const el = target?.() ?? ref.current;
     if (!el || !condenser) return;
     return listenForPinch(el, (dir) => {
       const next = stepZoom(live.current.level, dir);
       if (next !== live.current.level) live.current.onLevel(next);
-    });
-  }, [!!condenser]);
+    }, tracksOwner ? () => live.current.gestureOwner : undefined);
+  }, [!!condenser, tracksOwner]);
   const value = useMemo<ZoomCtx>(() => ({ level: condenser ? level : "full", condenser }), [level, condenser]);
   return (
     <ZoomContext.Provider value={value}>
