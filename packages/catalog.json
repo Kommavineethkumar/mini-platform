@@ -11891,6 +11891,13 @@
           "default": false
         },
         {
+          "key": "labsSteady",
+          "type": "boolean",
+          "title": "Labs: Calm when the connection drops",
+          "description": "Calm when the connection drops, in a Creative session: while your link is down a small pill at the top of the board says how many of your changes are kept on this device (after a while it stops looking busy and says they are safe), and cards with a change waiting have a dashed edge. When the link is back it says Sending, then Back online with how many were sent; each waiting card ticks in one after another and the cards other people added meanwhile glow once, with a button to show them. If someone changed the same card and both changes can't stand, both versions show side by side with the differing words lit, and you choose: keep theirs, use yours, or keep both. Under reduced motion nothing moves. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsRound",
           "type": "boolean",
           "title": "Labs: Writing round",
