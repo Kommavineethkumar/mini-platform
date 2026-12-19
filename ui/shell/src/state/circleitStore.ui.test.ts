@@ -565,4 +565,58 @@ describe("the Editor", () => {
     expect(allFrames()).toEqual([]);
     expect(inkUndoKept.value).toBeNull();
   });
+
+  it("keeps a fresh typed Pick prompt when a loop read outlives its earlier Circle it visit", async () => {
+    const point = { item: ED.item, name: "ink.at", args: { x: 200, y: 124 } };
+    const caret = { item: ED.item, name: "ink.at", args: { caret: true } };
+    const expected = [point, caret];
+    let release: (reply: FrameCommandReply) => void = () => {};
+    const held = new Promise<FrameCommandReply>((resolve) => { release = resolve; });
+    setInkDepsForTest({
+      call: async (item, name, args) => {
+        const next = { item, name, args };
+        calls.push(next);
+        expect(next).toEqual(expected[calls.length - 1]);
+        return calls.length === 1 ? held : { output: { block: { id: "typed-line", label: "Fresh typed fixture line", noun: "line" } } };
+      },
+      frameAt: (item) => item === ED.item ? { x: 0, y: 436 } : null,
+      panes: () => [ED],
+      nameOf: () => "Editor",
+      openAgent: (prefill) => { asked.push(prefill); throw new Error("No Agent action expected"); },
+    });
+    setCableDepsForTest({
+      call: async (item, name, args) => { calls.push({ item, name, args }); throw new Error("No cable action expected"); },
+      now: () => clock,
+      nameOf: (app) => app,
+    });
+    expect(allFrames()).toEqual([]);
+    wireCircleIt();
+    layout.value = { mode: 1, items: [{ id: ED.item, appId: EDITOR_APP, viewId: "main", slot: "pane" }] };
+    focusedId.value = ED.item;
+    const sameLayout = layout.value;
+
+    // Read synthetic coordinates only; no pointer, bridge event or editor document is created.
+    const retired = readInk(loop({ x: 200, y: 560 }));
+    expect(calls).toEqual([point]);
+    expect(inkPrompt.value).toBeNull();
+    labCircleIt.value = false;
+    expect(inkPrompt.value).toBeNull();
+    labCircleIt.value = true;
+    expect(layout.value).toBe(sameLayout);
+    expect(focusedId.value).toBe(ED.item);
+
+    await inkAtCaret("loop");
+    expect(calls).toEqual(expected);
+    const current = inkPrompt.value;
+    expect(current).toMatchObject({ state: "ask", title: "Pick this line?" });
+    expect(current?.detail).toContain("Fresh typed fixture line");
+
+    release({ output: { block: { id: "old-loop-line", label: "Retired loop fixture line", noun: "line" } } });
+    await retired;
+    expect(calls).toEqual(expected);
+    expect(asked).toEqual([]);
+    expect(allFrames()).toEqual([]);
+    expect(inkUndoKept.value).toBeNull();
+    expect(inkPrompt.value).toEqual(current);
+  });
 });
