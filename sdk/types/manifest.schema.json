@@ -338,6 +338,23 @@
       "description": "One or two plain sentences for the Library.",
       "type": "string"
     },
+    "devKeys": {
+      "description": "Public keys allowed to patch this install in developer mode. Omit to lock.",
+      "oneOf": [
+        {
+          "const": [
+            "*"
+          ]
+        },
+        {
+          "items": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ]
+    },
     "engine": {
       "description": "Older way to write an engine pack (a top-level engine block). New packs use pack.engine.",
       "type": "object"

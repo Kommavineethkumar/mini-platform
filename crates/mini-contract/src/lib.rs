@@ -257,6 +257,9 @@ pub struct Manifest {
     /// only, shown as text and never as markup or links; it grants nothing and runs nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intro: Option<IntroBlock>,
+    /// Public Ed25519 development keys, or a single "*" for open development.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dev_keys: Vec<String>,
 }
 
 /// Most notes an `intro` may have (shown as steps: 1 of 3).
@@ -721,6 +724,11 @@ impl Manifest {
 
     /// Structural validation shared by host install and portal scan.
     pub fn validate(&self) -> MiniResult<()> {
+        if self.dev_keys != ["*"] && self.dev_keys.iter().any(|k| {
+            k.len() != 64 || !k.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        }) {
+            return Err(MiniError::invalid("devKeys must contain lowercase hex Ed25519 public keys or a single *"));
+        }
         if self.schema != MANIFEST_SCHEMA {
             return Err(MiniError::invalid(format!("schema must be {MANIFEST_SCHEMA}")));
         }

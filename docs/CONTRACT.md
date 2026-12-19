@@ -59,6 +59,7 @@ README.md            optional
   "roles": ["desktop", "server"],        // optional, default ["desktop"]; "server": it also runs under mini serve, see "Where an app runs" below
   "needsComputer": true,                 // optional, default false: needs a large screen and a keyboard, see "Needs a computer" below
   "minHost": "0.1.0",                    // optional, with "maxHost": the Mini versions it works with (inclusive); refused outside them
+  "devKeys": [],                         // optional, locked by default. ["*"] allows open development, otherwise list lowercase hex Ed25519 public keys for temporary patches (developer/cli.md)
   "dataVersion": 2,                      // optional, default 0: shape of the storage.kv data; raising it above the version the app's data is recorded in (one record per app id, shared by every scope) runs the worker's migrateData({from, to}) once per workspace before the new version opens; an install whose dataVersion is below it does not open (developer/manifest.md)
   "skills": "skills/",                   // optional folder of SKILL.md skills for the Agent, see § 3.9
   "provides": [ { "id": "voice.session", "version": "1.0.0", "features": ["level-signal"] } ],   // optional, see "Links" below
