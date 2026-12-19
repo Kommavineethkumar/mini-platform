@@ -377,6 +377,54 @@ describe("Downloads land: unhappy paths", () => {
     } finally { spy.mockRestore(); }
   });
 
+  it("rechecks the seven-day display window when the shelf is reopened", async () => {
+    const start = Date.UTC(2026, 11, 19, 12, 0);
+    const week = 7 * 86_400_000;
+    const row = (id: string, name: string, endedAt: number) => ({ id, name, url: "", state: "completed" as const, startedAt: endedAt - 100, endedAt });
+    const cached = [
+      row("recent", "Recent fixture.txt", start - 100),
+      row("boundary", "Threshold fixture.txt", start - week),
+    ];
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(key => {
+      if (key === "browser.downloadShelf" || key === "browser.downloads") return Promise.resolve([]);
+      throw new Error("Unexpected read in the shelf age fixture.");
+    });
+    const write = vi.spyOn(mini.kv, "set").mockImplementation(async () => { throw new Error("No writes in the shelf age fixture."); });
+    const ids = () => cards().map(card => card.dataset.download);
+    try {
+      on(true);
+      await act(() => { live.downloads.value = cached; });
+      await show();
+      await act(async () => { await L.openShelf(); });
+      expect(L.shelfHistory.peek()).toBe("ready");
+      expect(L.shelfRemovalsKnown.peek()).toBe(true);
+      expect(ids()).toEqual(["recent", "boundary"]);
+      const knownRemovals = L.shelfHidden.peek();
+
+      await act(() => { btn("Hide shelf").click(); });
+      expect(strip()).toBeNull();
+      clock.mockReturnValue(start + 1);
+      await act(async () => { await L.openShelf(); });
+      expect(L.shelfHistory.peek()).toBe("ready");
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(read.mock.calls.map(([key]) => key)).toEqual(["browser.downloadShelf", "browser.downloads", "browser.downloads"]);
+      expect(live.downloads.peek()).toBe(cached);
+      expect(L.shelfHidden.peek()).toBe(knownRemovals);
+      expect(L.landedIds.peek()).toEqual([]);
+      expect(live.downloadsUnseen.peek()).toBe(0);
+      expect(write).not.toHaveBeenCalled();
+      expect(mini.intents.send).not.toHaveBeenCalled();
+      expect(mini.cap).not.toHaveBeenCalled();
+      expect(copyText).not.toHaveBeenCalled();
+      expect(ids()).toEqual(["recent"]);
+    } finally {
+      clock.mockRestore();
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   it("settles the next card even when the strip was closed with the pointer on it", async () => {
     vi.useFakeTimers();
     on(true); await show();

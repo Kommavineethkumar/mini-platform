@@ -24,6 +24,7 @@ const setWithoutArrival = (ids: string[]) => {
 };
 /** The strip shows the shelf as well as the landed cards. */
 export const shelfOpen = signal(false);
+const shelfVisit = signal(0);
 export const shelfHistory = signal<"loading" | "ready" | "unavailable">("loading");
 /** Downloads the person took off the shelf (ids only). */
 export const shelfHidden = signal<string[]>([]);
@@ -35,8 +36,11 @@ export const landed = computed(() => {
   const list = downloads.value;
   return liveLanded(landedIds.value, list).map((id) => list.find((d) => d.id === id)!);
 });
-/** The shelf now (recomputed when the list or the removals change; the 7-day window is read at that moment). */
-export const shelf = computed(() => shelfOf(downloads.value, shelfHidden.value, Date.now()));
+/** Recheck age on open even if both history and removals come back unchanged. */
+export const shelf = computed(() => {
+  void shelfVisit.value;
+  return shelfOf(downloads.value, shelfHidden.value, Date.now());
+});
 
 /** Called with every live change to the list: a download that just finished lands here. */
 export function noteLanding(before: Parameters<typeof justLanded>[0], after: Parameters<typeof justLanded>[1]): void {
@@ -68,7 +72,10 @@ function loadHidden(): Promise<boolean> {
 /** Open the strip on the shelf (from the Downloads list). Reads the saved list first so older downloads are there too. */
 export async function openShelf(): Promise<void> {
   if (!downloadsLandOn.peek()) return;
-  shelfOpen.value = true;
+  if (!shelfOpen.peek()) {
+    shelfVisit.value = shelfVisit.peek() + 1;
+    shelfOpen.value = true;
+  }
   if (shelfRead) return shelfRead;
   shelfHistory.value = "loading";
   const read = Promise.all([loadHidden(), loadDownloads()]).then(([hidden, items]) => {
@@ -111,5 +118,5 @@ effect(() => { if (!downloadsLandOn.value) { setWithoutArrival([]); shelfOpen.va
 /** Test hook. */
 export function resetLandingForTest(): void {
   setWithoutArrival([]); shelfOpen.value = false; shelfHidden.value = []; shelfRemovalsKnown.value = false;
-  hiddenLoaded = null; shelfRead = null; shelfHistory.value = "loading";
+  hiddenLoaded = null; shelfRead = null; shelfHistory.value = "loading"; shelfVisit.value = 0;
 }
