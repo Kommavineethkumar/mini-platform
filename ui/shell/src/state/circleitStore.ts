@@ -12,7 +12,7 @@
 // Arrows and scribbles need Patch cables (labs.cables) on, and say so when it is off. Everything is in this window's memory.
 // A result's Undo stays offered for UNDO_KEEP_MS after its prompt closes (a small Undo beside where the prompt was, the
 // command bar, and ⌘Z while the shell's focus is not in a field).
-import { batch, signal } from "@preact/signals";
+import { batch, effect, signal } from "@preact/signals";
 import { broadcast, callFrame, frameById, handleCentrally } from "../frame/bridge";
 import { frameEl } from "../frame/layoutEdit/pointFrame";
 import { announce } from "./announce";
@@ -396,18 +396,34 @@ export async function readInk(pts: readonly Pt[]): Promise<void> {
   else proposeBlock(r.kind, pane.item, b, pane.app);
 }
 
+let caretRequest = 0;
+
 /** The typed twin of a loop or a strike: the block at the cursor in the focused Notes (or Editor) pane. */
 export async function inkAtCaret(kind: "loop" | "strike"): Promise<void> {
   if (!labCircleIt.peek()) return;
+  const request = ++caretRequest;
   const it = focused.peek();
   if (!it || !INK_BLOCK_APPS.has(it.appId)) { info("Put the cursor in Notes or the Editor first", `Click into a paragraph of a note or a file, then choose “${kind === "loop" ? "Pick" : "Cut"} the paragraph at the cursor” again.`); return; }
-  const b = await blockAt(it.id, "caret");
-  if (!b) { info("No paragraph at the cursor", it.appId === NOTES_APP ? "Put the cursor in a paragraph or list item of the open note." : "Put the cursor in a paragraph or line of the open file."); return; }
-  proposeBlock(kind, it.id, b, it.appId);
+  // A visit that went away stays retired even if the Lab or the original pane comes back.
+  let ownsPrompt = true;
+  const stopWatching = effect(() => {
+    const enabled = labCircleIt.value;
+    const pane = focused.value;
+    if (!enabled || !pane || pane.id !== it.id || pane.appId !== it.appId || pane.viewId !== it.viewId) ownsPrompt = false;
+  });
+  try {
+    const b = await blockAt(it.id, "caret");
+    if (!ownsPrompt || request !== caretRequest) return;
+    if (!b) { info("No paragraph at the cursor", it.appId === NOTES_APP ? "Put the cursor in a paragraph or list item of the open note." : "Put the cursor in a paragraph or line of the open file."); return; }
+    proposeBlock(kind, it.id, b, it.appId);
+  } finally {
+    stopWatching();
+  }
 }
 
 /** Test hook: forget everything. */
 export function resetInkForTest(): void {
+  caretRequest++;
   closeInk();
   forgetKept();
   stroke = null; inkTrace.value = null; seq = 0;
