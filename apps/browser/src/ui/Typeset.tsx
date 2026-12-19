@@ -331,7 +331,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   ) : "", [mine, paged]);
   // Lay the pages out again whenever their size or the text changes, and come back to the same text.
   const layoutKey = geom ? `${geom.pageW}x${geom.height}x${geom.perView}x${geom.margin ? 1 : 0}|${scale.base}|${prefs.font}|${justify ? 1 : 0}|${level}|${editing ?? ""}|${items.length}|${article.blocks.length}` : "";
-  useLayoutEffect(() => {
+  const measurePages = useCallback(() => {
     const g = geomRef.current;
     const box = inEl.current;
     if (!g || !box) return;
@@ -344,7 +344,30 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     setTurning(false);
     setAt(next);
     atRef.current = next;
-  }, [layoutKey, noteLayoutKey]);
+  }, []);
+  useLayoutEffect(measurePages, [measurePages, layoutKey, noteLayoutKey]);
+  const canShorten = !!zoom?.condenser;
+  useLayoutEffect(() => {
+    if (!paged || !canShorten || level === "full" || typeof MutationObserver === "undefined") return;
+    const box = inEl.current;
+    const region = Array.from(box?.children ?? []).find((node) => node.classList.contains("zoom-region"));
+    if (!box || !region) return;
+    // Short can settle in Condensed after the selected length changes, without resizing the outer viewport.
+    const result = () => region.querySelector(".zoom-shrunk .zoom-text");
+    let rendered = result();
+    let text = rendered?.textContent;
+    const observer = new MutationObserver(() => {
+      if (inEl.current !== box || !region.isConnected) return;
+      const next = result();
+      const nextText = next?.textContent;
+      if (next === rendered && nextText === text) return;
+      rendered = next;
+      text = nextText;
+      measurePages();
+    });
+    observer.observe(region, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [article, paged, canShorten, level, measurePages]);
   // Reveal after Full has restored the exact original mark and the Typeset columns have been measured again.
   useLayoutEffect(() => {
     const jump = revealJump.current;
