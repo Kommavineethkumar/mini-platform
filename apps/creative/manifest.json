@@ -246,6 +246,13 @@
       "default": false
     },
     {
+      "key": "labsPresent",
+      "type": "boolean",
+      "title": "Labs: Present a board",
+      "description": "Whoever runs a live Creative session can present the board to the room, one stop at a time: pick a path (every card, one stop per lane, or the cards with the most votes), move stops up or down or leave them out, and press Start presenting. Each stop flies out of its place on the board into the middle of everyone's window, and Next and Back (or the arrow keys) slide the next one in, while the board behind moves to it. Everyone else can react with 1 to 5, and reactions rise over the stop in each person's colour; the show ends on the stops the room reacted to most. Whoever wrote the card on stage sees a quiet Your card is up. Explore on my own steps out to look around the board, and Rejoin flies back in. Each stop is also put on screen for people with this switch off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsRound",
       "type": "boolean",
       "title": "Labs: Writing round",

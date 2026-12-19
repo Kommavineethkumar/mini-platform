@@ -104,6 +104,8 @@ import { LookField, LookPicker, LookShift, lookIdOf, useLooksLab, useSessionLook
 import { DARK_LOOKS, LOOK_ID, LOOK_NAME, lookOf, newLook, type LookId } from "./looks";
 import { CardStickers, StickerPick, StickerSheet } from "./StickerSheet";
 import { newSticker, peelText, putText, stampsText, stickerId, stickersLab, stickersOf as cardStickersOf, type StickerKind, type StickerView } from "./stickers";
+import { PathSheet, PresentLayer, usePresentLab } from "./PresentShow";
+import { endShow, moveTo, PRESENT_LABEL, SHOW_FAILED, SHOW_ID, showOf, startShow, viewOf, type Show, type Stop } from "./present";
 
 import { KudosLayer, useKudosSwitch, type KudosOpener } from "./KudosLayer";
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
@@ -3696,6 +3698,23 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const herePeople = useMemo(() => peers.flatMap((p) => (p.id && p.name ? [{ id: p.id, name: p.name }] : [])), [peers]);
   const actionItems = useActionItems({ on: actionsOn && room !== null, room, entries: rs.entries, cards, me, here: herePeople, hues, title: opening.title, kind, readonly: rs.readOnly, ended });
   actionsNow.current = actionItems?.actions ?? [];
+  // Present a board (Labs, present.ts): the host picks a path through the board and walks the room through it. The show is
+  // one entry of the room, written whole at each move; each stop is also put on screen, so people with the lab off see it.
+  const presentOn = usePresentLab();
+  const show = useMemo(() => (presentOn ? showOf(rs.entries) : null), [presentOn, rs.entries]);
+  const [pathOpen, setPathOpen] = useState(false);
+  const saveShow = useCallback((next: Show, spotOn: string | null) => {
+    const { room: r, live: lv } = ctxRef.current;
+    if (!r) return;
+    track(r.update(SHOW_ID, next)).then(() => retried(SHOW_ID, SHOW_FAILED), failed(SHOW_FAILED, SHOW_ID));
+    host(lv?.spotlight(spotOn));
+  }, [failed, retried, track, host]);
+  const startPresenting = (stops: Stop[]) => {
+    setPathOpen(false);
+    const first = stops[0];
+    const v = first ? viewOf(first, board, stacks, stackNames) : null;
+    saveShow(startShow(stops, ctxRef.current.me, Date.now()), v?.spot ?? null);
+  };
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
   // Rewind: opens at the start of the session, so Play or the arrow keys walk it forward from the first card.
   const openRewind = () => {
@@ -4083,6 +4102,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             <MenuItem icon={namesOff ? "user" : "eyeoff"} onClick={() => { setMenu(null); setNames(!namesOff); }}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem>
           )}
           {canRun && gamesOn && <MenuItem icon="zap" onClick={() => { setMenu(null); setGameSheet(true); }}>Play a game</MenuItem>}
+          {presentOn && canShow && board.cards > 0 && !show?.on && <MenuItem icon="play" onClick={() => { setMenu(null); setPathOpen(true); }}>{PRESENT_LABEL}</MenuItem>}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           {templatesOn && <MenuItem icon="layers" onClick={() => { setMenu(null); setSaveOpen(true); }}>{SAVE_TITLE}</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
@@ -4339,6 +4359,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             </aside>
           )}
         </div>
+      )}
+      {presentOn && pathOpen && canShow && (
+        <PathSheet board={board} stacks={stacks} names={stackNames} veiled={veiled} saved={show?.stops ?? null} onStart={startPresenting} onClose={() => setPathOpen(false)} />
+      )}
+      {presentOn && live && show && room && !loading && (
+        <PresentLayer live={live} room={signalRoom} show={show} board={board} stacks={stacks} names={stackNames} me={me} lanesRef={lanesRef}
+          onMove={(step, spotOn) => saveShow(moveTo(show, step, ctxRef.current.me, Date.now()), spotOn)}
+          onEnd={() => saveShow(endShow(show, ctxRef.current.me, Date.now()), null)} />
       )}
       {room && !loading && tickets.length > 0 && (
         <ParkLot tickets={tickets} lanes={LANES[kind]} canWrite={!rs.readOnly && !rewinding} ends={opening.ends} onBack={bringBack} onSurprise={surprise} opened={parkedAt} />
