@@ -94,6 +94,7 @@ import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { ActionItemsContext, ActionItemsLayer, ActionItemsRecap, ActionStamp, useActionItems, useActionItemsHere, useActionItemsLab } from "./ActionStamps";
 import { actionItemsText, type ActionView } from "./actionItems";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
+import { useRoomTempo } from "./motion";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
 import { BuildAlong, useAlongLab } from "./BuildAlong";
 import { ALONG_ID, type Along } from "./along";
@@ -2163,6 +2164,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const saveWord = useRef(saveState);
   saveWord.current = saveState;
   const peers = useMemo(() => sessionPeople(rs.peers), [rs.peers]);
+  useRoomTempo(peers.length + 1);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [, repaintSpotlight] = useState(0);
   const [order, setOrder] = useState<Order>("written");

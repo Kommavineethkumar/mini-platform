@@ -1,0 +1,89 @@
+/* Creative motion (Labs, `labsMotion`): the animations other parts of Creative already had, retuned to the shared moments
+   of motion.css while the lab is on. Only the time and the curve change here (and, for a few that baked their own bounce
+   into extra keyframe steps, the keyframes: the spring now makes the bounce). The original rules, their keyframes and
+   their reduced-motion forms are untouched, so with the lab off nothing here applies, and under reduced motion each
+   rule's own reduced form still wins or the tokens make it a fade.
+
+   Grouped by moment. A new animation should use the tokens directly rather than be added here. */
+
+/* ---------------------------------------------------------------- arrive: something new lands, one soft bounce */
+:root[data-cr-motion] .creative-app .card:not(.back),
+:root[data-cr-motion] .creative-app .people-here > li[data-here="arriving"],
+:root[data-cr-motion] .creative-app .session-row.arrive,
+:root[data-cr-motion] .creative-app .landed-mark,
+:root[data-cr-motion] .creative-app .stage,
+:root[data-cr-motion] .creative-app .on-screen,
+:root[data-cr-motion] .creative-app .catchme-face,
+:root[data-cr-motion] .creative-app .catchme-dot,
+:root[data-cr-motion] .creative-app .thumb-dock,
+:root[data-cr-motion] .creative-app .pin-dock,
+:root[data-cr-motion] .creative-app .recap-group,
+:root[data-cr-motion] .creative-app .recap-award,
+:root[data-cr-motion] .creative-app .recap-theme,
+:root[data-cr-motion] .creative-app .recap-lanes li,
+:root[data-cr-motion] .creative-app .recap-top li { animation-duration: var(--cr-arrive-dur); animation-timing-function: var(--cr-arrive-ease); }
+/* One after another, on the shared step, and never more than the cap however long the list. */
+:root[data-cr-motion] .creative-app .recap-group,
+:root[data-cr-motion] .creative-app .recap-award,
+:root[data-cr-motion] .creative-app .recap-theme,
+:root[data-cr-motion] .creative-app .recap-lanes li,
+:root[data-cr-motion] .creative-app .recap-top li,
+:root[data-cr-motion] .creative-app .catchme-face {
+  animation-delay: min(calc(var(--i, 0) * var(--cr-cascade-step)), var(--cr-cascade-cap));
+}
+
+/* Three arrivals drew their own bounce with a 60% step; with a spring the bounce is the curve's, so they take two-step
+   keyframes written with the shared distances (under reduced motion those are nothing, and what is left is a fade). */
+@keyframes cr-tab-pop { from { opacity: 0; transform: scale(calc(var(--cr-cheer-from) * .7)); } }
+@keyframes cr-pin-drop { from { opacity: 0; translate: 0 calc(var(--cr-rise) * -2.3); scale: var(--cr-cheer-from); } }
+@keyframes cr-ticket-drop { from { opacity: 0; transform: translateY(calc(var(--cr-rise) * -2.3)) scale(var(--cr-cheer-from)); } }
+:root[data-cr-motion]:not([data-motion="reduced"]) .creative-app .lane-switch :is(.tab-face, .tab-fresh) { animation-name: cr-tab-pop; animation-duration: var(--cr-arrive-dur); animation-timing-function: var(--cr-arrive-ease); }
+:root[data-cr-motion] .creative-app :is(.pin.draft, .pin.arrived) { animation-name: cr-pin-drop; animation-duration: var(--cr-drop-dur); animation-timing-function: var(--cr-drop-ease); }
+:root[data-cr-motion] .creative-app .ticket-face.drop,
+:root[data-cr-motion] .starting-now.turned .starting-now-mark { animation-name: cr-ticket-drop; animation-duration: var(--cr-drop-dur); animation-timing-function: var(--cr-drop-ease); }
+
+/* ---------------------------------------------------------------- drop: put down on the table, a small bounce you see */
+:root[data-cr-motion] .creative-app .face-back.drop,
+:root[data-cr-motion] .creative-app .vote-sticker:not([data-in]) {
+  animation-duration: var(--cr-drop-dur); animation-timing-function: var(--cr-drop-ease);
+}
+
+/* ---------------------------------------------------------------- settle: making room, no bounce */
+:root[data-cr-motion] .creative-app .lanes.one[data-enter] > .lane:not([hidden]),
+:root[data-cr-motion] .creative-undo-slot,
+:root[data-cr-motion] .creative-offline-slot,
+:root[data-cr-motion] .creative-error-slot,
+:root[data-cr-motion] .creative-app .stage-slot,
+:root[data-cr-motion] .creative-app .recap-body { animation-duration: var(--cr-settle-dur); animation-timing-function: var(--cr-settle-ease); }
+
+/* ---------------------------------------------------------------- leave: quick, accelerating away */
+:root[data-cr-motion] .creative-app .session-row.leave,
+:root[data-cr-motion] .creative-notice-exit,
+:root[data-cr-motion] .creative-notice-exit > *,
+:root[data-cr-motion] .creative-app .stage.leaving,
+:root[data-cr-motion] .creative-app .on-screen.leaving,
+:root[data-cr-motion] .creative-app .stage-slot.closing,
+:root[data-cr-motion] .creative-app .card-gone,
+:root[data-cr-motion] .creative-app .tg-part.gone,
+:root[data-cr-motion] .starting-now.leaving { animation-duration: var(--cr-leave-dur); animation-timing-function: var(--cr-leave-ease); }
+
+/* ---------------------------------------------------------------- nudge: look here, a short wiggle from the spring */
+:root[data-cr-motion] .creative-app .vote-meter.nudged .vote-left { animation-name: cr-nudge; animation-duration: var(--cr-nudge-dur); animation-timing-function: var(--cr-nudge-ease); }
+@keyframes cr-pin-nudge { from { rotate: calc(var(--cr-nudge-turn) * -1); } }
+:root[data-cr-motion] .creative-app :is(.pin.nudged, .pin-bubble.arrived) { animation-name: cr-pin-nudge; animation-duration: var(--cr-nudge-dur); animation-timing-function: var(--cr-nudge-ease); }
+
+/* ---------------------------------------------------------------- cheer: something you did counted, a joyful spring */
+/* A pulse starts big and springs back to its own size, overshooting a little below it: a press you can feel. */
+@keyframes cr-pulse { from { transform: scale(calc(1 + (1 - var(--cr-cheer-from)) * .75)); } }
+:root[data-cr-motion] .creative-app .vote[aria-pressed="true"] svg,
+:root[data-cr-motion] .creative-app .catchme.caught .catchme-lead,
+:root[data-cr-motion] .creative-app .react-pill:not([data-in]) {
+  animation-name: cr-pulse; animation-duration: var(--cr-cheer-dur); animation-timing-function: var(--cr-cheer-ease);
+}
+
+/* ---------------------------------------------------------------- reactions in the air: float as long as they last
+   Playful sessions removes a mark after FLOAT_MS (1800 ms, play.ts), but the rise took 1760 ms and a love mark 2160 ms,
+   so a love mark vanished before it finished. With the lab on every kind floats exactly as long as it stays. */
+:root[data-cr-motion] .creative-app .play-float-run,
+:root[data-cr-motion] .creative-app .play-float .play-float-mark,
+:root[data-cr-motion] .creative-app .play-float[data-kind] .play-float-run { animation-duration: var(--cr-float); }

@@ -631,6 +631,28 @@ For other parts of Creative: `cue(moment, options)` in `src/sound.ts` is the one
 
 The idea comes from the live rooms of Vinny's "Apps made together" prototype, where you notice people arriving and work landing; Creative takes it further by giving each person a sound of their own and keeping the whole room in tune.
 
+### Labs: Lively motion in Creative
+
+Off by default. Turn it on in Settings › Labs (`Lively motion in Creative`) or in Creative's own settings.
+
+Creative has grown many small animations, each tuned on its own. This switch gives them one feel. Every movement is one of nine moments, and each moment's curve is drawn from a real spring rather than a hand-picked curve:
+
+- **Arrive:** a new card, a person joining, the stage opening. One soft bounce.
+- **Settle:** a lane, a slot or the recap easing into place. No bounce.
+- **Leave:** something going away. Quick and plain, so the eye moves on.
+- **Lift and drop:** a card picked up tilts a touch and grows; a pin or a ticket dropped lands with a clear bounce.
+- **Nudge:** a pin or a vote meter waggles once to ask for a look.
+- **Cheer:** a vote, a reaction or being caught up pops a little more than anything else.
+- **Glide and follow:** things that travel or track a pointer, with no bounce.
+
+A busy room moves quicker: with five to eight people in a session each moment takes a little less time, and with nine or more less still, so a full room is never left in constant wobble. The shapes stay the same, only the timing tightens.
+
+Lists that arrive together come in one after another, on one shared step, and never take longer than the cap however long the list is. Floating reactions in Playful sessions now last exactly as long as the reaction does, so a love mark is no longer cut short.
+
+Under reduced motion nothing travels, grows or turns: the moments become short fades and loops stop. With Mini's motion turned off, nothing animates. A hidden window stops its loops.
+
+For contributors: the moments are `--cr-<moment>-dur` and `--cr-<moment>-ease` on `:root`, always defined. With the switch off they equal the kit's own timings, so using them changes nothing until it is on. In script, `crMotion(moment)` gives the timing for the current motion level and `crAnimate(el, frames, moment)` plays a Web Animation that drops movement under reduced motion. Distances (`--cr-rise`, `--cr-pop-from`, `--cr-nudge-by`, `--cr-lift-scale`) go to nothing under reduced motion, so a keyframe built on them is safe without its own reduced rule.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -769,5 +791,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, played through `sound.ts`), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
 | Session templates (Labs) | `apps/creative/src/templates.ts` (the gallery's catalogue, refitting steps to a length, starting a session from a template), `guide.ts` (the steps kept in a session, their validation and words), `TemplateGallery.tsx`, `GuideLine.tsx`, `templates.css`, `model.ts` (`Item`, validation), `Home.tsx`, `Session.tsx`; saving your own: `saved.ts`, `SaveTemplate.tsx`, `MadeGallery.tsx` |
 | Warm-ups (Labs) | `apps/creative/src/warmup.ts` (the warm-up and answer entries, prompts, counts, the cloud, the result card and words), `WarmPanel.tsx` (dealing one and the live panel), `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
+| Lively motion in Creative (Labs) | `apps/creative/src/motion.ts` (the springs, `crMotion`, `crAnimate`, the switch), `motion.css` (the `--cr-*` moments, reduced motion), `motionAlign.css` (existing animations on the shared moments) |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
