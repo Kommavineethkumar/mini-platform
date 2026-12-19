@@ -439,7 +439,7 @@ function Composer({ mini, disabled, onPosted }: { mini: StreamMini; disabled: bo
       <textarea id={id} class="inp st-input" rows={2} value={draft} placeholder="What are you thinking?" disabled={disabled}
         aria-describedby={`${id}-hint`} onInput={(e) => { revision.current++; setDraft(e.currentTarget.value); }} onKeyDown={onKeyDown} />
       <div class="st-composer-row">
-        <span id={`${id}-hint`} class="st-hint" aria-live="polite">{note ?? `Saved to Notes. ${modKey()} Enter posts.`}</span>
+        <span id={`${id}-hint`} class="st-hint" aria-live="polite">{disabled ? "Posting is unavailable because Notes is not installed here." : note ?? `Saved to Notes. ${modKey()} Enter posts.`}</span>
         <Button type="submit" kind="primary" size="sm" icon="send" disabled={!text || sending || disabled}>{sending ? "Posting" : "Post"}</Button>
       </div>
     </form>
