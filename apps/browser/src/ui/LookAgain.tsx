@@ -261,13 +261,26 @@ function GapLine({ note, gap }: { note: ChangeNote; gap: GapStop }) {
  * to a removed paragraph shows it here too, with the switch off, since the text is not on the page.
  */
 function BeforeStrip({ tab, note }: { tab: NonNullable<PageTab>; note: ChangeNote }) {
+  const strip = useRef<HTMLElement>(null);
   const marks = marksFor(tab);
   if (!marks || marks.problem) return null;
   const on = showBefore.value;
   if (!on && !gapOf(marks)) return null;
-  const hide = () => { if (on) toggleBefore(); setTimeout(() => chipOf()?.focus(), 0); };
+  const hide = () => {
+    if (!on) return;
+    const from = document.activeElement;
+    const target = strip.current?.contains(from)
+      ? document.querySelector<HTMLButtonElement>('.la-chip-wrap .la-steps button[aria-label="Show what it said before"]')
+      : null;
+    toggleBefore();
+    if (target) setTimeout(() => {
+      if (!showBefore.peek() && !changePanel.peek() && target.isConnected && ownsMarksFocus(tab.id, from)) {
+        target.focus({ preventScroll: true });
+      }
+    }, 0);
+  };
   return (
-    <section class="la-before-band" aria-label={on ? "What it said before" : "What was removed here"}
+    <section ref={strip} class="la-before-band" aria-label={on ? "What it said before" : "What was removed here"}
       onKeyDown={(e) => { if (e.key === "Escape" && on) { e.preventDefault(); e.stopPropagation(); hide(); } }}>
       <Icon name="history" size={14} />
       <BeforeLine tabId={tab.id} note={note} marks={marks} />
