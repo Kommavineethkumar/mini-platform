@@ -1115,6 +1115,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const byPress = useRef(false);
+  const tabExit = useRef<{ owner?: HTMLElement | null } | null>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold(onClose ? "menu-backdrop" : "menu");
   useExit(ref);
@@ -1128,11 +1129,13 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     if (modal) return;
     const onTab = (e: KeyboardEvent) => {
       const el = ref.current;
-      if (e.key !== "Tab" || !el || !el.contains(document.activeElement) || e.defaultPrevented) return;
+      if (e.key !== "Tab" || !el || e.defaultPrevented) return;
+      const doc = el.ownerDocument;
+      if (!el.contains(doc.activeElement)) return;
       const back = e.shiftKey;
       // A form inside the menu (a field to name something new) is filled in with Tab: it steps between that form's own
       // controls, and only Tab past its first or last control leaves the menu as above.
-      const at = document.activeElement as HTMLElement | null;
+      const at = doc.activeElement as HTMLElement | null;
       const form = at?.closest("form, fieldset");
       const scope = form && el.contains(form) ? form : isEditable(at) ? el : null;
       if (scope && at) {
@@ -1144,16 +1147,23 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
           return;
         }
       }
+      const close = closeRef.current;
+      if (!close) return; // Nothing owns dismissal here; let native Tab continue.
       e.preventDefault();
-      closeRef.current?.();
-      // After the close has put focus back on the opener, step on from it.
+      const exit: { owner?: HTMLElement | null } = {};
+      tabExit.current = exit;
+      // Only this menu's unregister can hand off its Tab. A later focus owner must not inherit the old key.
       setTimeout(() => {
-        const at = document.activeElement as HTMLElement | null;
-        const all = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0 && x.tabIndex >= 0 && !x.closest("[inert]"));
-        const i = at ? all.indexOf(at) : -1;
+        if (tabExit.current !== exit) return;
+        tabExit.current = null;
+        const owner = exit.owner;
+        if (owner === undefined || el.isConnected || doc.activeElement !== owner || (owner && !owner.isConnected)) return;
+        const all = [...doc.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0 && x.tabIndex >= 0 && !x.closest("[inert]"));
+        const i = owner ? all.indexOf(owner) : -1;
         const next = i < 0 ? all[back ? all.length - 1 : 0] : all[(i + (back ? -1 : 1) + all.length) % all.length];
         next?.focus();
       }, 0);
+      close();
     };
     document.addEventListener("keydown", onTab, true);
     return () => document.removeEventListener("keydown", onTab, true);
@@ -1165,7 +1175,13 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     if (!m || !el || !closeRef.current) return;
     // Registered only with an `onClose`, which is also what draws the backdrop below, so the manager may keep it open
     // when an app frame focuses itself (popup.ts, `backdrop`).
-    return m.open({ el, label, backdrop: true, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    const unregister = m.open({ el, label, backdrop: true, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    return () => {
+      const exit = tabExit.current, doc = el.ownerDocument, active = doc.activeElement;
+      const stillOwned = !active || active === doc.body || el.contains(active);
+      unregister();
+      if (exit && stillOwned && tabExit.current === exit) exit.owner = doc.activeElement as HTMLElement | null;
+    };
   }, []);
   useLayoutEffect(() => () => { if (byPress.current) shieldPress(); }, []);
   // Keep the menu inside the window: measure after layout and nudge it back.
