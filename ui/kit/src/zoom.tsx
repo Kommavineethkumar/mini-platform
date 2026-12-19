@@ -39,7 +39,7 @@ export const PINCH_IDLE_MS = 320;
  * Alt + equals from the keyboard (not while typing). Calls `step("out")` to shrink and `step("in")` to grow, once per gesture.
  * Returns a function that stops listening.
  */
-export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => void, ownerOf?: () => string | undefined): () => void {
+export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => void, ownerOf?: () => string | symbol | undefined): () => void {
   let sum = 0, stepped = false, timer: ReturnType<typeof setTimeout> | undefined;
   let gesture = false;
   let owner = ownerOf?.();
@@ -114,8 +114,10 @@ export function ZoomRegion({ level, onLevel, condenser, label, target, gestureOw
   [attr: string]: unknown;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const live = useRef({ level, onLevel, gestureOwner });
-  live.current = { level, onLevel, gestureOwner };
+  // Revisiting an owner starts a new gesture, even if no input arrived in the intervening visit.
+  const gestureVisit = useMemo(() => gestureOwner === undefined ? undefined : Symbol(), [gestureOwner]);
+  const live = useRef({ level, onLevel, gestureVisit });
+  live.current = { level, onLevel, gestureVisit };
   const tracksOwner = gestureOwner !== undefined;
   useEffect(() => {
     const el = target?.() ?? ref.current;
@@ -123,7 +125,7 @@ export function ZoomRegion({ level, onLevel, condenser, label, target, gestureOw
     return listenForPinch(el, (dir) => {
       const next = stepZoom(live.current.level, dir);
       if (next !== live.current.level) live.current.onLevel(next);
-    }, tracksOwner ? () => live.current.gestureOwner : undefined);
+    }, tracksOwner ? () => live.current.gestureVisit : undefined);
   }, [!!condenser, tracksOwner]);
   const value = useMemo<ZoomCtx>(() => ({ level: condenser ? level : "full", condenser }), [level, condenser]);
   return (
