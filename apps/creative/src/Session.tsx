@@ -34,6 +34,8 @@ import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
 import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { drop as dropHeld, landOn, letGo, pickUp, restTilt, TactileOn, useTactile, useTactileOn } from "./tactile";
+import { HuddleDock, HuddleHalos, inHuddle, joinHuddle, leaveHuddle, useHuddleLab } from "./HuddleLayer";
+import { HUDDLE_KEY } from "./huddle";
 import { PeopleHere } from "./PeopleHere";
 import { useAwayBeacon } from "./away";
 import { type FaceInfo, facesLab, writerHue } from "./faces";
@@ -103,7 +105,7 @@ import { startedNotice, type TemplateSeed } from "./welcome";
 const NO_OCCASION_MOMENTS: readonly Moment[] = [];
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
-keepOffBoard(PLAY_KEY, SAY_KEY);
+keepOffBoard(PLAY_KEY, SAY_KEY, HUDDLE_KEY);
 import { sortTogetherLab, type HandPeer } from "./hands";
 import { HandsLayer, useMyHold } from "./HandsLayer";
 import { findGroups, foldedText, groupedText, groupWrites, unfoldedText, type Found } from "./clusters";
@@ -2050,6 +2052,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
   const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
   const boardMapOn = useBoardMapLab();
+  // Huddle (Labs, HuddleLayer.tsx): who is talking while people work, and which card they mean.
+  const huddleOn = useHuddleLab();
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -3402,6 +3406,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {live && playOn && (
             <MenuItem icon="speaker" check={soundsOn} onClick={() => { setMenu(null); setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); }}>Play sounds</MenuItem>
           )}
+          {live && huddleOn && (inHuddle(live)
+            ? <MenuItem icon="logout" onClick={() => { setMenu(null); leaveHuddle(live); }}>Leave the huddle</MenuItem>
+            : <MenuItem icon="mic" onClick={() => { setMenu(null); joinHuddle(live); }}>Join the huddle</MenuItem>)}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
@@ -3568,6 +3575,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               <PeerGathers peers={rs.peers as readonly HandPeer[]} meId={me.id} lanes={lanesRef} onBoard={onTheBoard}
                 textOf={textOfCard} topOf={topOfCard} />
             )}
+            {signalRoom && live && huddleOn && <HuddleHalos live={live} room={signalRoom} me={me} host={lanesRef} />}
           </div>
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
@@ -3609,6 +3617,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && live && playOn && <PlaySayBox live={live} />}
       {room && (playOn || occasionsOn) && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room}
         base={playOn} extra={occasionMoments} />}
+      {signalRoom && live && huddleOn && <HuddleDock live={live} room={signalRoom} me={me} host={lanesRef} cardLabel={focusLabel} session={opening.session} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <VoiceLine text={slowLoad ? "Loading the board" : said} />
       {/* Hear live sessions calmly (Labs, voice.ts): one voice for everything said about the session, and Recently said. */}
