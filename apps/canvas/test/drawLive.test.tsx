@@ -11,6 +11,7 @@ import { READOUT_FINGER_GAP, READOUT_GAP, draw, readoutBox } from "../src/render
 import { setFinger } from "../src/handleHover";
 import { createSnapper } from "../src/snap";
 import { Layout } from "../src/spatial";
+import { TALLY_PULSE_MS } from "../src/tallies";
 import { angleTo, squareTo, step, type Ctx, type Input, type Mode } from "../src/tools";
 import { useDrawLoop, type DrawLoopHost } from "../src/useDrawLoop";
 import { FIXED_PALETTE, recorder, rect, sceneOf } from "./fixtures/boards";
@@ -202,6 +203,41 @@ describe("the draw loop while drawing", () => {
     later(CONSTRAIN_MS);
     expect(draftBottom()).toBeCloseTo(210);
     expect(frames.size).toBe(0);
+  });
+
+  it("pulses the painted frame count on a later frame when a synthetic snapshot changes it", () => {
+    host.talliesRef = { current: true };
+    const frame = "t:1" as ShapeId, child = "t:2" as ShapeId, second = "t:3" as ShapeId;
+    const first: Doc = new Map([
+      [frame, rect({ kind: "frame", x: 100, y: 100, w: 500, h: 350, text: "Fixture frame" })],
+      [child, rect({ x: 35, y: 65, parent: { id: frame, pos: "V" } })],
+      [second, rect({ x: 700, y: 200, parent: { id: "root", pos: "W" } })],
+    ]);
+    const next = new Map(first);
+    next.set(second, rect({ x: 200, y: 65, parent: { id: frame, pos: "W" } }));
+    const show = (doc: Doc) => {
+      host.store.current.update(doc);
+      act(() => api.invalidate());
+      flush();
+    };
+    const countInk = (count: string) => {
+      const { calls } = lastPaint();
+      const at = calls.findIndex(c => c.op === "fillText" && c.args[0] === count);
+      if (at < 0) throw new Error(`missing painted frame tally ${count}`);
+      return calls.slice(0, at).reverse().find(c => c.op === "=fillStyle")?.args[0];
+    };
+    show(first);
+    expect(countInk("1")).toBe(FIXED_PALETTE.muted);
+    later(TALLY_PULSE_MS);
+    show(next);
+    // A valid pulse starts at zero; the changed count still paints immediately.
+    expect(countInk("2")).toBe(FIXED_PALETTE.muted);
+    // No explicit invalidate here: the tally animation itself has to request this frame.
+    later(TALLY_PULSE_MS / 4);
+    const movingInk = countInk("2");
+    later(TALLY_PULSE_MS);
+    expect(countInk("2")).toBe(FIXED_PALETTE.muted);
+    expect(movingInk).toBe(FIXED_PALETTE.accent);
   });
 
   it("with reduced motion the square is reached at once and the size goes as soon as the drag lets go", () => {

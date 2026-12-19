@@ -15,7 +15,7 @@ import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, typ
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
-import { talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
+import { TALLY_PULSE_MS, talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
 import { sproutFor, sproutGhost } from "./sprout";
 import { cornerPoint, turnLabel, wrap, type Corner } from "./turn";
 import { borrowPreview, lookOf } from "./borrow";
@@ -565,12 +565,15 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const talliesNow = (t: number, layout: Layout): { list: Map<ShapeId, ShownTally> | null; easing: boolean } => {
     const changed = talliesChanged.current;
     if (!host.talliesRef?.current) { talliesSeen.current = null; changed.clear(); return { list: null, easing: false }; }
+    const still = reduced();
+    if (still) changed.clear();
     const seen = talliesSeen.current;
     let tallies = seen?.tallies;
     if (!seen || seen.doc !== layout.doc) {
       const next = talliesOf(layout.doc);
       // A count that moved pulses; the first count after the switch is turned on does not (nothing changed yet).
-      if (seen && !reduced()) {
+      if (seen && !still) {
+        for (const id of changed.keys()) if (!next.has(id)) changed.delete(id);
         for (const [id, n] of next) if (seen.tallies.get(id)?.total !== n.total) changed.set(id, t);
       }
       talliesSeen.current = { doc: layout.doc, tallies: next };
@@ -580,7 +583,11 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     let easing = false;
     for (const [id, n] of tallies ?? []) {
       const since = changed.get(id), pulse = since === undefined ? 0 : tallyPulse(t - since);
-      if (pulse > 0) easing = true; else if (since !== undefined && t - since >= 0) changed.delete(id);
+      // The first frame has zero pulse but still needs a follow-up paint.
+      if (since !== undefined) {
+        if (t - since < TALLY_PULSE_MS) easing = true;
+        else changed.delete(id);
+      }
       list.set(id, { ...n, pulse });
     }
     return { list, easing };
