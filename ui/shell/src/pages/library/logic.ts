@@ -246,7 +246,7 @@ export function entryByline(e: CatalogEntry, tree: ContextsTree | undefined): st
     : e.scopeKind === "project" ? "project"
     : e.scopeKind === "user" ? "private"
     : e.source === "local" ? "local" : "portal";
-  const pub = e.scopeKind === "org" && orgName(tree, e.scopeId) ? orgName(tree, e.scopeId)! : e.publisher;
+  const pub = (e.scopeKind === "org" && orgName(tree, e.scopeId)) || e.publisher;
   return `${pub} · ${where}`;
 }
 

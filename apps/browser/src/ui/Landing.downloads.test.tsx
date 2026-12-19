@@ -78,6 +78,161 @@ describe("Downloads land: unhappy paths", () => {
     }
   });
 
+  it("does not flash previously hidden cached cards while shelf removals are loading", async () => {
+    const now = Date.now();
+    const row = (id: string, name: string, endedAt: number) => ({ id, name, url: "", state: "completed" as const, startedAt: endedAt - 100, endedAt });
+    const cached = [
+      row("fresh", "Fresh fixture.txt", now - 100),
+      row("hidden", "Previously hidden fixture.txt", now - 500),
+      row("retained", "Retained fixture.txt", now - 900),
+    ];
+    // Preload only inert metadata, with no download event or file path.
+    on(true);
+    await act(() => {
+      live.downloads.value = cached;
+      L.landedIds.value = ["fresh"];
+    });
+    await show();
+
+    let release!: (ids: string[]) => void;
+    const removals = new Promise<string[]>(resolve => { release = resolve; });
+    const get = mini.kv.get.bind(mini.kv);
+    const read = vi.spyOn(mini.kv, "get").mockImplementation((key, workspace) =>
+      key === "browser.downloadShelf" ? removals : get(key, workspace));
+    const write = vi.spyOn(mini.kv, "set");
+    const ids = () => cards().map(card => card.dataset.download);
+    let opening: Promise<void> | undefined;
+    try {
+      expect(ids()).toEqual(["fresh"]);
+      await act(() => { opening = L.openShelf(); });
+      expect(read.mock.calls.filter(([key]) => key === "browser.downloadShelf")).toHaveLength(1);
+      expect(root.querySelector('[role="status"]')?.textContent).toBe("Loading the download shelf…");
+      const whileLoading = ids();
+      expect(root.querySelector('.dll-card.fresh[data-download="fresh"]')).not.toBeNull();
+
+      await act(async () => { release(["hidden"]); await opening; });
+      expect(ids()).toEqual(["fresh", "retained"]);
+      expect(root.querySelector('.dll-card.fresh[data-download="fresh"]')).not.toBeNull();
+      expect(root.querySelector('[role="status"]')).toBeNull();
+      expect(live.downloads.peek()).toBe(cached);
+      expect(write).not.toHaveBeenCalled();
+      expect(mini.intents.send).not.toHaveBeenCalled();
+      expect(copyText).not.toHaveBeenCalled();
+      expect(whileLoading, "unconfirmed cached cards cannot flash as shelf entries").not.toContain("hidden");
+    } finally {
+      release(["hidden"]);
+      await opening;
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
+  it("shows a closed shelf count only after its removals have been confirmed", async () => {
+    const now = Date.now();
+    const row = (id: string, name: string, endedAt: number) => ({ id, name, url: "", state: "completed" as const, startedAt: endedAt - 100, endedAt });
+    const cached = [
+      row("fresh", "Fresh fixture.txt", now - 100),
+      row("hidden", "Previously hidden fixture.txt", now - 500),
+      row("retained", "Retained fixture.txt", now - 900),
+    ];
+    on(true);
+    await act(() => {
+      live.downloads.value = cached;
+      L.landedIds.value = ["fresh"];
+    });
+    await show();
+
+    const label = () => must(root.querySelector<HTMLButtonElement>(".dll-shelf-toggle")).textContent?.trim();
+    const ids = () => cards().map(card => card.dataset.download);
+    let release!: (ids: string[]) => void;
+    const removals = new Promise<string[]>(resolve => { release = resolve; });
+    const get = mini.kv.get.bind(mini.kv);
+    let historyReads = 0;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation((key, workspace) => {
+      if (key === "browser.downloadShelf") return removals;
+      if (key === "browser.downloads" && ++historyReads === 2) return Promise.reject(new Error("Fixture history read failed"));
+      return get(key, workspace);
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    let first: Promise<void> | undefined;
+    try {
+      expect(ids()).toEqual(["fresh"]);
+      const beforeFirstRead = label();
+      await act(() => { first = L.openShelf(); });
+      expect(root.querySelector('[role="status"]')?.textContent).toBe("Loading the download shelf…");
+      await act(() => { btn("Hide shelf").click(); });
+      expect(L.shelfOpen.peek()).toBe(false);
+      expect(L.shelfRemovalsKnown.peek()).toBe(false);
+      expect(ids()).toEqual(["fresh"]);
+      const whileFirstReadIsHeld = label();
+
+      await act(async () => { release(["hidden"]); await first; });
+      expect(L.shelfHistory.peek()).toBe("ready");
+      expect(L.shelfRemovalsKnown.peek()).toBe(true);
+      expect(ids()).toEqual(["fresh"]);
+      expect(label()).toBe("Shelf · 2");
+
+      await act(async () => { await L.openShelf(); });
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe("Couldn’t load the download shelf.");
+      expect(ids()).toEqual(["fresh", "retained"]);
+      await act(() => { btn("Hide shelf").click(); });
+      expect(ids()).toEqual(["fresh"]);
+      expect(label()).toBe("Shelf · 2");
+      expect(read.mock.calls.map(([key]) => key)).toEqual(["browser.downloadShelf", "browser.downloads", "browser.downloads"]);
+      expect(live.downloads.peek()).toBe(cached);
+      expect(write).not.toHaveBeenCalled();
+      expect(mini.intents.send).not.toHaveBeenCalled();
+      expect(mini.cap).not.toHaveBeenCalled();
+      expect(copyText).not.toHaveBeenCalled();
+      expect({ beforeFirstRead, whileFirstReadIsHeld }).toEqual({ beforeFirstRead: "Shelf", whileFirstReadIsHeld: "Shelf" });
+    } finally {
+      release(["hidden"]);
+      await first;
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
+  it("keeps confirmed cached shelf cards after a later history read fails", async () => {
+    const now = Date.now();
+    const cached = [
+      { id: "hidden", name: "Previously hidden fixture.txt", url: "", state: "completed" as const, startedAt: now - 200 },
+      { id: "retained", name: "Retained fixture.txt", url: "", state: "completed" as const, startedAt: now - 100 },
+    ];
+    const get = mini.kv.get.bind(mini.kv);
+    let historyReads = 0;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation((key, workspace) => {
+      if (key === "browser.downloadShelf") return Promise.resolve(["hidden"]);
+      if (key === "browser.downloads" && ++historyReads === 2) return Promise.reject(new Error("Fixture history read failed"));
+      return get(key, workspace);
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    const ids = () => cards().map(card => card.dataset.download);
+    try {
+      on(true);
+      await act(() => { live.downloads.value = cached; });
+      await show();
+      await act(async () => { await L.openShelf(); });
+      expect(L.shelfHistory.peek()).toBe("ready");
+      expect(ids()).toEqual(["retained"]);
+
+      await act(() => { L.shelfOpen.value = false; });
+      await act(async () => { await L.openShelf(); });
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t load the download shelf");
+      expect(btn("Retry shelf")).not.toBeNull();
+      expect(ids()).toEqual(["retained"]);
+      expect(historyReads).toBe(2);
+      expect(read.mock.calls.filter(([key]) => key === "browser.downloadShelf")).toHaveLength(1);
+      expect(live.downloads.peek()).toBe(cached);
+      expect(write).not.toHaveBeenCalled();
+      expect(mini.intents.send).not.toHaveBeenCalled();
+      expect(copyText).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   it.each(["refused", "recovered", "focus moved"] as const)("keeps the keyboard place through a shelf Retry (%s)", async result => {
     on(true);
     await show();
@@ -220,6 +375,54 @@ describe("Downloads land: unhappy paths", () => {
       expect(L.shelf.value.map(row => row.name)).toEqual(["kept.pdf"]);
       expect(reads).toBe(2);
     } finally { spy.mockRestore(); }
+  });
+
+  it("rechecks the seven-day display window when the shelf is reopened", async () => {
+    const start = Date.UTC(2026, 11, 19, 12, 0);
+    const week = 7 * 86_400_000;
+    const row = (id: string, name: string, endedAt: number) => ({ id, name, url: "", state: "completed" as const, startedAt: endedAt - 100, endedAt });
+    const cached = [
+      row("recent", "Recent fixture.txt", start - 100),
+      row("boundary", "Threshold fixture.txt", start - week),
+    ];
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(key => {
+      if (key === "browser.downloadShelf" || key === "browser.downloads") return Promise.resolve([]);
+      throw new Error("Unexpected read in the shelf age fixture.");
+    });
+    const write = vi.spyOn(mini.kv, "set").mockImplementation(async () => { throw new Error("No writes in the shelf age fixture."); });
+    const ids = () => cards().map(card => card.dataset.download);
+    try {
+      on(true);
+      await act(() => { live.downloads.value = cached; });
+      await show();
+      await act(async () => { await L.openShelf(); });
+      expect(L.shelfHistory.peek()).toBe("ready");
+      expect(L.shelfRemovalsKnown.peek()).toBe(true);
+      expect(ids()).toEqual(["recent", "boundary"]);
+      const knownRemovals = L.shelfHidden.peek();
+
+      await act(() => { btn("Hide shelf").click(); });
+      expect(strip()).toBeNull();
+      clock.mockReturnValue(start + 1);
+      await act(async () => { await L.openShelf(); });
+      expect(L.shelfHistory.peek()).toBe("ready");
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(read.mock.calls.map(([key]) => key)).toEqual(["browser.downloadShelf", "browser.downloads", "browser.downloads"]);
+      expect(live.downloads.peek()).toBe(cached);
+      expect(L.shelfHidden.peek()).toBe(knownRemovals);
+      expect(L.landedIds.peek()).toEqual([]);
+      expect(live.downloadsUnseen.peek()).toBe(0);
+      expect(write).not.toHaveBeenCalled();
+      expect(mini.intents.send).not.toHaveBeenCalled();
+      expect(mini.cap).not.toHaveBeenCalled();
+      expect(copyText).not.toHaveBeenCalled();
+      expect(ids()).toEqual(["recent"]);
+    } finally {
+      clock.mockRestore();
+      read.mockRestore();
+      write.mockRestore();
+    }
   });
 
   it("settles the next card even when the strip was closed with the pointer on it", async () => {

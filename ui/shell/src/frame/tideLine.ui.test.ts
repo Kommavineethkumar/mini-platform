@@ -338,6 +338,74 @@ describe("the line and its tray", () => {
     expect(root.innerHTML).toBe("");
   });
 
+  it.each([false, true])("keeps a keyboard position after marking the last plain missed notice Done (outside: %s)", (leaveTray) => {
+    const outside = document.createElement("button");
+    outside.textContent = "Outside fixture";
+    root.after(outside);
+    const net = vi.fn(async () => { throw new Error("Unexpected network from a plain missed notice"); });
+    vi.stubGlobal("fetch", net);
+    try {
+      away();
+      timeOut("First plain notice", {}, 0);
+      timeOut("Second plain notice", {}, 0);
+      back();
+      drawLine();
+      press(count());
+      const panel = root.querySelector<HTMLElement>(".tide-tray");
+      if (!panel) throw new Error("Expected the missed notices tray to open");
+      expect(tide.value.map((t) => t.text)).toEqual(["First plain notice", "Second plain notice"]);
+      expect(tide.value.every((t) => !t.source && !t.onAction)).toBe(true);
+
+      const frames = new Map<number, FrameRequestCallback>();
+      let seq = 0;
+      vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.set(++seq, cb); return seq; });
+      vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+      const doneKey = (at: HTMLElement) => act(() => {
+        at.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      });
+      const flushFrame = () => act(() => {
+        const pending = [...frames.values()];
+        frames.clear();
+        for (const cb of pending) cb(16);
+      });
+
+      const done = rows()[0]?.querySelector<HTMLButtonElement>(".tide-x");
+      if (!done) throw new Error("Expected the first Done button");
+      act(() => { done.focus(); });
+      expect(document.activeElement).toBe(done);
+      doneKey(done);
+      expect(rows().map((r) => r.getAttribute("aria-label"))).toEqual(["First plain notice"]);
+      expect(frames.size).toBeGreaterThan(0);
+      flushFrame();
+      const last = rows()[0];
+      if (!last) throw new Error("Expected the remaining missed notice");
+      expect(document.activeElement).toBe(last);
+
+      doneKey(last);
+      expect(rows()).toEqual([]);
+      expect(tide.value).toEqual([]);
+      expect(root.querySelector(".tide-tray")).toBe(panel);
+      expect(count()?.getAttribute("aria-expanded")).toBe("true");
+      const restore = panel.querySelector<HTMLButtonElement>(".tide-back button");
+      if (!restore) throw new Error("Expected Bring back for the final notice");
+      expect(restore.textContent).toBe("Bring back");
+      expect(panel.querySelector(".tide-back")?.textContent).toContain("Done: First plain notice");
+      if (leaveTray) {
+        act(() => { outside.focus(); });
+        expect(document.activeElement).toBe(outside);
+      }
+      flushFrame();
+
+      expect(net).not.toHaveBeenCalled();
+      const active = document.activeElement;
+      if (leaveTray) expect(active).toBe(outside);
+      else expect(["tray", "bring back"]).toContain(active === panel ? "tray" : active === restore ? "bring back" : active?.tagName.toLowerCase());
+    } finally {
+      outside.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("is mounted by the toast host only with the lab on", () => {
     away();
     timeOut("Missed");

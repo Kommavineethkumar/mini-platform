@@ -125,6 +125,23 @@ describe("reel: switch on", () => {
     expect(new Set(invoke.mock.calls.map((c) => c[0].action))).toEqual(new Set(["notes.search.v1", "browser.tabs.list.v1"]));
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])("does not keep a theme when Return confirms IME input (%o)", async (init) => {
+    setThemePack(null); applyThemePack(null);
+    try {
+      act(() => render(h(Palette, {}), root)); await flush();
+      await key("ArrowUp");
+      await type("night");
+      expect(pill()).toBe("Trying Night · ↵ keep · esc put back");
+      const confirm = new KeyboardEvent("keydown", { ...init, key: "Enter", bubbles: true, cancelable: true });
+      act(() => { input().dispatchEvent(confirm); }); await flush();
+      expect(themePackPref.value).toBeNull();
+      expect(paletteOpen.value).toBe(true);
+      expect(confirm.defaultPrevented).toBe(false);
+      await key("Enter", false);
+      expect(themePackPref.value).toBe("night");
+    } finally { setThemePack(null); applyThemePack(null); }
+  });
+
   it("on Themes, typing words that match no card, or turning the lab off, puts back the theme in use", async () => {
     setThemePack(null); applyThemePack(null);
     const html = document.documentElement;
@@ -156,6 +173,53 @@ describe("reel: switch on", () => {
       await type("night"); await wait(200);
       expect(css()).toBe(lowCss);
     } finally { setPackStrength("medium"); setThemePack(null); applyThemePack(null); }
+  });
+
+  it.each(["keep looking", "roll away", "close"] as const)("deferred Themes paint after the keyboard choice to %s", async (choice) => {
+    setThemePack(null); applyThemePack(null);
+    const html = document.documentElement;
+    const motion = html.getAttribute("data-motion");
+    const ownTransition = Object.getOwnPropertyDescriptor(document, "startViewTransition");
+    const updates: Array<() => void> = [];
+    html.setAttribute("data-motion", "full");
+    Object.defineProperty(document, "startViewTransition", {
+      configurable: true,
+      value: (update: () => void) => { updates.push(update); },
+    });
+    try {
+      act(() => render(h(Palette, {}), root)); await flush();
+      await key("ArrowUp"); // Everywhere → Themes
+      await wait(130); // let the initially selected Mini card settle
+      for (const update of updates.splice(0)) act(update);
+
+      await type("night"); await wait(130);
+      expect(pill()).toBe("Trying Night · ↵ keep · esc put back");
+      expect(updates).toHaveLength(1);
+      const paint = updates.shift();
+      if (!paint) throw new Error("Expected the deferred Night preview");
+      expect(html.getAttribute("data-theme-pack")).toBeNull();
+
+      if (choice === "roll away") {
+        const field = input();
+        await key("ArrowDown"); // Themes → Everywhere
+        expect(word()).toBe("Everywhere");
+        expect(document.activeElement === field).toBe(true);
+      } else if (choice === "close") {
+        await key("Escape", false);
+        expect(paletteOpen.value).toBe(false);
+        act(() => render(null, root));
+      }
+
+      act(paint); await flush();
+      expect(html.getAttribute("data-theme-pack")).toBe(choice === "keep looking" ? "night" : null);
+      expect(themePackPref.value).toBeNull();
+    } finally {
+      if (ownTransition) Object.defineProperty(document, "startViewTransition", ownTransition);
+      else Reflect.deleteProperty(document, "startViewTransition");
+      if (motion === null) html.removeAttribute("data-motion");
+      else html.setAttribute("data-motion", motion);
+      setThemePack(null); applyThemePack(null);
+    }
   });
 
   it("on Themes, moving through the cards tries each theme on, Return keeps it, and closing puts back the one in use", async () => {

@@ -1064,7 +1064,7 @@ export function Chat({ c }: { c: Controller }) {
             <NoModels c={c} />
           ) : !conv ? null : (
             <AgentViewContext.Provider value={viewAgent}>
-            <ZoomRegion level={zoom.level} onLevel={zoom.setLevel} condenser={zoom.condenser} label="Replies" target={scroller} class="ag-zoom">
+            <ZoomRegion level={zoom.level} onLevel={zoom.setLevel} condenser={zoom.condenser} label="Replies" target={scroller} gestureOwner={conv.id} class="ag-zoom">
             <div class="ag-thread" aria-live="polite">
               {zoom.condenser && conv.items.some((it) => it.kind === "run") && (
                 <div class="ag-zoom-bar"><ZoomControl level={zoom.level} onLevel={zoom.setLevel} label="Reply length" /></div>

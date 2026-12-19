@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { requireFixture } from "./requireFixture";
 import { Session, START_FAILED } from "../src/Session";
 
 const fx = vi.hoisted(() => ({
@@ -76,8 +77,8 @@ async function open() {
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 }
-const startButton = () => root.querySelector<HTMLButtonElement>('section.start button.start-now');
-const words = () => startButton()?.querySelector(".start-go-words");
+const startButton = () => requireFixture(root.querySelector<HTMLButtonElement>('section.start button.start-now'), "Start session button");
+const words = () => startButton().querySelector(".start-go-words");
 
 it("says Starting… with a spinner in the same slot, takes no second press, and comes back when done", async () => {
   let settle: (r: { ok: true }) => void = () => {};
@@ -87,19 +88,19 @@ it("says Starting… with a spinner in the same slot, takes no second press, and
   expect(words()?.textContent).toBe("Start session");
   expect(words()?.getAttribute("data-alt")).toBe("Starting…");
 
-  await act(() => { startButton()!.click(); });
+  await act(() => { startButton().click(); });
   expect(start).toHaveBeenCalledTimes(1);
-  expect(startButton()?.disabled).toBe(true);
-  expect(startButton()?.getAttribute("aria-busy")).toBe("true");
-  expect(startButton()?.querySelector(".mini-spin")).not.toBeNull();
+  expect(startButton().disabled).toBe(true);
+  expect(startButton().getAttribute("aria-busy")).toBe("true");
+  expect(startButton().querySelector(".mini-spin")).not.toBeNull();
   // The longer of the two labels keeps the slot: the idle one stays as the unseen width.
   expect(words()?.getAttribute("data-alt")).toBe("Start session");
   expect(words()?.querySelector("span.swap")?.textContent).toBe("Starting…");
-  await act(() => { startButton()!.click(); });
+  await act(() => { startButton().click(); });
   expect(start).toHaveBeenCalledTimes(1);
 
   await act(async () => { settle({ ok: true }); await Promise.resolve(); await Promise.resolve(); });
-  expect(startButton()?.disabled).toBe(false);
+  expect(startButton().disabled).toBe(false);
   expect(words()?.textContent).toBe("Start session");
   expect(root.textContent).not.toContain(START_FAILED);
 });
@@ -107,18 +108,18 @@ it("says Starting… with a spinner in the same slot, takes no second press, and
 it("puts one plain line in the notice slot when starting fails, and the button is ready to try again", async () => {
   fx.start = () => Promise.reject(new Error("network"));
   await open();
-  await act(async () => { startButton()!.click(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+  await act(async () => { startButton().click(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
   const notice = root.querySelector(".creative-notice[data-tone=danger]");
   expect(notice?.textContent).toContain("Could not start the session. Try again.");
   expect(START_FAILED).not.toContain("!");
-  expect(startButton()?.disabled).toBe(false);
+  expect(startButton().disabled).toBe(false);
   expect(words()?.textContent).toBe("Start session");
 });
 
 it("keeps a named refusal in its own words", async () => {
   fx.start = async () => ({ ok: false, reason: "read_only" });
   await open();
-  await act(async () => { startButton()!.click(); await Promise.resolve(); await Promise.resolve(); });
+  await act(async () => { startButton().click(); await Promise.resolve(); await Promise.resolve(); });
   expect(root.querySelector(".creative-notice[data-tone=danger]")?.textContent).toContain("your role cannot run it");
 });
 
@@ -133,7 +134,7 @@ it("swaps the label with the kit's fast fade, and not at all under reduced motio
 it("lists Copy summary first in the header's More, the card order last", async () => {
   await open();
   const more = [...root.querySelectorAll<HTMLElement>("header.bar button")].find((b) => b.getAttribute("aria-label") === "More");
-  await act(() => { more!.click(); });
+  await act(() => { requireFixture(more, "More button").click(); });
   const rows = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((i) => i.textContent?.trim());
   expect(rows).toEqual(["Copy summary", "Put on a board", "Make an app from this", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
 });

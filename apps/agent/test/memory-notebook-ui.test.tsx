@@ -7,7 +7,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryItem } from "../src/core/memory";
 import type { Run } from "../src/core/types";
-import type { Controller, UiState } from "../src/ui/controller";
+import { useCtl } from "../src/ui/common";
+import { Controller, type UiState } from "../src/ui/controller";
 import { MemorySheet } from "../src/ui/MemorySheet";
 import { lastAnswerUsed } from "../src/ui/Notebook";
 
@@ -31,7 +32,7 @@ const items: MemoryItem[] = [
 ];
 
 type NotebookEvidence = { lastRunId?: string; runs: Record<string, Pick<Run, "memory">> };
-function make(settings: Record<string, unknown>, used?: string[], evidence?: NotebookEvidence) {
+function make(settings: Record<string, unknown>, used?: string[], evidence?: NotebookEvidence, notes = items) {
   const c = {
     mini: { settings },
     editMemory: vi.fn(async () => true), addMemory: vi.fn(async () => true), exportMemory: vi.fn(async () => ""), closeMemory: vi.fn(),
@@ -39,7 +40,7 @@ function make(settings: Record<string, unknown>, used?: string[], evidence?: Not
     forgetMemory: vi.fn(async () => {}), acceptMemory: vi.fn(async () => {}), declineMemory: vi.fn(async () => {}), undoMemory: vi.fn(async () => {}),
   };
   const s = {
-    memory: { open: true, loading: false, items, files: [], commits: [], personWide: false, ctx: {} },
+    memory: { open: true, loading: false, items: notes, files: [], commits: [], personWide: false, ctx: {} },
     convs: [{ id: "c1", title: "Trip planning" }],
     conv: { id: "c1", lastRunId: evidence ? evidence.lastRunId : "r1" },
     runs: evidence?.runs ?? (used ? { r1: { memory: { used: used.length, saved: 0, proposed: 0, ids: used } } } : {}),
@@ -103,6 +104,30 @@ describe("the Notebook tab", () => {
     expect(c.keepHeldMemory).toHaveBeenCalledWith("m_web");
     await click(button("Forget: Invoices are approved by the vendor portal", waiting));
     expect(c.forgetMemory).toHaveBeenCalledWith("m_web");
+  });
+
+  it("asks again before keeping a flagged suggestion, without delaying ordinary proposals", async () => {
+    const flagged = item({ id: "held", status: "proposed", text: "Work starts at nine",
+      source: { kind: "run", at: T0, flagged: true, web: ["planner.example"] } });
+    const plain = item({ id: "plain", status: "proposed", text: "Lunch at noon" });
+    const { c, ui } = make({ labsNotebook: true }, undefined, undefined, [flagged, plain]);
+    await show(ui);
+    const keep = () => click(button("Keep", must(line(flagged.text))));
+    const dialog = () => document.querySelector('[role="alertdialog"]');
+    await keep();
+    expect(c.acceptMemory).not.toHaveBeenCalled();
+    expect(must(dialog()).textContent).toContain("planner.example");
+    expect(must(dialog()).textContent).toContain(flagged.text);
+    await click(button("Cancel", must(dialog())));
+    expect(dialog()).toBeNull();
+    expect(c.acceptMemory).not.toHaveBeenCalled();
+    await keep();
+    await act(async () => { must(button("Save anyway", must(dialog()))).click(); });
+    expect(c.acceptMemory).toHaveBeenCalledExactlyOnceWith("held");
+    expect(dialog()).toBeNull();
+    await click(button("Keep", must(line(plain.text))));
+    expect(c.acceptMemory).toHaveBeenNthCalledWith(2, "plain");
+    expect(dialog()).toBeNull();
   });
 
   it("strikes a line out, shows struck lines crossed out, and restores them", async () => {
@@ -231,6 +256,75 @@ describe("the Notebook tab", () => {
     },
   );
 
+  it.each([
+    ["saved", "reopened"],
+    ["failed", "reopened"],
+    ["saved", "unchanged"],
+  ] as const)("reports a %s edit only in its original Notebook visit (%s)", async (outcome, visit) => {
+    const kv = new Map<string, unknown>([["memory.md", "# Memory\n\n- likes tea\n"]]);
+    const settings = { labsNotebook: true };
+    const mini = {
+      context: { workspace: "w" }, settings, on: () => () => {},
+      kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
+      cap: async () => ({}), ui: { setTitle() {}, island() {}, openView() {} },
+    };
+    const c = new Controller(mini as never, { settings, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: mini.context, theme: "light" } as never);
+    function View() {
+      const s = useCtl(c);
+      return s.memory.open ? <MemorySheet c={c} s={s} /> : null;
+    }
+
+    let release: () => void = () => {};
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const engine = await c.memory.ready();
+    const actualEdit = engine.edit.bind(engine);
+    const storage = vi.spyOn(engine, "edit").mockImplementation(async (...args) => {
+      await hold;
+      if (outcome === "failed") throw new Error("Previous edit failed in storage");
+      return actualEdit(...args);
+    });
+    const edit = vi.spyOn(c, "editMemory");
+    const editor = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Notebook wording"]'));
+    const write = async (value: string) => {
+      await act(() => { const field = editor(); field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    try {
+      await show(<View />);
+      await act(async () => { await c.openMemory(); });
+      await click(must(button("Edit: likes tea", root), "edit likes tea"));
+      await write("likes coffee");
+      await click(must(button("Save", root)));
+      expect(storage).toHaveBeenCalledTimes(1);
+      expect(button("Saving…", root)?.disabled).toBe(true);
+
+      if (visit === "reopened") {
+        await click(must(button("Close", root)));
+        expect(root.querySelector(".nb")).toBeNull();
+        await act(async () => { await c.openMemory(); });
+        await click(must(button("Edit: likes tea", root), "edit likes tea"));
+        await write("likes cocoa");
+      }
+
+      await act(async () => { release(); expect(await edit.mock.results[0]?.value).toBe(outcome === "saved"); });
+      expect(c.state.memory.error).toBeUndefined();
+      if (visit === "reopened") {
+        expect(editor().value).toBe("likes cocoa");
+        expect(button("Undo", root)).toBeUndefined();
+      } else {
+        expect(root.querySelector('input[aria-label="Notebook wording"]')).toBeNull();
+        expect(button("Undo", root)).toBeDefined();
+      }
+      expect(storage).toHaveBeenCalledTimes(1);
+      const saved = await c.memory.sheet(c.memoryContext());
+      expect(saved.items.map((line) => line.text)).toEqual([outcome === "saved" ? "likes coffee" : "likes tea"]);
+    } finally {
+      release();
+      storage.mockRestore();
+      edit.mockRestore();
+      c.dispose();
+    }
+  });
+
   it("lights up the lines the last answer used", async () => {
     await show(make({ labsNotebook: true }, ["m_inf"]).ui);
     const toggle = must(button("Show what the last answer used"), "used toggle");
@@ -293,5 +387,79 @@ describe("the Notebook tab", () => {
     await show(make({ labsNotebook: true }).ui);
     await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Items")));
     expect(root.textContent).toContain("Struck out: not used");
+  });
+
+  it.each(["keyboard choice", "let the note open"] as const)("keeps a delayed note detail from replacing a newer Memory tab (%s)", async (choice) => {
+    const settings = { labsNotebook: true };
+    const memoryItem = item({ id: "fixture_note", text: "A fictional detail", author: "person", source: { kind: "sheet", at: T0 } });
+    const onCommand = new Set<(command: { name: string; args: unknown }) => void>();
+    const writes = vi.fn(async () => {});
+    const read = vi.fn(async () => undefined);
+    const mini = {
+      settings,
+      context: { workspace: "fixture-workspace" },
+      on: (name: string, fn: (command: { name: string; args: unknown }) => void) => {
+        if (name === "command") onCommand.add(fn);
+        return () => { onCommand.delete(fn); };
+      },
+      kv: { get: read, set: writes, delete: writes },
+      cap: async () => ({}),
+      ui: { setTitle() {}, island() {}, openView() {} },
+    };
+    const c = new Controller(mini as never, { settings, token: "fixture", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: mini.context, theme: "light" } as never);
+    const View = () => {
+      const s = useCtl(c);
+      return s.memory.open ? <MemorySheet c={c} s={s} /> : null;
+    };
+    type Reply = Awaited<ReturnType<Controller["memory"]["sheet"]>>;
+    const reply: Reply = { items: [memoryItem], others: [], files: [], commits: [] };
+    const engine = await c.memory.ready();
+    let finish: (answer: Reply) => void = () => {};
+    const pending = new Promise<Reply>((resolve) => { finish = resolve; });
+    const sheet = vi.spyOn(engine, "sheet").mockResolvedValue(reply).mockReturnValueOnce(pending);
+    const open = vi.spyOn(c, "openMemory");
+    const off = c.watchHandoffs();
+    const handoff = () => {
+      for (const handler of onCommand) handler({ name: "view.params", args: { params: { memory: memoryItem.id } } });
+    };
+    try {
+      await show(<View />);
+      await act(() => handoff());
+      expect(open).toHaveBeenCalledExactlyOnceWith(memoryItem.id);
+      await vi.waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
+      expect(tab("Notebook")?.getAttribute("aria-selected")).toBe("true");
+      expect(c.state.memory.loading).toBe(true);
+
+      if (choice === "keyboard choice") {
+        const notebook = must(tab("Notebook"), "open Notebook tab");
+        await act(() => {
+          notebook.focus();
+          notebook.dispatchEvent(new KeyboardEvent("keydown", { key: "End", cancelable: true, bubbles: true }));
+        });
+        await vi.waitFor(() => expect(document.activeElement).toBe(tab("Episodes")));
+        expect(tab("Episodes")?.getAttribute("aria-selected")).toBe("true");
+      }
+
+      await act(async () => { finish(reply); await open.mock.results[0]?.value; });
+      expect(c.state.memory.items.map((row) => row.text)).toEqual(["A fictional detail"]);
+      if (choice === "keyboard choice") {
+        expect(tab("Episodes")?.getAttribute("aria-selected")).toBe("true");
+        expect(root.textContent).toContain("No finished tasks");
+        expect(document.activeElement).toBe(tab("Episodes"));
+        expect(root.querySelector('input[placeholder="I prefer short answers"]')).toBeNull();
+
+        // A genuinely new request for the same saved row remains honored.
+        await act(async () => { handoff(); await open.mock.results[1]?.value; });
+      }
+      expect(tab("Items · 1")?.getAttribute("aria-selected")).toBe("true");
+      expect(root.querySelector(".mem-item.focus")?.textContent).toContain(memoryItem.text);
+      expect(writes).not.toHaveBeenCalled();
+    } finally {
+      finish(reply);
+      off();
+      c.dispose();
+      sheet.mockRestore();
+      open.mockRestore();
+    }
   });
 });

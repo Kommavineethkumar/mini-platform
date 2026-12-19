@@ -501,6 +501,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
 
   const unpaired = (why?: string) => {
     saved = null;
+    activeCommands.clear();
     saveClient(env, boot.sessionId, null);
     closeStream();
     listener?.state("unpaired", why);
@@ -668,15 +669,21 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       try {return await authed("DELETE",`/command/${encodeURIComponent(id)}`) as RemoteCommandResult;}catch(e){return failure(e);}
     },
     async send(cmd, actionContext) {
+      const client = saved;
+      const subscriber = listener;
+      const stale = () => saved !== client || listener !== subscriber;
+      const priorLink = (): RemoteCommandResult => ({ ok: false, error: { code: "stale_link", message: "That command belonged to an earlier phone connection." } });
       const body = commandBody(cmd, actionContext);
       if (!body) return unboundAction();
       const commandId=globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       activeCommands.add(commandId);
       try {
         const r = (await authed("POST", "/command", { ...body, commandId, deadline: Date.now() + 30_000 })) as RemoteCommandResult | null;
+        if (stale()) return priorLink();
         if (!es) void resync(); // no live stream: pick up the result
         return isObj(r) && typeof r.ok === "boolean" ? r : { ok: true, output: r };
       } catch (e) {
+        if (stale()) return priorLink();
         if (e instanceof HttpError && e.status === 401) unpaired(e.message);
         return failure(e);
       } finally {activeCommands.delete(commandId);}

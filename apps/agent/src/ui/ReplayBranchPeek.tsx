@@ -125,6 +125,25 @@ function PeekStepFilesBox({ id, title, load }: { id: string; title: string; load
   );
 }
 
+function usablePeekOpener(el: HTMLElement): boolean {
+  if (!el.isConnected || el.matches(':disabled, [aria-disabled="true"]') || el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  if (typeof el.checkVisibility === "function") return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const view = el.ownerDocument.defaultView;
+  for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+    const style = view?.getComputedStyle(node);
+    if (style?.display === "none" || style?.visibility === "hidden" || style?.visibility === "collapse" || style?.opacity === "0" || style?.contentVisibility === "hidden") return false;
+  }
+  return true;
+}
+
+interface PeekFocusOrigin {
+  convId: string;
+  branchId: string;
+  n: number;
+  panel: HTMLElement;
+  opener: HTMLElement;
+}
+
 /** The look at a set-aside branch of `conv`, when one is open on it; nothing otherwise. */
 export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
   c: PeekHost;
@@ -156,14 +175,50 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
     return l;
   };
   const root = useRef<HTMLElement>(null);
-  // Focus moves to the look when it opens, so a keyboard user lands on it.
-  useLayoutEffect(() => { if (peek) root.current?.focus(); }, [p?.n]);
+  const openedFrom = useRef<PeekFocusOrigin>();
+  const returnFocus = useRef<PeekFocusOrigin & { version: number }>();
+  const focusVersion = useRef(0);
+  useLayoutEffect(() => {
+    const doc = root.current?.ownerDocument ?? document;
+    const moved = () => { focusVersion.current++; };
+    doc.addEventListener("focusin", moved, true);
+    return () => doc.removeEventListener("focusin", moved, true);
+  }, []);
+  // Remember the local button immediately before the look takes keyboard focus.
+  useLayoutEffect(() => {
+    openedFrom.current = undefined;
+    const panel = root.current;
+    if (!p || !peek || !panel) return;
+    const opener = panel.ownerDocument.activeElement;
+    if (opener instanceof HTMLElement && opener.matches('button, [role="button"]') && !panel.contains(opener) && usablePeekOpener(opener)) {
+      openedFrom.current = { convId: p.convId, branchId: p.branchId, n: p.n, panel, opener };
+    }
+    panel.focus();
+  }, [p?.n]);
+  useLayoutEffect(() => {
+    const pending = returnFocus.current;
+    if (!pending) return;
+    if (pending.convId !== conv.id || (p && (pending.n !== p.n || pending.branchId !== p.branchId))) {
+      returnFocus.current = undefined;
+      return;
+    }
+    if (pending.panel.isConnected) return;
+    returnFocus.current = undefined;
+    const doc = pending.panel.ownerDocument;
+    if (!s.replayPeek && !root.current && pending.version === focusVersion.current && doc.activeElement === doc.body
+      && pending.opener.ownerDocument === doc && usablePeekOpener(pending.opener)) pending.opener.focus({ preventScroll: true });
+  });
   if (!p || !peek) return null;
   const close = () => { if (!switching.current) c.closeReplayPeek(); };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
     e.preventDefault();
     e.stopPropagation();
+    if (switching.current) return;
+    const origin = openedFrom.current;
+    const panel = root.current;
+    returnFocus.current = origin && panel && origin.panel === panel && origin.convId === p.convId && origin.branchId === p.branchId
+      && origin.n === p.n && panel.contains(panel.ownerDocument.activeElement) ? { ...origin, version: focusVersion.current } : undefined;
     close();
   };
   const doSwitch = async () => {

@@ -66,6 +66,7 @@ function ZoomDesk() {
   useOverlayHold("zoom-desk");
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
+  const entering = useRef<Animation | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
   const cards = deskCardsNow();
@@ -87,7 +88,9 @@ function ZoomDesk() {
   // Zoom out: the desk starts with the room on screen filling the window and settles to the desk.
   useLayoutEffect(() => {
     const card = grid.current?.querySelector<HTMLElement>(".zd-card[data-on]");
-    card?.focus({ preventScroll: true });
+    // An empty screen has no on-screen card. Keep keyboard commands inside the dialog.
+    const initial = card ?? grid.current?.querySelector<HTMLElement>(".zd-card") ?? root.current?.querySelector<HTMLElement>(".zd-btn.primary");
+    initial?.focus({ preventScroll: true });
     const w = world.current;
     if (!card || !w || reducedMotion() || typeof w.animate !== "function") return;
     const r = card.getBoundingClientRect();
@@ -107,6 +110,9 @@ function ZoomDesk() {
 
   /** Zoom into a card, with the room growing to fill the window first. */
   const enter = (c: DeskCard, focusKey?: DeskKey) => {
+    const previous = entering.current;
+    entering.current = null;
+    previous?.cancel();
     const go = () => {
       if (!deskOpen.peek()) return; // closed while the card was growing (Escape, a lock, the lab going off): go nowhere
       if (!zoomInto(c.id)) return;
@@ -122,8 +128,13 @@ function ZoomDesk() {
     const dy = b.top + b.height / 2 - (r.top + r.height / 2);
     w.style.transformOrigin = `${r.left + r.width / 2 - b.left}px ${r.top + r.height / 2 - b.top}px`;
     const a = w.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0.5 }], { duration: 200, easing: "cubic-bezier(.4,0,.6,1)", fill: "forwards" });
-    // Reopening the desk must not revive a zoom requested by the old desk.
-    a.onfinish = () => { if (world.current === w) go(); };
+    entering.current = a;
+    // Only the latest zoom on this desk may enter a room.
+    a.onfinish = () => {
+      if (world.current !== w || entering.current !== a) return;
+      entering.current = null;
+      go();
+    };
   };
 
   const focusCard = (i: number) => {

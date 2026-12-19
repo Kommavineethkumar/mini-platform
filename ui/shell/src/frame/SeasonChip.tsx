@@ -10,10 +10,14 @@ import { openCore } from "../state/store";
 import "./seasons.css";
 
 export function SeasonChip() {
+  // When the chip disappears, its menu and anchor belong to that retired visit.
+  if (!labSeasons.value || !seasonsState.value.seasons.length) return null;
+  return <AvailableSeasonChip />;
+}
+
+function AvailableSeasonChip() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  if (!labSeasons.value) return null;
   const st = seasonsState.value;
-  if (!st.seasons.length) return null;
   const season = activeSeason.value;
   const offer = seasonOffer.value;
   const why = seasonWhyNow.value;

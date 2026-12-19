@@ -110,9 +110,10 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   const [saved, setSaved] = useState<CutSaved | null>(null);
   const loadingNow = useRef(loading);
   loadingNow.current = loading;
-  // Round seventy-three: which read of the page this is (0 when the panel opened), and whether a later one came back.
+  // Round seventy-three: which read this is (0 when the panel opened), and its confirmation for the active view.
   const [readNo, setReadNo] = useState(0);
-  const [refreshed, setRefreshed] = useState(false);
+  const [refreshed, setRefreshed] = useState<{ readNo: number; wvId: string }>();
+  const automaticRead = useRef<typeof refreshed>();
   const wasLoading = useRef(loading);
   // `from` is when the comparison began: the press, or the page loading again while watching.
   const [watch, setWatch] = useState<{ base: WatchBase; started: number; from: number } | null>(null);
@@ -130,12 +131,18 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   useEffect(() => {
     let live = true;
     const again = readNo > 0;
+    const receipt = again ? { readNo, wvId } : undefined;
+    automaticRead.current = receipt;
     wv.origins(wvId).then(
-      (r) => { if (!live) return; setFailed(null); setX(xrayOf(r)); setRaw(r); noteStopped(wvId, r); if (again) setRefreshed(true); },
+      (r) => {
+        if (!live) return;
+        setFailed(null); setX(xrayOf(r)); setRaw(r); noteStopped(wvId, r);
+        if (receipt && automaticRead.current === receipt) setRefreshed(receipt);
+      },
       (e: { code?: string; message?: string }) => {
         if (!live) return;
         // A failed read again takes the earlier load's figures away, so they are never shown as this load's.
-        if (again) { setX(null); setRaw(null); setRefreshed(false); }
+        if (again) { setX(null); setRaw(null); setRefreshed(undefined); }
         setFailed(isUnsupported(e) ? "This page's engine can't show this." : "Couldn't read this page's requests just now.");
       },
     );
@@ -195,6 +202,7 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
     const was = wasLoading.current;
     wasLoading.current = loading;
     if (!loadFinished(was, loading)) return;
+    automaticRead.current = undefined;
     if (showingOnPage.current && !(tabId && xrayKept.peek().has(tabId))) {
       wv.overlay(wvId, { xray: true }).then(() => { setDrawFailed(false); }, () => { setDrawFailed(true); setOnPage(false); });
     }
@@ -202,7 +210,10 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
     setCopied(null);
     setReadNo((n) => n + 1);
   }, [loading, wvId, tabId, watching]);
-  const refreshNote = refreshLine({ loading, read: !!x, refreshed, watching });
+  // A finished load can render before its effect retires the previous receipt.
+  const refreshedCurrent = refreshed?.wvId === wvId && refreshed.readNo === readNo &&
+    refreshed === automaticRead.current && !loadFinished(wasLoading.current, loading);
+  const refreshNote = refreshLine({ loading, read: !!x, refreshed: refreshedCurrent, watching });
   const delta = watch && x ? watchDelta(watch.base, x) : null;
   // A stopped watch's summary, while this shows the page view and document it watched.
   const keptRaw = watchKept.value[keepKey];

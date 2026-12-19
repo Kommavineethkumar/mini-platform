@@ -60,6 +60,30 @@ describe("the warning in the Library", () => {
     expect(warning()?.querySelector('[role="status"],[role="alert"]')).toBeNull();
   });
 
+  it.each(["updated", "uninstalled"] as const)("does not restore a warning when a manifest arrives after its add-on was %s", async (change) => {
+    const addOn = row("dev.x.blame", "Blame", "plugin");
+    const editor = row(EDITOR, "Editor", "app");
+    let deliverOld: (value: { manifest: { extends: { app: string }[] } }) => void = () => {};
+    const old = new Promise<{ manifest: { extends: { app: string }[] } }>(resolve => { deliverOld = resolve; });
+    vi.mocked(api.app).mockReturnValueOnce(old as never).mockResolvedValue({ manifest: { extends: [{ app: "dev.mini.notes" }] } } as never);
+    apps.value = [editor, addOn];
+    setLiveFrames([["p1", addOn.id], ["p2", addOn.id], ["p3", addOn.id]]);
+    await mountNote();
+    expect(api.app).toHaveBeenCalledExactlyOnceWith(addOn.id);
+    expect(warning()).toBeNull();
+
+    await act(async () => { apps.value = change === "updated" ? [editor, { ...addOn, version: "2.0.0" }] : [editor]; });
+    await flush();
+    expect(api.app).toHaveBeenCalledTimes(change === "updated" ? 2 : 1);
+    expect(warning()).toBeNull();
+
+    // The old reply names Editor even though it is no longer what the installed add-on extends.
+    await act(async () => { deliverOld({ manifest: { extends: [{ app: EDITOR }] } }); });
+    await flush();
+    expect(warning()).toBeNull();
+    expect(api.enable).not.toHaveBeenCalled();
+  });
+
   it("says nothing with the lab off", async () => {
     labAddonPerf.value = false;
     threeOpen();

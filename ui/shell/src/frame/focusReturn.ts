@@ -25,6 +25,9 @@ export function noteFocus(el: HTMLElement): void {
   if (!el.closest(PASSING)) ground = el;
 }
 
+/** The connected control that had focus before a transient overlay took it. */
+export const focusBeforeOverlay = (): HTMLElement | null => ground?.isConnected ? ground : null;
+
 /**
  * Remember where the person was working, before the shell is covered and made inert (which takes focus off it). By then
  * focus may already be in the menu or palette that asked for the cover, so this is the last place outside such a layer.

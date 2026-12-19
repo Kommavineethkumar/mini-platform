@@ -146,11 +146,77 @@ it("keeps Undo while an earlier card draft waits to be reviewed", async () => {
 it("does not mark a card put back with Undo as new", async () => {
   await open([card("c1", "Hack week", amy), card("c2", "Customer day")]);
   await deleteCard("Hack week");
-  await click(named("Undo"));
+  const undo = named("Undo");
+  if (!undo) throw new Error("Missing Undo");
+  undo.focus();
+  await click(undo);
   await flush();
   const back = root.querySelector('[data-card="c1"]');
   expect(back).not.toBeNull();
   expect(back!.querySelector(".new-mark")).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(back));
+});
+
+it("does not pull the keyboard away from a new draft when a slow Undo finishes", async () => {
+  const rows = [card("c1", "Hack week"), card("c2", "Customer day")];
+  const room = await open(rows);
+  await deleteCard("Hack week");
+  let complete: (() => void) | undefined;
+  room.update.mockImplementationOnce((id, value) => new Promise<void>((resolve) => {
+    complete = () => { rows.push({ id, value }); room.changed(); resolve(); };
+  }));
+  const undo = named("Undo");
+  const draft = root.querySelector<HTMLTextAreaElement>(".lane-add textarea");
+  if (!undo || !draft) throw new Error("Missing Undo or new-card field");
+  undo.focus();
+  await click(undo);
+  expect(complete).toBeTypeOf("function");
+  expect(root.querySelector('[data-card="c1"]')).toBeNull();
+
+  draft.focus();
+  await type(draft, "An idea for the next card");
+  expect(document.activeElement).toBe(draft);
+  await act(async () => { complete?.(); });
+  await flush();
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 16)));
+  expect(root.querySelector('[data-card="c1"]')).not.toBeNull();
+  expect(draft.value).toBe("An idea for the next card");
+  expect(document.activeElement).toBe(draft);
+});
+
+it("keeps a newer card's Undo visible when an earlier Undo fails", async () => {
+  const room = await open([card("c1", "Hack week"), card("c2", "Customer day")]);
+  await deleteCard("Hack week");
+  let refuse: (() => void) | undefined;
+  room.update.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => {
+    refuse = () => reject(offline());
+  }));
+  await click(named("Undo"));
+  if (!refuse) throw new Error("Undo did not start");
+
+  await deleteCard("Customer day");
+  expect(undoNotice()?.textContent).toContain("Card deleted");
+  await act(async () => { refuse?.(); });
+  await flush();
+  expect(root.textContent).not.toContain("The card could not be put back");
+  expect(undoNotice()?.textContent).toContain("Card deleted");
+
+  await click(named("Undo"));
+  await flush();
+  expect(room.update).toHaveBeenCalledTimes(2);
+  expect(root.querySelector('[data-card="c1"]')).toBeNull();
+  expect(root.querySelector('[data-card="c2"]')).not.toBeNull();
+});
+
+it("still explains a failed Undo on the current card", async () => {
+  const room = await open([card("c1", "Hack week")]);
+  await deleteCard("Hack week");
+  room.update.mockImplementationOnce(async () => { throw offline(); });
+  await click(named("Undo"));
+  await flush();
+  expect(root.textContent).toContain("The card could not be put back");
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(root.querySelector('[data-card="c1"]')).toBeNull();
 });
 
 it("opens the edit again with what was written when the change was not stored", async () => {

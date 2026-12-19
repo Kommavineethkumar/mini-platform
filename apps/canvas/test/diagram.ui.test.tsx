@@ -770,6 +770,54 @@ describe("the first press after the switch is turned on", () => {
     await act(async () => { need(b, "the toolbar's diagram button").click(); });
   };
 
+  it("keeps newer focus when the Lab closes an unsubmitted description", async () => {
+    await mount();
+    const before = copy([...kv.store]);
+    const set = vi.spyOn(kv, "set");
+    const del = vi.spyOn(kv, "delete");
+    const exchange = vi.spyOn(kv, "compareExchange");
+    const more = need(el.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]'), "the toolbar's More button");
+    const stage = need(el.querySelector("canvas"), "the Canvas");
+    const openUnsubmitted = async () => {
+      more.focus();
+      expect(document.activeElement).toBe(more);
+      const row = need(await wand(), "the live Describe a diagram menu item");
+      row.focus();
+      await click(row);
+      expect(row.isConnected).toBe(false);
+      const input = field("Describe the diagram");
+      expect(input.value).toBe("");
+      expect(document.activeElement).toBe(input);
+      return input;
+    };
+    try {
+      const first = await openUnsubmitted();
+      await key("Escape", {}, first);
+      expect(panel()).toBeNull();
+      expect(more.isConnected).toBe(true);
+      expect(document.activeElement).toBe(more);
+
+      const second = await openUnsubmitted();
+      stage.focus();
+      expect(document.activeElement).toBe(stage);
+      await setting({ labsDiagram: false });
+      expect(panel()).toBeNull();
+      expect(second.isConnected).toBe(false);
+      expect(stage.isConnected).toBe(true);
+      expect(call).not.toHaveBeenCalled();
+      expect(action).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+      expect(exchange).not.toHaveBeenCalled();
+      expect([...kv.store]).toEqual(before);
+      expect(document.activeElement).toBe(stage);
+    } finally {
+      set.mockRestore();
+      del.mockRestore();
+      exchange.mockRestore();
+    }
+  });
+
   it("drops a pending request even if the switch is re-enabled before repaint", async () => {
     const wait = held();
     call.mockImplementationOnce(wait.stream);

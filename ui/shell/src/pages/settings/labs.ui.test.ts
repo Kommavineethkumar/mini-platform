@@ -2,11 +2,12 @@
 // Settings › Labs as a page: every lab has a row, the rows read and write the right switch, and a failed save is said
 // on the row while the switch stays where the host has it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { Fragment, h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
-import { LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
-import { apps, boot } from "../../state/store";
+import { UpdateReview } from "../../frame/UpdateReview";
+import { LABS, BUILDER_APP, CANVAS_APP, CREATIVE_APP, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
+import { activeContext, apps, boot, contexts } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
 import { Labs, labGroups, labRowId } from "./Labs";
 
@@ -22,7 +23,7 @@ let core: Record<string, unknown>;
 let perApp: Record<string, Record<string, unknown>>;
 const props = { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() };
 
-const app = (id: string, enabled = true) => ({ id, version: "1", manifest: { name: id }, enabled }) as never;
+const app = (id: string, enabled = true, version = "1.0.0") => ({ id, version, manifest: { name: id }, enabled }) as never;
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
 const mount = async () => { act(() => render(h(Labs, props), root)); await settle(); };
 /** The thing a check needs, or a failure that names it. */
@@ -122,6 +123,32 @@ describe("Settings › Labs", () => {
     expect(api.saveSettings).not.toHaveBeenCalled();
   });
 
+  it("waits for an enabled app's own saved switch before offering it", async () => {
+    apps.value = [app(TERMINAL_APP), app(SYSMON_APP, false)];
+    perApp[SYSMON_APP] = { labsPond: true };
+    await mount();
+    const paper = toggle("paper");
+    paper.focus();
+    let release: (v: Record<string, unknown>) => void = () => undefined;
+    const held = new Promise<Record<string, unknown>>((resolve) => { release = resolve; });
+    vi.mocked(api.settings).mockImplementation(async (id) => id === SYSMON_APP ? held : { ...perApp[id] });
+    act(() => { apps.value = [app(TERMINAL_APP), app(SYSMON_APP)]; });
+    await settle();
+    expect(toggle("pond").disabled).toBe(true);
+    expect(row("pond").textContent).toContain("Reading this switch");
+    await press("pond");
+    expect(api.saveSettings).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(paper);
+    expect(paper.disabled).toBe(false);
+    await act(async () => { release({ labsPond: true }); });
+    await settle();
+    expect(toggle("pond").disabled).toBe(false);
+    expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(paper);
+    await press("pond");
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(SYSMON_APP, { labsPond: false });
+  });
+
   it("treats an empty app list as nothing installed once the shell has loaded it", async () => {
     apps.value = [];
     await mount();
@@ -166,6 +193,57 @@ describe("Settings › Labs", () => {
     expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
   });
 
+  it.each([
+    ["compare", BUILDER_APP, "labsCompare"],
+    ["lightup", CREATIVE_APP, "labsLightUp"],
+    ["droplet", CANVAS_APP, "labsDroplet"],
+    ["ports", CANVAS_APP, "labsPorts"],
+    ["ideas", BUILDER_APP, "labsIdeas"],
+    ["apppics", BUILDER_APP, "labsAppPictures"],
+    ["tallies", CANVAS_APP, "labsTallies"],
+    ["appnotes", BUILDER_APP, "labsAppNotes"],
+    ["otherways", BUILDER_APP, "labsOtherWays"],
+    ["gaps", CANVAS_APP, "labsGaps"],
+  ] as const)("keeps the %s switch in its owning app across visits", async (id, owner, key) => {
+    apps.value = [app(BUILDER_APP), app(CANVAS_APP), app(CREATIVE_APP)];
+    perApp = { [BUILDER_APP]: {}, [CANVAS_APP]: {}, [CREATIVE_APP]: {} };
+    await mount();
+    expect(toggle(id).disabled).toBe(false);
+    expect(toggle(id).getAttribute("aria-checked")).toBe("false");
+    await press(id);
+    expect(api.saveSettings).toHaveBeenLastCalledWith(owner, { [key]: true });
+    act(() => render(null, root));
+    await mount();
+    expect(toggle(id).getAttribute("aria-checked")).toBe("true");
+    await press(id);
+    expect(api.saveSettings).toHaveBeenLastCalledWith(owner, { [key]: false });
+    expect(toggle(id).getAttribute("aria-checked")).toBe("false");
+    expect(api.saveSettings).toHaveBeenCalledTimes(2);
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { key: "labsPour", chosen: ["pour", CANVAS_APP], others: [["pourcreative", CREATIVE_APP], ["pourbuilder", BUILDER_APP]] },
+    { key: "labsFanOut", chosen: ["fanoutcreative", CREATIVE_APP], others: [["fanout", BUILDER_APP]] },
+    { key: "labsTrail", chosen: ["trailcanvas", CANVAS_APP], others: [["trailcreative", CREATIVE_APP], ["trailbuilder", BUILDER_APP]] },
+  ] as const)("keeps the shared $key key independent for each app", async ({ key, chosen, others }) => {
+    const [id, owner] = chosen;
+    apps.value = [app(BUILDER_APP), app(CANVAS_APP), app(CREATIVE_APP)];
+    perApp = { [BUILDER_APP]: {}, [CANVAS_APP]: {}, [CREATIVE_APP]: {} };
+    await mount();
+    await press(id);
+    act(() => render(null, root));
+    await mount();
+    expect(toggle(id).getAttribute("aria-checked")).toBe("true");
+    for (const [other, appId] of others) {
+      expect(toggle(other).disabled).toBe(false);
+      expect(toggle(other).getAttribute("aria-checked")).toBe("false");
+      expect(perApp[appId]).toEqual({});
+    }
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(owner, { [key]: true });
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+  });
+
   it("lets a default-on lab be turned off and remembers it", async () => {
     await mount();
     expect(toggle("kin").getAttribute("aria-checked")).toBe("true");
@@ -196,8 +274,8 @@ describe("Settings › Labs", () => {
     const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
     const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
     updateOffers.value = { [TERMINAL_APP]: { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.1.0", added: [], policy: "click", locked: false } };
-    vi.mocked(startUpdate).mockImplementationOnce(async () => {
-      recentUpdates.value = { ...recentUpdates.value, [TERMINAL_APP]: { to: "1.1.0", at: Date.now() + 1 } as never };
+    vi.mocked(startUpdate).mockImplementationOnce(async (_id, _offer, settled) => {
+      settled?.("1.1.0");
       return "updated";
     });
     try {
@@ -211,13 +289,218 @@ describe("Settings › Labs", () => {
       const button = must([...note.querySelectorAll("button")].find((b) => b.textContent === "Update Terminal"), "the update button");
       act(() => button.click());
       await settle();
-      expect(startUpdate).toHaveBeenCalledWith(TERMINAL_APP, updateOffers.value[TERMINAL_APP]);
+      expect(startUpdate).toHaveBeenCalledWith(TERMINAL_APP, updateOffers.value[TERMINAL_APP], expect.any(Function));
       expect(save).toHaveBeenLastCalledWith(TERMINAL_APP, { labsCopilot: true });
       expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
       expect(row("copilot").querySelector('[role="status"]')).toBeNull();
     } finally {
       updateOffers.value = {};
       recentUpdates.value = {};
+    }
+  });
+
+  it("waits for the update version requested by this row before enabling the lab", async () => {
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    updateOffers.value = { [TERMINAL_APP]: { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added: [], policy: "click", locked: false } };
+    let settleReview: ((version?: string) => void) | undefined;
+    vi.mocked(startUpdate).mockImplementationOnce(async (_id, _offer, settled) => {
+      settleReview = settled;
+      return "review";
+    });
+    try {
+      await mount();
+      await press("copilot");
+      const button = must(row("copilot").querySelector<HTMLButtonElement>(".lab-update button"), "the update button");
+      act(() => button.click());
+      await settle();
+      act(() => { recentUpdates.value = { [TERMINAL_APP]: { to: "1.1.0", at: Date.now() } }; });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
+      act(() => { recentUpdates.value = { [TERMINAL_APP]: { to: "1.2.0", at: Date.now() } }; });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      act(() => must(settleReview, "the requested review")("1.2.0"));
+      await settle();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+    } finally {
+      updateOffers.value = {};
+      recentUpdates.value = {};
+    }
+  });
+
+  it("shows a failed in-row app update, keeps the lab off, and enables it after an explicit retry succeeds", async () => {
+    const real = await vi.importActual<typeof import("../../state/updates")>("../../state/updates");
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    const offer = { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added: [], policy: "click" as const, locked: false };
+    vi.mocked(startUpdate).mockImplementationOnce(real.startUpdate).mockImplementationOnce(real.startUpdate);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [{
+      appId: offer.appId, name: offer.name, installedVersion: offer.from, version: offer.to, permissionsAdded: [],
+      policy: { value: offer.policy, source: "default", locked: offer.locked },
+    }] });
+    const update = vi.spyOn(api, "updateApp")
+      .mockRejectedValueOnce(new HostError(504, { code: "timeout", message: "Update timed out." }))
+      .mockResolvedValueOnce({ status: "updated", app: { version: offer.to } as never });
+    updateOffers.value = { [TERMINAL_APP]: offer };
+    const attempt = async () => {
+      act(() => must(row("copilot").querySelector<HTMLButtonElement>(".lab-update button"), "the update button").click());
+      await settle();
+    };
+    try {
+      await mount();
+      await press("copilot");
+      await attempt();
+      expect(row("copilot").querySelector('[role="alert"]')?.textContent).toBe("Couldn’t update Terminal. That took too long and was stopped.");
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledTimes(1);
+      await attempt();
+      expect(row("copilot").querySelector('[role="alert"]')).toBeNull();
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(update).toHaveBeenCalledTimes(2);
+    } finally {
+      real.updateFailures.value = {};
+      updateOffers.value = {};
+      recentUpdates.value = {};
+    }
+  });
+
+  it.each(["keep", "accept", "leave"])("only a review accepted while in Labs turns on its switch (action: %s)", async (action) => {
+    const real = await vi.importActual<typeof import("../../state/updates")>("../../state/updates");
+    const accept = action !== "keep";
+    const enableSwitch = action === "accept";
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    const added = [{ id: "vault", change: "new" as const }];
+    const offer = { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added, policy: "click" as const, locked: false };
+    const review = { reviewId: "lab-review", app: { id: TERMINAL_APP, name: "Terminal", version: offer.to, publisher: "Example" },
+      scope: { kind: "user" }, capabilities: [{ id: "vault", autoGranted: false }], update: { from: offer.from, added } };
+    vi.mocked(startUpdate).mockImplementationOnce(real.startUpdate);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [{
+      appId: offer.appId, name: offer.name, installedVersion: offer.from, version: offer.to, permissionsAdded: added,
+      policy: { value: offer.policy, source: "default", locked: offer.locked },
+    }] });
+    vi.spyOn(api, "updateApp").mockResolvedValueOnce({ status: "review", review })
+      .mockResolvedValueOnce({ status: "updated", app: { version: offer.to } as never });
+    const confirm = vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { version: offer.to } as never });
+    updateOffers.value = { [TERMINAL_APP]: offer };
+    const frame = (showLabs: boolean) => h(Fragment, null, showLabs ? h(Labs, props) : null, h(UpdateReview, { key: "frame-update-review" }));
+    try {
+      act(() => render(frame(true), root));
+      await settle();
+      await press("copilot");
+      const update = must(row("copilot").querySelector<HTMLButtonElement>(".lab-update button"), "the update button");
+      act(() => update.click());
+      await settle();
+      if (action === "leave") {
+        act(() => render(frame(false), root));
+        await settle();
+        expect(root.querySelector(`[data-setting="${labRowId("copilot")}"]`)).toBeNull();
+      }
+      const label = accept ? "Accept and update" : "Keep current";
+      act(() => must([...document.querySelectorAll("button")].find((b) => b.textContent === label), label).click());
+      await settle();
+      expect(confirm).toHaveBeenCalledTimes(accept ? 1 : 0);
+      if (accept) expect(confirm).toHaveBeenCalledWith(review.reviewId, ["vault"]);
+      if (action === "leave") {
+        expect(real.recentUpdates.value[TERMINAL_APP]?.to).toBe(offer.to);
+        act(() => render(frame(true), root));
+        await settle();
+      }
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe(String(enableSwitch));
+
+      await act(async () => { await real.startUpdate(TERMINAL_APP, offer); });
+      await settle();
+      expect(real.recentUpdates.value[TERMINAL_APP]?.to).toBe(offer.to);
+      expect(save).toHaveBeenCalledTimes(enableSwitch ? 2 : 1);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe(String(enableSwitch));
+    } finally {
+      real.updateReview.value = null;
+      updateOffers.value = {};
+      recentUpdates.value = {};
+    }
+  });
+
+  it.each(["stay", "switch", "round trip"])("only enables an approved, queued Lab in the original visit (%s)", async (path) => {
+    const real = await vi.importActual<typeof import("../../state/updates")>("../../state/updates");
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    const before = contexts.peek();
+    const enter = (workspace: string) => act(() => { contexts.value = { local: [], accounts: [], active: { workspace } }; });
+    const added = [{ id: "vault", change: "new" as const }];
+    const offer = { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added, policy: "click" as const, locked: false };
+    const review = { reviewId: "queued-lab-review", app: { id: TERMINAL_APP, name: "Terminal", version: offer.to, publisher: "Example" },
+      scope: { kind: "user" }, capabilities: [{ id: "vault", autoGranted: false }], update: { from: offer.from, added } };
+    vi.mocked(startUpdate).mockImplementationOnce(real.startUpdate);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+    vi.spyOn(api, "updateApp").mockResolvedValueOnce({ status: "review", review });
+    const confirm = vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { version: offer.to } as never });
+    let release = () => {};
+    vi.mocked(api.saveCoreSettings).mockImplementationOnce((patch) => new Promise((resolve) => {
+      release = () => { Object.assign(core, patch); resolve({}); };
+    }));
+    updateOffers.value = { [TERMINAL_APP]: offer };
+    try {
+      enter("ws-a");
+      expect(activeContext.peek()?.workspace).toBe("ws-a");
+      act(() => render(h(Fragment, null, h(Labs, props), h(UpdateReview, {})), root));
+      await settle();
+      await press("copilot");
+      await press("paper"); // Holds the write queue before the review settles.
+      expect(api.saveCoreSettings).toHaveBeenCalledOnce();
+      const update = must(row("copilot").querySelector<HTMLButtonElement>(".lab-update button"), "update button");
+      act(() => update.click());
+      await settle();
+      act(() => must([...document.querySelectorAll("button")].find((b) => b.textContent === "Accept and update"), "accept button").click());
+      await settle();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(review.reviewId, ["vault"]);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
+
+      if (path !== "stay") enter("ws-b");
+      if (path === "round trip") enter("ws-a");
+      release();
+      await settle();
+      expect(save).toHaveBeenCalledTimes(path === "stay" ? 2 : 1);
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe(String(path === "stay"));
+      if (path !== "stay") {
+        await press("copilot");
+        expect(save).toHaveBeenLastCalledWith(TERMINAL_APP, { labsCopilot: true });
+        expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+      }
+    } finally {
+      contexts.value = before;
+      real.updateReview.value = null;
+      updateOffers.value = {};
+      recentUpdates.value = {};
+    }
+  });
+
+  it("retires the old-version update prompt when the app updates elsewhere, without turning the lab on", async () => {
+    const tooOld = new HostError(400, { code: "invalid_input", message: "Unknown setting labsCopilot." });
+    const save = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(tooOld);
+    const offer = { appId: TERMINAL_APP, name: "Terminal", from: "1.0.0", to: "1.2.0", added: [], policy: "click" as const, locked: false };
+    apps.value = [app(TERMINAL_APP, true, offer.from), app(SYSMON_APP)];
+    updateOffers.value = { [TERMINAL_APP]: offer };
+    try {
+      await mount();
+      await press("copilot");
+      expect(row("copilot").querySelector(".lab-update")?.textContent).toContain("You have 1.0.0.");
+      // The host's installed-app refresh can finish before its update-offer refresh.
+      act(() => { apps.value = [app(TERMINAL_APP, true, offer.to), app(SYSMON_APP)]; });
+      await settle();
+      expect(row("copilot").querySelector(".lab-update")).toBeNull();
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
+      expect(save).toHaveBeenCalledTimes(1);
+      await press("copilot");
+      expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+      expect(save).toHaveBeenCalledTimes(2);
+    } finally {
+      updateOffers.value = {};
     }
   });
 

@@ -660,6 +660,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .lal-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lal-count { flex: none; color: var(--muted); font-size: var(--fs-meta); }
 @media (forced-colors: active) { .lal-row { border-left-color: CanvasText; } }
+/* Check a sent packet: the dialog's lines sit on one even rhythm instead of stacked paragraph margins. */
+.psc-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+.psc-body > p { margin: 0; }
+
 /* Typeset Reader (Labs, `labsTypeset`): the article as a typeset page. Sizes come from core/typeset.ts as custom properties
    (--ts-base, --ts-lh and the scale's steps), so every length here is a multiple of the page's rhythm unit (--ts-lh). */
 .reader.typeset { font-size: var(--ts-base); --ts-margin: calc(var(--ts-base) * 12); --ts-gutter: calc(var(--ts-base) * 2); --ts-rule: color-mix(in srgb, currentColor 22%, transparent); }
@@ -893,10 +897,6 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* Read out by screen readers only. */
 .br-recent-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (forced-colors: active) { .br-recent-row[aria-selected="true"] { border: 1px solid CanvasText; } }
-
-/* Check a sent packet: the dialog's lines sit on one even rhythm instead of stacked paragraph margins. */
-.psc-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
-.psc-body > p { margin: 0; }
 /* Recently closed on the start page (StartClosed.tsx): a quiet row of chips, one press brings a page back. */
 .start-closed-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .start-closed-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }

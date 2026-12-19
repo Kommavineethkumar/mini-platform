@@ -36,7 +36,28 @@ describe("a JSON setting", () => {
     const bad = typedBuildSettings([templates], { templates: "{weekly}" });
     expect(bad.payload).toEqual({});
     expect(bad.errors.templates).toMatch(/^Not valid JSON: /);
-    expect(typedBuildSettings([templates], { templates: "" })).toEqual({ payload: {}, errors: {} });
+  });
+
+  it("distinguishes a reset from literal null and preserves nested null", () => {
+    const withDefault = { ...templates, default: { weekly: true } };
+    for (const def of [templates, withDefault]) {
+      expect(typedBuildSettings([def], { templates: "  " })).toEqual({ payload: { templates: null }, errors: {} });
+    }
+    const rawNull = typedBuildSettings([withDefault], { templates: " null " });
+    expect(rawNull.payload).toEqual({});
+    expect(rawNull.errors.templates).toBe("This setting cannot store JSON null. Leave it blank to reset.");
+    expect(typedBuildSettings([templates], { templates: '{"weekly":null}' })).toEqual({ payload: { templates: { weekly: null } }, errors: {} });
+  });
+
+  it("will not turn an overflowing JSON number into a reset or nested null", () => {
+    for (const text of ["1e999", '{"weekly":-1e999}', '[{"weekly":1e999}]']) {
+      expect(typedBuildSettings([templates], { templates: text })).toEqual({
+        payload: {},
+        errors: { templates: "A JSON number is outside the supported range." },
+      });
+    }
+    expect(typedBuildSettings([templates], { templates: "1e300" }).payload).toEqual({ templates: 1e300 });
+    expect(jsonError("\u00a0{}\u00a0")).toMatch(/^Not valid JSON: /);
   });
 });
 

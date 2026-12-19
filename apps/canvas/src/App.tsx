@@ -274,6 +274,7 @@ export function App() {
   /** Update from the session (sessionUpdate.ts): set below, once New cards from the session exists. */
   const inStepHint = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
+  const retireLaser = useRef<() => void>(() => {});
   const boardEpoch = useRef(0);
   // Access can change without a new Room. Retire only notices, not the edits themselves.
   const mindPasteNoticeEpoch = useRef(0);
@@ -482,7 +483,7 @@ export function App() {
   const { retryOpen, roomRef, legacy, converting, reread, convert, roomFor } = useBoardRoom({
     copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
-    retirePresentation: () => retirePresentation.current(), invalidate: () => invalidate(),
+    retirePresentation: () => retirePresentation.current(), retireLaser: () => retireLaser.current(), invalidate: () => invalidate(),
   });
   // Trail (Labs): who is working on a stop right now (`work.here`, docs/design/trail.md "Who is there now"). With the lab on,
   // Canvas answers for the board it has open, from the presence it already holds; and the trail it shows asks Canvas and
@@ -607,16 +608,16 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
+    flowRef, sayFlow: (text) => say((last) => last === text ? `${text}\u00a0` : text),
+    flowSpeechQuiet: () => nav.presenting || past.open || canvasRef.current?.hidden === true,
+    lanternRef, portsRef, loopsRef, talliesRef, gapsRef, sproutOn: () => sproutRef.current && toolRef.current === "select", sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = portsLab(s); if (on !== portsRef.current) { portsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = loopsLab(s); if (on !== loopsRef.current) { loopsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
-  useEffect(() => mini.on("settings", (s) => { gapsRef.current = gapsLab(s); }), []);
-  useEffect(() => mini.on("settings", (s) => { const on = sproutLab(s); if (on !== sproutRef.current) { sproutRef.current = on; sproutHot.current = null; invalidate(); } }), []);
-  useEffect(() => mini.on("settings", (s) => { const on = turnLab(s); if (on !== turnRef.current) { turnRef.current = on; turnHot.current = null; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = gapsLab(s); if (on !== gapsRef.current) { gapsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
   useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
@@ -635,7 +636,6 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = spotlightLab(s); setSpotOn(on); if (!on) setMySpot(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = measureLab(s); if (on !== measureRef.current) { measureRef.current = on; measureHot.current = null; invalidate(); } }), []);
-  useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; if (!on) copiedLook.current = null; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -643,7 +643,12 @@ export function App() {
     roomRef.current?.setPresence({ selection: ids });
     invalidate();
   };
-  const setTool = (t: Tool) => { toolRef.current = t; setToolState(t); };
+  const setTool = (t: Tool) => {
+    const hoverChanged = (sproutRef.current || turnRef.current) && (toolRef.current === "select") !== (t === "select");
+    toolRef.current = t;
+    setToolState(t);
+    if (hoverChanged) { refreshHover(); invalidate(); }
+  };
 
   // Every change goes through `commit` (useEditHistory.ts), so it is undoable and is written as the room ops of its diff.
   const [incomplete, setIncomplete] = useState<import("./edits").IncompleteEdit | null>(null);
@@ -987,7 +992,7 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, present, stopLaser, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text), voteRef: voteTaking, votePick: (id) => votePickRef.current(id),
@@ -1079,6 +1084,26 @@ export function App() {
       app?.removeEventListener("keydown", onKey, true);
     };
   }, [following]);
+  useEffect(() => mini.on("settings", (s) => {
+    const sprout = sproutLab(s), turn = turnLab(s), borrow = borrowLab(s);
+    if (sprout === sproutRef.current && turn === turnRef.current && borrow === borrowRef.current) return;
+    sproutRef.current = sprout;
+    turnRef.current = turn;
+    borrowRef.current = borrow;
+    if (!sprout) sproutHot.current = null;
+    if (!turn) turnHot.current = null;
+    if (!borrow) { borrowHot.current = null; copiedLook.current = null; }
+    // These controls can overlap: changing one can reveal another under the stationary pointer.
+    refreshHover();
+    invalidate();
+  }), []);
+  retireLaser.current = stopLaser;
+  useEffect(() => activeApi()?.((active) => { if (!active) retireLaser.current(); }), []);
+  // Laser changes what a stationary pointer will do next, just like changing Borrow or Sprout.
+  useLayoutEffect(() => {
+    if (!laserRef.current) stopLaser();
+    refreshHover();
+  }, [laserOn, laserLabOn]);
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
   /** Cursor chat (Labs): open my bubble; false when the switch is off or there is no board, so the key does what it did. */
   const sayKey = () => sayOnRef.current && !!room && (sayHandle.current?.open() ?? false);
@@ -1354,7 +1379,8 @@ export function App() {
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
-    readOnly, peers: team ? rs.peers : [], stageRef, vpRef, store, selRef, mode, cancelDrag: () => dispatch({ type: "cancel" }),
+    room, generation: boardEpoch.current, target: pasteTarget, readOnly, peers: team ? rs.peers : [],
+    stageRef, vpRef, store, selRef, mode, cancelDrag: () => dispatch({ type: "cancel" }),
     create, commit: (ops) => commit(ops), fits, nextId, setSelection,
   });
 
@@ -1384,6 +1410,8 @@ export function App() {
           if (roomRef.current === room && field?.dataset.shape === m.id) keepRemovedText(m.id, field.value);
           dispatch({ type: "cancel" });
         }
+        // A donor may have moved away from the stationary pointer in this board update.
+        if (roomRef.current === room && borrowRef.current && borrowHot.current) refreshHover();
         invalidate();
       }),
       // The marker says which entries hold canvas coordinates: a new one changes how every entry reads.
@@ -1596,6 +1624,9 @@ export function App() {
     if (!scope) return;
     const name = copyBoard ?? CANVAS_ROOM;
     const key = copyBoard ? collabScopeKey("personal", scope) : scope.key;
+    const doc = stageRef.current?.ownerDocument ?? document;
+    const focusedBefore = doc.activeElement;
+    const frameWasFocused = doc.hasFocus();
     const r = await boardReady();
     if (!r || roomRef.current !== r || r.name !== name || r.scope.key !== key || collab?.scope().key !== scope.key ||
       blockSeamReturn() || mode.current.kind !== "idle") return;
@@ -1604,7 +1635,10 @@ export function App() {
     const { w, h } = stageSize(), zoom = vpRef.current.zoom;
     setSelection([want]);
     setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
-    canvasRef.current?.focus();
+    // The return can show its shape without taking the keyboard from a newer control.
+    const target = canvasRef.current;
+    if (target?.isConnected && target.ownerDocument === doc && doc.activeElement === focusedBefore
+      && (!frameWasFocused || doc.hasFocus())) target.focus();
   };
   // Quote the selection onto the board (seams.ts, labs): only the person's press of "Quote into Canvas" on the Lasso card
   // beside a pane next to this one sends `seam.quote`. The quote becomes a sticky with its source, in the middle of what this
@@ -1642,6 +1676,9 @@ export function App() {
     const r = roomRef.current;
     const no = quoteUndoRefusal(l, { board: r && r.status !== "loading" && r.status !== "closed" ? boardKey(r) : null, readOnly: !r || r.readOnly, past: past.open, text: textOfShape(store.current.doc, l.id) });
     if (no) return { ok: false, reason: no };
+    // The board still holds the original words until the editor closes. Do not remove an active draft.
+    const m = mode.current;
+    if (m.kind === "editingText" && m.id === l.id) return { ok: false, reason: "Finish editing this sticky note, then try again." };
     if (!commit(removeOps(store.current.doc, store.current.tree, [l.id]))) return { ok: false, reason: "The board did not take it back off." };
     quoteLandings.current.drop(token);
     setSelection(selRef.current.filter((x) => x !== l.id));
@@ -1783,11 +1820,15 @@ export function App() {
     // Trail (Labs): what arrived keeps the path it came by, against the shapes it put down, on this device.
     const board = boardKey(r);
     if (trail?.length && board && k) {
-      void k.get(TRAIL_BOOK_KEY).then((stored) => k.set(TRAIL_BOOK_KEY, keepArrival(readBook(stored), board, h.id, placed.top, trail))).catch(() => { /* the board itself is unchanged */ });
+      void k.get(TRAIL_BOOK_KEY).then((stored) => {
+        if (trailRef.current) return k.set(TRAIL_BOOK_KEY, keepArrival(readBook(stored), board, h.id, placed.top, trail));
+      }).catch(() => { /* the board itself is unchanged */ });
       // Keeping the board in step: what a Builder app put down, with its words, so a later update knows its own stickies.
       if (h.from === "builder") {
         const kept = arrivalRecord(`${board}#${h.id}`, placed.ops, h.title);
-        void k.get(INSTEP_KEY).then((stored) => k.set(INSTEP_KEY, keepInStep(readInStep(stored), kept))).catch(() => { /* an update falls back to the frames */ });
+        void k.get(INSTEP_KEY).then((stored) => {
+          if (trailRef.current) return k.set(INSTEP_KEY, keepInStep(readInStep(stored), kept));
+        }).catch(() => { /* an update falls back to the frames */ });
       }
       // New cards from the session (sessionInStep.ts): which of the session's cards this arrival put down, by the ids Creative sent.
       if (h.from === "creative" && cards) {
@@ -2034,12 +2075,15 @@ export function App() {
     const talkAgain = talk ? await talkAgainIn(kvApi(), boardKey(talkRoom), talk.frame, talk.cards, undefined, talk.open, frameTalkKey(layout.doc.get(talk.frame))) : null;
     const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back, screen, sketchKey)
       : talk ? toCreativeTalk(outline, handoffId(), Date.now(), back, screen, talk.cards, talkAgain?.mark) : toCreative(outline, handoffId(), Date.now(), back, screen, sketchKey);
-    const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
+    const trail = trailRef.current ? await trailOfSelection(sel) : null;
+    // The book read and the app lookup both take time. Send the selection without its path if Trail is now off.
     if (!current()) { leaving?.cancel(); return; }
-    const sent = await sendTo(to, params, {
+    const sent = await sendTo(to, made, {
       request: (m, path) => mini.request(m, path),
       // Both the local Trail read and the catalogue can finish after a different board opens.
-      openView: o => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); },
+     
+      openView: o => { if (current()) mini.ui.openView({ ...o, params: trailRef.current ? withTrail(made, trail) : made } as Parameters<typeof mini.ui.openView>[0]); },
+   ,
     });
     if (!sent.ok) leaving?.cancel();
     if (current() && !sent.ok) setToast(sent.message);
@@ -2061,7 +2105,11 @@ export function App() {
       let at: ParentId | undefined = id;
       for (let hops = 0; at && at !== "root" && !chain.has(at) && hops < 64; hops++) { chain.add(at); at = doc.get(at)?.parent.id; }
     }
-    try { return selectionTrail(readBook(await k.get(TRAIL_BOOK_KEY)), boardKey(roomRef.current), chain); } catch { return []; }
+    const board = boardKey(roomRef.current);
+    try {
+      const stored = await k.get(TRAIL_BOOK_KEY);
+      return trailRef.current ? selectionTrail(readBook(stored), board, chain) : [];
+    } catch { return []; }
   };
   /** Trail (Labs): open one earlier stop again, by that app's own way back. */
   const openStop = async (stop: TrailStop) => {

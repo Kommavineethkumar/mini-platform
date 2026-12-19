@@ -1180,10 +1180,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   useEffect(() => {
     if (!back) return;
     if (!draftWritable()) { c.tookBack(back.n, false); return; }
-    const el = ta.current;
+    const before = ta.current?.value ?? text;
     // Living seams (labs): Undo or Take the change from the seam's ledger swaps only text that stands here exactly once.
-    const next = back.put !== undefined ? swapOnce(el?.value ?? text, back.text, back.put, !!back.tidy) : takeBack(el?.value ?? text, back.text);
+    const next = back.put !== undefined ? swapOnce(before, back.text, back.put, !!back.tidy) : takeBack(before, back.text);
     if (next !== null) {
+      // A recognizer still holding the old draft must not restore the text the person just took back.
+      if (next !== before) dict.abort();
       edits.current++;
       setText(next);
       setCaret(next.length);
@@ -1848,6 +1850,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             aria-expanded={menuLen > 0}
             onCompositionStart={() => {
               if (!draftWritable()) return;
+              // The keyboard owns the draft once composition starts, even before its first input event.
+              dict.abort();
               compositionTarget.current = draftTarget;
               paintComposingDraft(draftTarget);
             }}
@@ -1860,6 +1864,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
               if (!draftWritable()) { el.value = text; return; }
+              // Recognition still holds the text from when it started; don't let late words replace this edit.
+              dict.abort();
               const v = el.value;
               edits.current++;
               setText(v);

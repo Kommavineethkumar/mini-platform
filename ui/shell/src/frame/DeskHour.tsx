@@ -7,7 +7,9 @@
 // light still and the steam and leaves at rest; increased contrast and forced colours flatten the scene so the objects read
 // as plain buttons.
 import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
+import { presenting } from "../state/audience";
 import { lengthWords, MOOD_WORD, objectLabel, PHASE_WORDS, stickyLabel, WINDOW_H, WINDOW_W, type DeskObject } from "../state/deskHour";
 import { deskScene, openDeskObject } from "../state/deskHourStore";
 import { doWords } from "../state/nextThing";
@@ -16,12 +18,18 @@ import { RIM_ICON, RIM_WORD } from "../state/rim";
 import "./deskHour.css";
 
 /** After a press that changed nothing on screen, keep the keyboard in the empty pane, not on the page body. */
-const keepFocus = () => setTimeout(() => {
-  if (document.activeElement && document.activeElement !== document.body) return;
-  document.querySelector<HTMLElement>(".dh-objects button, .slot-empty .apps .btn")?.focus();
+const keepFocus = (desk: HTMLElement | null, current?: () => boolean) => setTimeout(() => {
+  if (!desk?.isConnected || current?.() === false) return;
+  const doc = desk.ownerDocument;
+  if (doc.activeElement && doc.activeElement !== doc.body) return;
+  const next = desk.querySelector<HTMLElement>(".dh-objects button") ?? desk.querySelector<HTMLElement>(".apps .btn");
+  next?.focus();
 }, 0);
 
-const press = (o: DeskObject, column: number) => { void openDeskObject(o, column).then((ok) => { if (!ok) keepFocus(); }); };
+const press = (o: DeskObject, column: number, from: HTMLElement) => {
+  const desk = from.closest<HTMLElement>(".dh-room");
+  void openDeskObject(o, column).then((ok) => { if (!ok || o.kind === "mug") keepFocus(desk); });
+};
 
 /** The window, the sky of the hour, the sun or moon, the light falling on the desk, the lamp and the dusk. Decoration only. */
 function Backdrop() {
@@ -65,7 +73,7 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
   switch (o.kind) {
     case "plant":
       return (
-        <button type="button" class="dh-thing dh-plant" data-mood={o.mood} aria-label={label} onClick={() => press(o, column)}>
+        <button type="button" class="dh-thing dh-plant" data-mood={o.mood} aria-label={label} onClick={(e) => press(o, column, e.currentTarget)}>
           <span class="dh-plant-art" aria-hidden="true"><i class="dh-leaf" /><i class="dh-leaf" /><i class="dh-leaf" /><i class="dh-pot" /></span>
           <span class="dh-kicker">Agent</span>
           <span class="dh-sub">{MOOD_WORD[o.mood]}</span>
@@ -77,7 +85,7 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
           {o.notes.map((t) => (
             <li key={t.eventId}>
               <button type="button" class="dh-thing dh-sticky" data-private={t.private ? "" : undefined} aria-label={stickyLabel(t)}
-                onClick={() => press(o, column)}>
+                onClick={(e) => press(o, column, e.currentTarget)}>
                 <span class="dh-kicker">Due today</span>
                 <span class="dh-title">{t.title}</span>
                 <span class="dh-sub">{t.when}</span>
@@ -88,7 +96,7 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
       );
     case "mug":
       return (
-        <button type="button" class="dh-thing dh-mug" data-why={o.why} aria-label={label} onClick={() => { press(o, column); keepFocus(); }}>
+        <button type="button" class="dh-thing dh-mug" data-why={o.why} aria-label={label} onClick={(e) => press(o, column, e.currentTarget)}>
           <span class="dh-mug-art" aria-hidden="true"><i class="dh-steam" /><i class="dh-steam" /><i class="dh-cup" /></span>
           <span class="dh-kicker">Break</span>
           <span class="dh-sub">{o.why === "focus" ? `after ${lengthWords(o.minutes)} of focus` : `after ${lengthWords(o.minutes)}`}</span>
@@ -97,17 +105,17 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
     case "note":
       return (
         <div class="dh-note" data-next={o.thing.kind}>
-          <button type="button" class="dh-thing dh-note-main" aria-label={label} title={o.thing.because} onClick={() => press(o, column)}>
+          <button type="button" class="dh-thing dh-note-main" aria-label={label} title={o.thing.because} onClick={(e) => press(o, column, e.currentTarget)}>
             <span class="dh-kicker">The next thing</span>
             <span class="dh-title">{o.thing.title}</span>
             <span class="dh-sub">{doWords(o.thing)}</span>
           </button>
-          <Button size="sm" kind="ghost" onClick={() => { notNowNextThing(o.thing); keepFocus(); }}>Not now</Button>
+          <Button size="sm" kind="ghost" onClick={(e) => { const target = e.currentTarget; const desk = target instanceof HTMLElement ? target.closest<HTMLElement>(".dh-room") : null; notNowNextThing(o.thing); keepFocus(desk); }}>Not now</Button>
         </div>
       );
     case "event":
       return (
-        <button type="button" class="dh-thing dh-card" data-private={o.private ? "" : undefined} aria-label={label} onClick={() => press(o, column)}>
+        <button type="button" class="dh-thing dh-card" data-private={o.private ? "" : undefined} aria-label={label} onClick={(e) => press(o, column, e.currentTarget)}>
           <span class="dh-kicker">Next today</span>
           <span class="dh-title">{o.title}</span>
           <span class="dh-sub">{o.when}</span>
@@ -115,7 +123,7 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
       );
     case "stone":
       return (
-        <button type="button" class="dh-thing dh-stone" aria-label={label} onClick={() => press(o, column)}>
+        <button type="button" class="dh-thing dh-stone" aria-label={label} onClick={(e) => press(o, column, e.currentTarget)}>
           <span class="dh-kicker">Kept</span>
           <span class="dh-title">{o.title}</span>
           <span class="dh-sub">{o.app}</span>
@@ -123,19 +131,35 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
       );
     case "calendar":
       return (
-        <button type="button" class="dh-thing dh-cal" aria-label={label} onClick={() => press(o, column)}>
+        <button type="button" class="dh-thing dh-cal" aria-label={label} onClick={(e) => press(o, column, e.currentTarget)}>
           <span class="dh-kicker">{o.day}</span>
           <span class="dh-title">{o.season}</span>
         </button>
       );
     case "laptop":
       return (
-        <button type="button" class="dh-thing dh-laptop" data-rim={o.rim} aria-label={label} onClick={() => press(o, column)}>
+        <button type="button" class="dh-thing dh-laptop" data-rim={o.rim} aria-label={label} onClick={(e) => press(o, column, e.currentTarget)}>
           <span class="dh-screen"><Icon name={RIM_ICON[o.rim]} size={12} /><span class="dh-title">{o.app}</span></span>
           <span class="dh-sub">{RIM_WORD[o.rim]}</span>
         </button>
       );
   }
+}
+
+/** If Presenting removes the keyboard's desk object, the launchers in that same pane remain usable. */
+function DeskObjects({ objects, column }: { objects: readonly DeskObject[]; column: number }) {
+  const ref = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => () => {
+    // Inspect focus while the objects are still attached, then yield to any newer focus.
+    const list = ref.current;
+    if (!presenting.peek() || !list?.contains(list.ownerDocument.activeElement)) return;
+    keepFocus(list.closest<HTMLElement>(".dh-room"), () => presenting.peek());
+  }, []);
+  return (
+    <ul class="dh-objects" ref={ref}>
+      {objects.map((o) => <li key={o.kind}><Thing o={o} column={column} /></li>)}
+    </ul>
+  );
 }
 
 /**
@@ -152,11 +176,7 @@ export function DeskHour({ column, children }: { column: number; children: Compo
       <div class="dh-wall">{children}</div>
       <section class="dh-desk" aria-label={s.sentence}>
         <p class="dh-caption">{PHASE_WORDS[s.phase]} · {s.time}</p>
-        {s.objects.length > 0 && (
-          <ul class="dh-objects">
-            {s.objects.map((o) => <li key={o.kind}><Thing o={o} column={column} /></li>)}
-          </ul>
-        )}
+        {s.objects.length > 0 && <DeskObjects objects={s.objects} column={column} />}
       </section>
     </div>
   );

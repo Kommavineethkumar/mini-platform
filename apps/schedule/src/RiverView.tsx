@@ -5,10 +5,10 @@
 // "Plan here" from the keyboard, to plan it as an Only me block. In a narrow pane the next two islands and the water between
 // them come first, with the whole day a press away.
 // The river never moves, resizes or deletes an event: a stone or a buoy opens the same dialog as everywhere else in Schedule.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Segmented } from "@mini/kit";
 import { OVERLAY_APP } from "./overlays";
-import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
+import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, minuteOfDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
 import {
   NARROW_PX, aheadOf, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan,
   reachesOf, riverWindow, stonesOf,
@@ -26,14 +26,14 @@ const LABEL_PX_ACROSS = 96;
 const DIRECTIONS: { value: RiverLayout; label: string }[] = [{ value: "vertical", label: "Down" }, { value: "horizontal", label: "Across" }];
 
 /** The width of the frame the app is drawn in, followed as it changes (a pane that is dragged narrower, a window resized). */
-function useFrameWidth(): number {
+function useFrameWidth(beforeResize: (width: number) => void): number {
   const read = () => (typeof window === "undefined" ? 1024 : window.innerWidth);
   const [width, setWidth] = useState(read);
   useEffect(() => {
-    const on = () => setWidth(read());
+    const on = () => { const next = read(); beforeResize(next); setWidth(next); };
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
-  }, []);
+  }, [beforeResize]);
   return width;
 }
 
@@ -78,22 +78,42 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
 }
 
 export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
+  const view = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const [selection, paintSelection] = useState<{ id: string } | null>(null);
+  const [selection, paintSelection] = useState<{ id: string; from: HTMLButtonElement } | null>(null);
   const currentSelection = useRef<typeof selection>(null);
   const picked = selection?.id ?? null;
-  const setPicked = (id: string | null) => {
-    currentSelection.current = id === null ? null : { id };
-    paintSelection(currentSelection.current);
+  const setPicked = (next: typeof selection) => {
+    currentSelection.current = next;
+    paintSelection(next);
   };
-  const togglePicked = (id: string) => setPicked(currentSelection.current?.id === id ? null : id);
+  const togglePicked = (id: string, from: HTMLButtonElement) => setPicked(currentSelection.current?.id === id ? null : { id, from });
   const [dragging, paintDragging] = useState<string | null>(null);
   const activeDrag = useRef<string | null>(null);
   const setDragging = (id: string | null) => { activeDrag.current = id; paintDragging(id); };
   const [over, setOver] = useState<number | null>(null);
   const [wholeDay, setWholeDay] = useState(false);
-  const width = useFrameWidth();
+  const closingLayoutControl = useRef<Element | null>(null);
+  const rememberLayoutFocus = useCallback((width: number) => {
+    const losing = width <= NARROW_PX ? ".river-direction" : ".river-compact > button";
+    const control = view.current?.querySelector(losing);
+    const doc = control?.ownerDocument;
+    const active = doc?.activeElement;
+    closingLayoutControl.current = doc?.hasFocus() && active && control?.contains(active) ? active : null;
+  }, []);
+  const width = useFrameWidth(rememberLayoutFocus);
   const narrow = width <= NARROW_PX;
+  useLayoutEffect(() => {
+    const previous = closingLayoutControl.current;
+    closingLayoutControl.current = null;
+    if (!previous || previous.isConnected) return;
+    const doc = previous.ownerDocument;
+    // Resizing swaps the layout controls. Move only focus lost by that removal.
+    if (doc.hasFocus() && (doc.activeElement === doc.body || doc.activeElement === doc.documentElement || doc.activeElement === previous)) {
+      const replacement = narrow ? ".river-compact > button" : '.river-direction button[aria-selected="true"]';
+      view.current?.querySelector<HTMLButtonElement>(replacement)?.focus();
+    }
+  }, [narrow]);
   const across = layoutFor(layout, width) === "horizontal";
   const px = across ? RIVER_PX_ACROSS : RIVER_PX;
   const nowMinute = nowOnDay(day, now);
@@ -122,10 +142,14 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   const point = (minute: number) => (across ? { left: `${y(minute)}px` } : { top: `${y(minute)}px` });
   const height = (win.to - win.from) * px;
   const hours = useMemo(() => {
-    const out: number[] = [];
-    for (let m = win.from; m <= win.to; m += 60) out.push(m);
+    const out: { minute: number; time: number }[] = [];
+    for (let minute = win.from; minute <= win.to; minute += 60) {
+      const time = atMinute(day, minute);
+      // On a spring-forward day a missing hour normalizes forward to another clock time.
+      if (minuteOfDay(time) === minute % 1440) out.push({ minute, time });
+    }
     return out;
-  }, [win]);
+  }, [day, win]);
   const ahead = open.filter((s) => freeLabel(s, nowMinute) !== null);
   const pickedTask = tasks.find((t) => t.id === picked) ?? null;
   const canPlan = cannotPlan === null;
@@ -142,11 +166,17 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
     // Only when the day or the direction changes: following now every 30 seconds would pull the river out from under the person.
   }, [day, across, narrow && !wholeDay]);
 
-  const plan = (task: RiverTask, s: Stretch, minute: number) => {
+  const plan = (task: RiverTask, s: Stretch, minute: number, control?: HTMLButtonElement) => {
     if (!canPlan) return;
     const span = planSpan(s, minute, nowMinute);
     if (!span) return;
+    // Planning removes the focused Plan here button. Return to its task without moving focus from another control.
+    const from = currentSelection.current?.from;
     setPicked(null);
+    if (control && control.ownerDocument.activeElement === control) {
+      const returnTo = from?.isConnected ? from : control.closest(".river-view")?.querySelector<HTMLButtonElement>('.river-task-pick[aria-pressed="true"]');
+      returnTo?.focus();
+    }
     onPlan(task, span);
   };
 
@@ -169,8 +199,18 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
     setOver(null);
   }, [day, across, compact]);
 
+  useLayoutEffect(() => {
+    // If the source leaves the list or planning becomes unavailable, the original drag is over.
+    // A later refresh may show the same task again, but it cannot revive that gesture.
+    const id = activeDrag.current;
+    if (id !== null && (!canPlan || !tasks.some(task => task.id === id))) {
+      setDragging(null);
+      setOver(null);
+    }
+  }, [tasks, canPlan]);
+
   return (
-    <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river">
+    <section ref={view} class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river">
       {narrow && (
         <div class="river-compact">
           <NextIslands today={today ?? (isToday ? entries : [])} now={now} hour12={hour12} onOpen={onOpen} />
@@ -208,7 +248,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                         draggable={canPlan}
                         aria-pressed={picked === t.id}
                         disabled={!canPlan}
-                        onClick={() => togglePicked(t.id)}
+                        onClick={(e) => togglePicked(t.id, e.currentTarget)}
                         onDragStart={(e) => { if (!canPlan) return; setDragging(t.id); setPicked(null); e.dataTransfer?.setData("text/plain", t.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
                         onDragEnd={() => { setDragging(null); setOver(null); }}
                       >
@@ -263,7 +303,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
         <div class="river-scroll" ref={scroller}>
           <div class="river-body" style={across ? { width: `${height}px` } : { height: `${height}px` }}>
             <div class="river-gutter" aria-hidden="true">
-              {hours.map((m) => <span key={m} class="hour" style={point(m)}>{clock(atMinute(day, m), hour12)}</span>)}
+              {hours.map(({ minute, time }) => <span key={minute} class="hour" style={point(minute)}>{clock(time, hour12)}</span>)}
             </div>
             <div class={`river-channel${dragging ? " dragging" : ""}`}>
               <div class="river-water" aria-hidden="true" />
@@ -286,7 +326,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                   >
                     {label && size >= (across ? LABEL_PX_ACROSS : LABEL_PX) && <span class="river-pool-say" aria-hidden="true">{label}</span>}
                     {pickedTask && can && (
-                      <button type="button" class="river-plan-here" onClick={() => { if (currentSelection.current === selection) plan(pickedTask, s, s.from); }}>
+                      <button type="button" class="river-plan-here" onClick={(e) => { if (currentSelection.current === selection) plan(pickedTask, s, s.from, e.currentTarget); }}>
                         Plan here
                         <span class="sr-only"> : {pickedTask.title}, {when}</span>
                       </button>
@@ -362,7 +402,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                     aria-pressed={on}
                     aria-disabled={canPlan ? undefined : "true"}
                     title={canPlan ? `${label}. Pick it, then choose Plan here.` : label}
-                    onClick={() => { if (canPlan) togglePicked(f.id); }}
+                    onClick={(e) => { if (canPlan) togglePicked(f.id, e.currentTarget); }}
                   >
                     <Icon name="flag" size={11} />
                     <span class="t">{f.title}</span>

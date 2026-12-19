@@ -53,6 +53,8 @@ export interface PourTile {
 export interface PourPocket<T = unknown> {
   items: readonly PocketItem<T>[];
   pour(item: PocketItem<T>): PourLand | Promise<PourLand>;
+  /** Turn off the menu's immediate announcement when the app reports the outcome of its own write. */
+  announceSuccess?: boolean;
   /** Empty the pocket (a row at the end of it). */
   empty?(): void;
 }
@@ -352,11 +354,17 @@ export function PourMenu<T = unknown>({ tiles, label, pill = "Add", peers = [], 
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyA" || e.defaultPrevented || e.isComposing) return;
       if (typingIn(e.target)) return;
       e.preventDefault();
+      // Closing an owned sheet is like Escape; a shortcut from elsewhere leaves focus there.
+      const pill = pillRef.current, doc = pill?.ownerDocument;
+      const sheet = doc?.getElementById(sheetId), active = doc?.activeElement;
+      if (pill?.isConnected && sheet && dock.current?.contains(sheet) && active && sheet.contains(active)) {
+        pill.focus({ preventScroll: true });
+      }
       setOpen((was) => !was);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [shortcut]);
+  }, [shortcut, sheetId]);
 
   // A press anywhere else closes the sheet, and leaves the keyboard where the press put it.
   useEffect(() => {
@@ -380,7 +388,7 @@ export function PourMenu<T = unknown>({ tiles, label, pill = "Add", peers = [], 
     void raf().then(() => {
       const p = latest.current.pocket;
       if (!p) return;
-      tell(`Poured back ${it.label}.`);
+      if (p.announceSuccess !== false) tell(`Poured back ${it.label}.`);
       pourOut(() => p.pour(it), it.label, it.icon);
     });
   };

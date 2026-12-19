@@ -72,7 +72,7 @@ export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onC
   const canPublish = !!formed && !busy && !edited;
 
   return (
-    <section class="sa" aria-label="From sentence to app" onKeyDown={(e) => { if (e.key === "Escape" && !sheet) close(); }}>
+    <section class="sa" aria-label="From sentence to app" onKeyDown={(e) => { if (e.key === "Escape" && !sheet && !e.isComposing && e.keyCode !== 229) close(); }}>
       <div class="sa-say">
         <div class="ph">
           <h2 class="cap-t">From a sentence</h2>
@@ -83,7 +83,7 @@ export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onC
           <label class="lbl" for="sa-in">Describe it in one sentence</label>
           <textarea id="sa-in" ref={box} class="inp sa-in" rows={3} maxLength={600} value={text} placeholder={EXAMPLES[0]?.text}
             onInput={(e) => { setText(e.currentTarget.value); setSheet(false); }}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void form(text); } }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void form(text); } }} />
           <fieldset class="row-gap sa-ex">
             <legend class="sr">Examples</legend>
             {EXAMPLES.map((x) => (

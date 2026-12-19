@@ -5,8 +5,8 @@
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import { easeInOutCubic, easeOutCubic, SLIDE_EASE_MS } from "../src/motion";
 import { useNavigation, type NavigationHost } from "../src/navigation";
 import { COUNTER_IDLE_MS, PresentMode } from "../src/PresentMode";
@@ -23,6 +23,10 @@ let frames: Map<number, () => void>;
 let clock = 0;
 /** Run the animation frames asked for so far, `ms` later. */
 const step = (ms = 16) => { clock += ms; const due = [...frames.values()]; frames.clear(); act(() => { for (const cb of due) cb(); }); };
+const requireElement = <T extends Element>(node: T | null, label: string): T => {
+  assert(node, `Expected ${label}`);
+  return node;
+};
 const key = (k: string) => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 
 beforeEach(() => {
@@ -78,7 +82,7 @@ describe("the slide glide", () => {
     let api!: ViewportApi, eased!: EaseHow[];
     act(() => render(<Board doc={doc} onApi={(a, e) => { api = a; eased = e; }} />, el));
     act(() => api.setViewport({ x: 0, y: 0, zoom: 1 }, true));
-    act(() => el.querySelector("button")!.click());
+    act(() => requireElement(el.querySelector("button"), "the Present button").click());
     // Into the show: the first slide glides in too. Let it land.
     step(SLIDE_EASE_MS);
     step(SLIDE_EASE_MS);
@@ -166,36 +170,39 @@ describe("the slide glide", () => {
 });
 
 describe("the slide counter", () => {
-  const counter = () => el.querySelector<HTMLElement>(".canvas-present-counter");
-  const status = () => el.querySelector(".canvas-present [role='status']")!.textContent;
+  const counter = () => requireElement(el.querySelector<HTMLElement>(".canvas-present-counter"), "the slide counter");
+  const status = () => requireElement(el.querySelector(".canvas-present [role='status']"), "the slide announcement").textContent;
+  const pointerMove = () => act(() => {
+    requireElement(el.querySelector(".canvas-present"), "the presentation").dispatchEvent(new Event("pointermove", { bubbles: true }));
+  });
 
   it("says Slide 1 of 3 in the corner, shows on a key press or a mouse move, and fades after a rest", () => {
     vi.useFakeTimers();
     act(() => render(<PresentMode order={[F1, F2, F3]} skipped={new Set()} name={(id) => id} onSlide={() => {}} onExit={() => {}} />, el));
-    const pill = counter()!;
+    const pill = counter();
     expect(pill.textContent).toBe("Slide 1 of 3");
     expect(pill.getAttribute("aria-hidden")).toBe("true");
     expect(pill.hasAttribute("data-awake")).toBe(true);
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS - 1); });
-    expect(counter()!.hasAttribute("data-awake")).toBe(true);
+    expect(counter().hasAttribute("data-awake")).toBe(true);
     act(() => { vi.advanceTimersByTime(1); });
-    expect(counter()!.hasAttribute("data-awake")).toBe(false);
+    expect(counter().hasAttribute("data-awake")).toBe(false);
 
     key("ArrowRight");
-    expect(counter()!.textContent).toBe("Slide 2 of 3");
-    expect(counter()!.hasAttribute("data-awake")).toBe(true);
+    expect(counter().textContent).toBe("Slide 2 of 3");
+    expect(counter().hasAttribute("data-awake")).toBe(true);
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS); });
-    expect(counter()!.hasAttribute("data-awake")).toBe(false);
+    expect(counter().hasAttribute("data-awake")).toBe(false);
 
-    act(() => { el.querySelector(".canvas-present")!.dispatchEvent(new Event("pointermove", { bubbles: true })); });
-    expect(counter()!.hasAttribute("data-awake")).toBe(true);
+    pointerMove();
+    expect(counter().hasAttribute("data-awake")).toBe(true);
     // Moving on keeps it up: the rest starts again from the last move.
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS - 500); });
-    act(() => { el.querySelector(".canvas-present")!.dispatchEvent(new Event("pointermove", { bubbles: true })); });
+    pointerMove();
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS - 500); });
-    expect(counter()!.hasAttribute("data-awake")).toBe(true);
+    expect(counter().hasAttribute("data-awake")).toBe(true);
     act(() => { vi.advanceTimersByTime(500); });
-    expect(counter()!.hasAttribute("data-awake")).toBe(false);
+    expect(counter().hasAttribute("data-awake")).toBe(false);
   });
 
   it("the status line changes once per slide, not on every move", () => {
@@ -204,7 +211,7 @@ describe("the slide counter", () => {
     // What the status line says after each thing the person does; a repeat is no new announcement.
     const said = [status()];
     const note = () => { if (status() !== said.at(-1)) said.push(status()); };
-    act(() => { el.querySelector(".canvas-present")!.dispatchEvent(new Event("pointermove", { bubbles: true })); });
+    pointerMove();
     note();
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS); });
     note();

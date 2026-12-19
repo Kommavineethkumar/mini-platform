@@ -52,6 +52,8 @@ let loadedWs = activeWorkspaceId.peek();
 export const roomsState = signal<RoomsState>(read(loadedWs));
 /** The room this window is in, or null (Loose). */
 export const currentRoomId = signal<string | null>(readCurrent(loadedWs));
+/** Changes on actual entry only, not when saving or renaming the room already on screen. */
+export const roomEntriesApplied = signal(0);
 /** The rooms in list order. */
 export const rooms = computed(() => orderedRooms(roomsState.value.rooms));
 export const currentRoom = computed<Room | null>(() => roomsState.value.rooms.find((r) => r.id === currentRoomId.value) ?? null);
@@ -248,7 +250,7 @@ export function enterRoom(id: string): boolean {
   applying = true;
   try {
     replaceLayout(out.layout, [], out.focus);
-    batch(() => { setCurrent(id); commit(visitRoom(roomsState.peek(), id, Date.now())); suggestion.value = null; });
+    batch(() => { setCurrent(id); commit(visitRoom(roomsState.peek(), id, Date.now())); suggestion.value = null; roomEntriesApplied.value = roomEntriesApplied.peek() + 1; });
   } finally {
     // Let the transition settle before autosave may write again.
     setTimeout(() => { applying = false; }, SAVE_DELAY + 50);

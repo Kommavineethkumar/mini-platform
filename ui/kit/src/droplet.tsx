@@ -208,9 +208,21 @@ export function Droplet(props: DropletProps) {
 
   // A new set of drops: pinch back in, then split again.
   const setKey = dropSetKey(items);
+  const retiringSheet = open ? sheetRef.current : null;
+  const priorOpener = retiringSheet && drops.current.find((drop) => drop?.getAttribute("aria-controls") === retiringSheet.id);
   useLayoutEffect(() => {
     if (first.current) return;
-    if (live.current.menuFor) closeMenu();
+    const { menuFor: id } = live.current;
+    if (id) {
+      const opener = drops.current[items.findIndex((item) => item.id === id)];
+      const doc = retiringSheet?.ownerDocument;
+      // Restore only this sheet's still-owned focus to its surviving opener.
+      const restore = !props.gathered && retiringSheet?.isConnected && retiringSheet === sheetRef.current
+        && opener?.isConnected && opener === priorOpener && !opener.disabled
+        && opener.getAttribute("aria-controls") === retiringSheet.id
+        && !opener.closest("[inert], [hidden]") && !!doc?.hasFocus() && retiringSheet.contains(doc.activeElement);
+      closeMenu(!!restore);
+    }
     if (props.gathered) return;
     anim.split.jump([Math.min(anim.split.values[0] ?? 1, 0.45)]);
     anim.split.to([1]);
@@ -293,6 +305,24 @@ export function Droplet(props: DropletProps) {
   const options = bloomed?.options ?? [];
   const radio = options.length > 0 && options.every((o) => o.checked !== undefined);
   const menuId = `${gooId}-menu`;
+
+  // Recover only an option that vanished from the same open sheet, not focus on opening or closing it.
+  const committedMenu = useRef<{ id: string | null; open: boolean; setKey: string } | null>(null);
+  const previous = committedMenu.current;
+  const sheetBefore = sheetRef.current;
+  const focusedBefore = sheetBefore?.ownerDocument.activeElement;
+  const optionSelector = 'button[role^="menuitem"]';
+  const lostAt = open && !props.gathered && options.length && previous?.open && previous.id === menuFor
+    && previous.setKey === setKey && sheetBefore?.isConnected && focusedBefore
+    ? [...sheetBefore.querySelectorAll(optionSelector)].indexOf(focusedBefore) : -1;
+  useLayoutEffect(() => {
+    committedMenu.current = { id: menuFor, open, setKey };
+    if (lostAt < 0 || !sheetBefore?.isConnected || sheetBefore !== sheetRef.current || focusedBefore?.isConnected) return;
+    const doc = sheetBefore.ownerDocument;
+    if (doc.activeElement !== doc.body || !doc.hasFocus() || sheetBefore.closest("[inert], [hidden]")) return;
+    const rows = [...sheetBefore.querySelectorAll<HTMLButtonElement>(`${optionSelector}:not(:disabled):not([aria-disabled="true"])`)];
+    rows[Math.min(lostAt, rows.length - 1)]?.focus({ preventScroll: true });
+  });
 
   const sheetKey = (e: KeyboardEvent) => {
     const rows = [...(sheetRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];

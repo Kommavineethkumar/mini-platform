@@ -99,6 +99,23 @@ describe("focus dims the world", () => {
     expect(focusDimmed.value.size).toBe(0);
   });
 
+  it("lifts the one-pane scrim when the lit pane closes, then dims again when another is lit", () => {
+    setFocusPrefs({ onePaneLit: true });
+    startFocus({ lit: "browser" });
+    const dimmed = (id: string) => paneDimmed(id, focusDimmed.value, focusLit.value, focusOnePane.value, focusDimActive.value);
+    expect(dimmed("notes")).toBe(true);
+    layout.value = { ...PANES, items: PANES.items.filter((i) => i.id !== "browser") } as never;
+    expect(dimmed("notes")).toBe(false);
+    expect(dimmed("focus")).toBe(false);
+    expect(document.documentElement.dataset.focusdim).toBeUndefined();
+    expect(focusDimActive.value).toBe(true);
+    expect(focusRun.value?.onePaneLit).toBe(true);
+    lightPane("notes");
+    expect(dimmed("notes")).toBe(false);
+    expect(dimmed("focus")).toBe(true);
+    expect(document.documentElement.dataset.focusdim).toBe("one");
+  });
+
   it("holds a notice for the digest unless it answers your click", () => {
     startFocus();
     toast("The venue says yes for 14 May.", { from: "Mail", icon: "mail", source: { app: "dev.mini.mail" } });

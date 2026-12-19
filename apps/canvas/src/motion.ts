@@ -111,18 +111,27 @@ export function partLine(points: readonly { x: number; y: number }[], part: numb
   const k = unit(part), first = points[0];
   if (!first) return [];
   if (k >= 1) return points.slice();
-  let total = 0;
-  for (let i = 1; i < points.length; i++) total += Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y);
+  let total = 0, prev = first;
+  for (let i = 1; i < points.length; i++) {
+    const next = points[i];
+    if (!next) continue;
+    total += Math.hypot(next.x - prev.x, next.y - prev.y);
+    prev = next;
+  }
   let left = total * k;
   const out = [first];
+  prev = first;
   for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!, b = points[i]!, len = Math.hypot(b.x - a.x, b.y - a.y);
+    const a = prev, b = points[i];
+    if (!b) continue;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
     if (len >= left) {
       const f = len > 0 ? left / len : 0;
       if (f > 0) out.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
       return out;
     }
     out.push(b);
+    prev = b;
     left -= len;
   }
   return out;

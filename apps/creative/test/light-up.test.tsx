@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIM_LABEL, DIM_ON_SAID, heatOf, huesByName, mostVotes, stickersOf } from "../src/lightUp";
 import { RULES_ID } from "../src/model";
 import { Session } from "../src/Session";
+import { requireFixture } from "./requireFixture";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
 
@@ -69,12 +70,21 @@ const entries = () => [
 
 function fakeRoom(list: { id: string; value: unknown }[]) {
   const status: CollabStatus = "live";
+  const listeners = new Set<() => void>();
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
-    subscribe: () => () => {}, get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
-    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+    subscribe(event: string, cb: () => void) {
+      if (event === "change") listeners.add(cb);
+      return () => { listeners.delete(cb); };
+    },
+    get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}),
+    update: vi.fn(async (id: string, value: unknown) => {
+      list = [...list.filter(e => e.id !== id), { id, value }];
+      for (const cb of listeners) cb();
+    }),
   };
 }
 
@@ -89,9 +99,11 @@ afterEach(async () => {
 
 async function open(settings: Record<string, unknown>, extra: { id: string; value: unknown }[] = []) {
   fx.settings = settings;
-  fx.room = fakeRoom([...entries(), ...extra]);
+  const room = fakeRoom([...entries(), ...extra]);
+  fx.room = room;
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  return room;
 }
 const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find(c => c.querySelector(".card-text")?.textContent === text) as HTMLElement;
 const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')];
@@ -139,6 +151,37 @@ describe("on the board", () => {
     expect(root.querySelector(".vote-stickers")).toBeNull();
     await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
     expect(items().some((i) => i.textContent?.includes(DIM_LABEL))).toBe(false);
+  });
+
+  it("does not cast a vote during composition, even if only the IME key code is set", async () => {
+    const room = await open({ labsLightUp: true });
+    const target = card("Book club");
+    target.focus();
+    const composing = new KeyboardEvent("keydown", { key: "v", keyCode: 229, bubbles: true, cancelable: true });
+    await act(() => { target.dispatchEvent(composing); });
+    expect(room.update).not.toHaveBeenCalled();
+    expect(composing.defaultPrevented).toBe(false);
+    expect(target.dataset.heat).toBe("0");
+    await act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true })); });
+    expect(room.update).toHaveBeenCalledTimes(1);
+    expect(target.dataset.heat).toBe("1");
+    expect(target.querySelector(".vote-sticker")?.textContent).toBe("R");
+  });
+
+  it("announces a hidden vote without a count, then lights the votes when shown", async () => {
+    const room = await open({ labsLightUp: true }, [{ id: RULES_ID, value: { t: "rules", votes: 3, hidden: true, by, at: 9 } }]);
+    const target = card("Customer day");
+    target.focus();
+    await act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true })); });
+    expect(target.querySelector(".vote")?.textContent).toBe("Voted");
+    expect(root.querySelector("[data-heat], .vote-stickers, .card-flick")).toBeNull();
+    expect(root.querySelector('main > span.sr-only[role="status"]')?.textContent).toBe("Voted for Customer day, votes hidden");
+    const show = requireFixture([...root.querySelectorAll<HTMLButtonElement>(".vote-meter button")].find(b => b.textContent?.trim() === "Show votes"), "Show votes");
+    await act(() => { show.click(); });
+    expect(room.update).toHaveBeenCalledWith(RULES_ID, expect.objectContaining({ hidden: false, votes: 3 }));
+    expect(target.dataset.heat).toBe("2");
+    expect(target.querySelector(".vote")?.getAttribute("aria-label")).toContain("2 votes");
+    expect([...target.querySelectorAll(".vote-sticker")].map(s => s.textContent)).toEqual(["A", "R"]);
   });
 
   it("offers no dimming while the switch is off", async () => {

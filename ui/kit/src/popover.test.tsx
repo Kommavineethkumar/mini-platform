@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Dialog, MenuItem, OVERLAY_READY_CAP_MS, Popover, Sheet, closeAllPopups, setOverlayHold, setOverlayReady } from "./index";
+import { Dialog, MenuItem, OVERLAY_READY_CAP_MS, Popover, Sheet, closeAllPopups, popups, setOverlayHold, setOverlayReady } from "./index";
 
 /** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
 const present = <T,>(value: T): NonNullable<T> => {
@@ -349,6 +349,77 @@ describe("Tab in a pop-up", () => {
       expect(document.activeElement?.id).toBe("behind");
     } finally { spy.mockRestore(); }
   });
+  it.each([
+    { name: "Tab from the opener", back: false, owner: "opener" },
+    { name: "Shift+Tab from the opener", back: true, owner: "opener" },
+    { name: "Tab with newer outside focus", back: false, owner: "outside" },
+    { name: "Shift+Tab with a replacement popup", back: true, owner: "popup" },
+  ] as const)("keeps queued non-modal focus with its owner: $name", async ({ back, owner }) => {
+    const spy = rects();
+    const firstClosed = vi.fn();
+    const replacementClosed = vi.fn();
+    function App() {
+      const [open, setOpen] = useState<"first" | "replacement" | null>(null);
+      return (
+        <div>
+          <button type="button" id="before">Before</button>
+          <button type="button" id="opener" onClick={() => setOpen("first")}>Open</button>
+          <button type="button" id="behind">Behind</button>
+          <button type="button" id="outside">Outside</button>
+          <button type="button" id="replacement-opener" onClick={() => setOpen("replacement")}>Open another menu</button>
+          {open === "first" && (
+            <Popover x={10} y={10} label="First menu" onClose={() => { firstClosed(); setOpen(null); }}>
+              <MenuItem>First choice</MenuItem>
+            </Popover>
+          )}
+          {open === "replacement" && (
+            <Popover x={10} y={10} label="Replacement menu" onClose={() => { replacementClosed(); setOpen(null); }}>
+              <MenuItem>Replacement choice</MenuItem><MenuItem>Another choice</MenuItem>
+            </Popover>
+          )}
+        </div>
+      );
+    }
+    try {
+      act(() => { render(<App />, root); });
+      const opener = present(document.getElementById("opener"));
+      opener.focus();
+      act(() => { opener.click(); });
+      const oldMenu = present(document.querySelector('[role="menu"][aria-label="First menu"]'));
+      const oldItem = present(oldMenu.querySelector<HTMLElement>('[role="menuitem"]'));
+      expect(popups()?.labels()).toEqual(["First menu"]);
+      expect(document.activeElement).toBe(oldItem);
+
+      const ev = new KeyboardEvent("keydown", { key: "Tab", shiftKey: back, bubbles: true, cancelable: true });
+      act(() => { oldItem.dispatchEvent(ev); });
+      expect(ev.defaultPrevented).toBe(true);
+      expect(firstClosed).toHaveBeenCalledTimes(1);
+      expect(oldMenu.isConnected).toBe(false);
+      expect(popups()?.count).toBe(0);
+
+      let expected = present(document.getElementById(back ? "before" : "behind"));
+      if (owner === "outside") {
+        expected = present(document.getElementById("outside"));
+        expected.focus();
+        expect(document.activeElement).toBe(expected);
+      } else if (owner === "popup") {
+        const trigger = present(document.getElementById("replacement-opener"));
+        trigger.focus();
+        act(() => { trigger.click(); });
+        const replacement = present(document.querySelector('[role="menu"][aria-label="Replacement menu"]'));
+        expected = present(replacement.querySelector<HTMLElement>('[role="menuitem"]'));
+        expect(document.activeElement).toBe(expected);
+        expect(popups()?.labels()).toEqual(["Replacement menu"]);
+      }
+
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(document.activeElement).toBe(expected);
+      expect(firstClosed).toHaveBeenCalledTimes(1);
+      expect(replacementClosed).not.toHaveBeenCalled();
+      expect(popups()?.labels()).toEqual(owner === "popup" ? ["Replacement menu"] : []);
+    } finally { spy.mockRestore(); }
+  });
+
   it("steps between the fields of a form inside a menu, and leaves the menu only past the form's last control", async () => {
     const spy = rects();
     try {

@@ -59,13 +59,55 @@ const mocked = (await import("../xrayCuts")) as unknown as { cuts: { value: unkn
 let root: HTMLElement;
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const show = async () => { await act(async () => { render(h(XraySection, { wvId: "wv_1", storageTab: null }), root); }); await settle(); };
-const rows = () => [...root.querySelectorAll(".xray-list li")].map((li) => li.textContent);
+const rows = () => [...root.querySelectorAll(".xray-list li")].map((li) => {
+  const visible = li.cloneNode(true) as HTMLElement;
+  for (const annotation of visible.querySelectorAll(".xray-watch-description")) annotation.remove();
+  return visible.textContent;
+});
 const o = (origin: string, count: number, kinds = ["script"]) => ({ origin, count, failed: 0, kinds });
 /** The element, or a failure that says it wasn't there. */
 function found<T>(el: T | null | undefined): T { if (el == null) throw new Error("element not found"); return el; }
 
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); network.mockReset().mockRejectedValue({ code: "unsupported" }); watchKept.value = {}; });
 afterEach(() => { render(null, root); root.remove(); });
+
+it("provides plain-language X-ray list annotations without a tooltip", async () => {
+  const { XrayWatchMark } = await import("./XrayWatchMark");
+  const fresh = "fresh.fixture.invalid", busy = "busy.fixture.invalid", unchanged = "quiet.fixture.invalid";
+  const delta = { fresh: [fresh], grew: { [fresh]: 1, [busy]: 3 }, added: 4 };
+  const seen = { [fresh]: 4000 };
+  const before = [agentState.asked.length, cutState.noted.length, cutState.calls.length, cutState.reloads.length, copied.texts.length, saved.files.length];
+  const present = (active: typeof delta | null) => act(() => {
+    render(h("ul", null, [fresh, busy, unchanged].map(site =>
+      h("li", { key: site, "data-fixture-site": site }, h(XrayWatchMark, { delta: active, seen, sites: [site] })))), root);
+  });
+  const row = (site: string) => found(root.querySelector<HTMLElement>(`li[data-fixture-site="${site}"]`));
+  const description = (site: string) => [...row(site).querySelectorAll<HTMLElement>('.sr-only, [role="img"][aria-label]')]
+    .filter(el => !el.closest('[aria-hidden="true"]'))
+    .map(el => el.getAttribute("aria-label") ?? el.textContent)
+    .join(" ").trim();
+
+  await present(delta);
+  const newMark = found(row(fresh).querySelector<HTMLElement>(".xray-new"));
+  const grewMark = found(row(busy).querySelector<HTMLElement>(".xray-grew"));
+  expect(newMark.textContent).toBe("new 0:04");
+  expect(newMark.title).toBe("First reached about 4 seconds after you started watching");
+  expect(grewMark.textContent).toBe("+3");
+  expect(grewMark.title).toBe("3 more requests since you started watching");
+  expect(row(unchanged).textContent).toBe("");
+  const annotations = [description(fresh), description(busy)];
+
+  await present(null);
+  expect(root.querySelector(".xray-new, .xray-grew, .sr-only")).toBeNull();
+  expect([description(fresh), description(busy), description(unchanged)]).toEqual(["", "", ""]);
+  expect([origins, overlay, stored, network].map(call => call.mock.calls.length)).toEqual([0, 0, 0, 0]);
+  expect([agentState.asked.length, cutState.noted.length, cutState.calls.length, cutState.reloads.length, copied.texts.length, saved.files.length]).toEqual(before);
+  expect(annotations).toEqual([
+    "new, first reached about 4 seconds after you started watching",
+    "3 more requests since you started watching",
+  ]);
+  expect([newMark, grewMark].map(mark => mark.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
+});
 
 describe("X-ray in site information", () => {
   it("shows the page's scripts by layer, counted from the same moment as its other sites", async () => {
@@ -912,6 +954,48 @@ describe("X-ray, following a reload while site information stays open", () => {
     await at({ loading: false });
     expect(origins).toHaveBeenCalledTimes(2);
     expect(refresh()).toBe("Updated for the page's latest load.");
+  });
+
+  it("does not label earlier X-ray counts as updated during a later refresh", async () => {
+    const counts = (since: number, count: number) => ({
+      top: "https://reader.invalid", other: 0, since, complete: true,
+      origins: [o("https://images.invalid", count, ["image"])],
+    });
+    const updated = "Updated for the page's latest load.";
+    const paint = (loading = false) => at({ loading, address: undefined });
+    const actions = () => [cutState.calls.length, cutState.reloads.length, copied.texts.length, saved.files.length];
+    const before = actions();
+    const askedBefore = agentState.asked.length;
+    origins.mockResolvedValueOnce(counts(50, 1)).mockResolvedValueOnce(counts(100, 4));
+
+    await paint();
+    expect(root.textContent).toContain("1 other site, 1 request");
+    expect(refresh()).toBeNull();
+    await paint(true);
+    expect(refresh()).toBe("The page is loading. These figures will update once it has loaded.");
+    await paint();
+    expect(origins).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain("1 other site, 4 requests");
+    expect(refresh()).toBe(updated);
+
+    let finish!: (result: ReturnType<typeof counts>) => void;
+    origins.mockReturnValueOnce(new Promise<ReturnType<typeof counts>>(resolve => { finish = resolve; }));
+    await paint(true);
+    expect(origins, "no fresh read while loading").toHaveBeenCalledTimes(2);
+    await paint();
+    expect(origins, "the next read is in flight").toHaveBeenCalledTimes(3);
+    expect(root.textContent).not.toContain("1 other site, 9 requests");
+    const pendingLine = refresh();
+
+    await act(() => finish(counts(150, 9)));
+    await settle();
+    expect(root.textContent).toContain("1 other site, 9 requests");
+    expect(refresh()).toBe(updated);
+    expect(origins).toHaveBeenCalledTimes(3);
+    expect(overlay).not.toHaveBeenCalled();
+    expect(agentState.asked.slice(askedBefore).filter(Boolean)).toEqual([]);
+    expect(actions()).toEqual(before);
+    expect(pendingLine, "the earlier refresh cannot certify the new load").not.toBe(updated);
   });
 
   it("asks the new page for the outlines it was showing, and leaves a kept tab's to the keeper", async () => {

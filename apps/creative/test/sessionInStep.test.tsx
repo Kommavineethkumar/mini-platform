@@ -5,7 +5,7 @@
 // a view-only or ended session is refused; the lab off serves nothing. The rooms are real (personal scope); the link is faked.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
-import { personalCollabScope, type CollabScope } from "@mini/types";
+import { personalCollabScope, type CollabScope, type WireOp } from "@mini/types";
 import type { TrailEntry } from "@mini/kit";
 
 const mocks = vi.hoisted(() => ({ link: undefined as unknown }));
@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", async (actual) => {
   return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "link" ? mocks.link : Reflect.get(t, k)) }) };
 });
 import {
-  createCollabRoom, liveSession, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_UPDATE_CALL, type CollabHost, type CollabRoom, type CollabRoomOptions, type MiniCollab,
+  createCollabRoom, liveSession, MiniApiError, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_UPDATE_CALL, type CollabHost, type CollabRoom, type CollabRoomOptions, type CollabSendResult, type MiniCollab,
   type WorkOutline, type WorkScreen,
 } from "@mini/sdk";
 import { useServeSessionFeedback, sessionNotes } from "../src/feedbackLink";
@@ -27,6 +27,7 @@ import {
 } from "../src/sessionInStep";
 import { keepOpenRoom, TRAIL_BOOK_KEY } from "../src/trail";
 import { act } from "preact/test-utils";
+import { fakeCollabHost, fakePortal, teamScope } from "../../../sdk/js/test/harness";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -409,6 +410,89 @@ describe("the screen in the session (1.4, feature `screen`)", () => {
   });
 });
 
+describe("team session update and undo require room receipts", () => {
+  async function sharedSession() {
+    const portal = fakePortal();
+    const scope = teamScope();
+    const key = appOutlineId("builder");
+    portal.set(key, { t: "outline", app: "builder", outline: OLD, at: 5 });
+    const route = vi.fn(portal.request);
+    const h = fakeCollabHost(scope, { request: route });
+    const room = await createCollabRoom<Item, unknown>(h.host, roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    await h.kv.set(TRAIL_BOOK_KEY, [started("s1")]);
+    const collab: MiniCollab = { scope: h.host.scope, onScope: h.host.onScope, room: () => { throw new Error("Session is already open"); }, setMode: vi.fn() };
+    const pane = { collab, kv: h.kv, listed: (id: string) => LISTED[id], openRoom: () => room };
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    const tell = (outline: WorkOutline, at: number) => updateSession({ project: "p1", outline }, FAR, pane, () => at);
+    const offline = () => route.mockRejectedValueOnce(new MiniApiError("network_error", "No connection.", 0));
+    const close = () => { off(); room.close(); };
+    return { portal, key, room, heard, tell, offline, route, close };
+  }
+
+  it("does not report success for a queued update or an identical repeat of that pending outline", async () => {
+    const s = await sharedSession();
+    try {
+      s.offline();
+      expect(await s.tell(NOW, 100)).toBeNull();
+      expect(s.room.get(s.key)).toMatchObject({ pending: true, value: { outline: NOW } });
+      expect(s.portal.entries[s.key].value.outline).toEqual(OLD);
+      expect(await s.tell(NOW, 200)).toBeNull();
+      expect(s.heard).toEqual([]);
+    } finally { s.close(); }
+  });
+
+  it("does not announce a removal when just the outline was acknowledged", async () => {
+    const s = await sharedSession();
+    try {
+      expect(await s.tell(NOW, 100)).toEqual({ added: 1, gone: 1 });
+      const card = s.room.get(s.key)?.value as AppOutline;
+      if (!card.card) throw new Error("Missing saved card");
+      const before = s.portal.entries[card.card];
+      // A reply that did not account for the delete cannot support a take-back notice.
+      s.route.mockImplementationOnce(async (method, path, body: { ops: WireOp[] }) => {
+        const [del, outline] = body.ops;
+        expect(del).toMatchObject({ op: "del", id: card.card });
+        expect(outline).toMatchObject({ op: "set", id: s.key });
+        const reply = await s.portal.request(method, path, { ...body, ops: [outline] }) as CollabSendResult;
+        return { ...reply, applied: reply.applied.map((ack) => ({ ...ack, i: 1 })) };
+      });
+      expect(await s.tell(OLD, 200)).toBeNull();
+      expect(s.portal.entries[s.key].value.outline).toEqual(OLD);
+      expect(s.portal.entries[card.card]).toEqual(before);
+      expect(s.heard).toHaveLength(1);
+    } finally { s.close(); }
+  });
+
+  it("reports an Undo as unconfirmed when the reverse writes are only queued", async () => {
+    const s = await sharedSession();
+    try {
+      expect(await s.tell(NOW, 100)).toEqual({ added: 1, gone: 1 });
+      expect(s.heard).toHaveLength(1);
+      s.offline();
+      expect(await s.heard[0]?.undo()).toBe(false);
+      expect(s.room.get(s.key)).toMatchObject({ pending: true, value: { outline: OLD } });
+      expect(s.portal.entries[s.key].value.outline).toEqual(NOW);
+    } finally { s.close(); }
+  });
+
+  it("confirms Undo of a stored removal and restores the exact deleted app card", async () => {
+    const s = await sharedSession();
+    try {
+      expect(await s.tell(NOW, 100)).toEqual({ added: 1, gone: 1 });
+      const outline = s.room.get(s.key)?.value as AppOutline;
+      if (!outline.card) throw new Error("Missing saved card");
+      const before = s.portal.entries[outline.card].value;
+      expect(await s.tell(OLD, 200)).toEqual({ added: 1, gone: 1 });
+      expect(s.portal.entries[outline.card]).toMatchObject({ tomb: true });
+      expect(s.heard).toHaveLength(2);
+      expect(await s.heard[1]?.undo()).toBe(true);
+      expect(s.portal.entries[outline.card].value).toEqual(before);
+      expect(s.portal.entries[s.key].value).toEqual(outline);
+    } finally { s.close(); }
+  });
+});
+
 describe("work.feedback.creative serves update (Labs, Trail)", () => {
   const root = document.createElement("div");
   document.body.append(root);
@@ -444,4 +528,68 @@ describe("work.feedback.creative serves update (Labs, Trail)", () => {
     expect(l.served.size).toBe(0);
     shut();
   });
+
+  it.each(["disable Trail during the read", "switch workspace during the read", "disable Trail while opening a session"] as const)(
+    "leaves a pending update unapplied if you %s before the batch starts", async (change) => {
+      const s = await setup();
+      const quiet = change === "disable Trail while opening a session";
+      const shut = quiet ? () => {} : keepOpenRoom("s1", s.room);
+      const heard: Told[] = [];
+      const off = onSessionTold((t) => heard.push(t));
+      const l = fakeLink();
+      mocks.link = l.link;
+      const mount = (on: boolean) => act(async () => { render(h(Serve, { on, pane: () => s.pane }), root); });
+      const request = () => l.served.get(WORK_FEEDBACK_LINKS.creative)?.onCall?.(
+        WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW }, { appId: "dev.mini.builder" },
+      );
+      let started = () => {};
+      let release = () => {};
+      const entered = new Promise<void>((resolve) => { started = resolve; });
+      const resume = new Promise<void>((resolve) => { release = resolve; });
+      try {
+        if (quiet) {
+          const open = s.f.collab.room;
+          vi.spyOn(s.f.collab, "room").mockImplementationOnce(async (...args) => {
+            const room = await open(...args);
+            started();
+            await resume;
+            return room;
+          });
+        } else {
+          const read = s.kv.get;
+          vi.spyOn(s.kv, "get").mockImplementationOnce(async (key) => {
+            started();
+            await resume;
+            return read(key);
+          });
+        }
+        await mount(true);
+        const pending = request();
+        expect(pending).toBeDefined();
+        await entered;
+        const before = copy(s.room.entries());
+        if (change === "switch workspace during the read") {
+          vi.spyOn(s.f.collab, "scope").mockReturnValue(personalCollabScope("local:ws_2", { workspace: "Other space" }));
+        } else {
+          await mount(false);
+          expect(l.served.size).toBe(0);
+          await mount(true);
+        }
+        release();
+        expect(await pending).toEqual({ ok: false, added: 0, gone: 0 });
+        expect(heard).toEqual([]);
+        expect(copy(s.room.entries())).toEqual(before);
+        expect(s.f.closed).toEqual(quiet ? [roomOf("s1")] : []);
+        if (change !== "switch workspace during the read") {
+          expect(await request()).toEqual({ ok: true, added: 1, gone: 1 });
+        }
+      } finally {
+        release();
+        off();
+        shut();
+        s.room.close();
+      }
+    },
+  );
+
 });

@@ -13,6 +13,7 @@ import { NARROW } from "../src/LaneSwitch";
 import { Session } from "../src/Session";
 import type { SessionInfo } from "../src/model";
 import type { Room } from "../src/rooms";
+import { requireFixture } from "./requireFixture";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, narrow: false }));
 vi.mock("@mini/sdk", async original => {
@@ -35,13 +36,13 @@ vi.mock("@mini/sdk", async original => {
 
 const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 /** Every `prop: value` declaration in the stylesheet, comments removed. */
-const decls = [...css.matchAll(/([a-z-]+)\s*:\s*([^;{}]+)/g)].map((m) => ({ prop: m[1]!, value: m[2]!.trim() }));
+const decls = [...css.matchAll(/([a-z-]+)\s*:\s*([^;{}]+)/g)].map((m) => ({ prop: requireFixture(m[1], "CSS property capture"), value: requireFixture(m[2], "CSS value capture").trim() }));
 /** A value with its var(...) parts removed, fallbacks and all. */
 const bare = (v: string) => { let s = v; for (let i = 0; i < 4; i++) s = s.replace(/var\([^()]*(\([^()]*\))*[^()]*\)/g, ""); return s; };
 /** The rules inside every block of one media query, joined. */
 const media = (q: string) => css.split(`@media ${q} {`).slice(1)
   // A one-line block ends on its own line; a longer one at the first line that is only "}".
-  .map((part) => part.startsWith("\n") ? part.slice(0, part.indexOf("\n}")) : part.split("\n")[0]!).join("\n");
+  .map((part) => part.startsWith("\n") ? part.slice(0, part.indexOf("\n}")) : requireFixture(part.split("\n")[0], "first line of media rule")).join("\n");
 
 describe("the stylesheet", () => {
   it("has no raw colours: no hex and no rgb() or hsl() outside the kit's tokens", () => {
@@ -84,7 +85,7 @@ describe("the stylesheet", () => {
   it("keeps the custom marks and controls visible under forced colours", () => {
     const forced = media("(forced-colors: active)");
     // Added in earlier work: the kind choice, the lane tabs, the time line and a drop target.
-    expect(forced).toMatch(/\.kind-seg > button\[aria-checked="true"\] \{ outline: 2px solid Highlight/);
+    expect(forced).toMatch(/\.kind-seg > \.kind-option:has\(:checked\) \{ outline: 2px solid Highlight/);
     expect(forced).toMatch(/\.lane-switch > button\.on \{ outline: 2px solid Highlight/);
     expect(forced).toMatch(/\.session-time-line > span \{ background: CanvasText/);
     // Chips and pills drawn only by a wash keep an edge; dots and skeleton bars keep a fill; a pressed vote is filled.
@@ -195,7 +196,7 @@ describe("the screens", () => {
   it("a session keeps one h1, also while its title is being renamed", async () => {
     await openSession();
     expectSound("session");
-    await act(() => { root.querySelector<HTMLButtonElement>("header.bar h1 .title-button")!.click(); });
+    await act(() => { requireFixture(root.querySelector<HTMLButtonElement>("header.bar h1 .title-button"), "session title button").click(); });
     expect(root.querySelector<HTMLInputElement>(".title-input")).not.toBeNull();
     expectSound("session while renaming");
     expect(root.querySelector("h1")?.textContent).toBe("Offsite ideas");

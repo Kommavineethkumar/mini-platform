@@ -35,11 +35,14 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const askForm = useRef<HTMLFormElement>(null);
   const changeFocus = useRef<{ from: HTMLButtonElement; tabId: string; article: Article }>();
   const dropsList = useRef<HTMLUListElement>(null);
-  const prevStatus = useRef(st?.status);
+  const previousView = useRef({ tabId, article, run: st?.run, status: st?.status, isPrivate });
   const composingGoal = useSignal(false);
   useLayoutEffect(() => { composingGoal.value = false; }, [tabId, article]);
-  const [lit, setLit] = useState<{ key: string; ids: number[] } | null>(null);
   const rw = st?.rewrite;
+  // Source IDs and rendered keys start over in each result. A new view must not inherit an old hover or focus.
+  const sourceVisit = useMemo(() => Symbol(), [tabId, article, rw, st?.run, st?.status, st?.front, isPrivate]);
+  const [sourceLit, setLit] = useState<{ visit: symbol; key: string; ids: number[] } | null>(null);
+  const lit = sourceLit?.visit === sourceVisit ? sourceLit : null;
   const dropFocus = useRef<{ id: string; from: HTMLButtonElement; rewrite: typeof rw }>();
   const noText = !!rw && !rw.sentences.length;
   const emptyPlainer = rw?.engine === "local" && rw.ask.mode === "plainer" && !rw.paragraphs.length;
@@ -55,12 +58,16 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     const top = first.offsetTop - box.offsetTop;
     if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - first.offsetHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
   }, [lit]);
-  // Recover focus lost when the form went away without taking it from a control the person moved to.
+  // Recover focus lost when the form went away, but do not treat another tab's already-ready view as a completion.
   const status = st?.status;
+  const runId = st?.run;
   useEffect(() => {
-    if (prevStatus.current === "working" && status === "ready" && document.activeElement === document.body) headEl.current?.focus();
-    prevStatus.current = status;
-  }, [status]);
+    const previous = previousView.current;
+    previousView.current = { tabId, article, run: runId, status, isPrivate };
+    if (previous.tabId === tabId && previous.article === article && previous.run === runId &&
+        !previous.isPrivate && !isPrivate && previous.status === "working" && status === "ready" &&
+        document.activeElement === document.body) headEl.current?.focus();
+  }, [tabId, article, runId, status, isPrivate]);
   const askMode = st?.ask.mode;
   useLayoutEffect(() => {
     const focus = changeFocus.current;
@@ -95,8 +102,8 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     if (current?.status !== "asking" || (current.ask.mode === "goal" && (composingGoal.peek() || !current.ask.goal?.trim()))) return;
     void runRewrite(tabId, article.blocks, condenser, isPrivate);
   };
-  const light = (key: string, ids: number[]) => setLit({ key, ids });
-  const unlight = (key: string) => setLit((l) => (l?.key === key ? null : l));
+  const light = (key: string, ids: number[]) => setLit({ visit: sourceVisit, key, ids });
+  const unlight = (key?: string) => setLit((l) => (l?.visit === sourceVisit && (key === undefined || l.key === key) ? null : l));
   // Hovering a sentence lights its source: the article listens once and finds the sentence by its data attributes. The keyboard
   // way is each sentence's mark, which lights the same passage on focus.
   const hover = (e: MouseEvent) => {
@@ -197,7 +204,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
       {st.status === "ready" && rw && (
         <>
           <div class="rw-cols">
-            <article class="rw-out" style={{ fontSize: prefs.size }} aria-label={`${article.title}, rewritten`} onMouseMove={hover} onMouseLeave={() => setLit(null)}>
+            <article class="rw-out" style={{ fontSize: prefs.size }} aria-label={`${article.title}, rewritten`} onMouseMove={hover} onMouseLeave={() => unlight()}>
               <h1 class="rt" ref={headEl} tabIndex={-1}>{article.title}</h1>
               <div class="rm">
                 <span>{MODES.find((m) => m.value === rw.ask.mode)?.label}{rw.ask.mode === "goal" && rw.ask.goal ? `: ${clip(rw.ask.goal, 60)}` : ""}</span>
@@ -212,7 +219,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
                   ? <h3 key={`p${it.key}`}>{it.para.sentences.map((s, k) => sentence(s, `p${it.key}.${k}`))}</h3>
                   : <p key={`p${it.key}`}>{it.para.sentences.map((s, k) => sentence(s, `p${it.key}.${k}`))}</p>)}
               {rw.unchecked.length > 0 && (
-                <details class="rw-unchecked">
+                <details key={`unchecked:${tabId}:${st.run}`} class="rw-unchecked">
                   <summary class="rw-unchecked-sum">{rw.unchecked.length === 1 ? "1 sentence Mini couldn't find in the page" : `${rw.unchecked.length} sentences Mini couldn't find in the page`}</summary>
                   <p>Your model wrote {rw.unchecked.length === 1 ? "this" : "these"}, but Mini couldn't match {rw.unchecked.length === 1 ? "it" : "them"} to the page, so {rw.unchecked.length === 1 ? "it isn't" : "they aren't"} part of the rewrite. Don't take {rw.unchecked.length === 1 ? "it" : "them"} as what the page says.</p>
                   <ul class="rw-unchecked-list">{rw.unchecked.map((u, k) => <li key={k}><s class="rw-unchecked-s">{u.text}</s> <span class="rw-why">{u.why}</span></li>)}</ul>

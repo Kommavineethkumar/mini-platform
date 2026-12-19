@@ -75,6 +75,8 @@ export function usePlaces(d: PlacesDeps) {
   const pinChanges = useRef(new Set<string>());
   /** Only the newest sidebar publish is sent: an older one that finishes late is dropped. */
   const publishSeq = useRef(0);
+  /** A newer explicit sidebar return takes over from an older one still waiting. */
+  const returnVisit = useRef(0);
   /** Gravity (placeMarks.ts): tells the shell how far through each pinned PDF its kept spots are, while the lab is on. */
   const spotMarks = useRef<MarksTeller | null>(null);
   useEffect(() => {
@@ -271,25 +273,30 @@ export function usePlaces(d: PlacesDeps) {
   const goBack = async (id: string, moreId?: string): Promise<unknown> => {
     const ws = workspaceNow(), kv = kvApi();
     const { session } = deps.current;
-    const before = session.state.generation;
-    const current = (gen: number) => workspaceNow() === ws && deps.current.session === session && session.state.generation === gen;
+    const visit = ++returnVisit.current;
+    const before = session.state.generation, beforeJump = session.gotoSeq;
+    const current = (gen: number, jump?: number) => returnVisit.current === visit && workspaceNow() === ws &&
+      deps.current.session === session && session.state.generation === gen && (jump === undefined || session.gotoSeq === jump);
     let spot: PdfSpot | undefined;
     try {
       if (!kv || !ws) throw new Error("Saved places are unavailable.");
       const pin = (await inTurn(() => loadPlaces(kv, ws))).places.pins.find(p => p.path === id);
       spot = moreId ? pin?.more?.find(m => m.id === moreId)?.spot : pin?.spot;
     } catch {
-      if (current(before)) deps.current.problem("Could not read the saved spot. Try again.");
+      if (current(before, beforeJump)) deps.current.problem("Could not read the saved spot. Try again.");
       return { done: false };
     }
-    if (!current(before)) return { done: false };
+    if (!current(before, beforeJump)) return { done: false };
     if (moreId && !spot) {
       deps.current.tell("This place is no longer kept in this PDF.");
       return { done: false };
     }
     const opening = openPlace(id);
     const generation = session.state.generation;
-    if (!await opening || !current(generation)) return { done: false };
+    // Opening another PDF makes its own first jump; only a later jump can replace this return.
+    if (!await opening || !current(generation, generation === before ? beforeJump : undefined)) return { done: false };
+    const openedJump = session.gotoSeq;
+    const stillHere = () => current(generation, openedJump);
     const stamp = session.fileStamp();
     if (!stamp) return { done: false };
     if (!spot) return { done: true, found: "none" };
@@ -299,7 +306,7 @@ export function usePlaces(d: PlacesDeps) {
     // A changed document is looked through for the kept page's words, once its text is read (a long one is not waited for).
     if (changed && !model && !session.state.textless && spot.words) {
       model = await Promise.race([session.ensureModel(), sleep(WORDS_WAIT_MS).then(() => null)]);
-      if (!current(generation)) return { done: false };
+      if (!stillHere()) return { done: false };
     }
     const at = resolveSpot(spot, { ...stamp, pages }, model ? (n) => model?.pages[n - 1]?.text : null);
     const { view, sizing, setSizing } = deps.current;
@@ -309,8 +316,9 @@ export function usePlaces(d: PlacesDeps) {
         const now = sizing();
         if (now.fit !== spot.fit || now.zoom !== spot.zoom) { setSizing({ fit: spot.fit, zoom: spot.zoom }); await frame(); await frame(); }
       }
+      if (!stillHere()) return { done: false };
       const h = await pageView(generation);
-      if (!h || !current(generation)) return { done: false };
+      if (!h || !stillHere()) return { done: false };
       h.scrollToPage(at.page, at.pos ?? { y: 0 });
       session.observe(at.page); // a jump's own scroll is not reported, as with a link
       // Gravity: the words pointed at as the spot was kept are lit for a moment, in the document as it was. It only shows.

@@ -4,7 +4,7 @@
 // When fewer than two engines can run on this computer the ring still shows, and the switch and the tick say plainly that they
 // are unavailable instead of pretending.
 import { useSignal } from "@preact/signals";
-import { useRef, useState } from "preact/hooks";
+import { useRef, useLayoutEffect, useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { currentEngineTab, profileIssue, profileUnconfirmed, type EngineTabContext } from "./engineTabPresentation";
 import { lensChange, lensOptions, lensSite, type LensOption } from "../engines/lens";
@@ -20,7 +20,7 @@ const report = (e: unknown) => quietToast((e as Error).message);
 export function LensRing({ view, onOpen }: { view: LensView; onOpen(el: HTMLElement): void }) {
   const label = lensLabel(view);
   return (
-    <button type="button" class={`omni-lens lens-${view.kind}`} aria-label={label} title={view.why} data-testid="lens-ring"
+    <button type="button" class={`omni-lens lens-${view.kind}`} aria-label={label} title={view.why} data-testid="lens-ring" aria-haspopup="menu"
       onMouseDown={(e) => e.preventDefault()} onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
       <i class="lens-dot" aria-hidden="true" />
       <span>{view.name}</span>
@@ -38,7 +38,15 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
   const held = driving(tab);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
-  const shown = options.find((o) => o.id === (hovered ?? focused));
+  const hoverOption = options.find((o) => o.id === hovered);
+  const focusOption = options.find((o) => o.id === focused);
+  const hoverListed = !!hoverOption, focusListed = !!focusOption;
+  useLayoutEffect(() => {
+    // A removed control cannot still own the preview, even if its ID is listed again later.
+    if (hovered !== null && !hoverListed) setHovered(null);
+    if (focused !== null && !focusListed) setFocused(null);
+  }, [hovered, focused, hoverListed, focusListed]);
+  const shown = hoverOption ?? focusOption;
   const host = view.remembered ?? siteOf(tab.url);
 
   const rememberCheck = useRef<HTMLInputElement>(null);
@@ -81,7 +89,7 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
       <p class="lens-why" data-testid="lens-why"><b>{view.name}.</b> {view.why}</p>
       <div class="lens-opts" role="group" aria-label="Engine lens" onMouseLeave={() => setHovered(null)}>
         {options.map((o) => (
-          <button key={o.id} type="button" class={`lens-opt lens-${o.kind}`} aria-pressed={o.state === "here"} aria-describedby="lens-change"
+          <button key={o.id} type="button" class={`lens-opt lens-${o.kind}`} role="menuitemradio" aria-checked={o.state === "here"} aria-describedby="lens-change"
             aria-disabled={held || !!o.issue || (o.state !== "ready" && o.state !== "here")}
              data-state={o.issue === profileUnconfirmed ? "unconfirmed" : o.issue ? "unavailable" : o.state} title={(o.issue ?? o.note) || `Turn to ${o.name}`}
             onMouseEnter={() => setHovered(o.id)} onFocus={() => { setHovered(null); setFocused(o.id); }}
@@ -92,20 +100,20 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
           </button>
         ))}
         {!list.length && (
-          <button type="button" class="lens-opt lens-builtin" aria-pressed="true" aria-disabled="true" data-state="here">
+          <button type="button" class="lens-opt lens-builtin" role="menuitemradio" aria-checked="true" aria-disabled="true" data-state="here">
             <i class="lens-dot" aria-hidden="true" /><span>Built-in</span><small>This tab</small>
           </button>
         )}
       </div>
       <p class="lens-change" id="lens-change" aria-live="polite" data-testid="lens-change">{change()}</p>
       <div class="lens-site">
-        <Checkbox checked={!!view.remembered} disabled={!site.can} onChange={changeRemembered}
+        <Checkbox role="menuitemcheckbox" checked={!!view.remembered} disabled={!site.can} onChange={changeRemembered}
           inputRef={(el) => { rememberCheck.current = el; }}
           label={host ? `Always open ${host} in ${view.name}` : "Always open this site in this engine"}
           sub={site.can ? undefined : site.note} />
         <small role="status" class="muted">{site.can && remembering.value.has(rememberKey) ? "Saving site preference…" : ""}</small>
       </div>
-      <div class="lens-foot"><Button size="sm" kind="ghost" onClick={onMore}>How Mini browses</Button></div>
+      <div class="lens-foot"><Button role="menuitem" size="sm" kind="ghost" onClick={onMore}>How Mini browses</Button></div>
     </div>
   );
 }

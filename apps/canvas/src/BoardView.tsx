@@ -25,7 +25,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, frameHidden, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -544,18 +544,21 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     (exact ?? notes.querySelector<HTMLButtonElement>("button.note-more"))?.focus();
   });
 
-  // A notice (the delete notice with Undo, a problem), Comments or Chat can go while it has keyboard focus: its own
+  // A notice, the liquid selection bar, Inspect, Comments or Chat can go while it has keyboard focus: Done, a dismiss
   // button, a time-out, Escape, the "Close without keeping…" dialog inside it. Remember the focused element before the DOM
-  // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (Comments, or
-  // Chat while it shows), else to the board, never to nothing. Focus moving inside a panel that stays is the panel's own
-  // business: this only acts once the whole notice or panel is gone.
-  const lostFocus = useRef<{ from: Element; to: "board" | "comments" | "chat" } | null>(null);
+  // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (More for
+  // Inspect, Comments, or Chat while it shows), else to the board, never to nothing. Focus moving inside a panel that stays is the panel's own
+  // business: this only acts once the whole notice, bar or panel is gone.
+  const lostFocus = useRef<{ from: Element; to: "board" | "comments" | "chat" | "inspect" } | null>(null);
   {
     const at = stageRef.current?.ownerDocument.activeElement;
     const app = stageRef.current?.closest(".canvas-app");
-    const notice = at && app?.contains(at) ? at.closest(".mini-toast") : null;
-    const panel = at && app?.contains(at) && !notice ? at.closest('.chat.feedback, .chat[data-mini-region="chat"]') : null;
-    lostFocus.current = notice ? { from: notice, to: "board" } : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" } : null;
+    const overlay = at && app?.contains(at) ? at.closest(".mini-toast, .canvas-droplet") : null;
+    const panel = at && app?.contains(at) && !overlay ? at.closest('.chat.feedback, .chat[data-mini-region="chat"]') : null;
+    // Explicit Close still owns its return. This covers only the Inspect panel retired by the Lab switch.
+    const inspect = !reviewOn && at && app?.contains(at) ? at.closest('[data-mini-region="inspect"]') : null;
+    lostFocus.current = overlay ? { from: overlay, to: "board" } : inspect ? { from: inspect, to: "inspect" }
+      : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" } : null;
   }
   useLayoutEffect(() => {
     const lost = lostFocus.current;
@@ -566,12 +569,15 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const doc = lost.from.ownerDocument;
     // A peer can retire this notice while Canvas is parked; only the foreground board owns this focus handback.
     if (lost.from.classList.contains("sketch-since") && (!doc.hasFocus() || frameHidden(doc))) return;
+    // Done can finish gathering, or Inspect can retire, after the shell has parked this Canvas.
+    if ((lost.to === "inspect" || lost.from.matches(".canvas-droplet")) && (!doc.hasFocus() || frameHidden(doc))) return;
     const active = doc.activeElement;
     if (active && active !== doc.body && !(leaving && lost.from.contains(active))) return;
     const board = canvasRef.current;
     const label = lost.to === "comments" ? "Comments" : lost.to === "chat" ? "Chat" : null;
-    const toggle = label ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>(`.bar button[aria-label^="${label}"]`) : null;
-    toggle?.focus({ preventScroll: true });
+    const selector = lost.to === "inspect" ? '.bar button[aria-label="More"]' : label ? `.bar button[aria-label^="${label}"]` : null;
+    const toggle = selector ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>(selector) : null;
+    if (toggle?.isConnected) toggle.focus({ preventScroll: true });
     if (doc.activeElement === toggle && toggle) return;
     if (board?.isConnected && !board.hidden) board.focus({ preventScroll: true });
   });
@@ -613,10 +619,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (error) notes.push({ key: "error", node: <><ErrorNote error={error} />{retryOpen && <Button size="sm" onClick={retryOpen}>Retry opening the board</Button>}</> });
   if (incomplete) notes.push({ key: "incomplete", node: (
     <div class="cap-note" role="alert" data-mini-region="save-note" data-mini-region-label="Incomplete edit">
-      <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes. Only confirmed changes are in the undo history. Check the board before continuing.</span>
+      <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes during this edit. Undo includes only changes confirmed then. Other changes can sync later; check the board before retrying.</span>
       <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
       <details>
-        <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
+        <summary>Not confirmed during this edit ({incomplete.missing.length})</summary>
         <div style={{ maxHeight: "6rem", overflow: "auto" }}>
           {incomplete.missing.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span title={id}>{shapeName(store.current.doc.get(id))}</span></Fragment>)}
         </div>
@@ -733,7 +739,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       const entry = TOOLS.find((t) => t.value === tool);
       if (entry) { tell(toolWords(entry.label)); return; }
     }
-    if (was.stirring && !zoomStirring && Math.round(vp.zoom * 100) !== Math.round(was.zoom * 100) && !!active && !!app?.contains(active)) {
+    if (was.stirring && !zoomStirring && Math.round(vp.zoom * 100) !== Math.round(was.zoom * 100) && active && app?.contains(active)) {
       seen.current.zoom = vp.zoom;
       tell(zoomWords(vp.zoom));
     }
@@ -837,9 +843,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.notesPanel}
           {focusNote}
           {voteNote}
-          {laser && <LaserLayer peers={rs.peers} selfHue={laser.selfHue} vp={vp} boundsOf={(id) => store.current.bounds(id as ShapeId)} handle={laser.handle} />}
+          {laser && room && <LaserLayer key={JSON.stringify([room.scope.key, room.name])} peers={rs.peers} selfHue={laser.selfHue} vp={vp} boundsOf={(id) => store.current.bounds(id as ShapeId)} handle={laser.handle} />}
           {edges && rs.peers.length > 0 && !nav.presenting && (
-            <EdgeMarks peers={rs.peers} vp={vp} w={stageRef.current?.clientWidth ?? 0} h={stageRef.current?.clientHeight ?? 0} go={edges.go} />
+            <EdgeMarks peers={rs.peers} vp={vp} w={stageRef.current?.clientWidth ?? 0} h={stageRef.current?.clientHeight ?? 0} go={edges.go} board={canvasRef} />
           )}
           {follow && <FollowNote {...follow} />}
           {spotlight && !nav.presenting && <SpotlightNote {...spotlight} />}
@@ -885,7 +891,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.madeMarks}
           {canAnnotate && annotateKey && (
             <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey, ...(annotateSentKey ? { sent: annotateSentKey } : {}) } : undefined}
-              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
+              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} onComposerEscapeFocus={(source) => {
+                const board = canvasRef.current, doc = source.ownerDocument;
+                if (board?.isConnected && !board.hidden && board.ownerDocument === doc && doc.hasFocus() && !frameHidden(doc)) {
+                  board.focus({ preventScroll: true });
+                }
+              }} describe={describeShape} picture={pictureOf} vp={vp}
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
           {editing && editShape && (
@@ -941,7 +952,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </>}
         </div>
         {layersPane.mounted && (
-          <div class="layers-pane" {...leavingProps(layersPane.leaving)} onKeyDown={(e) => {
+          <aside class="layers-pane" aria-label="Layers" {...leavingProps(layersPane.leaving)} onKeyDown={(e) => {
             // Escape first lets go of the selection (keymap.ts); with nothing selected it closes the pane (on a phone,
             // the sheet) as its close button does, unless something inside used it.
             if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat || layersPane.leaving || selection.length) return;
@@ -952,7 +963,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge>{order.length}</Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
             {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
             <LayersList room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
-          </div>
+          </aside>
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}

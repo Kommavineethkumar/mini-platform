@@ -82,8 +82,14 @@ function HomeContent({ needs }: InboxLayoutProps) {
   }, [org], false, ["tree"]);
   // Policy and skill news, readable by every member including guests.
   // A failed load leaves the news without policy items; the sentences (Labs) say so rather than vanish.
-  const policy = useResource(() => api.effectivePolicy(org), [org], false, ["policy"]);
-  const currentPolicy = policy.loading || policy.error ? undefined : policy.data;
+  const policyKey = JSON.stringify([s.account, s.me.user.id, org]);
+  const policyScope = useMemo(() => ({ key: policyKey }), [policyKey]);
+  const policy = useResource(async () => {
+    try { return { scope: policyScope, value: await api.effectivePolicy(org), failed: false }; }
+    catch { return { scope: policyScope, value: undefined, failed: true }; }
+  }, [policyScope], false, ["policy"]);
+  const policyResult = policy.data?.scope === policyScope ? policy.data : undefined;
+  const currentPolicy = policy.loading ? undefined : policyResult?.value;
   const skills = useResource(() => api.skills(org), [org], false, ["policy"]);
   const currentSkills = skills.loading || skills.error ? undefined : skills.data;
   // Older Portals have no skills route; transient errors can be checked again.
@@ -226,7 +232,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
       <FloorOnHome />
 
       <AccessNotices />
-      {readable && <PolicyYouCanRead policies={currentPolicy?.policies} orgName={s.org.name} failed={!!policy.error} loading={policy.loading} onRetry={() => void policy.reload()} />}
+      {readable && <PolicyYouCanRead key={policyKey} policies={currentPolicy?.policies} orgName={s.org.name} failure={policyResult?.failed ? policyResult : undefined} loading={policy.loading} onRetry={policy.reload} />}
 
       <Fold id="home-more" title="More on Home" sub="Apps, shared items, team skills, news, the catalog and outside mail" autoOpen={moreNeedsYou}>
         {(hasShared || hasApps) && (

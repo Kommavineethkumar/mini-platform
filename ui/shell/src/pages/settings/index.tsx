@@ -131,6 +131,7 @@ export function SettingsPage(props: PageProps) {
   const routeRow = props.params?.row ? String(props.params.row) : "";
   useEffect(() => {
     if (routeRow) setJump((j) => (j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
+    else setJump(null);
   }, [fromRoute, routeRow]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
@@ -147,7 +148,7 @@ export function SettingsPage(props: PageProps) {
   };
   useEffect(() => {
     if (!jump || jump.section !== section) return;
-    return focusSettingSoon(jump.row, body.current ?? document, { focus: jump.focus });
+    return focusSettingSoon(jump.row, body.current ?? document, { focus: jump.focus, awaitControl: section === "labs" && jump.row.startsWith("lab-") });
   }, [jump, section]);
   const toList = () => { moveFocus.current = drilling() ? "list" : null; setDrill("list"); };
   // After a step of the drill-down, the keyboard lands where the eye goes: the back button on a section, the section's own

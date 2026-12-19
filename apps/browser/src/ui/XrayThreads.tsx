@@ -8,7 +8,7 @@
 // them back to this site only. Nothing is cut until the press, and nothing touches the Agent. While site information's
 // Watch is on (`watch`), a thread whose sites are all new since the press is drawn in the accent colour and its end says
 // when it first turned up ("new 0:04"); a busier one says "+N". Both are said in words on the end's own label.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { OwnerRow } from "../core/xrayOwners";
 import { stepUndoable, type CutStep } from "../core/xrayCutDone";
@@ -37,6 +37,25 @@ export interface ThreadWatch { delta: WatchDelta; seen: FirstSeen }
 export function XrayThreads({ rows, page, cut, paused, cutting, watch }: { rows: readonly OwnerRow[]; page: string; cut: readonly string[]; paused: boolean; cutting?: ThreadCutting; watch?: ThreadWatch }) {
   const [all, setAll] = useState(false);
   const [done, setDone] = useState<CutStep | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const toggleFocus = useRef<{ from: HTMLButtonElement; root: HTMLDivElement; all: boolean; page: string } | null>(null);
+  const showAll = (event: MouseEvent, next: boolean) => {
+    const from = event.currentTarget;
+    const container = root.current;
+    toggleFocus.current = container && from instanceof HTMLButtonElement && container.contains(from) && from.ownerDocument.activeElement === from
+      ? { from, root: container, all: next, page }
+      : null;
+    setAll(next);
+  };
+  useLayoutEffect(() => {
+    const owned = toggleFocus.current;
+    toggleFocus.current = null;
+    if (!owned || owned.all !== all || owned.page !== page || owned.root !== root.current || owned.from.isConnected) return;
+    const doc = owned.root.ownerDocument;
+    if (doc.activeElement !== doc.body) return;
+    const next = owned.root.querySelector<HTMLButtonElement>("button.xray-threads-toggle");
+    if (next?.isConnected && !next.disabled) next.focus();
+  }, [all, page]);
   const t = threadsOf(rows, cut, all);
   const more = threadsMore(t);
   const n = t.threads.length + (more ? 1 : 0);
@@ -44,7 +63,7 @@ export function XrayThreads({ rows, page, cut, paused, cutting, watch }: { rows:
   const undoable = cutting ? stepUndoable(done, cutting.here, cutting.widen?.everywhere) : [];
   if (!t.total) return null;
   return (
-    <div class="xray-threads" style={{ paddingTop: "var(--sp-1)" }}>
+    <div ref={root} class="xray-threads" style={{ paddingTop: "var(--sp-1)" }}>
       <div style={{ fontSize: "var(--fs-sm)" }}>{threadsLine(t)}{paused && t.cut ? " Cuts are paused." : ""}</div>
       <div style={{ display: "grid", gridTemplateColumns: `minmax(0, 72px) ${THREAD_SPAN}px minmax(0, 1fr)`, alignItems: "center", marginTop: "var(--sp-1)" }}>
         <div class="xray-threads-page" title={page ? `This page, on ${page}` : "This page"} style={{ ...nameStyle, fontSize: "var(--fs-meta)", fontWeight: "var(--fw-semibold)", padding: "var(--sp-05) var(--sp-1)", border: "1px solid var(--hair2)", borderRadius: "var(--r-sm)", background: "var(--surface)" }}>{page || "This page"}</div>
@@ -64,12 +83,12 @@ export function XrayThreads({ rows, page, cut, paused, cutting, watch }: { rows:
           {more && (
             <li class="xray-thread-more" style={{ height: THREAD_ROW, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-1)", fontSize: "var(--fs-meta)" }}>
               <span class="muted" style={nameStyle}>{more}</span>
-              <Button size="sm" kind="ghost" title="Draw a thread to every site this page reached" onClick={() => setAll(true)}>Show all</Button>
+              <Button size="sm" kind="ghost" class="xray-threads-toggle" title="Draw a thread to every site this page reached" onClick={(event) => showAll(event, true)}>Show all</Button>
             </li>
           )}
         </ul>
       </div>
-      {all && t.threads.length > THREADS_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(false)}>Show fewer</Button>}
+      {all && t.threads.length > THREADS_FIRST && <Button size="sm" kind="ghost" class="xray-threads-toggle" onClick={(event) => showAll(event, false)}>Show fewer</Button>}
       {cutting && done && <XrayCutDone cls="xray-threads-done" pad step={done} undoable={undoable} page={page} widen={cutting.widen} onCut={cutting.onCut} onReload={cutting.onReload} onStep={setDone} />}
     </div>
   );

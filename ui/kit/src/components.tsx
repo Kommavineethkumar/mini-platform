@@ -95,10 +95,10 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
  * roving grid's inactive cell, grid.ts). `busy` says its work is running (`aria-busy`) and changes nothing else:
  * `BusyButton` (pending.tsx) adds the look, by how long the work has run.
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean }) {
+export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; role?: "menuitem" }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
+    <button type={props.type ?? "button"} class={cls} role={props.role} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
       aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
@@ -166,12 +166,12 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
   );
 }
 
-export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void }) {
+export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef, role }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void; role?: "menuitemcheckbox" }) {
   // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
   const [touched, setTouched] = useState(false);
   return (
     <label class={`mini-check${touched ? " touched" : ""}${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
-      <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+      <input id={id} ref={inputRef} type="checkbox" role={role} aria-checked={role ? checked : undefined} checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {checked && <Icon name="check" size={11} />}
       </span>
@@ -804,7 +804,7 @@ function topEscapeScope() {
 /** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
 const trapScopes: object[] = [];
 
-export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean; preserveNewerFocus?: boolean } = {}) {
   // A menu's rows are every `menuitem`, `menuitemradio` and `menuitemcheckbox` (a zoom menu of radios, a View menu with a
   // checkbox); a list's rows are its `option`s. A row turned off with `aria-disabled` is still read out but is no stop.
   const row = `${o.items === "option" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`;
@@ -818,7 +818,12 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? stop : `[autofocus],input,textarea,select,${FOCUSABLE}`);
       (first ?? el).focus({ preventScroll: true });
     }
-    return () => { if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true }); };
+    return () => {
+      if (o.restore === false || !prev || !document.contains(prev)) return;
+      const receiving = document.activeElement;
+      if (o.preserveNewerFocus && receiving?.isConnected && receiving !== document.body && !el?.contains(receiving)) return;
+      prev.focus({ preventScroll: true });
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
@@ -939,10 +944,10 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
 const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, preserveNewerFocus, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Leave focus alone if a later surface already took it before this dialog closed. */ preserveNewerFocus?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
-  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: OVERLAY_FIRST });
+  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: OVERLAY_FIRST, preserveNewerFocus });
   useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
@@ -1110,6 +1115,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const byPress = useRef(false);
+  const tabExit = useRef<{ owner?: HTMLElement | null } | null>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold(onClose ? "menu-backdrop" : "menu");
   useExit(ref);
@@ -1123,11 +1129,13 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     if (modal) return;
     const onTab = (e: KeyboardEvent) => {
       const el = ref.current;
-      if (e.key !== "Tab" || !el || !el.contains(document.activeElement) || e.defaultPrevented) return;
+      if (e.key !== "Tab" || !el || e.defaultPrevented) return;
+      const doc = el.ownerDocument;
+      if (!el.contains(doc.activeElement)) return;
       const back = e.shiftKey;
       // A form inside the menu (a field to name something new) is filled in with Tab: it steps between that form's own
       // controls, and only Tab past its first or last control leaves the menu as above.
-      const at = document.activeElement as HTMLElement | null;
+      const at = doc.activeElement as HTMLElement | null;
       const form = at?.closest("form, fieldset");
       const scope = form && el.contains(form) ? form : isEditable(at) ? el : null;
       if (scope && at) {
@@ -1139,16 +1147,23 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
           return;
         }
       }
+      const close = closeRef.current;
+      if (!close) return; // Nothing owns dismissal here; let native Tab continue.
       e.preventDefault();
-      closeRef.current?.();
-      // After the close has put focus back on the opener, step on from it.
+      const exit: { owner?: HTMLElement | null } = {};
+      tabExit.current = exit;
+      // Only this menu's unregister can hand off its Tab. A later focus owner must not inherit the old key.
       setTimeout(() => {
-        const at = document.activeElement as HTMLElement | null;
-        const all = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0 && x.tabIndex >= 0 && !x.closest("[inert]"));
-        const i = at ? all.indexOf(at) : -1;
+        if (tabExit.current !== exit) return;
+        tabExit.current = null;
+        const owner = exit.owner;
+        if (owner === undefined || el.isConnected || doc.activeElement !== owner || (owner && !owner.isConnected)) return;
+        const all = [...doc.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0 && x.tabIndex >= 0 && !x.closest("[inert]"));
+        const i = owner ? all.indexOf(owner) : -1;
         const next = i < 0 ? all[back ? all.length - 1 : 0] : all[(i + (back ? -1 : 1) + all.length) % all.length];
         next?.focus();
       }, 0);
+      close();
     };
     document.addEventListener("keydown", onTab, true);
     return () => document.removeEventListener("keydown", onTab, true);
@@ -1160,7 +1175,13 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     if (!m || !el || !closeRef.current) return;
     // Registered only with an `onClose`, which is also what draws the backdrop below, so the manager may keep it open
     // when an app frame focuses itself (popup.ts, `backdrop`).
-    return m.open({ el, label, backdrop: true, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    const unregister = m.open({ el, label, backdrop: true, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    return () => {
+      const exit = tabExit.current, doc = el.ownerDocument, active = doc.activeElement;
+      const stillOwned = !active || active === doc.body || el.contains(active);
+      unregister();
+      if (exit && stillOwned && tabExit.current === exit) exit.owner = doc.activeElement as HTMLElement | null;
+    };
   }, []);
   useLayoutEffect(() => () => { if (byPress.current) shieldPress(); }, []);
   // Keep the menu inside the window: measure after layout and nudge it back.

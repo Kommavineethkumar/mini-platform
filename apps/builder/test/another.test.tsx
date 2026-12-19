@@ -112,13 +112,14 @@ describe("Try another way in the chat", () => {
     await act(async () => { b.click(); });
   };
   function setup(on: boolean, complete = vi.fn(async function* () { yield { type: "done" as const }; })) {
-    const store = new Store(memoryKv());
+    const kv = memoryKv();
+    const store = new Store(kv);
     const model: HostModel = { complete, catalog: async () => ({ access: "ready" as const, model: "Qwen" }) };
     const host: Host = {
       store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
       model, smoke: async () => smokePassed(), settings: () => ({ labsAnother: on }),
     };
-    return { store, host, complete };
+    return { store, host, complete, kv };
   }
 
   it("offers nothing while the switch is off", async () => {
@@ -157,12 +158,75 @@ describe("Try another way in the chat", () => {
     expect(list.map((p) => p.name).sort()).toEqual(["Tally", "Tally (another way)"]);
     const copy = list.find((p) => p.name === "Tally (another way)");
     expect((await store.project(copy?.id ?? "")).app?.turns).toHaveLength(2);
+    expect((await store.open()).projectId).toBe(copy?.id);
     const original = list.find((p) => p.name === "Tally");
     expect((await store.project(original?.id ?? "")).app?.turns).toHaveLength(2);
   });
 
-  it("starts from an earlier version from What changed, and sends the direction there", async () => {
+  it("does not leave a blank project when Undo supersedes a copy during the original save", async () => {
     const { host, store, complete } = setup(true);
+    await act(async () => { render(h(App, { initial: await appDraft(), host }), root); });
+    await settle();
+    await press("Try another way", root);
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    await press("Calmer", dialog);
+    const save = store.save.bind(store);
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const held = vi.spyOn(store, "save").mockImplementationOnce(async d => { await save(d); await pending; });
+    await press("Make the copy and ask", dialog);
+    expect(held).toHaveBeenCalledOnce();
+    await press("Undo", root);
+    expect(named("Redo", root)?.disabled).toBe(false);
+    await act(async () => { release(); await pending; });
+    await settle();
+    expect(complete).not.toHaveBeenCalled();
+    expect((await store.projects()).map(p => p.name)).toEqual(["Tally"]);
+  });
+
+  it("does not make a superseded copy the app Builder resumes", async () => {
+    const { host, store, kv, complete } = setup(true);
+    const kept = await store.create("Tally");
+    const initial = { ...await appDraft(), projectId: kept.projectId, id: kept.id };
+    await store.save(initial);
+    const listener: { receive?: (params: unknown) => void } = {};
+    host.onViewParams = (receive) => { listener.receive = receive; return () => {}; };
+    await act(async () => { render(h(App, { initial, host }), root); });
+    await settle();
+    await press("Try another way", root);
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    await press("Calmer", dialog);
+
+    const set = kv.set.bind(kv);
+    let atCopy = false;
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(kv, "set").mockImplementation(async (key, value) => {
+      if (!atCopy && key.startsWith("project:") && (value as Draft).name === "Tally (calmer)") {
+        atCopy = true;
+        await pending;
+      }
+      await set(key, value);
+    });
+    await press("Make the copy and ask", dialog);
+    try {
+      await until(() => atCopy, "the completed copy to reach storage");
+      const receive = listener.receive;
+      if (!receive) throw new Error("No project receiver");
+      await act(async () => { receive({ project: initial.projectId }); });
+    } finally {
+      release();
+    }
+    const copy = (await store.projects()).find((p) => p.name === "Tally (calmer)");
+    await settle();
+    expect(root.textContent).not.toContain("Tally (calmer)");
+    expect(complete).not.toHaveBeenCalled();
+    expect((await new Store(kv).open()).projectId).toBe(initial.projectId);
+    expect((await store.project(copy?.id ?? "")).app?.turns).toHaveLength(2);
+  });
+
+  it("starts from an earlier version from What changed, and sends the direction there", async () => {
+    const { host, kv, complete } = setup(true);
     await act(async () => { render(h(App, { initial: await appDraft(), host }), root); });
     await settle();
     await press("Show changes", root.querySelectorAll(".bd-turn")[0] as ParentNode);
@@ -171,10 +235,23 @@ describe("Try another way in the chat", () => {
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog.textContent).toContain("Starts from the version made when you asked: A tally");
     await press("Calmer", dialog);
+    expect(complete).not.toHaveBeenCalled();
+    expect(await new Store(kv).projects()).toEqual([]);
     await press("Make the copy and ask", dialog);
     await until(() => complete.mock.calls.length > 0, "the direction to be sent");
-    const copy = (await store.projects()).find((p) => p.name === "Tally (calmer)");
-    expect(copy).toBeDefined();
-    expect((await store.project(copy?.id ?? "")).app?.turns[0]?.ask).toBe("A tally");
+    const store = new Store(kv);
+    const list = await store.projects();
+    const copy = list.find((p) => p.name === "Tally (calmer)");
+    const original = list.find((p) => p.name === "Tally");
+    if (!copy || !original) throw new Error("Missing original or copy");
+    expect(copy.id).not.toBe(original.id);
+    const source = (await store.project(original.id)).app;
+    expect(source?.html).toBe(TWO);
+    expect(source?.turns.map(t => t.ask)).toEqual(["A tally", "Add reset"]);
+    const fork = (await store.project(copy.id)).app;
+    expect(fork?.html).toBe(ONE);
+    expect(fork?.turns[0]?.ask).toBe("A tally");
+    expect(fork?.turns.some(t => t.ask === "Add reset")).toBe(false);
+    expect(complete).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ role: "user", content: expect.stringContaining("Make it calmer") })]), expect.anything());
   });
 });

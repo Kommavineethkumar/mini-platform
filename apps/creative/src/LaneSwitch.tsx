@@ -30,25 +30,35 @@ export function swipeStep(dx: number, dy: number, rtl = false): -1 | 0 | 1 {
 }
 
 /** Whether a media query matches now; follows it as the window or the devices change. */
-export function useMedia(query: string): boolean {
+export function useMedia(query: string, beforeChange?: (matches: boolean) => void): boolean {
+  const before = useRef(beforeChange);
+  before.current = beforeChange;
   const [on, setOn] = useState(() => {
     try { return typeof matchMedia === "function" && matchMedia(query).matches; } catch { return false; }
   });
   useEffect(() => {
-    let mq: MediaQueryList | undefined;
-    try { mq = typeof matchMedia === "function" ? matchMedia(query) : undefined; } catch { mq = undefined; }
+    let mq: MediaQueryList;
+    try { mq = matchMedia(query); } catch { return; }
     if (!mq) return;
-    const change = () => setOn(mq!.matches);
+    let previous = mq.matches;
+    const change = () => {
+      const next = mq.matches;
+      if (next !== previous) {
+        previous = next;
+        before.current?.(next);
+      }
+      setOn(next);
+    };
     change();
     mq.addEventListener?.("change", change);
-    return () => mq!.removeEventListener?.("change", change);
+    return () => mq.removeEventListener?.("change", change);
   }, [query]);
   return on;
 }
 
 /** Whether the window is narrow enough for one lane at a time; follows the window as it is resized. */
-export function useNarrow(): boolean {
-  return useMedia(NARROW);
+export function useNarrow(beforeNarrow?: () => void): boolean {
+  return useMedia(NARROW, (narrow) => { if (narrow) beforeNarrow?.(); });
 }
 
 /** A finger is the main pointer. */
@@ -158,7 +168,7 @@ export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active
         const on = i === active;
         return (
           <button
-            key={l.id} type="button" role="tab" aria-selected={on} aria-controls={l.panel} tabIndex={on ? 0 : -1}
+            key={l.id} type="button" role="tab" aria-selected={on} aria-controls={l.panel} data-lane={l.id} tabIndex={on ? 0 : -1}
             class={on ? "on" : undefined} onClick={() => pick(i, false)}
           >
             {on && <Icon name="check" size={12} />}

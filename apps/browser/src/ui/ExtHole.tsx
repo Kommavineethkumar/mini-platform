@@ -14,15 +14,24 @@ import { settings, tabs } from "../state";
 
 type HoleTab = Pick<Tab, "id" | "url" | "title" | "agent" | "control">;
 
-/** What the piece's name and tooltip say. */
-export const holeLabel = (h: HoleRead | undefined): string =>
-  h?.filled ? `${h.filled} fills the extension's place. Show what it replaces` : "An extension would fill this place. Show what in Mini does the same job";
+/** The visible fill, not the stored choice. A Lab that is off cannot fill the hole right now. */
+export function holePresentation(hole: HoleRead | undefined, s: Settings = settings.value): { label: string; filled?: string } {
+  const remembered = hole?.filled;
+  const target = remembered ? hole?.match?.kind?.offers.find(o => o.name === remembered)?.target : undefined;
+  const filled = target?.kind === "lab" && !labIsOn(target.lab, s) ? undefined : remembered;
+  const label = filled
+    ? `${filled} fills the extension's place. Show what it replaces`
+    : "An extension would fill this place. Show what in Mini does the same job";
+  return { label, filled };
+}
+
+export const holeLabel = (hole: HoleRead | undefined): string => holePresentation(hole).label;
 
 /** The dashed piece in the Browser's own bar. Filled, it wears the name of what fills it. */
 export function HolePiece({ hole, active, onOpen }: { hole: HoleRead | undefined; active: boolean; onOpen(el: HTMLElement): void }) {
-  const filled = hole?.filled;
+  const { filled, label } = holePresentation(hole);
   return (
-    <button type="button" class={`xh-piece${filled ? " filled" : ""}`} aria-label={holeLabel(hole)} title={holeLabel(hole)} aria-expanded={active} aria-haspopup="dialog"
+    <button type="button" class={`xh-piece${filled ? " filled" : ""}`} aria-label={label} title={label} aria-expanded={active} aria-haspopup="dialog"
       data-testid="ext-hole" onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
       <Icon name="puzzle" size={12} />
       <span>{filled ?? "Extension"}</span>
@@ -37,6 +46,7 @@ export interface HolePanelProps {
   tab: HoleTab;
   /** Runs a script in the tab's page (pages.ts `evalIn`): only the listing read script. */
   run(script: string): Promise<unknown>;
+  isCurrent?(): boolean;
   onMenu(kind: HoleMenu): void;
   onBookmarks(): void;
   onDone(): void;
@@ -60,9 +70,9 @@ const open = (o: Parameters<typeof mini.ui.openView>[0], missing: string) => {
   try { mini.ui.openView(o); } catch { quietToast(missing); }
 };
 
-export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelProps) {
+export function HolePanel({ tab, run, isCurrent, onMenu, onBookmarks, onDone }: HolePanelProps) {
   const hole = holeFor(tab);
-  useEffect(() => { void readHole(tab, run); }, [tab.id, tab.url]);
+  useEffect(() => { if (isCurrent?.() !== false) void readHole(tab, run); }, [tab.id, tab.url]);
   const s = settings.value;
 
   if (!hole || hole.state === "reading" || !hole.listing || !hole.match) {
@@ -75,10 +85,11 @@ export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelPr
   }
   const { listing, match } = hole;
   const offers = match.refused || !match.kind ? [] : match.kind.offers.slice(0, 2);
+  const visibleFill = holePresentation(hole, s).filled;
 
   const currentListing = () => {
     const current = tabs.peek().tabs.find(item => item.id === tab.id);
-    return current?.url === tab.url && holeFor(current) === hole;
+    return isCurrent?.() !== false && current?.url === tab.url && holeFor(current) === hole;
   };
   const use = (o: Offer) => {
     if (!currentListing()) return;
@@ -108,10 +119,13 @@ export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelPr
   return (
     <div class="xh-panel" data-testid="ext-hole-panel">
       <div class="sec-title">{listing.name} · {listing.fromPage ? `read from its ${storeName(listing.store)} listing` : storeName(listing.store)}</div>
-      <p class="xh-p" data-testid="ext-hole-one">{oneSentence(listing, match)}</p>
+      <p class="xh-p" data-testid="ext-hole-one">{!listing.fromPage && match.kind
+        ? `Mini couldn't read this listing. From its name, Mini guesses it ${match.kind.does}.`
+        : oneSentence(listing, match)}</p>
       {offers.length > 0 ? offers.map((o, i) => {
         const off = o.target.kind === "lab" && !labIsOn(o.target.lab, s);
-        const filled = hole.filled === o.name;
+        const filled = visibleFill === o.name;
+        const remembered = hole.filled === o.name;
         return (
           <div key={o.name} class="xh-alt" data-testid="ext-hole-offer">
             <b class="xh-alt-t">{VIA[o.via]}: {o.name}</b>
@@ -119,8 +133,9 @@ export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelPr
             {off && o.target.kind === "lab" && <span class="xh-alt-s xh-off">{o.target.lab.name} is a Labs idea, and it is off. Turn it on in Settings › Labs if you want it.</span>}
             <div class="xh-row">
               {filled
-                ? <><Chip tone="ok" size="sm">{o.name} fills the hole</Chip><Button size="sm" kind="ghost" onClick={() => { if (currentListing()) emptyHole(tab.id); }}>Take it out</Button></>
+                ? <Chip tone="ok" size="sm">{o.name} fills the hole</Chip>
                 : <Button size="sm" kind={i === 0 ? "primary" : ""} onClick={() => use(o)}>{off ? "Open Settings › Labs" : "Use this"}</Button>}
+              {remembered && <Button size="sm" kind="ghost" onClick={() => { if (currentListing()) emptyHole(tab.id); }}>Take it out</Button>}
             </div>
           </div>
         );
@@ -130,7 +145,9 @@ export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelPr
           <span class="xh-alt-s">{noneSentence(match)}</span>
         </div>
       )}
-      <p class="xh-p xh-foot">Mini runs no extensions, so nothing on this page installs here. It read only this page, and keeps nothing.</p>
+      <p class="xh-p xh-foot">Mini runs no extensions, so nothing on this page installs here. {listing.fromPage
+        ? "It read only this page, and keeps nothing."
+        : "Mini doesn’t keep the listing."}</p>
     </div>
   );
 }

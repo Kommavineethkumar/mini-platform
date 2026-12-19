@@ -472,7 +472,8 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
 
 export function RequestReview({ id }: { id: string }) {
   const r: ApprovalRequest | undefined = pendingRequests.value.find((x) => x.id === id);
-  const close = () => { reviewRequestId.value = null; };
+  // An earlier decision may settle while the person is reviewing a different request.
+  const close = () => { if (reviewRequestId.peek() === id) reviewRequestId.value = null; };
   if (!r) {
     return <Dialog title="Request" width={440} onClose={close} footer={<Button onClick={close}>Close</Button>}><div class="muted">This request has already been answered or has expired.</div></Dialog>;
   }

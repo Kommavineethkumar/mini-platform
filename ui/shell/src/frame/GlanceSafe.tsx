@@ -9,6 +9,7 @@ import { AUDIENCES, AUDIENCE_LABEL, awayLine, type Audience } from "../state/gla
 import { glanceAudience, glanceManual, glanceState, setGlanceAudience, tapGlance } from "../state/glanceSafeStore";
 import { labGlance } from "../state/labSignals";
 import { livePending, navigate, toasts } from "../state/store";
+import { focusOrigin, returnFocus } from "./focusReturn";
 import "./glanceSafe.css";
 
 /** What the chip's tap does, in words. */
@@ -17,8 +18,12 @@ function tapWords(a: Audience): string {
 }
 
 export function GlanceChip() {
+  // Drop the open menu with the chip so re-enabling the lab cannot reopen it and take focus.
+  return labGlance.value ? <AudienceChip /> : null;
+}
+
+function AudienceChip() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  if (!labGlance.value) return null;
   const st = glanceState.value;
   const a = st.audience;
   const L = AUDIENCE_LABEL[a];
@@ -63,7 +68,21 @@ function AwayCard() {
   useOverlayHold("glance");
   const back = useRef<HTMLButtonElement>(null);
   const [now, setNow] = useState(() => new Date());
-  useEffect(() => { back.current?.focus(); const t = setInterval(() => setNow(new Date()), 20_000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    const previous = focusOrigin();
+    const button = back.current;
+    button?.focus();
+    const timer = setInterval(() => setNow(new Date()), 20_000);
+    return () => {
+      clearInterval(timer);
+      const current = document.activeElement;
+      // The card should return the keyboard only if it still owns it, not override a newer focus move.
+      if (current !== button && current !== document.body && current?.isConnected) return;
+      if (returnFocus(previous) || !labGlance.peek()) return;
+      // The previous tab may have been closed or parked while the card was up.
+      returnFocus(document.querySelector<HTMLButtonElement>(".gl-chip-main"));
+    };
+  }, []);
   const line = awayLine({ requests: livePending.value.length, notices: toasts.value.length });
   return (
     <div class="gl-away" role="dialog" aria-modal="true" aria-label="Mini is set to away" data-testid="glance-away"

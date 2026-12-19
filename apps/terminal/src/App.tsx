@@ -1396,9 +1396,11 @@ export function App() {
     if (!plan.text) { if (plan.note) mini.ui.toast(plan.note); return; }
     if (!s.ended && ptyTaken()) { setHeld("paste"); return; }
     if (!s.accepting) { mini.ui.toast(s.ended ? "This shell has ended: nothing was pasted" : "Not connected to this shell: nothing was pasted"); return; }
+    const epoch = pasteScope.current;
     const pasted = await s.pasteText(plan.text);
     if (live.current.get(id) !== s) return;
-    s.focus();
+    // A completed paste can report what happened without taking the keyboard back from a later pane visit.
+    if (lookingRef.current && activeRef.current === id && pasteScope.current === epoch) s.focus();
     if (pasted && plan.note) mini.ui.toast(plan.note);
   };
 

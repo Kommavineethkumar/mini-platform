@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import { DEFAULT_SETTINGS, type Settings } from "../core/types";
+import type { CondenseRequest, CondenseResult } from "@mini/types";
+import { DEFAULT_SETTINGS, KV, type Settings } from "../core/types";
 import type { Article } from "../core/reader";
 const must = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
@@ -247,6 +248,51 @@ describe("pages", () => {
     expect(label()).toBe(`Page 1 of ${n}`);
   });
 
+  it("leaves horizontal arrow scrolling to an overflowing code block with focus", async () => {
+    await show({
+      article: { ...article, blocks: [
+        { t: "code", text: "long_word_".repeat(40) },
+        { t: "code", text: "Short code" },
+        ...article.blocks,
+      ] },
+      page: undefined,
+    });
+    const n = pageCountNow();
+    expect(n).toBeGreaterThan(2);
+    const code = must(root.querySelector<HTMLElement>('pre[data-b="0"][aria-label="Code"]'), "overflowing Code block");
+    const short = must(root.querySelector<HTMLElement>('pre[data-b="1"][aria-label="Code"]'), "non-overflowing Code block");
+    Object.defineProperties(code, { clientWidth: { value: 320 }, scrollWidth: { value: 960 } });
+    Object.defineProperties(short, { clientWidth: { value: 320 }, scrollWidth: { value: 320 } });
+    await act(() => { code.focus(); });
+    expect(document.activeElement).toBe(code);
+    expect(label()).toBe(`Page 1 of ${n}`);
+
+    const arrow = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    await act(() => { code.dispatchEvent(arrow); });
+    await settle();
+    const whileInCode = { prevented: arrow.defaultPrevented, label: label(), at: shownAt(), focus: document.activeElement };
+
+    await act(() => { reader().focus(); });
+    await key("Home");
+    await key("ArrowRight");
+    expect(document.activeElement).toBe(reader());
+    expect(label()).toBe(`Page 2 of ${n}`);
+    expect(shownAt()).toBe(1);
+
+    await key("Home");
+    await act(() => { short.focus(); });
+    expect(document.activeElement).toBe(short);
+    expect(label()).toBe(`Page 1 of ${n}`);
+    await key("ArrowRight", false, short);
+    expect(label()).toBe(`Page 2 of ${n}`);
+    expect(shownAt()).toBe(1);
+
+    expect(whileInCode.prevented).toBe(false);
+    expect(whileInCode.label).toBe(`Page 1 of ${n}`);
+    expect(Math.abs(whileInCode.at)).toBe(0);
+    expect(whileInCode.focus).toBe(code);
+  });
+
   it("leaves the page in place while its jump field is composing a number", async () => {
     await show();
     const n = pageCountNow();
@@ -381,6 +427,102 @@ describe("the book spread", () => {
     expect(shownAt()).toBe(target);
   });
 
+  it("returns to the same full reading place after viewing cached Short and choosing Show all", async () => {
+    const displayArticle = { ...article, url: "https://typeset-pages.fixture.invalid/reading-place" };
+    const source = displayArticle.blocks.map(b => b.text).join("\n\n");
+    const shortText = "The pond lay still.";
+    const cached: CondenseResult = { text: shortText, level: "short", words: 4, sourceWords: displayArticle.words, unchanged: false };
+    const peek = vi.fn((text: string, level: CondenseRequest["level"], kind?: CondenseRequest["kind"]) =>
+      text === source && level === "short" && kind === "article" ? cached : undefined);
+    const generate = vi.fn(async (_request: CondenseRequest): Promise<CondenseResult> => {
+      throw new Error("This fixture only reads cached Short text.");
+    });
+    const { mini } = await import("../mini");
+    const send = vi.spyOn(mini.intents, "send").mockRejectedValue(new Error("No host send in this fixture."));
+    const open = vi.spyOn(mini.ui, "openView").mockImplementation(() => { throw new Error("No host open in this fixture."); });
+    const navigate = vi.fn(() => { throw new Error("No external navigation in this fixture."); });
+    await show({ article: displayArticle, page: undefined, onOpenPage: navigate, zoom: { condenser: { peek, text: generate }, private: false } }, 560);
+
+    await key("ArrowRight");
+    await key("ArrowRight");
+    const fullAt = shownAt();
+    expect(fullAt).toBe(2);
+    const fullTop = topOf(fullAt);
+    const fullLabel = label();
+    expect(peek).not.toHaveBeenCalled();
+    const localButton = (area: string, name: string) =>
+      must([...root.querySelectorAll<HTMLButtonElement>(area)].find(b => b.textContent?.trim() === name), name);
+    await act(() => { localButton(".ts-pager .ts-zoom button", "Short").click(); });
+    await settle();
+    expect(root.querySelector(".zoom-shrunk .zoom-text .zoom-sr")?.textContent).toBe(shortText);
+    expect(root.querySelector(".ts-in [data-b]")).toBeNull();
+
+    // Do not press any pager key while Short is in front: this is a return from a preview, not a request to move.
+    await act(() => { localButton(".ts-in .zoom-meta button", "Show all").click(); });
+    await settle();
+    expect(root.querySelector(".zoom-shrunk")).toBeNull();
+    expect(root.querySelectorAll(".ts-in [data-b]")).toHaveLength(displayArticle.blocks.length);
+    expect(localButton(".ts-in .zoom-meta button", "Shorten again")).toBeTruthy();
+    expect(shownAt()).toBe(fullAt);
+    expect(topOf(shownAt())).toEqual(fullTop);
+    expect(label()).toBe(fullLabel);
+    expect(peek).toHaveBeenCalledExactlyOnceWith(source, "short", "article", []);
+    expect(generate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("keeps the full reading place after End does not move the only cached Short page", async () => {
+    const displayArticle = { ...article, url: "https://typeset-pages.fixture.invalid/reading-place-after-end" };
+    const source = displayArticle.blocks.map(b => b.text).join("\n\n");
+    const shortText = "The pond lay still.";
+    const cached: CondenseResult = { text: shortText, level: "short", words: 4, sourceWords: displayArticle.words, unchanged: false };
+    const peek = vi.fn((text: string, level: CondenseRequest["level"], kind?: CondenseRequest["kind"]) =>
+      text === source && level === "short" && kind === "article" ? cached : undefined);
+    const generate = vi.fn(async (_request: CondenseRequest): Promise<CondenseResult> => {
+      throw new Error("This fixture only reads cached Short text.");
+    });
+    const { mini } = await import("../mini");
+    const send = vi.spyOn(mini.intents, "send").mockRejectedValue(new Error("No host send in this fixture."));
+    const open = vi.spyOn(mini.ui, "openView").mockImplementation(() => { throw new Error("No host open in this fixture."); });
+    const navigate = vi.fn(() => { throw new Error("No external navigation in this fixture."); });
+    await show({ article: displayArticle, page: undefined, onOpenPage: navigate, zoom: { condenser: { peek, text: generate }, private: false } }, 560);
+
+    await key("ArrowRight");
+    await key("ArrowRight");
+    const fullAt = shownAt();
+    expect(fullAt).toBe(2);
+    const fullTop = topOf(fullAt);
+    const fullLabel = label();
+    expect(peek).not.toHaveBeenCalled();
+    const localButton = (area: string, name: string) =>
+      must([...root.querySelectorAll<HTMLButtonElement>(area)].find(b => b.textContent?.trim() === name), name);
+    await act(() => { localButton(".ts-pager .ts-zoom button", "Short").click(); });
+    await settle();
+    expect(root.querySelector(".zoom-shrunk .zoom-text .zoom-sr")?.textContent).toBe(shortText);
+    expect(root.querySelector(".ts-in [data-b]")).toBeNull();
+
+    // End is a pager no-op: Short is already on its only page, and no original block is rendered.
+    const onlyShortPage = () => ({ at: Math.abs(shownAt()), label: label() });
+    expect(onlyShortPage()).toEqual({ at: 0, label: "Page 1 of 1" });
+    await act(() => { reader().focus(); });
+    expect(document.activeElement).toBe(reader());
+    await key("End");
+    expect(onlyShortPage()).toEqual({ at: 0, label: "Page 1 of 1" });
+    await act(() => { localButton(".ts-in .zoom-meta button", "Show all").click(); });
+    await settle();
+    expect(root.querySelector(".zoom-shrunk")).toBeNull();
+    expect(root.querySelectorAll(".ts-in [data-b]")).toHaveLength(displayArticle.blocks.length);
+    expect(localButton(".ts-in .zoom-meta button", "Shorten again")).toBeTruthy();
+    expect(peek).toHaveBeenCalledExactlyOnceWith(source, "short", "article", []);
+    expect(generate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect({ at: shownAt(), top: topOf(shownAt()), label: label() }).toEqual({ at: fullAt, top: fullTop, label: fullLabel });
+  });
+
   it("keeps the place when the text size changes (the tab's zoom)", async () => {
     await show({}, 800);
     const target = pageOfBlock(30);
@@ -434,6 +576,62 @@ describe("in pages, the rest keeps working", () => {
     expect(root.querySelector('mark[data-hl]')?.textContent).toBe("Paragraph 1");
   });
 
+  it("remeasures narrow Pages after the text of the same received margin note grows or shrinks", async () => {
+    const write = vi.fn(async (_key: string, _value: unknown) => { throw new Error("No write for a received fixture note."); });
+    S.resetHighlightsForTests({ async get() { return undefined; }, set: write });
+    await show({}, 560);
+    expect(must(root.querySelector(".ts-page"), "page").classList.contains("ts-pmargin")).toBe(false);
+
+    const columns = must(root.querySelector<HTMLElement>(".ts-in"), "columns");
+    const measuredWidth = must(Object.getOwnPropertyDescriptor(Element.prototype, "scrollWidth")?.get, "fixture column measurement");
+    const noteText = () => columns.querySelector(".ts-mine-text")?.textContent;
+    const long = Array.from({ length: 16 }, () => "A longer fixture line.").join("\n");
+    // Keep the existing synthetic column width, plus one supplied column only while the expanded in-flow note is drawn.
+    Object.defineProperty(columns, "scrollWidth", { configurable: true, get() {
+      const pitch = px("--ts-page-w") + px("--ts-gap");
+      return measuredWidth.call(this) + (noteText() === long ? pitch : 0);
+    } });
+    const quote = "Paragraph 0 marker0";
+    const id = "same-fixture-margin-note";
+    let updatedAt = 0;
+    const receive = async (note: string) => {
+      await act(() => {
+        S.highlightStore.value = { [page.url]: { ...page, updatedAt: ++updatedAt, items: [
+          { id, color: "yellow", at: 1, note, parts: [{ block: 0, start: 0, end: quote.length, text: quote }] },
+        ] } };
+      });
+      await settle();
+      expect(noteText()).toBe(note);
+      expect(columns.querySelectorAll(".ts-mine-text")).toHaveLength(1);
+      expect(columns.querySelector("mark[data-hl]")?.getAttribute("data-hl")).toBe(id);
+    };
+    await receive("Short thought");
+    const base = pageCountNow();
+    expect(base).toBeGreaterThan(1);
+    expect(label()).toBe(`Page 1 of ${base}`);
+
+    await receive("Other thought");
+    expect(label()).toBe(`Page 1 of ${base}`);
+    const box = must(root.querySelector<HTMLInputElement>(".ts-jump"), "page number field");
+    expect(box.getAttribute("aria-label")).toBe(`Go to page, 1 to ${base}`);
+
+    await receive(long);
+    const grown = { label: label(), range: box.getAttribute("aria-label") };
+    await key("End");
+    const grownEnd = { at: shownAt(), label: label() };
+
+    await key("Home");
+    await receive("Short again");
+    expect(label()).toBe(`Page 1 of ${base}`);
+    expect(box.getAttribute("aria-label")).toBe(`Go to page, 1 to ${base}`);
+    await key("End");
+    expect(label()).toBe(`Page ${base} of ${base}`);
+    expect(write).not.toHaveBeenCalled();
+
+    expect(grown).toEqual({ label: `Page 1 of ${base + 1}`, range: `Go to page, 1 to ${base + 1}` });
+    expect(grownEnd).toEqual({ at: base, label: `Page ${base + 1} of ${base + 1}` });
+  });
+
   it("puts the length switch under the pages, where it can be reached from any page", async () => {
     const asked: string[] = [];
     const condenser = { text: async (req: { text: string; level: "short" | "line" }) => { asked.push(req.level); return { text: "A short walk.", level: req.level, words: 3, sourceWords: 2400, unchanged: false }; } };
@@ -444,6 +642,152 @@ describe("in pages, the rest keeps working", () => {
     await act(async () => { short.click(); });
     await settle();
     expect(asked).toEqual(["short"]);
+  });
+
+  it("recounts Typeset Pages when cached Short text replaces the full columns", async () => {
+    const displayArticle = { ...article, url: "https://typeset-pages.fixture.invalid/cached-length" };
+    const source = displayArticle.blocks.map(b => b.text).join("\n\n");
+    const shortText = "The pond lay still.";
+    const cached: CondenseResult = { text: shortText, level: "short", words: 4, sourceWords: displayArticle.words, unchanged: false };
+    const peek = vi.fn((text: string, level: CondenseRequest["level"], kind?: CondenseRequest["kind"]) =>
+      text === source && level === "short" && kind === "article" ? cached : undefined);
+    const generate = vi.fn(async (_request: CondenseRequest): Promise<CondenseResult> => {
+      throw new Error("This fixture only reads cached Short text.");
+    });
+    const { mini } = await import("../mini");
+    const send = vi.spyOn(mini.intents, "send").mockRejectedValue(new Error("No host send in this fixture."));
+    const open = vi.spyOn(mini.ui, "openView").mockImplementation(() => { throw new Error("No host open in this fixture."); });
+    const navigate = vi.fn(() => { throw new Error("No external navigation in this fixture."); });
+    await show({ article: displayArticle, page: undefined, onOpenPage: navigate, zoom: { condenser: { peek, text: generate }, private: false } }, 560);
+
+    const columns = must(root.querySelector<HTMLElement>(".ts-in"), "columns");
+    const normalWidth = must(Object.getOwnPropertyDescriptor(Element.prototype, "scrollWidth")?.get, "fixture column measurement");
+    const shortColumns = () => {
+      const result = columns.querySelector(".zoom-shrunk .zoom-text");
+      if (!result) return null;
+      const cap = Math.floor(px("--ts-page-w") / 8) * Math.round(px("--ts-page-h") / px("--ts-lh"));
+      // Use the existing character/line approximation; reserve its same top fifth for the title and byline.
+      return Math.ceil(0.2 + (result.querySelector(".zoom-sr")?.textContent?.length ?? 0) / cap);
+    };
+    Object.defineProperty(columns, "scrollWidth", { configurable: true, get() {
+      const n = shortColumns();
+      if (n === null) return normalWidth.call(this);
+      const pitch = px("--ts-page-w") + px("--ts-gap");
+      return n * pitch - px("--ts-gap");
+    } });
+
+    const fullCount = pageCountNow();
+    expect(fullCount).toBeGreaterThan(1);
+    expect(label()).toBe(`Page 1 of ${fullCount}`);
+    expect(peek).not.toHaveBeenCalled();
+    const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-pager .ts-zoom button")]
+      .find(b => b.textContent?.trim() === "Short"), "Short");
+    await act(() => { short.click(); });
+    await settle();
+    expect(columns.querySelector(".zoom-shrunk .zoom-text .zoom-sr")?.textContent).toBe(shortText);
+    expect(columns.querySelector("[data-b]")).toBeNull();
+    expect(shortColumns()).toBe(1);
+    expect(columns.scrollWidth).toBe(px("--ts-page-w"));
+
+    const shortened = { label: label(), range: root.querySelector(".ts-jump")?.getAttribute("aria-label") };
+    await key("End");
+    expect(peek).toHaveBeenCalledExactlyOnceWith(source, "short", "article", []);
+    expect(generate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect({ shortened, end: { at: Math.abs(shownAt()), label: label() } }).toEqual({
+      shortened: { label: "Page 1 of 1", range: "Go to page, 1 to 1" },
+      end: { at: 0, label: "Page 1 of 1" },
+    });
+
+    const showAll = must([...columns.querySelectorAll<HTMLButtonElement>(".zoom-meta button")]
+      .find(b => b.textContent?.trim() === "Show all"), "Show all");
+    await act(() => { showAll.click(); });
+    await settle();
+    expect(columns.querySelector(".zoom-shrunk")).toBeNull();
+    expect(columns.querySelector("[data-b]")).not.toBeNull();
+    expect(label()).toBe(`Page 1 of ${fullCount}`);
+    expect(generate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("lands on the exact original highlight page after shortening in Typeset Reader", async () => {
+    const targetBlock = 25;
+    const quote = "Paragraph 25 marker25";
+    const id = "typeset-short-kept-25";
+    const saved = { [page.url]: { ...page, updatedAt: 1, items: [
+      { id, color: "yellow", at: 1, parts: [{ block: targetBlock, start: 0, end: quote.length, text: quote }] },
+    ] } };
+    const write = vi.fn(async (_key: string, _value: unknown) => { throw new Error("Jump must not write a highlight."); });
+    S.resetHighlightsForTests({
+      async get<T>(key: string) { return key === KV.highlights ? saved as T : undefined; },
+      set: write,
+    });
+    settings.value = { ...settings.peek(), labsGathered: true, labsZoom: true };
+    const shortText = `${quote} stands out in these notes.`;
+    const sourceText = article.blocks.map(b => b.text).join("\n\n");
+    const condense = vi.fn(async (_req: CondenseRequest): Promise<CondenseResult> => ({
+      text: shortText, level: "short", words: shortText.split(/\s+/).length, sourceWords: article.words, unchanged: false,
+    }));
+    const notify = vi.spyOn(await import("../live"), "quietToast");
+    const { mini } = await import("../mini");
+    const send = vi.spyOn(mini.intents, "send").mockRejectedValue(new Error("No app intent in this fixture."));
+    const open = vi.spyOn(mini.ui, "openView").mockImplementation(() => { throw new Error("No app hand-off in this fixture."); });
+    const openPage = vi.fn();
+    const rects = vi.mocked(Element.prototype.getClientRects);
+    const originalRects = must(rects.getMockImplementation(), "synthetic block geometry");
+    const markSelector = `mark[data-hl="${id}"]`;
+    // In this fixture the saved range starts at character zero of its block. Give only that exact mark the block's geometry.
+    rects.mockImplementation(function (this: Element) {
+      const owner = this.matches(markSelector) ? this.closest("[data-b]") ?? this : this;
+      return originalRects.call(owner);
+    });
+
+    await show({ gathered: true, onOpenPage: openPage, zoom: { condenser: { text: condense }, private: false } }, 560);
+    const wantedPage = pageOfBlock(targetBlock);
+    expect(wantedPage).toBeGreaterThan(0);
+    expect(Math.abs(shownAt())).toBe(0);
+    expect(root.querySelector(markSelector)?.textContent).toBe(quote);
+    expect(root.querySelector(".hl-rail")).toBeNull();
+    await act(() => button("Show highlights").click());
+    await settle();
+    const jump = () => button(`Jump to “${quote}”`);
+
+    // Control: the actual Full jump and synthetic column geometry reach the wanted page before Short replaces the marks.
+    await act(() => jump().click());
+    await settle();
+    expect(shownAt()).toBe(wantedPage);
+    expect(root.querySelector(markSelector)?.classList.contains("hl-flash")).toBe(true);
+    await key("Home");
+    expect(Math.abs(shownAt())).toBe(0);
+    expect(condense).not.toHaveBeenCalled();
+    notify.mockClear();
+
+    const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-pager .ts-zoom button")]
+      .find(b => b.textContent?.trim() === "Short"), "Short");
+    await act(() => short.click());
+    await settle();
+    expect(condense).toHaveBeenCalledExactlyOnceWith({ text: sourceText, kind: "article", level: "short", keep: [quote] });
+    expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toBe(shortText);
+    expect([...root.querySelectorAll(".zoom-keep")].map(el => el.textContent).join("")).toBe(quote);
+    expect(root.querySelector(markSelector)).toBeNull();
+    expect(jump().disabled).toBe(false);
+    expect(Math.abs(shownAt())).toBe(0);
+
+    await act(() => jump().click());
+    await settle();
+    expect(notify).not.toHaveBeenCalledWith("That passage isn't on the page any more.");
+    expect(root.querySelector(markSelector)?.classList.contains("hl-flash")).toBe(true);
+    expect(shownAt()).toBe(wantedPage);
+    expect(label()).toBe(`Page ${wantedPage + 1} of ${pageCountNow()}`);
+    expect(condense).toHaveBeenCalledTimes(1);
+    expect(write).not.toHaveBeenCalled();
+    expect(openPage).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("opens a note's page when its reference is pressed", async () => {
@@ -516,6 +860,67 @@ describe("Reader settings", () => {
     expect(changes).toEqual([expect.objectContaining({ paged: true })]);
     await act(async () => { render(h(ReaderControls, { prefs: DEFAULT_READER, typeset: false, onChange: () => {}, onAsk: () => {} }), root); });
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Pages")).toBe(false);
+  });
+});
+
+it("keeps horizontal wheel over overflowing Typeset code out of Pages and its cooldown", async () => {
+  const fixtureArticle: typeof article = { ...article, blocks: [
+    { t: "code", text: "long_word_".repeat(40) },
+    { t: "code", text: "Short code" },
+    ...article.blocks,
+  ] };
+  const fresh = async () => {
+    await act(() => { render(null, root); });
+    await show({ article: fixtureArticle, page: undefined });
+    const n = pageCountNow();
+    expect(n).toBeGreaterThan(2);
+    expect(label()).toBe(`Page 1 of ${n}`);
+    const code = must(root.querySelector<HTMLElement>('pre[data-b="0"]'), "overflowing Code block");
+    const short = must(root.querySelector<HTMLElement>('pre[data-b="1"]'), "non-overflowing Code block");
+    const passage = must(root.querySelector<HTMLElement>('p[data-b="2"]'), "article passage");
+    Object.defineProperties(code, {
+      clientWidth: { value: 320 }, scrollWidth: { value: 960 }, scrollLeft: { value: 300, writable: true },
+    });
+    Object.defineProperties(short, { clientWidth: { value: 320 }, scrollWidth: { value: 320 } });
+    return { n, code, short, passage };
+  };
+  let now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  const wheelAt = async (target: Element, init: WheelEventInit) => {
+    const event = new WheelEvent("wheel", { ...init, bubbles: true, cancelable: true });
+    // Happy DOM models WheelEvent on UIEvent and does not retain MouseEvent modifiers.
+    Object.defineProperty(event, "ctrlKey", { value: init.ctrlKey ?? false });
+    await act(() => { target.dispatchEvent(event); });
+    return { page: label(), prevented: event.defaultPrevented };
+  };
+
+  const first = await fresh();
+  const nested = document.createElement("span");
+  first.code.append(nested);
+  const inside = await wheelAt(nested, { deltaX: 100, deltaY: 20 });
+  nested.remove();
+
+  now += 450;
+  const second = await fresh();
+  second.code.scrollLeft = 640;
+  const edge = await wheelAt(second.code, { deltaX: 100, deltaY: 20 });
+  const afterEdge = shownAt();
+  // An independent vertical wheel at the same clock time must not be blocked by an outer page cooldown.
+  await wheelAt(second.code, { deltaX: 20, deltaY: 100 });
+  const verticalAdvance = shownAt() - afterEdge;
+
+  now += 450;
+  const controls = await fresh();
+  expect(await wheelAt(controls.passage, { deltaX: 100, ctrlKey: true })).toEqual({ page: `Page 1 of ${controls.n}`, prevented: false });
+  expect((await wheelAt(controls.short, { deltaX: 100 })).page).toBe(`Page 2 of ${controls.n}`);
+  now += 450;
+  const background = await fresh();
+  expect((await wheelAt(background.passage, { deltaX: 100 })).page).toBe(`Page 2 of ${background.n}`);
+
+  expect({ inside, edge, verticalAdvance }).toEqual({
+    inside: { page: `Page 1 of ${first.n}`, prevented: false },
+    edge: { page: `Page 1 of ${second.n}`, prevented: false },
+    verticalAdvance: 1,
   });
 });
 

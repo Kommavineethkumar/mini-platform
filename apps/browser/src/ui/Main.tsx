@@ -18,7 +18,7 @@ import { agentSiteOf } from "../core/agentStorageRows";
 import { openAction } from "../agent";
 import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
-import { READER_JUMP_MS, readerJump } from "../highlights";
+import { captureGatheredJumpVisit, gatheredOn, isGatheredJumpVisit, READER_JUMP_MS, readerJump, requestJump } from "../highlights";
 import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible, owners } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, currentEngine, engineById, engines as engineList, engineBusy } from "../engines/registry";
@@ -108,7 +108,7 @@ import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { LensPanel } from "./EngineLens";
 import { lensLabel, lensOn, lensView } from "../lens";
-import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
+import { HolePanel, HolePiece, holePresentation } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PageActions } from "./PageActions";
 import { openKeptAbout } from "../keptAbout";
@@ -141,7 +141,7 @@ import { signedInThrough } from "../signIns";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 
 type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadCompletion?: number };
-type ReaderState = { source: ReaderSource } & ({ state: "loading" } | { state: "ready"; article: Article & { url: string }; position: { top: number } });
+type ReaderState = { source: ReaderSource } & ({ state: "loading"; gathered?: true } | { state: "ready"; article: Article & { url: string }; position: { top: number } });
 const readers = signal<Record<string, ReaderState>>({});
 const setReader = (id: string, r: ReaderState | null) => {
   const { [id]: _o, ...rest } = readers.value;
@@ -185,6 +185,15 @@ function opaquePreviewSource() {
   return untracked(() => capturePageActionSource(tab.id));
 }
 
+// A readable refusal belongs to this frame address and page visit, not to a button left over from another preview.
+function readableFrameRefusalSource() {
+  if (!frameRefusedOn.value || mode.value !== "iframe") return;
+  const tab = activeTab.value;
+  if (!tab || !isWebUrl(tab.url) || activeReader.value || activeBlocked.value || activeShellPage.value?.loading) return;
+  if (iframeSrc.value[tab.id] !== tab.url || !refusedFor(tab.id, tab.url) || blockFor(tab.url)) return;
+  return untracked(() => capturePageActionSource(tab.id));
+}
+
 /** The load bar is the only part of the shell that draws progress, so it alone re-renders on a tick. */
 function ActiveLoadBar() {
   const { loading, progress } = activeLoad.value;
@@ -204,10 +213,22 @@ const shellSidebar = signal<boolean | null>(null);
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
 type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
+type HoleMenuSource = { tabId: string; url: string; retired: boolean };
+type LensMenuSource = { tabId: string; openedAt: Tab["openedAt"]; retired: boolean };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource; holeSource?: HoleMenuSource; lensSource?: LensMenuSource };
 
 const currentReaderMenu = (source: ReaderMenuSource) =>
   !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
+
+function currentHoleMenu(source: HoleMenuSource) {
+  const tab = activeTab.value;
+  return !source.retired && tab?.id === source.tabId && tab.url === source.url && !!holeLink(tab);
+}
+
+function currentLensMenu(source: LensMenuSource) {
+  const tab = activeTab.value;
+  return !source.retired && lensOn.value && tab?.id === source.tabId && tab.openedAt === source.openedAt && isWebUrl(tab.url);
+}
 
 type HeldPersonalScope = { source: PageActionSource; profile?: string; reason: string };
 
@@ -434,15 +455,33 @@ export function Main() {
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
   // Labs, Engine as a lens: the colour ring on the address for a web page (browse.html#engine-lens).
   const lens = lensOn.value && web && tab ? lensView(tab) : undefined;
-  // The switch turned off (or the page stopped being a web page) while the lens is open: close it rather than leave it hanging, and
-  // never bring it back by itself when the switch comes on again.
-  useEffect(() => { if (!lens) setMenu((m) => (m?.kind === "lens" ? null : m)); }, [!lens]);
-  // Labs, The extension-shaped hole: the dashed piece on a store listing (browse.html#extensions). Its panel closes, like the lens,
-  // when the switch goes off or the tab leaves the listing.
+  // The lens reviews the tab that opened it, not the next tab. Once it goes away, returning does not reopen the review.
+  const openedLensMenu = menu?.kind === "lens" ? menu.lensSource : undefined;
+  const closeLensMenu = (source: LensMenuSource) => setMenu((m) => m?.lensSource === source ? null : m);
+  useLayoutEffect(() => {
+    if (!openedLensMenu) return;
+    const off = effect(() => {
+      if (currentLensMenu(openedLensMenu)) return;
+      openedLensMenu.retired = true;
+      setMenu((m) => m?.lensSource === openedLensMenu ? null : m);
+    });
+    return () => { off(); openedLensMenu.retired = true; };
+  }, [openedLensMenu]);
+  // The read belongs to the listing the person pressed, not whichever eligible listing comes to the front next.
   const holeAt = holeLink(tab);
   const hole = holeAt ? holeFor(tab) : undefined;
-  useEffect(() => { if (!holeAt) setMenu((m) => (m?.kind === "exthole" ? null : m)); }, [!holeAt]);
+  const openedHoleMenu = menu?.kind === "exthole" ? menu.holeSource : undefined;
+  useLayoutEffect(() => {
+    if (!openedHoleMenu) return;
+    const off = effect(() => {
+      if (currentHoleMenu(openedHoleMenu)) return;
+      openedHoleMenu.retired = true;
+      setMenu((m) => m?.holeSource === openedHoleMenu ? null : m);
+    });
+    return () => { off(); openedHoleMenu.retired = true; };
+  }, [openedHoleMenu]);
   const offscreenTab = info?.adapter === "offscreen";
+  const refusal = readableFrameRefusalSource();
   const preview = opaquePreviewSource();
   const previewAction = preview && (
     <Button size="sm" kind="ghost" title="If the page looks blank, try the original address in a new tab" onClick={() => {
@@ -508,7 +547,10 @@ export function Main() {
     stops.push(effect(() => {
       // Invalidate on the first observed move, including background tabs and pending extractions.
       // Returning to the same URL does not bring the old request or article back.
-      for (const id of Object.keys(readers.value)) if (!readerFor(id)) untracked(() => setReader(id, null));
+      const gathered = gatheredOn.value;
+      for (const [id, reader] of Object.entries(readers.value)) {
+        if (!readerFor(id) || (!gathered && reader.state === "loading" && reader.gathered)) untracked(() => setReader(id, null));
+      }
     }));
     let typesetSeen = settings.peek().labsTypeset === true;
     stops.push(effect(() => {
@@ -528,7 +570,7 @@ export function Main() {
     }));
     stops.push(effect(() => {
       const j = readerJump.value;
-      if (!j) return;
+      if (!gatheredOn.value || !j) return;
       const t = activeTab.value;
       const p = pages.value[j.tabId];
       void readers.value;
@@ -539,7 +581,7 @@ export function Main() {
           if (!p || p.loading || p.failed || p.elsewhere || p.starting || p.askEngine || !sameDoc(t.url, j.url)) return;
           if (r) { readerJump.value = null; return; } // Reader is already open there: it shows the passage itself
           readerJump.value = { ...j, started: true };
-          commandRef.current("browser.reader");
+          void toggleReader(true);
         } else if (!r || r.state === "ready") readerJump.value = null; // open (it jumps), or it could not open (its note says why)
       });
     }));
@@ -961,13 +1003,16 @@ export function Main() {
     mini.ui.toast(bookmarkedToast(choice.title, folder));
   }
 
-  async function toggleReader() {
+  async function toggleReader(gathered = false) {
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
-    if (readerFor(t.id)) { setReader(t.id, null); closeRewrite(t.id); return; }
+    if (readerFor(t.id)) {
+      if (!gathered) { setReader(t.id, null); closeRewrite(t.id); }
+      return;
+    }
     const p = pages.value[t.id];
     if (p?.loading) { setNote("Wait for the page to load before opening Reader."); return; }
-    const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
+    const request: ReaderState = { state: "loading", ...(gathered ? { gathered: true } : {}), source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
     setReader(t.id, request);
     try {
       // Typeset Reader (Labs): the article is read for typesetting (notes moved out, figures kept). Still only on this device.
@@ -1173,6 +1218,18 @@ export function Main() {
   const open = (kind: NonNullable<Menu>["kind"], el: Element, width: number) => setMenu(menu?.kind === kind ? null : {
     kind, ...anchorBelow(el, width), ...(kind === "more" && tab ? { pageSource: capturePageActionSource(tab.id) } : {}),
   });
+  function openLensMenu(pos: { x: number; y: number }, toggle = false) {
+    if (!tab) return;
+    const lensSource = { tabId: tab.id, openedAt: tab.openedAt, retired: false };
+    if (!currentLensMenu(lensSource)) return;
+    setMenu((m) => toggle && m?.lensSource && currentLensMenu(m.lensSource) ? null : { kind: "lens", ...pos, lensSource });
+  }
+  function openHoleMenu(pos: { x: number; y: number }, toggle = false) {
+    if (!tab || !holeAt) return;
+    const holeSource = { tabId: tab.id, url: tab.url, retired: false };
+    if (!currentHoleMenu(holeSource)) return;
+    setMenu((m) => toggle && m?.holeSource && currentHoleMenu(m.holeSource) ? null : { kind: "exthole", ...pos, holeSource });
+  }
   function openReaderSettings(pos: { x: number; y: number }, toggle = false) {
     if (!tab || rd?.state !== "ready") return;
     const readerSource = { tabId: tab.id, visit: rd, retired: false };
@@ -1240,7 +1297,7 @@ export function Main() {
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
     lens: lens ? { kind: lens.kind, name: lens.name, label: lensLabel(lens), site: !!lens.remembered } : undefined,
-    extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
+    extHole: holeAt ? holePresentation(hole) : undefined,
     loginOffer: offer ? { host: offer.host } : undefined,
     loginSave: saving ? { host: saving.host, update: saving.kind === "update" } : undefined,
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
@@ -1325,8 +1382,11 @@ export function Main() {
         case "zoom:out": changePageZoom("out"); break;
         case "zoom:in": changePageZoom("in"); break;
         case "downloads": pop("downloads", 340); break;
-        case "engine": pop(lens ? "lens" : "engine", lens ? 320 : 280); break;
-        case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
+        case "engine":
+          if (lens) openLensMenu(popupAt(anchor, 320, innerWidth));
+          else pop("engine", 280);
+          break;
+        case EXT_HOLE_ITEM: openHoleMenu(popupAt(anchor, 320, innerWidth)); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
         case LOGIN_SAVE_ITEM: if (saving) pop("loginSave", 320); break;
         case PLACE_ITEM: pressPlace(); break;
@@ -1492,10 +1552,10 @@ export function Main() {
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         {showIdentityChip && <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />}
-        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} />
+        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => openLensMenu(anchorBelow(el, 320), true)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} />
         <LookAgainChip tab={tab} />
         <LookAgainLinksChip tab={tab} />
-        {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
+        {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => openHoleMenu(anchorBelow(el, 320), true)} />}
         {offer && <LoginOfferChip offer={offer} active={menu?.kind === "login"} onOpen={(el) => open("login", el, 300)} />}
         {saving && <LoginSaveChip offer={saving} active={menu?.kind === "loginSave"} onOpen={(el) => open("loginSave", el, 320)} />}
         {showEngineChip && <Chip class="eng-chip" label={`${shortName(engInfo)}. How Mini browses`} title="How Mini browses" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>}
@@ -1564,7 +1624,7 @@ export function Main() {
           {pageStill.value && pageStill.value.tabId === tab?.id && !covered && <img class="page-still" src={pageStill.value.src} alt="" aria-hidden="true" draggable={false} />}
           <OffscreenPages interactive={!agentDriving} onContextMenu={handlePageContextMenu} shownId={!covered && !info?.failed && !info?.askEngine && !stopped ? tab?.id ?? null : null} />
           {/* Visible hands (Labs): only over a page the Browser paints itself; a native page would cover it. Empty with the switch off. */}
-          {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !stopped && <HandsLayer tab={tab} wvId={info.wvId} />}
+          {tab?.agent && offscreenTab && info?.wvId && !covered && !info.loading && !info.failed && !info.askEngine && !stopped && <HandsLayer tab={tab} wvId={info.wvId} />}
           {internal === "newtab" && <StartPage key={JSON.stringify([startEpoch, tab?.id, tab?.openedAt, tab?.profile, tab?.private, tab?.agent])}
             privateTab={!!tab?.private} viewer={tab} searchDraft={savedStart?.draft} onSearchDraftChange={keepStartDraft}
             onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)}
@@ -1772,15 +1832,21 @@ export function Main() {
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
         </Popup>
       )}
-      {menu?.kind === "lens" && tab && (
-        <Popup label="Engine lens" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
-          <LensPanel tab={tab} onDone={() => setMenu(null)} onMore={() => setMenu({ ...menu, kind: "engine" })} />
+      {menu?.kind === "lens" && tab && openedLensMenu && currentLensMenu(openedLensMenu) && (
+        <Popup label="Engine lens" x={menu.x} y={menu.y} width={320} onClose={() => closeLensMenu(openedLensMenu)}>
+          <LensPanel tab={tab} onDone={() => closeLensMenu(openedLensMenu)} onMore={() => {
+            if (!currentLensMenu(openedLensMenu)) return;
+            setMenu((m) => m?.lensSource === openedLensMenu ? { kind: "engine", x: menu.x, y: menu.y } : m);
+          }} />
         </Popup>
       )}
-      {menu?.kind === "exthole" && tab && holeAt && (
-        <Popup label="The extension-shaped hole" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
-          <HolePanel tab={tab} run={(script) => evalIn(tab.id, script)} onDone={() => setMenu(null)}
-            onMenu={(kind) => setMenu({ kind, x: menu.x, y: menu.y })} onBookmarks={() => void openInternal("bookmarks").catch(toastErr)} />
+      {menu?.kind === "exthole" && tab && openedHoleMenu && currentHoleMenu(openedHoleMenu) && (
+        <Popup label="The extension-shaped hole" x={menu.x} y={menu.y} width={320}
+          onClose={() => setMenu((m) => m?.holeSource === openedHoleMenu ? null : m)}>
+          <HolePanel tab={tab} run={(script) => evalIn(tab.id, script)} isCurrent={() => currentHoleMenu(openedHoleMenu)}
+            onDone={() => setMenu((m) => m?.holeSource === openedHoleMenu ? null : m)}
+            onMenu={(kind) => setMenu((m) => m?.holeSource === openedHoleMenu ? { kind, x: menu.x, y: menu.y } : m)}
+            onBookmarks={() => void openInternal("bookmarks").catch(toastErr)} />
         </Popup>
       )}
       {menu?.kind === "identity" && <LazyIdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}
@@ -1841,14 +1907,18 @@ export function Main() {
     if (!isWebUrl(url)) return;
     const from = activeTab.peek();
     const profile = from?.profile ?? null;
-    if (id) (await import("../highlights")).requestJump(url, id);
+    const visit = id ? captureGatheredJumpVisit() : null;
+    if (id && !visit) return;
     // The same address in another profile may show a different copy of the page.
     const existing = tabs.peek().tabs.find((x) => !x.private && !x.agent && !x.snoozedUntil &&
       (x.profile ?? null) === profile && sameDoc(x.url, url));
     let tabId: string;
     if (existing) { tabId = existing.id; await activate(existing.id); }
     else tabId = await openTab(url, { after: from?.id, profile });
-    if (id) readerJump.value = { tabId, url, started: false, at: Date.now() };
+    const target = activeTab.peek();
+    if (id && target?.id === tabId && sameDoc(target.url, url) && isGatheredJumpVisit(visit) && requestJump(url, id)) {
+      readerJump.value = { tabId, url, started: false, at: Date.now() };
+    }
   }
 
   async function openInternal(page: "history" | "bookmarks") {

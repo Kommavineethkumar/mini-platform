@@ -35,7 +35,7 @@ export function wayLabel(way: ProjectInfo): string {
 export const waysCount = (n: number): string => `${n} other ${n === 1 ? "way" : "ways"}`;
 
 /**
- * Group a newest-first list: each copy goes under the app it came from (by `copyOf`, then by name), when that app is in the list.
+ * Group a newest-first list: each copy goes under the app it came from (by `copyOf`, or by name for legacy copies), when that app is in the list.
  * A copy of a copy goes under the first app, because copies are made from the root. A group stands where its newest member
  * would, so changing a copy brings its family up.
  */
@@ -48,7 +48,7 @@ export function groupWays(apps: readonly ProjectInfo[]): AppWays[] {
     let at: ProjectInfo | undefined = a;
     let root: ProjectInfo | undefined;
     while (at) {
-      const parent: ProjectInfo | undefined = (at.copyOf ? byId.get(at.copyOf) : undefined) ?? byName.get(baseOf(at.name) ?? "");
+      const parent: ProjectInfo | undefined = at.copyOf ? byId.get(at.copyOf) : byName.get(baseOf(at.name) ?? "");
       if (!parent) break;
       if (seen.has(parent.id)) return undefined; // A loop of copies has no first app: each stands alone.
       seen.add(parent.id);

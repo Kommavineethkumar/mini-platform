@@ -27,7 +27,7 @@ export interface MoveArgs { groupId?: string | null; order?: number }
 
 /** The row being dragged, and where it would land. */
 export const sbDrag = signal<SbEntry | null>(null);
-export const sbDrop = signal<{ key: string; pos: DropPos } | null>(null);
+export const sbDrop = signal<{ key: string; pos: DropPos; pairOwner?: string } | null>(null);
 /** Polite status text for the sidebar's live region: the shell announcer's polite text (state/announce.ts), under its old name. */
 export const sbAnnounce = politeText;
 
@@ -123,7 +123,7 @@ export function overRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
   if (tabPairable(src, target) && midRow(ev.clientY, rect)) {
     ev.preventDefault();
     if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
-    if (sbDrop.value?.key !== keyOf(target) || sbDrop.value.pos !== "into") { sbDrop.value = { key: keyOf(target), pos: "into" }; say(`Split with ${target.title}`); }
+    if (sbDrop.value?.key !== keyOf(target) || sbDrop.value.pos !== "into") { sbDrop.value = { key: keyOf(target), pos: "into", pairOwner: target.ownerInstance }; say(`Split with ${target.title}`); }
     return;
   }
   const pos = dropPos(ev.clientY, rect);
@@ -149,12 +149,20 @@ export function leave(key: string, ev: DragEvent) {
 }
 
 export function dropOnRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
-  const src = sbDrag.value;
+  const src = sbDrag.value, hover = sbDrop.value;
   endDrag();
   if (!src) return;
   ev.preventDefault();
   const rect = el.getBoundingClientRect();
-  if (tabPairable(src, target) && midRow(ev.clientY, rect)) { pairTabs(src, target); return; }
+  if (tabPairable(src, target) && midRow(ev.clientY, rect)) {
+    // An open tab can close or change owner between pick-up, hover, and release.
+    if (hover?.key === keyOf(target) && hover.pos === "into" && hover.pairOwner !== target.ownerInstance) return;
+    const rows = entries.peek();
+    const current = (row: SbEntry) => rows.find((entry) => keyOf(entry) === keyOf(row) && entry.ownerInstance === row.ownerInstance);
+    const liveSrc = current(src), liveTarget = current(target);
+    if (liveSrc && liveTarget && tabPairable(liveSrc, liveTarget)) pairTabs(liveSrc, liveTarget);
+    return;
+  }
   const pos = dropPos(ev.clientY, rect);
   const args = planMove(src, target, pos, indexPair(src, target));
   if (args) void send(src, args, `Moved ${src.title} ${pos === "before" ? "above" : "below"} ${target.title}.`);

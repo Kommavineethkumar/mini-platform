@@ -208,21 +208,35 @@ export function sayTold(t: Told): void {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** A resolved batch can mean the team room queued offline drafts, not that it applied every change. */
+async function confirmedBatch(room: TellRoom, ops: Op[]): Promise<Map<string, number> | null> {
+  const confirmed = new Map<string, number>();
+  await room.batch(ops, { onApplied: (i, seq) => {
+    const op = ops[i];
+    if (op) confirmed.set(op.id, seq);
+  } });
+  return ops.every((op) => confirmed.has(op.id)) ? confirmed : null;
+}
+
 /** Write what `telling` said into `room`, refusing a view-only, closed or ended session, and never once `until` has passed. */
 export async function tellRoom(
   room: TellRoom, session: string, now: OutlineWords, kind: SessionInfo["kind"], until: number, clock: () => number, heard: boolean, screen?: ScreenWords | null,
 ): Promise<WorkUpdateCounts | null> {
   if (room.readOnly || room.status === "loading" || room.status === "closed" || room.status === "access-removed" || sessionEnded(room)) return null;
+  // In particular, an identical repeat of a pending outline is not "the session already shows this version".
+  if (room.get(appOutlineId(IN_STEP_APP))?.pending) return null;
   const t = telling(now, kind, room as never, clock(), () => crypto.randomUUID(), screen);
   if (!t) return { added: 0, gone: 0 };
   if (clock() > until) return null;
   const confirmed = new Map<string, number>();
+  let confirmed: Map<string, number> | null;
   try {
-    await room.batch(t.ops, { onApplied: (i, seq) => {
+    confirmed = await confirmedBatch(room, t.ops, { onApplied: (i, seq) => {
       const op = t.ops[i];
       if (op?.op === "set") confirmed.set(op.id, seq);
     } });
   } catch { return null; }
+  if (!confirmed) return null;
   if (heard && t.said && t.ops.every((op) => op.op === "del" || confirmed.has(op.id))) {
     const wrote = new Map(t.ops.map((o) => [o.id, o.op === "set" ? o.value : undefined]));
     const undo = async (): Promise<boolean> => {
@@ -254,6 +268,8 @@ export interface InStepPane {
   listed: (session: string) => SessionInfo | undefined;
   /** The room of a session a session screen has open; else undefined. */
   openRoom?: (session: string) => unknown;
+  /** Whether this Trail provider is still serving the original call. */
+  canApply?: () => boolean;
 }
 
 /**
@@ -276,6 +292,7 @@ export async function updateSession(
   try {
     room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
     await roomSettled(room as never);
+    if (!current()) return null;
     return await tellRoom(room as unknown as TellRoom, session, u.outline, info.kind, until, clock, false, u.screen);
   } catch {
     return null;

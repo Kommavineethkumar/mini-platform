@@ -10,7 +10,7 @@ import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } f
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { tabMenuKey } from "../core/tabMenuKeys";
 import { handleSidebarCommand } from "../sidebar";
-import { quietToast } from "../live";
+import { prompts, quietToast } from "../live";
 import { mini } from "../mini";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
@@ -22,7 +22,7 @@ import { activate, newTab, newTabInSplit } from "../tabActions";
 import { closeTabWithUndo } from "../closeUndo";
 import { anchorBelow, Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
-import { stripAsking } from "../core/askPulse";
+import { personAsk, stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
@@ -54,6 +54,21 @@ function currentStripTab(id: string): Tab | undefined {
   const current = active?.peek ? active.parentId : active?.id;
   return tab && shownInStrip(tab, owners.peek(), instanceId(), current) ? tab : undefined;
 }
+
+function currentStripAsk(id: string) {
+  const tab = currentStripTab(id);
+  const active = activeTab.peek();
+  const current = active?.peek ? active.parentId : active?.id;
+  if (!tab || !stripAsking(askingLines.peek(), id, id === current)) return;
+  const request = personAsk(prompts.peek(), id);
+  return request ? { tab, request } : undefined;
+}
+
+type StripFocusRequest = {
+  id: string;
+  from: HTMLElement;
+  ask?: { source: NonNullable<ReturnType<typeof currentStripAsk>>; focus: Element | null };
+};
 
 function activateStripTab(id: string) {
   if (currentStripTab(id)) void activate(id);
@@ -142,7 +157,7 @@ export const TabStrip = memo(function TabStrip() {
   const [scrollWindow, setScrollWindow] = useState<{ left: number; width: number }>({ left: 0, width: 1200 });
   const focusedIndex = useMemo(() => (focusedId ? findTabIndex(shown, focusedId) : -1), [shown, focusedId]);
   const visibleFocusId = shown[focusedIndex]?.id;
-  const [focusRequest, setFocusRequest] = useState<{ id: string; from: HTMLElement } | null>(null);
+  const [focusRequest, setFocusRequest] = useState<StripFocusRequest | null>(null);
   // Only the explored chip and its actions are sequential stops. Re-enter on the selected chip (or first visible).
   const curIndex = useMemo(() => (cur ? findTabIndex(shown, cur) : -1), [shown, cur]);
   const entryId = visibleFocusId ?? (curIndex >= 0 ? shown[curIndex] : shown[0])?.id;
@@ -190,6 +205,18 @@ export const TabStrip = memo(function TabStrip() {
   useLayoutEffect(() => {
     if (!focusRequest) return;
     setFocusRequest(null);
+    if (focusRequest.ask) {
+      const strip = stripRef.current;
+      const { source, focus } = focusRequest.ask;
+      const current = currentStripAsk(focusRequest.id);
+      if (!strip?.contains(focusRequest.from) || strip.ownerDocument.activeElement !== focus || !current ||
+          current.request !== source.request || current.tab.openedAt !== source.tab.openedAt ||
+          (source.tab.openedAt === undefined && current.tab !== source.tab) ||
+          current.tab.profile !== source.tab.profile || current.tab.private !== source.tab.private ||
+          current.tab.agent !== source.tab.agent || current.tab.url !== source.tab.url) return;
+      revealChip(strip, focusRequest.id);
+      return;
+    }
     if (document.activeElement !== focusRequest.from || !currentStripTab(focusRequest.from.dataset.tabId ?? "") || !currentStripTab(focusRequest.id)) return;
     stripRef.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(focusRequest.id)}"]`)?.focus();
   }, [focusRequest]);
@@ -268,13 +295,28 @@ export const TabStrip = memo(function TabStrip() {
     el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [cur, virtualized, curIndex, onStripScroll]);
   const waiting: Record<string, string> = {};
+  let waitingSlots: Map<string, number> | undefined;
   for (const id in asking) {
-    if (!findTab(shown, id)) continue;
+    const index = findTabIndex(shown, id);
+    if (index < 0) continue;
     const line = stripAsking(asking, id, id === cur);
-    if (line) waiting[id] = line;
+    if (!line) continue;
+    waiting[id] = line;
+    if (virtualized) {
+      waitingSlots ??= new Map();
+      waitingSlots.set(id, index);
+    }
   }
-  const edges = useAskEdges(stripRef, waiting);
-  const reveal = (id: string) => { if (stripRef.current) revealChip(stripRef.current, id); };
+  const edges = useAskEdges(stripRef, waiting, waitingSlots && { slots: waitingSlots, width: EST_TAB_WIDTH });
+  const reveal = (id: string, from: HTMLButtonElement) => {
+    const strip = stripRef.current;
+    const source = currentStripAsk(id);
+    if (!strip?.contains(from) || !source) return;
+    if (!revealChip(strip, id) && virtualized) {
+      // Reuse the one requested slot, then let the mounted chip's measured box drive the usual scroll and focus.
+      setFocusRequest({ id, from, ask: { source, focus: strip.ownerDocument.activeElement } });
+    }
+  };
 
   const visibleSlots = Math.max(10, Math.ceil((scrollWindow.width || 1200) / EST_TAB_WIDTH));
   const anchorIdx = Math.max(0, Math.min(shown.length - 1, Math.floor(scrollWindow.left / EST_TAB_WIDTH)));

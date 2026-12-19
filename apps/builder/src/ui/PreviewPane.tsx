@@ -212,10 +212,14 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   // Answered only while the app as it stands uses the model (which the person allowed when that was added), not by what its header remembers.
   const answers = answer && draft.app && deriveCaps(draft.app.html, [], []).caps.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
+  const compareOpener = useRef<HTMLButtonElement | null>(null);
   const [allSizes, setAllSizes] = useState(false);
   const [styling, setStyling] = useState<{ x: number; y: number } | null>(null);
   const before = compare?.before ?? null;
-  const showCompare = comparing && before !== null;
+  const canCompare = before !== null;
+  const showCompare = comparing && canCompare;
+  // Losing the lab or undoing to the first version ends the session. Restoring it must not refocus the slider.
+  useEffect(() => { if (!canCompare) setComparing(false); }, [canCompare]);
   const editing = words?.on === true;
   // Two or more ways to change the app by hand (Point, Edit text, Style) share one "Edit" button with a menu, so the bar
   // stays short; while one of them is on, the button names it and a press stops it.
@@ -223,9 +227,11 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const mode: "point" | "words" | null = point?.on ? "point" : editing ? "words" : null;
   // Pointing, editing text and comparing work on the one live app, so starting any of them goes back to one size.
-  const showAll = Boolean(sizes) && allSizes && !mode && !showCompare;
-  useEffect(() => { if (mode || showCompare) setAllSizes(false); }, [mode, showCompare]);
-  const toggleCompare = () => {
+  const canShowAll = Boolean(sizes) && !mode && !showCompare;
+  const showAll = canShowAll && allSizes;
+  useEffect(() => { if (!canShowAll) setAllSizes(false); }, [canShowAll]);
+  const toggleCompare = (e: MouseEvent) => {
+    if (!showCompare && e.currentTarget instanceof HTMLButtonElement) compareOpener.current = e.currentTarget;
     if (!showCompare && point?.on) point.onToggle(false);
     if (!showCompare && editing) words?.onToggle(false);
     setComparing(!showCompare);
@@ -413,7 +419,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
           <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : STAGE_SIZE[width]}</span>
           <Segmented<StageWidth | "all"> label="Device size" value={showAll ? "all" : width}
             onChange={(v) => {
-              if (v === "all") { setStyling(null); setAllSizes(true); return; }
+              if (v === "all") { if (canShowAll) { setStyling(null); setAllSizes(true); } return; }
               setAllSizes(false);
               onWidth(v);
             }}
@@ -458,7 +464,11 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={loaded} />
         {showCompare && before && (
           <CompareLayer before={before} theme={theme} kv={data === "sample" ? sample : undefined} sandbox={previewSandbox(draft)}
-            onClose={() => setComparing(false)} />
+            onClose={(restoreFocus) => {
+              setComparing(false);
+              const opener = compareOpener.current;
+              if (restoreFocus && opener?.isConnected && !opener.disabled) opener.focus({ preventScroll: true });
+            }} />
         )}
         {!showCompare && beside?.panel}
       </div>
@@ -546,7 +556,7 @@ function SkillStage({ md }: { md: string }) {
  * comparing. The earlier version runs in its own copy of the same sandbox, with the same start data and no channel back.
  */
 function CompareLayer({ before, theme, kv, sandbox, onClose }: {
-  before: Before; theme: "light" | "dark"; kv?: Record<string, string>; sandbox: string; onClose: () => void;
+  before: Before; theme: "light" | "dark"; kv?: Record<string, string>; sandbox: string; onClose: (restoreFocus: boolean) => void;
 }) {
   const [x, setX] = useState(50);
   const box = useRef<HTMLDivElement>(null);
@@ -554,7 +564,12 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
   const doc = useMemo(() => buildAppDoc(before.html, { theme, ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
   useEffect(() => {
     line.current?.focus({ preventScroll: true });
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Return focus only if closing Compare removes the control that owns it.
+      const layer = box.current;
+      onClose(!!layer?.contains(layer.ownerDocument.activeElement));
+    };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, []);

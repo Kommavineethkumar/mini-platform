@@ -3,7 +3,7 @@
 // (#tags with counts) filter the stream. Off unless the Agent's `labsStream` setting is on (Settings › Labs).
 //
 // Seams for companions (Companions.tsx): `StreamView` takes `renderReplies(entry, tools)`, drawn under each entry in its
-// `.st-replies` slot, `renderEntryTools(entry)`, drawn beside an entry's time, `renderEnd(tools)`, drawn after the last day by
+// `.st-replies` slot, `renderEntryTools(entry, tools)`, drawn beside an entry's time, `renderEnd(tools)`, drawn after the last day by
 // the box, `railExtra`, drawn in the rail under Lists, and `onPosted`, told about each entry the composer posts. `tools` can
 // look up any entry and jump to one (it comes into view and is marked for a moment, showing All when the list hides it).
 //
@@ -30,7 +30,10 @@ export type StreamViewMini = StreamMini & Pick<Mini, "settings" | "on"> & Partia
 
 /** What the seams can do with the stream: look up an entry, jump to one, and the clock the day headings use. */
 export interface StreamTools {
+  /** Minute bucket for day grouping and relative copy. */
   now: number;
+  /** One render snapshot for due-time comparisons, without rounding. */
+  dueNow: number;
   entries: ReadonlyMap<string, StreamEntry>;
   /**
    * The entries companions' words may point at here: in a Room, the shared ones and this Room's, never one walled in another
@@ -46,7 +49,7 @@ export interface StreamViewProps {
   /** Part 2 seam: what goes under an entry (a companion's replies). Return nothing to leave the slot out. */
   renderReplies?: (entry: StreamEntry, tools: StreamTools) => ComponentChildren;
   /** Beside an entry's time: small controls for that entry (Come back to it). */
-  renderEntryTools?: (entry: StreamEntry) => ComponentChildren;
+  renderEntryTools?: (entry: StreamEntry, tools: StreamTools) => ComponentChildren;
   /** After the last day, by the box: what is back for you now. */
   renderEnd?: (tools: StreamTools) => ComponentChildren;
   /** Part 2 seam: more of the rail under Lists (the companions). */
@@ -103,7 +106,7 @@ function useStream(mini: StreamViewMini) {
   const [entries, setEntries] = useState<StreamEntry[]>([]);
   const [capped, setCapped] = useState(false);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const busy = useRef(false);
+  const reading = useRef<StreamEntry[] | null>(null);
   const last = useRef(0);
   const alive = useRef(true);
   // Leaving the view stops following a request Mini is still asking about.
@@ -111,19 +114,34 @@ function useStream(mini: StreamViewMini) {
   useEffect(() => () => { alive.current = false; stop.current.abort(); }, []);
 
   const refresh = useCallback(async (force = false) => {
-    if (busy.current || (!force && Date.now() - last.current < REFRESH_GAP_MS)) return;
-    busy.current = true;
+    if (reading.current || (!force && Date.now() - last.current < REFRESH_GAP_MS)) return;
+    const postedDuringRead: StreamEntry[] = [];
+    reading.current = postedDuringRead;
     last.current = Date.now();
     try {
       const r = await loadEntries(mini, { signal: stop.current.signal, onWaiting: () => { if (alive.current) setState({ kind: "waiting" }); } });
       if (!alive.current) return;
       if (r.kind === "ok") {
-        setEntries(r.value.entries);
+        const notes = r.value.entries;
+        // The read may have taken its snapshot before Notes confirmed a post. Only this in-flight read
+        // carries those entries forward; a later refresh can reflect any edits or removals in Notes.
+        if (postedDuringRead.length) {
+          const ids = new Set(notes.map((e) => e.id));
+          const justPosted = postedDuringRead.filter((e) => !ids.has(e.id));
+          setEntries([...notes, ...justPosted].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)));
+        } else setEntries(notes);
         setCapped(r.value.capped);
         setState({ kind: "ready" });
-      } else setState((s) => (r.kind === "failed" && s.kind === "ready" ? s : { kind: r.kind }));
+      } else {
+        // Once Notes is gone or refuses the read, its old entries can't still populate Lists.
+        if (r.kind === "missing" || r.kind === "denied") {
+          setEntries([]);
+          setCapped(false);
+        }
+        setState((s) => (r.kind === "failed" && s.kind === "ready" ? s : { kind: r.kind }));
+      }
     } finally {
-      busy.current = false;
+      reading.current = null;
     }
   }, [mini]);
 
@@ -139,7 +157,10 @@ function useStream(mini: StreamViewMini) {
     };
   }, [mini, refresh]);
 
-  const add = useCallback((e: StreamEntry) => setEntries((xs) => (xs.some((x) => x.id === e.id) ? xs : [...xs, e])), []);
+  const add = useCallback((e: StreamEntry) => {
+    if (reading.current && !reading.current.some((x) => x.id === e.id)) reading.current.push(e);
+    setEntries((xs) => (xs.some((x) => x.id === e.id) ? xs : [...xs, e]));
+  }, []);
   return { entries, capped, state, refresh, add };
 }
 
@@ -153,9 +174,17 @@ function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, o
   const counts = useMemo(() => tagCounts(inView), [inView]);
   // A list whose last entry went (edited in Notes) falls back to All.
   const current = list && counts.some((c) => c.tag === list) ? list : null;
+  useEffect(() => {
+    // An empty Room can hide a list temporarily. Forget the selection only when the loaded Stream
+    // no longer has that tag, so a note added later cannot silently switch the view back.
+    if (state.kind === "ready" && list && !current && !entries.some((e) => e.tags.includes(list))) {
+      setList((chosen) => chosen === list ? null : chosen);
+    }
+  }, [current, entries, list, state.kind]);
   const shown = useMemo(() => inList(inView, current), [inView, current]);
-  // The clock, to the minute: day headings and what is due move on with it, without a new layout on every render.
-  const at = Math.floor((now?.() ?? Date.now()) / 60_000) * 60_000;
+  // Keep the calendar grouping on its minute bucket, but judge due state from one exact time throughout this render.
+  const dueNow = now?.() ?? Date.now();
+  const at = Math.floor(dueNow / 60_000) * 60_000;
   const days = useMemo(() => groupByDay(shown, at), [shown, at]);
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
   const reach = useMemo(() => companionReach(byId, noteRooms, here), [byId, noteRooms, here]);
@@ -171,7 +200,7 @@ function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, o
     pinned.current = false;
     setFlash((f) => ({ id, n: (f?.n ?? 0) + 1 }));
   }, [byId, current, thisRoom, here, noteRooms]);
-  const tools = useMemo<StreamTools>(() => ({ now: at, entries: byId, reach, jump }), [at, byId, reach, jump]);
+  const tools = useMemo<StreamTools>(() => ({ now: at, dueNow, entries: byId, reach, jump }), [at, dueNow, byId, reach, jump]);
   const walledIn = useCallback((id: string) => (walledFrom(id, noteRooms, here) ? noteRooms.get(id)?.roomName ?? "" : undefined), [noteRooms, here]);
   const end = state.kind === "ready" ? renderEnd?.(tools) : null;
   // Newest is at the bottom, by the box: keep the view there unless the person scrolled up to read. Replies arriving under the
@@ -254,7 +283,7 @@ function Body({ state, days, filtered, capped, tools, flash, renderReplies, rend
         <section class="st-day" key={d.key} aria-labelledby={`st-day-${d.key}`}>
           <h2 class="st-day-head" id={`st-day-${d.key}`}>{d.label}</h2>
           <ol class="st-entries">
-            {d.entries.map((e) => <Entry key={e.id} e={e} flash={flash === e.id} replies={renderReplies?.(e, tools)} tools={renderEntryTools?.(e)} walledIn={walledIn?.(e.id)} />)}
+            {d.entries.map((e) => <Entry key={e.id} e={e} flash={flash === e.id} replies={renderReplies?.(e, tools)} tools={renderEntryTools?.(e, tools)} walledIn={walledIn?.(e.id)} />)}
           </ol>
         </section>
       ))}
@@ -323,6 +352,24 @@ function RoomChips({ room }: { room: RoomChoice }) {
 function Rail({ counts, total, current, onPick, extra, room }: { counts: TagCount[]; total: number; current: string | null; onPick: (t: string | null) => void; extra?: ComponentChildren; room?: RoomChoice }) {
   const items: { tag: string | null; label: string; count: number }[] = [{ tag: null, label: "All", count: total }, ...counts.map((c) => ({ tag: c.tag, label: `#${c.tag}`, count: c.count }))];
   const ul = useRef<HTMLUListElement>(null);
+  const focusVersion = useRef(0);
+  useLayoutEffect(() => {
+    const doc = ul.current?.ownerDocument;
+    const moved = () => { focusVersion.current++; };
+    doc?.addEventListener("focusin", moved, true);
+    return () => doc?.removeEventListener("focusin", moved, true);
+  }, []);
+  // A reload can retire the focused tag button. Hand focus only to the same rail's current tab stop.
+  const list = ul.current;
+  const active = list?.ownerDocument.activeElement;
+  const focusedTag = active?.matches("button.st-list") && list?.contains(active) ? active : undefined;
+  const version = focusVersion.current;
+  useLayoutEffect(() => {
+    if (!list?.isConnected || ul.current !== list || !focusedTag || focusedTag.isConnected || version !== focusVersion.current) return;
+    const doc = list.ownerDocument;
+    if (doc.activeElement !== doc.body) return;
+    list.querySelector<HTMLButtonElement>('button.st-list[aria-pressed="true"]')?.focus({ preventScroll: true });
+  });
   // Arrow keys move along the lists; Tab enters at the one shown and leaves the rail.
   const onKeyDown = (ev: KeyboardEvent) => {
     const buttons = [...(ul.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
@@ -392,7 +439,7 @@ function Composer({ mini, disabled, onPosted }: { mini: StreamMini; disabled: bo
       <textarea id={id} class="inp st-input" rows={2} value={draft} placeholder="What are you thinking?" disabled={disabled}
         aria-describedby={`${id}-hint`} onInput={(e) => { revision.current++; setDraft(e.currentTarget.value); }} onKeyDown={onKeyDown} />
       <div class="st-composer-row">
-        <span id={`${id}-hint`} class="st-hint" aria-live="polite">{note ?? `Saved to Notes. ${modKey()} Enter posts.`}</span>
+        <span id={`${id}-hint`} class="st-hint" aria-live="polite">{disabled ? "Posting is unavailable because Notes is not installed here." : note ?? `Saved to Notes. ${modKey()} Enter posts.`}</span>
         <Button type="submit" kind="primary" size="sm" icon="send" disabled={!text || sending || disabled}>{sending ? "Posting" : "Post"}</Button>
       </div>
     </form>

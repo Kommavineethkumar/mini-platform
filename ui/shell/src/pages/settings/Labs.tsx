@@ -2,16 +2,17 @@
 // already work fully and start on; "Experiments" holds the rest, which start off. The list and the switches live in
 // state/labs.ts; this page only shows them.
 import { Fragment } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
-import { apps, boot, readSetting } from "../../state/store";
-import { recentUpdates, refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
+import { activeContext, appById, apps, boot, readSetting } from "../../state/store";
+import { refreshUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
+import { contextKey } from "../library/savedCatalog";
 import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
 import { CablesNow } from "./LabCables";
@@ -32,8 +33,8 @@ type Switches = Partial<Record<LabId, boolean>>;
 
 /**
  * Every lab's switch, from one read of core settings and one per app that owns a lab (not one per lab). A lab whose
- * app is missing reads as off; a lab whose settings could not be read is left out, so its row can say so instead of
- * showing a guess.
+ * app is unavailable has no loaded switch; a lab whose settings could not be read is also left out, so its row can
+ * say so instead of showing a guess.
  */
 async function readSwitches(installed: ReadonlySet<string> | null): Promise<Switches> {
   const appIds = [...new Set(LABS.flatMap((l) => (l.switch.kind === "app" && !labNeeds(l, installed) ? [l.switch.app] : [])))];
@@ -45,8 +46,8 @@ async function readSwitches(installed: ReadonlySet<string> | null): Promise<Swit
   const out: Switches = {};
   for (const l of LABS) {
     const dflt = l.defaultOn === true;
-    if (labNeeds(l, installed)) out[l.id] = false;
-    else if (l.switch.kind === "core") { if (core) out[l.id] = labOn(readSetting<unknown>(core, l.switch.key, undefined), dflt); }
+    if (labNeeds(l, installed)) continue;
+    if (l.switch.kind === "core") { if (core) out[l.id] = labOn(readSetting<unknown>(core, l.switch.key, undefined), dflt); }
     else { const s = byApp.get(l.switch.app); if (s) out[l.id] = labOn(s[l.switch.key], dflt); }
   }
   return out;
@@ -72,21 +73,35 @@ export function Labs(props: PageProps) {
   const load = useLoad(() => readSwitches(installed), [needsKey]);
   // Keep focus on a pressed switch. Coalesce repeat presses while its value is pending, but keep other rows in order:
   // core switches can share one nested settings object, so each read-modify-write must see the previous save.
-  const pending = useRef(new Map<Lab, boolean>());
+  const pending = useRef(new Map<Lab, { on: boolean; mayStart: () => boolean }>());
   const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
-  // Labs whose app is installed at a version older than the lab: the switch is not one that copy knows, so it needs an update.
-  const [stale, setStale] = useState<Partial<Record<LabId, true>>>({});
-  // Labs to turn on once their app's update lands, by app id, with when it was asked (an older update does not count).
-  const afterUpdate = useRef(new Map<string, { lab: Lab; at: number }>());
+  // Remember which installed copy did not know the switch, not the newer copy that might replace it.
+  const [stale, setStale] = useState<Partial<Record<LabId, string | null>>>({});
+  // A Labs row may only finish the app update it requested in this visit, not another update of the same version.
+  const afterUpdate = useRef(new Map<string, symbol>());
+  const visit = useRef(Symbol());
+  useLayoutEffect(() => {
+    const waiting = afterUpdate.current;
+    let scope = contextKey(activeContext.peek());
+    const leave = () => { waiting.clear(); visit.current = Symbol(); };
+    const off = activeContext.subscribe((c) => {
+      const next = contextKey(c);
+      if (next !== scope) leave();
+      scope = next;
+    });
+    return () => { off(); leave(); };
+  }, []);
 
-  const flip = async (lab: Lab, on: boolean) => {
+  const flip = async (lab: Lab, on: boolean, mayStart = () => true) => {
     const queue = pending.current;
     if (queue.has(lab)) return;
-    queue.set(lab, on);
+    queue.set(lab, { on, mayStart });
     if (queue.size > 1) return; // the running loop will pick up this row
-    for (const [item, next] of queue) {
-      setFailed((prev) => ({ ...prev, [item.id]: undefined }));
+    for (const [item, { on: next, mayStart: canStart }] of queue) {
+      const version = item.switch.kind === "app" ? appById.peek().get(item.switch.app)?.version ?? null : null;
       try {
+        if (!canStart()) continue;
+        setFailed((prev) => ({ ...prev, [item.id]: undefined }));
         // A different save may have held the queue while this app was removed or disabled.
         if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
         await setLab(item, next, saveSetting);
@@ -96,7 +111,7 @@ export function Labs(props: PageProps) {
       } catch (e) {
         if (item.switch.kind === "app" && appTooOld(e)) {
           // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
-          setStale((prev) => ({ ...prev, [item.id]: true }));
+          setStale((prev) => ({ ...prev, [item.id]: version }));
           void refreshUpdates();
         } else {
           setFailed((prev) => ({ ...prev, [item.id]: `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}` }));
@@ -108,31 +123,27 @@ export function Labs(props: PageProps) {
     }
   };
 
-  // An update that lands (straight away, or after its permission review) turns on the lab that asked for it.
-  const updated = recentUpdates.value;
-  useEffect(() => {
-    for (const [appId, want] of afterUpdate.current) {
-      const done = updated[appId];
-      if (!done || done.at < want.at) continue;
-      afterUpdate.current.delete(appId);
-      setStale((prev) => ({ ...prev, [want.lab.id]: undefined }));
-      void flip(want.lab, true);
-    }
-  }, [updated]);
-
   const update = async (lab: Lab, appId: string) => {
     const offer = updateOffers.value[appId];
-    if (!offer) return;
-    afterUpdate.current.set(appId, { lab, at: Date.now() });
-    const r = await startUpdate(appId, offer);
-    // "review" waits for the person's answer in the review dialog; the effect above finishes it.
-    if (r === "failed" || r === "unconfirmed") afterUpdate.current.delete(appId);
+    const waiting = afterUpdate.current;
+    if (!offer || waiting.has(appId)) return;
+    const attempt = Symbol(), openedIn = visit.current;
+    waiting.set(appId, attempt);
+    const settled = (version?: string) => {
+      if (waiting.get(appId) !== attempt) return;
+      waiting.delete(appId);
+      // An accepted update can still be waiting behind a different Labs write.
+      if (version === offer.to) void flip(lab, true, () => visit.current === openedIn);
+    };
+    const r = await startUpdate(appId, offer, settled);
+    // The pending review's own response will settle it; failed or externally owned attempts leave no intent.
+    if (r !== "review") settled();
   };
 
   const row = (lab: Lab) => {
     const value = load.data?.[lab.id];
-    const on = value === true;
     const needs = labNeeds(lab, installed);
+    const on = !needs && value === true;
     // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
     const base = labWaitsOn(lab, load.data);
     const unread = !needs && !!load.data && value === undefined;
@@ -141,18 +152,25 @@ export function Labs(props: PageProps) {
     const state = needs ? (listedButUnavailable
       ? `Needs ${needs}, which is installed but unavailable here. Check Installed apps in the Library.`
       : `Needs ${needs}, which is not installed.`)
+      : value === undefined && (load.loading || !load.data) ? "Reading this switch…"
       : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
       : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
     const quiet = on ? quietDays(lab.id, true) : null;
-    const owner = lab.switch.kind === "app" && stale[lab.id] ? lab.switch.app : null;
-    const offer = owner ? updateOffers.value[owner] : undefined;
-    const ownerName = offer?.name ?? apps.value.find((a) => a.id === owner)?.manifest.name ?? "its app";
+    const staleVersion = stale[lab.id];
+    const owner = lab.switch.kind === "app" && !needs && staleVersion !== undefined && (appById.value.get(lab.switch.app)?.version ?? null) === staleVersion
+      ? lab.switch.app : null;
+    const candidate = owner ? updateOffers.value[owner] : undefined;
+    // Inventory and update offers refresh separately. Don't offer a package for another installed version.
+    const offer = candidate && (staleVersion === null || candidate.from === staleVersion) ? candidate : undefined;
+    const ownerName = offer?.name ?? (owner ? appById.value.get(owner)?.manifest.name : undefined) ?? "its app";
     const updating = !!owner && updatingApps.value.has(owner);
+    const updateFailure = owner ? updateFailureFor(owner, offer) : undefined;
+    const error = failed[lab.id] ?? (updateFailure ? `Couldn’t update ${ownerName}. ${updateFailure}` : undefined);
     const sub = (
       <>
         {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
-        {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
+        {error && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{error}</span>}
         {owner && (
           <span role="status" class="lab-update">
             {offer ? `This needs ${ownerName} ${offer.to}. You have ${offer.from}.` : `This needs a newer ${ownerName}. Mini found no update yet.`}

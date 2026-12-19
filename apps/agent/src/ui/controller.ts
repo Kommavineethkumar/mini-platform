@@ -491,6 +491,7 @@ export class Controller {
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
+  private memoryVisit = 0;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
   private wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1630,12 +1631,16 @@ export class Controller {
   }
 
   /** An attachment is for the composer that asked for it, not whichever chat is open after reading. */
-  private startAttachmentRead(kind: AttachSource["kind"]) {
+  private attachmentTarget(): () => boolean {
     const nav = this.navSeq, id = this.openId(), slot = this.state.newChatKey;
     const scope = this.goalWorkspaceScope();
-    const read = {};
-    const current = () => !this.disposed && this.navSeq === nav && this.openId() === id &&
+    return () => !this.disposed && this.navSeq === nav && this.openId() === id &&
       this.state.newChatKey === slot && this.goalWorkspaceScope() === scope;
+  }
+
+  private startAttachmentRead(kind: AttachSource["kind"]) {
+    const current = this.attachmentTarget();
+    const read = {};
     const alone = !this.attachmentReads.size;
     if (alone) { this.attachmentErrors = []; this.tabFailures = []; }
     this.attachmentReads.add(read);
@@ -3142,9 +3147,10 @@ export class Controller {
 
   // ---------------------------------------------------------------- the chat list (H1c)
 
-  private async patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1]) {
+  private async patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1], onStored?: (conv: Conversation) => void) {
     const c = await this.store.withBotLock(id, () => this.store.updateConversation(id, patch), true);
     if (!c) return;
+    onStored?.(c);
     // As stored (a cleared model or scope list is gone), so an older copy of the chat cannot bring the old ones back.
     const edits = Object.fromEntries(BOT_STUDIO_FIELDS.filter((k) => k in patch).map((k) => [k, c[k]])) as BotSettings;
     if (Object.keys(edits).length) this.botEdits.set(id, { ...this.botEdits.get(id), ...edits });
@@ -4559,8 +4565,9 @@ export class Controller {
    * that lists it and brings it into view. Only a note id of the engine's shape is taken.
    */
   async openMemory(focus?: string) {
+    const visit = ++this.memoryVisit;
     const id = keptMemoryParam({ memory: focus });
-    this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id } });
+    this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id, focusVisit: id ? visit : undefined } });
     // The "remember here" rows show only where there is a choice, so the sheet needs to know how many workspaces and projects there are.
     if (!this.state.contextCounts) void this.loadContexts();
     await this.loadMemory();
@@ -4575,8 +4582,9 @@ export class Controller {
   }
 
   closeMemory() {
+    this.memoryVisit++;
     this.memoryRead = undefined;
-    this.set({ memory: { ...this.state.memory, open: false, focus: undefined, importing: false, importBusy: false } });
+    this.set({ memory: { ...this.state.memory, open: false, focus: undefined, importing: false, importBusy: false, focusVisit: undefined } });
   }
 
   /** Memory > Import: opens the sheet (if it is not open) with the paste form showing. */
@@ -4741,7 +4749,7 @@ export class Controller {
     }
   }
 
-  private async afterMemory(r?: SaveResult | boolean, text?: string): Promise<boolean> {
+  private async afterMemory(r?: SaveResult | boolean, text?: string, current = () => true): Promise<boolean> {
     let notice: string | undefined;
     let undo: MemorySheetState["undo"];
     let ok = true;
@@ -4755,8 +4763,8 @@ export class Controller {
       else if (r.reason) notice = r.reason;
       if (r.undo && r.status === "saved") undo = { id: r.undo, text: text ?? r.item?.text ?? "" };
     } else ok = r !== false;
-    await this.loadMemory();
-    this.set({ memory: { ...this.state.memory, error: ok ? undefined : notice, notice: ok ? notice : undefined, undo } });
+    if (current()) await this.loadMemory();
+    if (current()) this.set({ memory: { ...this.state.memory, error: ok ? undefined : notice, notice: ok ? notice : undefined, undo } });
     return ok;
   }
 
@@ -4774,10 +4782,15 @@ export class Controller {
   }
 
   async editMemory(id: string, text: string): Promise<boolean> {
+    const visit = this.memoryVisit, nav = this.navSeq, scope = this.goalWorkspaceScope();
+    const ctx = this.memoryContext();
+    // The edit can finish after leaving, but its message and Undo belong to the sheet that submitted it.
+    const current = () => !this.disposed && this.state.memory.open && this.memoryVisit === visit &&
+      this.navSeq === nav && this.goalWorkspaceScope() === scope && this.memoryContext().project === ctx.project;
     try {
-      return await this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+      return await this.afterMemory(await this.memory.edit(id, text, ctx), text, current);
     } catch (e) {
-      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      if (current()) this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
       return false;
     }
   }
@@ -8572,7 +8585,7 @@ export class Controller {
     return this.git().commit({ ...target, message: text, ...(opts.all ? { all: true } : {}) });
   }
 
-  gitBranches() { return this.git().branches(this.gitRepo()); }
+  gitBranches(target = this.gitRepo()) { return this.git().branches(target); }
 
   /**
    * A worktree thread: make a branch and a worktree for it (under `.mini/worktrees/` of the repository), then a new chat
@@ -8585,6 +8598,7 @@ export class Controller {
   async newWorktreeThread(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice } = {}): Promise<string | undefined> {
     let setupTask: string | undefined;
     const here = this.stillIn(this.mini.context?.workspace);
+    const navigation = this.navSeq;
     try {
       const cur = this.state.conv;
       let info: WorktreeInfo;
@@ -8607,7 +8621,8 @@ export class Controller {
       const conv = worktreeConversation(info, { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) });
       await this.store.saveConversation(conv);
       await this.refreshList();
-      await this.open(conv.id);
+      // Still save the requested thread; a later navigation owns the chat that is shown.
+      if (navigation === this.navSeq && here()) await this.open(conv.id, here);
       this.announce();
       return conv.id;
     } catch (e) {
@@ -8679,13 +8694,13 @@ export class Controller {
       }
       // Changed while the folder was made: the chat is not moved and the folder is left as it is, with the line saying where.
       if (!here()) return this.movedAway(info.path);
+      let stored = false;
       try {
-        await this.patchConv(cur.id, { worktree: info });
-        // A chat that was never saved has no stored copy to update: patchConv then does nothing, and the folder would be orphaned.
-        if (this.state.conv?.id !== cur.id || !this.state.conv.worktree) throw new Error(UNSAVED_MOVE_NOTE);
+        await this.patchConv(cur.id, { worktree: info }, (saved) => { stored = saved.worktree?.path === info.path; });
+        if (!stored) throw new Error(UNSAVED_MOVE_NOTE);
       } catch (e) {
-        // The chat does not hold the worktree, so nothing would ever remove it.
-        await this.git().worktreeRemove({ repo: info.repo, path: info.path, deleteBranch: true, force: true }).catch(() => {});
+        // Only clean up a folder no chat holds. A different chat on screen says nothing about what was saved.
+        if (!stored) await this.git().worktreeRemove({ repo: info.repo, path: info.path, deleteBranch: true, force: true }).catch(() => {});
         throw e;
       }
       this.announce();
@@ -8869,14 +8884,14 @@ export class Controller {
     }
   }
 
-  /** The last 64 KiB the setup script printed; empty when the host no longer has it. */
-  async worktreeSetupOutput(convId: string): Promise<string> {
+  /** The last 64 KiB the setup script printed; null when the host no longer has it. */
+  async worktreeSetupOutput(convId: string): Promise<string | null> {
     const taskId = this.worktreeSetupTask(convId);
-    if (!taskId || !this.platform.bgRead) return "";
+    if (!taskId || !this.platform.bgRead) return null;
     try {
       return (await this.platform.bgRead(taskId, 0)).data.slice(-SETUP_OUTPUT_CHARS);
     } catch (e) {
-      if ((e as { code?: string })?.code === "not_found") return "";
+      if ((e as { code?: string })?.code === "not_found") return null;
       throw e;
     }
   }

@@ -1,16 +1,17 @@
 // The Widget Gallery's cards and the add flow (AK8). Used by the Widget Gallery page and by the Widgets tab of an app's Library page.
 // A card shows the widget's `preview` (static sample data, never fetched) and the places it can go. Adding a widget of an app that
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
-import { useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
-import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
+import type { CatalogEntry, ContextsTree, MiniEvent, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { hasMenubarWidget, menubarPrefs, menubarWidgetsFull } from "../../state/menubarPrefs";
 import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
+import { eventTaps } from "../../state/store";
 import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
 import { useContexts } from "../common/data";
 import { useLoad } from "../common/hooks";
@@ -33,6 +34,15 @@ export function useGallery() {
     const [listed, catalog, river] = await Promise.all([api.widgets().catch(() => []), api.catalog().catch(() => [] as CatalogEntry[]), riverOn()]);
     return { listed, catalog, river };
   }, [appsSignal.value, catalogVersion.value]);
+  const reload = data.reload;
+  useEffect(() => {
+    const onSetting = (ev: MiniEvent) => {
+      if (ev.type !== "app.settings" || ev.appId !== SCHEDULE_APP || !appsSignal.peek()?.some((a) => a.id === SCHEDULE_APP)) return;
+      void reload();
+    };
+    eventTaps.add(onSetting);
+    return () => { eventTaps.delete(onSetting); };
+  }, [reload]);
   const widgets = useMemo(
     () => withLabPreviews(galleryWidgets(appsSignal.value ?? [], data.data?.listed ?? [], data.data?.catalog ?? []), { river: data.data?.river === true }),
     [appsSignal.value, data.data],

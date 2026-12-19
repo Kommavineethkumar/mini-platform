@@ -64,14 +64,26 @@ export function useUndo<T>(room: Room<T> | null) {
     const o = offer;
     if (!o || seq.current !== o.seq) return false;
     drop();
+    const attempt = seq.current;
     const r = o.room;
-    if (o.removed.restore) return r === room && r.status !== "closed" && r.status !== "access-removed" && !r.readOnly ? o.removed.restore() : false;
-    const [first, ...rest] = o.removed.items;
-    if (!first || r !== room || r.status === "closed" || r.status === "access-removed" || r.readOnly || r.get(first.id) !== undefined) return false;
-    const missing = rest.filter((i) => r.get(i.id) === undefined);
-    if (missing.length === 0) await r.update(first.id, first.value);
-    else await r.batch([first, ...missing].map((i) => ({ op: "set" as const, id: i.id, value: i.value })));
-    return true;
+    if (r !== room || r.status === "closed" || r.status === "access-removed" || r.readOnly) return false;
+    // An in-flight write still belongs to its original room. Do not let a later receipt replace
+    // the notice for a newer removal or for a room that was left, replaced or lost access.
+    try {
+      if (o.removed.restore) {
+        const restored = await o.removed.restore();
+        return restored && seq.current === attempt;
+      }
+      const [first, ...rest] = o.removed.items;
+      if (!first || r.get(first.id) !== undefined) return false;
+      const missing = rest.filter((i) => r.get(i.id) === undefined);
+      if (missing.length === 0) await r.update(first.id, first.value);
+      else await r.batch([first, ...missing].map((i) => ({ op: "set" as const, id: i.id, value: i.value })));
+      return seq.current === attempt;
+    } catch (error) {
+      if (seq.current !== attempt) return false;
+      throw error;
+    }
   }, [offer, room, drop]);
 
   return { offer: offer && offer.room === room ? offer.removed : null, offerUndo, undo, drop, hold: setHeld };

@@ -93,6 +93,8 @@ export interface SessionFeedbackPane {
   openRoom?: (session: string) => unknown;
   /** Every device knows where the app came from: the list of sessions' room, so Builder's `made` puts the app on the listing. */
   list?: () => TalkListRoom | null | undefined;
+  /** Whether the Trail provider that accepted this mark is still serving it. */
+  canApply?: () => boolean;
 }
 
 /** Read what came back for `project`, from Trail's book and the sessions' rooms, without joining any room's presence. */
@@ -141,10 +143,10 @@ async function sessionsAsked(project: string, pane: SessionFeedbackPane): Promis
 }
 
 /** The card behind note `id` in `session`'s entries, matched as `sessionNotes` made it; null when it is not there. */
-export function findSessionCard(session: string, id: string, entries: Iterable<{ id: string; value: unknown }>): { id: string; card: Card } | null {
+export function findSessionCard(session: string, id: string, entries: Iterable<{ id: string; value: unknown; pending?: boolean }>): { id: string; card: Card; pending?: boolean } | null {
   for (const e of entries) {
     if (validItem(e.id, e.value) !== null || (e.value as Item).t !== "card" || (e.value as Card).fromApp) continue;
-    if (feedbackNoteId("creative", session, e.id) === id) return { id: e.id, card: e.value as Card };
+    if (feedbackNoteId("creative", session, e.id) === id) return { id: e.id, card: e.value as Card, ...(e.pending ? { pending: true } : {}) };
   }
   return null;
 }
@@ -161,7 +163,8 @@ const isCardRoom = (r: unknown): r is CardRoom =>
 async function markIn(room: CardRoom, session: string, a: FeedbackAnswer, app: string | undefined, now: number): Promise<boolean | undefined> {
   const found = findSessionCard(session, a.id, room.entries());
   if (!found) return undefined;
-  if (!!found.card.changed === a.done) return true;
+  // The room can show a queued mark before any of the other reviewers have received it.
+  if (!!found.card.changed === a.done) return !found.pending;
   if (room.readOnly || room.status === "access-removed" || room.status === "closed") return false;
   try {
     const wrote = await room.patch(found.id, changedField(a.done, app, now), found.card);
@@ -179,8 +182,10 @@ async function markIn(room: CardRoom, session: string, a: FeedbackAnswer, app: s
  */
 export async function markSessionNote(a: FeedbackAnswer, pane: SessionFeedbackPane, now: () => number = Date.now): Promise<boolean> {
   const { collab } = pane;
-  if (!collab) return false;
+  if (!collab || pane.canApply?.() === false) return false;
   for (const { session, app } of await sessionsAsked(a.project, pane)) {
+    // Leave a call that no longer has a provider alone, even if Trail has since been turned back on.
+    if (pane.canApply?.() === false) return false;
     const open = pane.openRoom?.(session);
     if (isCardRoom(open)) {
       const out = await markIn(open, session, a, app, now());
@@ -191,6 +196,7 @@ export async function markSessionNote(a: FeedbackAnswer, pane: SessionFeedbackPa
     try {
       room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
       await roomSettled(room as never);
+      if (pane.canApply?.() === false) return false;
       if (room.status === "access-removed") continue;
       const out = await markIn(room as unknown as CardRoom, session, a, app, now());
       if (out !== undefined) return out;
@@ -290,12 +296,13 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
     const link = linkApi();
     if (!on || !link) return;
     let served: LinkProvider | null = null;
+    let live = true;
     try {
       served = serveWorkFeedback(link, "creative", {
         notes: (project) => readSessionFeedback(project, { ...now.current(), openEntries: openRoomEntries }),
-        answered: (a) => markSessionNote(a, { ...now.current(), openRoom: openRoomOf }),
+        answered: (a) => markSessionNote(a, { ...now.current(), openRoom: openRoomOf, canApply: () => live }),
         // Keeping the session in step (sessionInStep.ts): the newest session from that app hears what changed.
-        update: (u, until) => updateSession(u, until, { ...now.current(), openRoom: openRoomOf }),
+        update: (u, until) => updateSession(u, until, { ...now.current(), openRoom: openRoomOf, canApply: () => live }),
         // The screen in the session (1.4): an update may carry the app's parts in page order, kept beside the outline.
         screen: true,
         // Ask the session (askLink.ts): one question from Builder, as a card no person wrote, in the newest session from that app.
@@ -312,6 +319,6 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
         reviewLive: (ask) => readReviewLive(ask, now.current()),
       });
     } catch { return; }
-    return () => served?.close();
+    return () => { live = false; served?.close(); };
   }, [on]);
 }

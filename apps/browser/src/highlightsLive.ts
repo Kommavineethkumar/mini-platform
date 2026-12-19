@@ -6,7 +6,7 @@
 import { effect } from "@preact/signals";
 import { highlightOfMark, liveMarks, type LiveMark } from "./core/highlightsLive";
 import { pageKey } from "./core/highlights";
-import { gatheredOn, highlightStore, loadHighlights, readerJump, requestJump } from "./highlights";
+import { captureGatheredJumpVisit, gatheredOn, highlightStore, isGatheredJumpVisit, loadHighlights, readerJump, requestJump } from "./highlights";
 import { pages } from "./pages";
 import { activeTab, tabs } from "./state";
 import { wv } from "./webview";
@@ -62,13 +62,14 @@ export async function onMarkPressed(wvId: string, tabId: string): Promise<void> 
         || page?.wvId !== wvId || page.loading || page.failed) return;
     return { tab, load: page.loadCompletion };
   };
+  const visit = captureGatheredJumpVisit();
   const before = target();
-  if (!before) return;
+  if (!visit || !before) return;
   const url = before.tab.url;
   const r = await wv.marks(wvId, { take: true }).catch(() => null);
   const id = highlightOfMark(r?.key);
   const after = target();
-  if (!id || !after || after.tab.url !== url || after.load !== before.load) return;
+  if (!id || !after || !isGatheredJumpVisit(visit) || after.tab.url !== url || after.load !== before.load) return;
   const { tab } = after;
   const key = pageKey(url);
   if (!key || !highlightStore.peek()[key]?.items.some((h) => h.id === id)) return;

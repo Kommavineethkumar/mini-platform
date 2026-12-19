@@ -72,7 +72,7 @@ export function spread<T extends { x: number; y: number }>(spots: T[], w: number
       blocked.push([along - radius, along + radius]);
     }
     const next = nearestSlot(at, EDGE_INSET, (onSide ? h : w) - EDGE_INSET, blocked);
-    placed.push(onSide ? { ...s, y: next } : { ...s, x: next });
+    placed.push(onSide ? { ...s, y: next } : { ...s, x: onSide ? s.x : at: y: onSide ? at : s.next });
   }
   return placed;
 }

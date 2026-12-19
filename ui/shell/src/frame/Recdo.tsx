@@ -83,7 +83,7 @@ export function RecdoReview() {
   let n = 0;
   const close = () => { recdoShown.value = false; };
   return (
-    <Dialog title="Here is what Mini understood" width={600} onClose={close} label="Recorded recipe"
+    <Dialog title="Here is what Mini understood" width={600} onClose={close} label="Recorded recipe" preserveNewerFocus
       sub="Tap a highlighted value to switch it between fixed and an input. Nothing has run, and nothing runs until you run the saved recipe from Recipes."
       footer={
         <>

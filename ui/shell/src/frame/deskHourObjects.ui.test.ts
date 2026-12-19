@@ -135,6 +135,48 @@ describe("the sticky notes", () => {
     expect(titles.length).toBeGreaterThan(0);
   });
 
+  it.each(["same pane", "newer outside control", "presentation reversed", "desk unmounted"] as const)("keeps keyboard focus usable when Presenting hides a desk object: %s", async (choice) => {
+    const outside = document.createElement("button");
+    outside.textContent = "Another synthetic pane";
+    document.body.append(outside);
+    const launch = vi.fn();
+    labMise.value = true;
+    const fixtureEvent = { id: "fixture-due", title: "Synthetic meeting title", start: day(14) };
+    miseEvents.value = [fixtureEvent];
+    nextEvents.value = [{ id: "fixture-first", title: "Other synthetic event", start: day(11) }, fixtureEvent];
+    try {
+      act(() => render(h(DeskHour, { column: 1, children: h("div", { class: "apps" },
+        h("button", { type: "button", class: "btn", onClick: launch }, "Open fixture Notes here")) }), root));
+      const object = stickies().find(b => b.textContent?.includes(fixtureEvent.title));
+      const fallback = root.querySelector<HTMLButtonElement>(".apps .btn");
+      if (!object || !fallback) throw new Error("Expected a focusable synthetic desk object and a start-page launcher");
+      object.focus();
+      expect(document.activeElement === object).toBe(true);
+
+      act(() => { presenting.value = true; });
+      expect(object.isConnected).toBe(false);
+      expect(root.textContent).not.toContain(fixtureEvent.title);
+      expect(fallback.isConnected).toBe(true);
+      if (choice === "newer outside control") outside.focus();
+      else if (choice === "presentation reversed") {
+        act(() => { presenting.value = false; });
+        expect(stickies().length).toBeGreaterThan(0);
+      } else if (choice === "desk unmounted") {
+        act(() => render(null, root));
+        expect(fallback.isConnected).toBe(false);
+      }
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      const expected = choice === "same pane" ? fallback : choice === "newer outside control" ? outside : document.body;
+      expect(document.activeElement === expected).toBe(true);
+      expect(layout.value).toBe(oneEditor);
+      expect(launch).not.toHaveBeenCalled();
+      expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
+    } finally {
+      outside.remove();
+    }
+  });
+
   it("show nothing while presenting", () => {
     labMise.value = true;
     miseEvents.value = today;
@@ -161,6 +203,31 @@ describe("the mug", () => {
     expect(layout.value).toBe(oneEditor); // it opens nothing
     act(() => { toasts.value.at(-1)?.onAction?.(); });
     expect(mug()).not.toBeNull();
+  });
+
+  it.each([false, true])("keeps keyboard focus in the right pane when the mug disappears (later focus elsewhere: %s)", async (laterFocus) => {
+    labFocusDim.value = true;
+    focusDigest.value = { startedAt: NOW - 52 * MIN, endedAt: NOW - 2 * MIN, plannedEnd: NOW - 2 * MIN, endedBy: "time", litName: "Editor", entries: [], dropped: 0, requestState: {} } as never;
+    const other = document.createElement("div");
+    other.className = "slot-empty";
+    const decoy = document.createElement("button");
+    decoy.className = "btn";
+    const choices = document.createElement("div");
+    choices.className = "apps";
+    choices.append(decoy);
+    other.append(choices);
+    document.body.insertBefore(other, root);
+    try {
+      act(() => render(h(DeskHour, { column: 1, children: h("div", { class: "apps" }, h("button", { class: "btn" }, "Open Notes here")) }), root));
+      const opener = mug();
+      if (!opener) throw new Error("Missing break mug");
+      opener.focus();
+      await act(async () => { opener.click(); await flush(); });
+      expect(mug()).toBeNull();
+      if (laterFocus) decoy.focus();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(document.activeElement === (laterFocus ? decoy : root.querySelector(".apps .btn"))).toBe(true);
+    } finally { other.remove(); }
   });
 
   it("does not come when the stretch was broken: the window out of sight (no ticks), or away", () => {
@@ -221,6 +288,21 @@ describe("the plant", () => {
     expect(sb.command).toHaveBeenCalledTimes(1);
     expect(sb.command.mock.calls[0]).toEqual([expect.objectContaining({ id: "run:r2" }), "activate"]);
     expect(layout.value).toBe(oneEditor);
+  });
+
+  it.each(["r2", "gone"])("opens only the run named by a pending question while sidebar rows are still loading (%s)", async (runId) => {
+    sb.entries.value = [run("r1", true), run("r2", true)];
+    pendingRequests.value = [{ id: "q1", actor: { kind: "agent", appId: AGENT_APP, runId }, status: "pending" } as never];
+    renderDesk();
+    expect(plant()?.dataset.mood).toBe("waiting");
+    await act(async () => { plant()?.click(); await flush(); });
+    if (runId === "r2") {
+      expect(sb.command.mock.calls).toEqual([[expect.objectContaining({ id: "run:r2" }), "activate"]]);
+    } else {
+      expect(sb.command).not.toHaveBeenCalled();
+      expect(layout.value.items.find((i) => i.appId === AGENT_APP)?.viewId).toBe("main");
+    }
+    expect(pendingRequests.value[0]).toMatchObject({ status: "pending" });
   });
 
   it("waits on you when the Agent asked something, and answers nothing itself", () => {

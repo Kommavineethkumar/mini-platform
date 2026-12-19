@@ -11,7 +11,8 @@ import { createSnapper } from "../src/snap";
 import { Layout, placedBounds } from "../src/spatial";
 import type { Mode } from "../src/tools";
 import { useDrawLoop, type DrawLoopApi, type DrawLoopHost } from "../src/useDrawLoop";
-import { FIXED_PALETTE, recorder, rect } from "./fixtures/boards";
+import { LOOP_MARK } from "../src/loops";
+import { connector, FIXED_PALETTE, recorder, rect } from "./fixtures/boards";
 
 const A = "a:1" as ShapeId, B = "a:2" as ShapeId;
 /** The value, or a failed test where there is none. */
@@ -74,6 +75,32 @@ afterEach(() => {
 });
 
 describe("useDrawLoop", () => {
+  it("draws only the return link while Loops is on and drops its mark when the cycle breaks", () => {
+    mount();
+    const layout = host.store.current;
+    const line = (a: ShapeId, b: ShapeId) => connector({ from: { shape: a, side: "auto" }, to: { shape: b, side: "auto" } });
+    const doc = new Map(layout.doc);
+    doc.set("l:1" as ShapeId, line(A, B));
+    doc.set("l:2" as ShapeId, line(B, A));
+    layout.update(doc);
+    const marks = (on: boolean) => {
+      host.loopsRef = { current: on };
+      const r = recorder();
+      getContext.mockReturnValue(r.g);
+      api.invalidate(); flush();
+      return r.calls.filter((c) => c.op === "arc" && c.args[2] === LOOP_MARK).length;
+    };
+    expect(marks(false)).toBe(0);
+    expect(marks(true)).toBe(1);
+    expect(marks(false)).toBe(0);
+    expect(marks(true)).toBe(1);
+    const open = new Map(doc);
+    open.delete("l:2" as ShapeId);
+    layout.update(open);
+    expect(marks(true)).toBe(0);
+    expect(doc.size).toBe(4);
+  });
+
   it("mounting paints the board once", () => {
     mount();
     expect(frames.size).toBe(0);

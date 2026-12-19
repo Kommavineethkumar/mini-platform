@@ -160,7 +160,10 @@ export function tapPairTab(e: SbEntry): "handled" | "shown" | null {
     // Each Browser view publishes the whole sidebar. The last publisher may clear the other pane's
     // active bit. Only the focused pane's own toolbar knows its current tab (null means no tab).
     const bar = e.appId === BROWSER_APP && e.kind === "tab" && !e.private ? toolbarStates.peek()[front.id] : undefined;
-    const active = bar && !bar.private && bar.tabId !== undefined ? bar.tabId === e.id : e.state?.active;
+    // A newly private front tab can race the shared sidebar's previous active row. Let the
+    // Browser activate the tapped row instead of making the private pane fill the window.
+    if (bar?.private) return null;
+    const active = bar?.tabId !== undefined ? bar.tabId === e.id : e.state?.active;
     if (!active) return null;
     replaceLayout(soloLayout(l, front, other), [], front.id);
     announce(`${nameOf(front)} fills the window. Restore Pair split brings ${nameOf(other)} back.`);

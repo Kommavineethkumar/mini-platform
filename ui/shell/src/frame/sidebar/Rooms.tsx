@@ -24,7 +24,7 @@ import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
 import { appName, folded, now as sidebarNow, toggleFold } from "../../state/sidebar";
 import { keyOf, pilesOf, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
-import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
+import { activeWorkspaceId, focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
@@ -206,13 +206,16 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const [active, setActive] = useState<string | null>(null);
   const curRow = active && shown.some((r) => r.id === active) ? active : shown[0]?.id ?? null;
   const roomFocusRequest = useRef(0);
+  // An old frame cannot restore focus after leaving a workspace, even if we return before it runs.
+  useEffect(() => activeWorkspaceId.subscribe(() => { roomFocusRequest.current++; }), []);
   const focusRow = (id: string) => {
     const origin = document.activeElement;
+    const workspace = activeWorkspaceId.peek();
     const request = ++roomFocusRequest.current;
     requestAnimationFrame(() => {
       const now = document.activeElement;
       // Only the latest command can land. Yield to newer focus, but allow recovery when a row or control was removed.
-      if (request !== roomFocusRequest.current ||
+      if (request !== roomFocusRequest.current || activeWorkspaceId.peek() !== workspace ||
         (now !== origin && now?.isConnected && now !== document.body && now !== document.documentElement)) return;
       const row = bodyRef.current?.querySelector<HTMLElement>(`[data-room-row="${id}"]`);
       if (!row) return;

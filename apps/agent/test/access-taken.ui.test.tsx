@@ -90,6 +90,22 @@ describe("New worktree thread dialog: the folder taken back", () => {
     expect(make).toHaveBeenCalledExactlyOnceWith({ title: "", seed: { share: ["node_modules"], copy: [".env.local"], setupHash: HASH } });
   });
 
+  it("keeps setup unticked after folder access returns in the same dialog", async () => {
+    const { make, tell } = await dialog([FOUND, TAKEN, FOUND]);
+    const box = () => section()?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const first = box();
+    if (!first) throw new Error("Missing setup checkbox");
+    expect(first.checked).toBe(true);
+    await act(async () => first.click());
+    expect(first.checked).toBe(false);
+    await tell();
+    expect(section()?.textContent).toContain(TAKEN_LINE);
+    await tell();
+    expect(box()?.checked).toBe(false);
+    await act(async () => button("Make thread").click());
+    expect(make).toHaveBeenCalledExactlyOnceWith({ title: "", seed: { share: FOUND.share, copy: FOUND.copy } });
+  });
+
   it("takes the file's lists and script away when the folder is taken while open", async () => {
     const { make, tell } = await dialog([FOUND, TAKEN]);
     expect(section()?.textContent).toContain("Copy: .env.local");

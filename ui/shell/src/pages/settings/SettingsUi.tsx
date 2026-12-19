@@ -296,10 +296,27 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
 }
 
 /** `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries` times. Returns the cancel. */
-export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false }: { tries?: number; every?: number; focus?: boolean } = {}): () => void {
+export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false, awaitControl = false }: { tries?: number; every?: number; focus?: boolean; awaitControl?: boolean } = {}): () => void {
   let n = 0;
   let t: ReturnType<typeof setTimeout> | undefined;
-  const look = () => { if (focusSetting(id, root, { focus }) || ++n >= tries) return; t = setTimeout(look, every); };
+  let waiting: HTMLElement | undefined;
+  const look = () => {
+    if (waiting) {
+      // The person can Tab or click elsewhere while the switch is loading. Only advance focus we still own.
+      if (waiting.ownerDocument.activeElement !== waiting || !waiting.isConnected) return;
+      const control = waiting.querySelector<HTMLElement>(CONTROL);
+      if (control) { control.focus({ preventScroll: true }); return; }
+    } else if (focusSetting(id, root, { focus })) {
+      if (!focus || !awaitControl) return;
+      const row = settingEl(id, root);
+      if (!row || row.querySelector(CONTROL)) return;
+      // The Lab row exists before its values arrive. Land on the row now, then on its switch when it can be used.
+      if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+      row.focus({ preventScroll: true });
+      waiting = row;
+    }
+    if (++n < tries) t = setTimeout(look, every);
+  };
   t = setTimeout(look, 0);
   return () => clearTimeout(t);
 }

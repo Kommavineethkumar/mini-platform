@@ -16,6 +16,7 @@ vi.mock("@mini/kit", async (importOriginal) => {
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 
 import { api } from "../api/client";
+import { must } from "../testSupport";
 import { audienceContext, presenting, shieldFromGlance } from "../state/audience";
 import { labGlance } from "../state/labSignals";
 import { GLANCE_PREFS_KEY } from "../state/glanceSafe";
@@ -154,6 +155,106 @@ describe("with the switch on", () => {
     for (const n of ["Just you", "Someone beside me", "Sharing or presenting", "Away"]) expect(menu).toContain(n);
     expect(menu).toContain("Presenting is on.");
     expect(menu).toContain("You set");
+  });
+
+  it("keyboard Escape returns from the audience menu to its opener without changing the audience", () => {
+    draw(GlanceChip);
+    const more = must(root.querySelector<HTMLButtonElement>(".gl-chip-more"), "audience menu button");
+    more.focus();
+    act(() => { more.click(); });
+    const menu = document.querySelector('[role="menu"][aria-label="Who\'s looking"]');
+    expect(menu?.contains(document.activeElement)).toBe(true);
+    const dismiss = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => { document.activeElement?.dispatchEvent(dismiss); });
+    expect(dismiss.defaultPrevented).toBe(true);
+    expect(document.querySelector('[role="menu"][aria-label="Who\'s looking"]')).toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(more);
+    expect(glanceAudience.value).toBe("you");
+  });
+
+  it("returning by Escape from a manually chosen Away card restores the audience opener", () => {
+    draw(() => [h(GlanceChip, {}), h(GlanceAwayMount, {})]);
+    const more = must(root.querySelector<HTMLButtonElement>(".gl-chip-more"), "audience menu button");
+    more.focus();
+    act(() => { more.click(); });
+    const menu = document.querySelector('[role="menu"][aria-label="Who\'s looking"]');
+    const away = [...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].find((b) => b.textContent?.startsWith("Away"));
+    if (!away) throw new Error("Missing Away menu item");
+    away.focus();
+    act(() => { away.click(); });
+    expect(glanceAudience.value).toBe("away");
+    const back = button("I'm back");
+    expect(document.activeElement).toBe(back);
+
+    const backKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => { back?.dispatchEvent(backKey); });
+    expect(glanceAudience.value).toBe("you");
+    expect(root.querySelector("[data-testid=glance-away]")).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("does not steal newer focus when another audience removes the Away card", () => {
+    draw(() => [h(GlanceChip, {}), h(GlanceAwayMount, {}), h("button", {}, "Next")]);
+    const opener = must(root.querySelector<HTMLButtonElement>(".gl-chip-main"), "audience chip");
+    opener.focus();
+    act(() => { setGlanceAudience("away"); });
+    expect(document.activeElement).toBe(button("I'm back"));
+    const next = button("Next");
+    next?.focus();
+    act(() => { setGlanceAudience("beside"); });
+    expect(glanceAudience.value).toBe("beside");
+    expect(root.querySelector("[data-testid=glance-away]")).toBeNull();
+    expect(document.activeElement).toBe(next);
+  });
+
+  it.each(["parked", "closed"] as const)("returns focus to the audience chip when the previous tab was %s during Away", (state) => {
+    let surface: "active" | "parked" | "closed" = "active";
+    const Frame = () => [
+      h(GlanceChip, {}),
+      h(GlanceAwayMount, {}),
+      surface === "closed" ? null : h("div", { hidden: surface === "parked" }, h("button", {}, "Tab control")),
+      h("button", {}, "Other tab"),
+    ];
+    draw(Frame);
+    const origin = must(button("Tab control"), "active tab control");
+    origin.focus();
+    expect(document.activeElement).toBe(origin);
+    act(() => { setGlanceAudience("away"); });
+    expect(document.activeElement).toBe(button("I'm back"));
+
+    surface = state;
+    draw(Frame);
+    expect(origin.isConnected).toBe(state === "parked");
+    expect(!!origin.closest("[hidden]")).toBe(state === "parked");
+    const back = must(button("I'm back"), "Away return control");
+    expect(document.activeElement).toBe(back);
+    act(() => { back.click(); });
+    expect(glanceAudience.value).toBe("you");
+    expect(root.querySelector("[data-testid=glance-away]")).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector(".gl-chip-main"));
+  });
+
+  it("does not reopen the audience menu or move focus when Glance is turned back on", () => {
+    draw(GlanceChip);
+    const more = () => root.querySelector<HTMLButtonElement>(".gl-chip-more");
+    const menu = () => document.querySelector(`[role="menu"][aria-label="Who's looking"]`);
+    act(() => { more()?.click(); });
+    expect(menu()?.contains(document.activeElement)).toBe(true);
+
+    act(() => { labGlance.value = false; });
+    expect(more()).toBeNull();
+    expect(menu()).toBeNull();
+    const next = document.createElement("button");
+    root.appendChild(next);
+    next.focus();
+    act(() => { labGlance.value = true; });
+    expect(document.activeElement).toBe(next);
+    expect(more()?.getAttribute("aria-expanded")).toBe("false");
+    expect(menu()).toBeNull();
+
+    act(() => { more()?.click(); });
+    expect(menu()?.contains(document.activeElement)).toBe(true);
   });
 
   it("shortens app notices and requests, and offers only Review for a request", () => {

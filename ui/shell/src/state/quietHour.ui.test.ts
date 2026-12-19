@@ -192,6 +192,28 @@ describe("quiet hour", () => {
     expect(toasts.value).toHaveLength(1);
   });
 
+  it("a late account cannot replace or reopen the newer hour's dismissed account", async () => {
+    await startQuiet(60);
+    toast("First hour", { from: "Mail" });
+    let release = () => {};
+    vi.mocked(api.proactive).mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ dnd: false, apps: [] } as never);
+    }));
+    const ending = endQuiet("you");
+    await flush();
+    vi.setSystemTime(T0 + 60_000);
+    expect(await startQuiet(15)).toBe(true);
+    toast("Second hour", { from: "Chat" });
+    const latest = await endQuiet("you");
+    expect(latest?.entries.map((e) => e.text)).toEqual(["Second hour"]);
+    expect(quietAccountOpen.value).toBe(true);
+    quietAccountOpen.value = false;
+    release();
+    expect((await ending)?.entries.map((e) => e.text)).toEqual(["First hour"]);
+    expect(quietAccount.value).toBe(latest);
+    expect(quietAccountOpen.value).toBe(false);
+  });
+
   it("an hour started while the last one's account is still being put together keeps its own log", async () => {
     await startQuiet(60);
     toast("First hour", { from: "Mail" });
@@ -206,5 +228,7 @@ describe("quiet hour", () => {
     const account = await ending;
     expect(account?.entries.map((e) => e.text)).toEqual(["First hour"]);
     expect(quietLog.value.map((e) => e.text)).toEqual(["Second hour"]);
+    expect(quietAccount.value).toBe(account);
+    expect(quietAccountOpen.value).toBe(false);
   });
 });

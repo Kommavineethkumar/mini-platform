@@ -10,6 +10,8 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Chip, Icon, IconButton } from "@mini/kit";
 import { barChipText } from "../core/lookAgainBar";
 import { linkName, linkOpenHow, linkRowLabel, linksChipText, linksChipTitle, type LinkChange, type LinkOpen } from "../core/lookAgainLinks";
+import { normalisePageUrl } from "../core/lookAgain";
+import { lookAgainOn } from "../lookAgain";
 import { closeLinks, linkChangesFor, linkOpened, linksPanel, openLinks } from "../lookAgainLinks";
 import type { Tab } from "../core/types";
 import { tabs } from "../state";
@@ -17,6 +19,7 @@ import { tabs } from "../state";
 type LinksTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined;
 
 const linksChipId = (tabId: string) => `lal-tab-${tabId}`;
+const panelScope = (tab: NonNullable<LinksTab>) => JSON.stringify([tab.id, normalisePageUrl(tab.url), tab.profile ?? ""]);
 
 export function LookAgainLinksChip({ tab }: { tab: LinksTab }) {
   const l = linkChangesFor(tab);
@@ -39,19 +42,34 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
   const l = linkChangesFor(tab);
   const open = !!l && !!tab && linksPanel.value === tab.id;
   const ref = useRef<HTMLElement>(null);
-  const scope = open && l ? JSON.stringify([l.tabId, l.url, l.profile]) : null;
+  const scope = open && tab ? panelScope(tab) : null;
   const shownScope = useRef<string | null>(null);
-  const doc = ref.current?.ownerDocument;
+  const previousScope = shownScope.current;
+  const panel = ref.current;
+  const doc = panel?.ownerDocument;
   const focusedRow = doc?.activeElement;
-  const lostIndex = open && scope === shownScope.current && focusedRow?.matches(".lal-row")
-    ? [...(ref.current?.querySelectorAll(".lal-row") ?? [])].indexOf(focusedRow) : -1;
+  const lostIndex = focusedRow?.matches(".lal-row") ? [...(panel?.querySelectorAll(".lal-row") ?? [])].indexOf(focusedRow) : -1;
+  // If the last entry is gone, so is the button this panel would usually return to.
+  const pane = !open && !l && lostIndex >= 0 && previousScope && tab && panelScope(tab) === previousScope
+    ? panel?.closest(".br") : undefined;
+  const address = pane?.querySelector<HTMLInputElement>('.br-bar .omni input[role="combobox"]');
   useLayoutEffect(() => {
     shownScope.current = scope;
-    // A local forget can remove the focused row while the same list stays open. Keep the keyboard in that list.
-    if (!doc || !tab || lostIndex < 0 || focusedRow?.isConnected || doc.activeElement !== doc.body ||
-        tabs.peek().activeId !== tab.id || linksPanel.peek() !== tab.id) return;
-    const rows = ref.current?.querySelectorAll<HTMLElement>(".lal-row");
-    if (rows?.length) rows[Math.min(lostIndex, rows.length - 1)]?.focus();
+    const state = tabs.peek();
+    if (!doc || !tab || lostIndex < 0 || focusedRow?.isConnected || doc.activeElement !== doc.body || state.activeId !== tab.id) return;
+    const currentPanel = linksPanel.peek();
+    // For a list still open, keep the existing same-list, nearest-row handoff.
+    if (open && scope === previousScope && currentPanel === tab.id) {
+      const rows = ref.current?.querySelectorAll<HTMLElement>(".lal-row");
+      if (rows?.length) rows[Math.min(lostIndex, rows.length - 1)]?.focus();
+      return;
+    }
+    if (!address?.isConnected || !pane?.contains(address) || address.disabled || address.closest("[hidden], [inert]") ||
+        !lookAgainOn.peek() || (currentPanel !== null && currentPanel !== tab.id)) return;
+    const current = state.tabs.find(t => t.id === tab.id);
+    if (current && !current.private && !current.agent && panelScope(current) === previousScope && !linkChangesFor(current)) {
+      address.focus({ preventScroll: true });
+    }
   });
   useEffect(() => { if (open) ref.current?.querySelector<HTMLElement>(".lal-row")?.focus(); }, [open]);
   if (!open || !l || !tab) return null;

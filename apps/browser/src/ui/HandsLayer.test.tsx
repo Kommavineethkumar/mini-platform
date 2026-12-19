@@ -79,6 +79,36 @@ describe("with the switch on", () => {
     expect(H.grabbedAt.value.ag).toBeUndefined();
   });
 
+  it("does not revive a Visible hands hint on a later pause without a new grab receipt", async () => {
+    vi.useFakeTimers();
+    const driving = tab({ control: "agent", paused: false });
+    const paused = tab({ control: "person", paused: true });
+    const hint = () => root.querySelector(".hands-hint");
+    const readout = Date.now();
+    H.handsTracks.value = { wv1: { cursor: { x: 50, y: 60 }, trail: [] } };
+    H.grabbedAt.value = { ag: readout };
+    await show(paused);
+    expect(hint()?.textContent).toBe(HINT_TEXT);
+
+    // Only the incoming display metadata changes here: no cursor, pause or resume action is invoked.
+    await show(driving);
+    expect(hint()).toBeNull();
+    await show(paused);
+    const revived = hint();
+
+    await show(driving);
+    await act(() => {
+      vi.advanceTimersByTime(10);
+      H.grabbedAt.value = { ag: Date.now() };
+    });
+    expect(Date.now() - readout).toBeLessThan(HINT_MS);
+    expect(hint()).toBeNull(); // A real new receipt can wait for its first confirmed pause.
+    await show(paused);
+    expect(hint()?.textContent).toBe(HINT_TEXT);
+    expect(pauseAgent).not.toHaveBeenCalled();
+    expect(revived).toBeNull();
+  });
+
   it("shows no hint when the person took over rather than pausing", async () => {
     walk([50, 60]);
     H.markGrabbed("ag");

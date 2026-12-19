@@ -213,6 +213,28 @@ describe("Quote the selection onto the Canvas", () => {
     expect(await send(SEAM_UNDO, { landing: got.landing })).toEqual({ ok: false, reason: "Canvas no longer knows where that went." });
   });
 
+  it("keeps the sticky and an unsaved draft when the seam's Undo arrives during editing", async () => {
+    const got = await send(SEAM_QUOTE, QUOTE);
+    await act(() => {
+      canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 400, clientY: 300, bubbles: true }));
+    });
+    const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "quote editor");
+    expect(field.value).toBe(quoteStickyText(QUOTE));
+    const draft = "My unfinished revision";
+    await act(() => {
+      field.value = draft;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const before = JSON.stringify([...roomKv.store.entries()]);
+    expect(await send(SEAM_UNDO, { landing: got.landing })).toEqual({ ok: false, reason: "Finish editing this sticky note, then try again." });
+    expect(JSON.stringify([...roomKv.store.entries()])).toBe(before);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe(draft);
+    await act(() => { field.blur(); });
+    await vi.waitFor(() => expect(stickies()[0]?.text).toBe(draft));
+    expect(await send(SEAM_UNDO, { landing: got.landing })).toEqual({ ok: false, reason: "It was changed since, so Canvas left it as it is." });
+  });
+
   it("does not undo a newer quote from the pane reopened on the same board", async () => {
     const older = await send(SEAM_QUOTE, { ...QUOTE, text: "First review quote" });
     await act(async () => { render(null, host); });

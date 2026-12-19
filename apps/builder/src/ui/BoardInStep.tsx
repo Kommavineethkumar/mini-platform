@@ -16,7 +16,7 @@
 // app is's story.
 //
 // This file asks and keeps; the words and the one Update are drawn by the strip under the app's name, ui/AroundThisApp.tsx.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { WorkBoardUpdate, WorkFeedbackApp, WorkOutline, WorkScreenPart } from "@mini/sdk";
 import {
   BOARD_UPDATED_MS, boardBehind, IN_STEP_TO, inStepSaid, keepSent, keepUpdated, readBoards, screenBehind, sentFor, sentScreenFor, sentTimesFor,
@@ -62,24 +62,44 @@ export function useBoardInStep(
 ) {
   const [books, setBooks] = useState<Record<InStepTo, BoardsBook>>(NO_BOOKS);
   const [said, setSaid] = useState<Said | null>(null);
-  const [busy, setBusy] = useState(false);
+  const active = useRef(new Map<string, Set<InStepTo>>());
   // Whether each place's app takes the page order: unknown until it matters.
   const [screens, setScreens] = useState<Record<InStepTo, boolean | null>>(NO_SCREENS);
-  const booksRef = useRef(books);
-  booksRef.current = books;
-  const store = (to: InStepTo): Book | undefined => (to === "canvas" ? host?.boards : host?.sessions);
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const live = on && !!(host?.boards || host?.sessions);
+  const store = (to: InStepTo): Book | undefined => (to === "canvas" ? host?.boards : host?.sessions);
 
-  useEffect(() => {
+  // Each device book belongs to all projects. Queue changes after that book's first read, not the other app's.
+  const tails = useRef<Record<InStepTo, Promise<BoardsBook | null>>>({ canvas: Promise.resolve(null), creative: Promise.resolve(null) });
+  const follow = useCallback((to: InStepTo, task: Promise<BoardsBook | null>) => {
+    tails.current[to] = task;
+    void task.then((next) => {
+      if (next && tails.current[to] === task) setBooks((prev) => ({ ...prev, [to]: next }));
+    });
+  }, []);
+  useLayoutEffect(() => {
     if (!live) return;
-    let alive = true;
+    const stores = { canvas: host?.boards, creative: host?.sessions };
     for (const to of IN_STEP_TO) {
-      store(to)?.get().then((stored) => { if (alive) setBooks((b) => { const next = { ...b, [to]: readBoards(stored) }; booksRef.current = next; return next; }); }, () => {});
+      const storage = stores[to];
+      if (storage) follow(to, tails.current[to].then(() => storage.get()).then(readBoards).catch(() => null));
     }
-    return () => { alive = false; };
-  }, [live, host]);
-  // Another app, another line.
-  useEffect(() => { setSaid(null); setBusy(false); setScreens(NO_SCREENS); }, [project]);
+    return () => { for (const to of IN_STEP_TO) tails.current[to] = tails.current[to].then(() => null); };
+  }, [live, host, follow]);
+  // A project switch retires the line, not a confirmed update for the original project.
+  // Leaving Trail retires both the line and the device record handoff.
+  const currentSession = useMemo(() => ({ live, host }), [live, host]);
+  const session = useRef<typeof currentSession | null>(null);
+  const visit = useRef(0);
+  useLayoutEffect(() => {
+    session.current = currentSession;
+    setPending((p) => (p.size ? new Set() : p));
+    return () => { session.current = null; active.current.clear(); };
+  }, [currentSession]);
+  useLayoutEffect(() => {
+    visit.current++;
+    setSaid(null);
+  setScreens(NO_SCREENS); }, [project, live, host]);
   // Only the page order changed in a place: whether its app takes the page order decides whether it is behind.
   const orderOnly = (to: InStepTo) => live && !!project && !!store(to) && !boardBehind(sentFor(books[to], project), now)
     && screenBehind(sentScreenFor(books[to], project), screen);
@@ -108,10 +128,16 @@ export function useBoardInStep(
     return () => clearTimeout(timer);
   }, [said]);
 
-  const keep = (to: InStepTo, next: BoardsBook) => {
-    booksRef.current = { ...booksRef.current, [to]: next };
-    setBooks(booksRef.current);
-    void store(to)?.set(storedBoards(next)).catch(() => {});
+  const keep = (to: InStepTo, projectId: string, outline: WorkOutline) => {
+    const storage = store(to);
+    if (!storage) return;
+    setBooks((prev) => ({ ...prev, [to]: keepSent(prev[to], projectId, outline) }));
+    follow(to, tails.current[to].then(async (prev) => {
+      if (!prev) return null; // An unreadable book is not empty: preserve existing storage.
+      const next = keepSent(prev, projectId, outline);
+      await storage.set(storedBoards(next)).catch(() => {});
+      return next;
+    }));
   };
   const behindIn: InStepTo[] = live && project
     ? IN_STEP_TO.filter((to) => !!store(to) && (boardBehind(sentFor(books[to], project), now) || (orderOnly(to) && screens[to] === true)))
@@ -124,21 +150,29 @@ export function useBoardInStep(
     // The story so far: when this device sent the app to each place and the Updates there that place confirmed.
     times: live && project ? timesIn(books, project) : NO_TIMES,
     said: live && project ? said : null,
-    busy,
+    busy: !!project && pending.has(project),
     sent: (p: string | null | undefined, outline: WorkOutline, to: InStepTo = "canvas", parts?: readonly WorkScreenPart[] | null) => {
-      if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline, parts, Date.now()));
+      if (!live || !p || currentSession !== session.current) return;
+      // An earlier Update receipt must not replace the outline just sent to a new place.
+      active.current.get(p)?.delete(to);
+      keep(to, p, outline, parts, Date.now());
     },
     /** Bring every place that is behind up to date, or only `only` (Where this app is: one row's Update, which says its own result). */
     update: async (only?: InStepTo): Promise<InStepResults | undefined> => {
       const asked = only ? behindIn.filter((to) => to === only) : [...behindIn];
-      if (!asked.length || busy || !project || !now || !host) return undefined;
+      if (!asked.length || !project || active.current.has(project) || !now || !host || currentSession !== session.current) return undefined;
       const source = host.source();
+      const requested = visit.current;
+      // Keep an in-flight update busy if you leave and return to this project; other projects can proceed.
+      const targets = new Set(behindIn);
+      active.current.set(project, targets);
+      setPending(new Set(active.current.keys()));
       const results: InStepResults = {};
-      setBusy(true);
       try {
-        await Promise.all(asked.map(async (to) => {
+        await Promise.all(behindIn.map(async (to) => {
           let out: WorkBoardUpdate = { state: "absent" };
           try { if (source?.update) out = await (screen?.length ? source.update(project, now, to, screen) : source.update(project, now, to)); } catch { /* said below */ }
+          if (currentSession !== session.current || !targets.has(to)) return;
           results[to] = out;
           // Only the place's own "updated" is kept, with its time; no answer or a refusal changes nothing here.
           if (out.state === "updated") keep(to, keepUpdated(booksRef.current[to], project, now, screen, Date.now()));
@@ -146,8 +180,14 @@ export function useBoardInStep(
       } finally {
         source?.rest();
       }
-      setBusy(false);
-      setSaid({ ...inStepSaid(results), at: Date.now() });
+      if (currentSession !== session.current) return;
+      active.current.delete(project);
+      setPending(new Set(active.current.keys()));
+      if (requested === visit.current && targets.size) {
+        // The place may have received a new handoff while the other destination was still answering.
+        for (const to of behindIn) if (!targets.has(to)) delete results[to];
+        setSaid({ ...inStepSaid(results), at: Date.now() });
+      }
       return results;
     },
   };

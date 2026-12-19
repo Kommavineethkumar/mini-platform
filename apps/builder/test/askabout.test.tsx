@@ -4,6 +4,10 @@ import type { ModelChunk } from "@mini/sdk";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { commit, withApp } from "../src/core/app/history";
+import { draftOf } from "../src/core/blueprints";
+import { Store } from "../src/core/persist";
+import { App, type Host } from "../src/ui/App";
 import type { EngineModel } from "../src/core/app/engine";
 import type { PromptMessage } from "../src/core/app/prompt";
 import { ASK_MAX_TOKENS, askAbout, askMessages, askOn, askSource, MAX_ASK_SOURCE_CHARS, parseAnswer, sayOf } from "../src/core/askabout";
@@ -115,6 +119,95 @@ describe("the chat", () => {
     const stop = [...root.querySelectorAll<HTMLButtonElement>(".bd-asked button")].find((b) => b.textContent === "Stop");
     await act(() => { stop?.click(); });
     expect(stopped).toBe(1);
+  });
+
+  it("reads the selected earlier version and keeps its answer beside that turn, not an undone change", async () => {
+    const first = await commit(undefined, {
+      html: "<html><body>Only a tally</body></html>",
+      header: { name: "Tally", description: "Count things.", icon: "check", permissions: [] },
+      ask: "A tally", status: "done", at: 1,
+    });
+    const second = await commit(first, { html: "<html><body>Tally with reset</body></html>", ask: "Add a reset", status: "done", at: 2 });
+    const initial = { ...withApp(draftOf("focus"), second), projectId: "tally" };
+    const requests: PromptMessage[][] = [];
+    const complete: EngineModel = async function* (messages) {
+      requests.push(messages);
+      yield { type: "text", text: "Only a tally.\nChange: Add a timer" };
+    };
+    const host: Host = {
+      store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+      model: { complete, catalog: async () => ({ access: "ready" }) },
+      settings: () => ({ labsAskAbout: true, labsVersions: true }),
+    };
+    await act(() => { render(h(App, { initial, host }), root); });
+    const versions = () => root.querySelectorAll<HTMLButtonElement>(".bd-versions button");
+    await act(() => { versions()[0].click(); });
+    expect(versions()[0].getAttribute("aria-current")).toBe("true");
+    await type("What can I do here?");
+    await act(async () => { askBtn()?.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(requests[0]?.[1].content).toContain("<body>Only a tally</body>");
+    expect(requests[0]?.[1].content).not.toContain("Tally with reset");
+    const answer = root.querySelector(".bd-asked");
+    expect(answer?.textContent).toContain("Only a tally.");
+    const use = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Put in the box");
+    await act(() => { use?.click(); });
+    expect(root.querySelector("textarea")?.value).toBe("Add a timer");
+    expect(requests).toHaveLength(1);
+    expect(versions()).toHaveLength(2);
+    expect(answer?.previousElementSibling?.textContent).toContain("A tally");
+    expect(answer?.nextElementSibling?.textContent).toContain("Undone");
+    await act(() => { versions()[1].click(); });
+    expect(versions()[1].getAttribute("aria-current")).toBe("true");
+    expect(root.querySelector(".bd-asked")?.previousElementSibling?.textContent).toContain("A tally");
+  });
+
+  it.each(["switch apps", "turn Ask off"])("drops a pending answer and its context when you %s, even if the stream closes cleanly", async (action) => {
+    const draft = async (name: string) => {
+      const app = await commit(undefined, {
+        html: `<!doctype html><html><body><h1>${name}</h1></body></html>`,
+        header: { name, description: "Count things.", icon: "check", permissions: [] },
+        ask: "A tally", status: "done", at: 1,
+      });
+      return { ...withApp(draftOf("focus"), app), name, projectId: name };
+    };
+    let finish!: () => void;
+    const closing = new Promise<void>((resolve) => { finish = resolve; });
+    const requests: PromptMessage[][] = [];
+    const complete: EngineModel = async function* (messages) {
+      requests.push(messages);
+      if (requests.length === 1) {
+        yield { type: "text", text: "First reply.\nChange: Add a dial" };
+        await closing;
+      } else yield { type: "text", text: "Second reply.\nChange: Add a timer" };
+    };
+    let open!: (params: unknown) => void | Promise<void>;
+    let settings!: (s: Record<string, unknown>) => void;
+    const host: Host = {
+      store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+      model: { complete, catalog: async () => ({ access: "ready" }) },
+      settings: () => ({ labsAskAbout: true }), onSettings: (cb) => { settings = cb; },
+      onViewParams: (cb) => { open = cb; return () => {}; },
+    };
+    await host.store.save(await draft("second"));
+    await act(async () => { render(h(App, { initial: await draft("first"), host }), root); });
+    await type("First question?");
+    await act(async () => { askBtn()?.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(root.querySelector(".bd-asked")?.textContent).toContain("First reply.");
+    if (action === "switch apps") await act(async () => { await open({ project: "second" }); });
+    else await act(() => { settings({ labsAskAbout: false }); });
+    expect(root.querySelector(".bd-asked")).toBeNull();
+    await act(async () => { finish(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    if (action === "turn Ask off") await act(() => { settings({ labsAskAbout: true }); });
+    expect(root.querySelector(".bd-asked")).toBeNull();
+    await type("Second question?");
+    await act(async () => { askBtn()?.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(requests[1]?.[1].content).toContain(action === "switch apps" ? "<h1>second</h1>" : "<h1>first</h1>");
+    expect(JSON.stringify(requests[1])).not.toMatch(/First question|First reply|Add a dial/);
+    expect(root.querySelector(".bd-asked")?.textContent).toContain("Second reply.");
+    const use = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Put in the box");
+    await act(() => { use?.click(); });
+    expect(root.querySelector("textarea")?.value).toBe("Add a timer");
+    expect(requests).toHaveLength(2);
   });
 
   it("hides Ask while a change runs", async () => {

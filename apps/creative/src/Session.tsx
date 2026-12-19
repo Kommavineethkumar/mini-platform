@@ -65,7 +65,7 @@ import { HISTORY_TITLE, HistoryPanel } from "./ChangesPanel";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
-import { APP_NAME, cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendHost } from "./handoff";
+import { APP_NAME, cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendHost, type ToBuilder, type ToCanvas } from "./handoff";
 import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 import { markWhen, onNow, rememberCards } from "./marks";
@@ -123,7 +123,7 @@ import { wrapUpLab, wrapUpShownKey } from "./wrapUp";
 import { openOverDays, SessionOverDays, useOverDaysLab } from "./OverDaysStrip";
 import type { VoteGate } from "./overDays";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
-import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
+import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf, TO_BUILD } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
 import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 import { togetherLab } from "./together";
@@ -178,6 +178,7 @@ import { findKeys, openFind, SessionFind, useFindLab } from "./SessionFind";
 import "./find.css";
 import { SessionTips, showTipsAgain, useTipMemory, useTipsLab } from "./SessionTips";
 import { TIPS_AGAIN_LABEL } from "./tips";
+import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -699,7 +700,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   // Card keys work only on the card itself: never in its field or buttons, with a menu open, or with a modifier held.
   const onKeyDown = (e: KeyboardEvent) => {
     const self = el.current;
-    if (!self || e.target !== self || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || menu || draft !== null || overlayOpen()) return;
+    if (!self || e.target !== self || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey || menu || draft !== null || overlayOpen()) return;
     const next = cardStep(self, e.key);
     if (next !== undefined) { e.preventDefault(); next?.focus(); return; }
     if (readonly || e.repeat) return;
@@ -748,7 +749,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     else if (back && e.animationName === "creative-back") setBack(false);
   };
   const onEditKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     stopEdit();
   };
@@ -1168,7 +1169,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewO
   };
   // Escape clears what is typed; pressed again on an empty field, it lets go of the field.
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.target !== field()) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.target !== field()) return;
     e.preventDefault();
     setOffer(null);
     if (text !== "") setText("");
@@ -1240,7 +1241,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewO
   }, [folding]);
   return (
     <section
-      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}${called ? " called" : ""}`} aria-label={lane.title} id={panel} hidden={hidden} data-lane={lane.id} data-calm-lock={lock ? "" : undefined}
+      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}${called ? " called" : ""}`} aria-label={lane.title} id={panel} data-lane={lane.id} hidden={hidden} data-lane={lane.id} data-calm-lock={lock ? "" : undefined} tabIndex={-1}
       role={panel ? "tabpanel" : undefined}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
@@ -1425,7 +1426,7 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
 const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, readonly = false, lobby = null, onScreen = null }: {
-  live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; readonly?: boolean;
+  live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | undefined; readonly?: boolean;
   /** Waiting room (Labs): the room to read presence from, or null when the switch is off (WaitingRoom.tsx). */
   lobby?: LobbyRoom | null; onScreen?: string | null;
 }) {
@@ -1783,7 +1784,12 @@ function SessionDoorway({ room, peers, onOverflow }: { room: Room<Item>; peers: 
   const returnSource = useMemo(() => ({
     freshPresence: () => sessionPeople(room.freshPresence?.() ?? room.presence()),
   }), [room]);
-  const door = useDoorway(peers, { returnSource });
+  // The first roster belongs to this enabled Doorway. Parked SDK expiry may leave older people in its cached list.
+  // Start from the fresh roster, then use ordinary updates and the kit's resume handling for this enabled visit.
+  const entry = useRef<{ room: Room<Item>; peers: CollabPeerLike[]; fresh: CollabPeerLike[] } | null | undefined>(undefined);
+  if (entry.current === undefined) entry.current = { room, peers, fresh: returnSource.freshPresence() };
+  if (entry.current && (entry.current.room !== room || entry.current.peers !== peers)) entry.current = null;
+  const door = useDoorway(entry.current?.fresh ?? peers, { returnSource });
   return <DoorwayStack door={door} onOverflow={onOverflow} />;
 }
 
@@ -2193,7 +2199,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
   const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Pour (Labs): Creative's own `labsPour` setting; on, the hovering Add menu sits at the top of the board (SessionPour.tsx).
-  const pourOn = usePourSwitch();
+  const pour = usePourSwitch();
   // Find on the board (Labs, SessionFind.tsx): Creative's own `labsFind` setting; on, Mod+F finds cards, words and people.
   const findOn = useFindLab();
   useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
@@ -2720,7 +2726,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Card words written offline that the room only queued: if someone else's change or a delete reaches the portal first,
   // the room reports a conflict after reconnecting, and the words come back as a draft to copy instead of vanishing.
   const heldEdits = useRef(new Map<string, string>());
-  const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text" | "label">>, failure: string) => {
+  const patchCard = useCallback((c: Pick<CardView, "id" | "card">, change: Partial<Pick<Card, "lane" | "text" | "label">>, failure: string) => {
     const r = ctxRef.current.room;
     if (!r) return Promise.resolve(false);
     heldEdits.current.delete(c.id);
@@ -2758,26 +2764,37 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!c) { sayVote.current = null; return; }
     if (c.mine === w.mine) return;
     sayVote.current = null;
-    const votes = c.votes === 1 ? "1 vote" : `${c.votes} votes`;
+    const votes = veiled ? "votes hidden" : voteCount(c.votes);
     setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${votes}`);
-  }, [cards]);
+  }, [cards, veiled]);
 
   // Fan out (Labs): Builder gets the To build cards as lines; once it has them, they move to Building (when this person can
   // change the board). Builder not installed, or the person cancelling the chooser, leaves the board as it was and says why.
   const fanOutToBuilder = async () => {
     const sending = toBuild;
-    if (sending.length === 0) return;
+    const { room: owner, session, me: author } = ctxRef.current;
+    if (sending.length === 0 || !owner) return;
+    const epoch = roomWriteEpoch.current, scope = owner.scope.key;
+    const current = () => roomWriteEpoch.current === epoch && ctxRef.current.room === owner &&
+      ctxRef.current.session === session && ctxRef.current.me.id === author.id && mini.collab.scope().key === scope;
     setSaid("");
     let r: { ok: boolean; status?: string } | null = null;
     try { r = await mini.intents.send({ intent: FAN_OUT_INTENT, data: handOffOf(sending, opening.title) }); } catch { r = null; }
+    if (!current()) return;
     if (!r?.ok) {
       if (r?.status !== "cancelled") setNotice({ text: r?.status === "none" ? "Builder isn't installed, so the cards stayed in To build." : "Builder didn't take the cards, so they stayed in To build.", tone: "error" });
       return;
     }
-    const writable = ctxRef.current.room !== null && !ctxRef.current.room.readOnly;
-    const moving = writable ? sending.map((l) => cards.get(l.id)).filter((c): c is CardView => c !== undefined && c.card.lane !== BUILDING) : [];
-    const moved = moving.length > 0 && (await Promise.all(moving.map((c) => patchCard(c, { lane: BUILDING }, "The card was not moved")))).every(Boolean);
-    setSaid(sentText(sending.length, moved));
+    // The receipt is about the cards sent then; only move those still waiting to build now.
+    const moving = sending.flatMap(({ id }) => {
+      if (!current() || owner.readOnly || !owner.capabilities.canRead ||
+        (owner.status !== "live" && owner.status !== "offline")) return [];
+      const card = owner.get(id)?.value;
+      if (card?.t !== "card" || card.lane !== TO_BUILD) return [];
+      return [patchCard({ id, card }, { lane: BUILDING }, "The card was not moved")];
+    });
+    const moved = (await Promise.all(moving)).every(Boolean) && moving.length === sending.length;
+    if (current()) setSaid(sentText(sending.length, moved));
   };
 
   // Undo together (Labs; history.ts): Ctrl+Z takes back your own last step without wiping anyone else's later change,
@@ -3101,10 +3118,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // Keep failed adds apart from both the next draft and ordinary notices. The room can
   // regain access, or be replaced in place, before an earlier write settles.
-  const addEpoch = useRef(0);
+  const roomWriteEpoch = useRef(0);
+  const [pourGeneration, setPourGeneration] = useState(0);
   const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
   useLayoutEffect(() => {
-    const retire = () => { addEpoch.current++; setDrafts([]); edits.current.clear(); heldEdits.current.clear(); };
+    const retire = () => {
+      setPourGeneration(++roomWriteEpoch.current);
+      setDrafts([]);
+      edits.current.clear();
+    heldEdits.current.clear(); };
     const held = heldEdits.current;
     const off = [
       room?.subscribe("change", () => {
@@ -3134,7 +3156,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const add = useCallback((lane: string, text: string, about?: CardAbout, media?: CardMediaValue) => {
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return;
-    const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
+    const epoch = roomWriteEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
     // A card about a part keeps it only while a lab that offers it is on (the chip that offered it is gone otherwise): Trail's,
     // or in a build session Build an app together's, whose stage points at parts too.
     const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
@@ -3143,7 +3165,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const card: Card = off ? anonCard(text, lane, Date.now(), keep ? { about } : undefined) : { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}), ...(media ? { media } : {}) };
     if (off) rememberAnon(id);
     void track(r.update(id, card)).catch((e: unknown) => {
-      if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
+      if (roomWriteEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
         (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return;
       if ((e instanceof MiniApiError && [403, 404, 410].includes(e.status)) ||
@@ -3229,6 +3251,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // box, which adds or makes nothing until the person says so there. The board as shown here is what goes: while the votes are
   // hidden it is the veiled one, so no count and no order made from votes leaves. Who voted is never sent.
   const handoffHost: SendHost = { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
+  const sendHandoff = (to: "canvas" | "builder", params: ToCanvas | ToBuilder) => sendTo(to, params, {
+    request: handoffHost.request,
+    openView: (o) => {
+      // The installed-app lookup can outlive Trail. Only carry the path from the press if still enabled at dispatch.
+      let carry = false;
+      try { carry = !!trail?.length && trailLab(mini.settings); } catch { /* No settings: send just the ordinary hand-off. */ }
+      handoffHost.openView({ ...o, params: carry ? withTrail(params, trail) : params });
+    },
+  });
   const sessionBack = () => ({ session: opening.session, title: opening.title, kind });
   const handedOff = (sent: { ok: true } | { ok: false; message: string }) => { if (!sent.ok) { setNotice({ tone: "error", text: sent.message }); } };
   const sendFromSession = async (to: "canvas" | "builder", params: () => unknown) => {
@@ -3295,12 +3326,30 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The undo notice yields to an error. A card draft to review stays below it: the draft can wait for as long as the
   // person likes, and must not quietly take Undo away from every card deleted meanwhile.
   const undoShown = !!undoOffer && !rs.readOnly && notice?.tone !== "error";
+  const undoFocus = useRef<{ from: Element | null; fallback?: HTMLElement } | null>(null);
   const undoRemoval = () => {
     const back = undoOffer?.items[0]?.id;
+    const attempt = back ? { from: document.activeElement } : null;
+    undoFocus.current = attempt;
     void track(undo()).then((ok) => {
-      // The card comes back where it was, and the keyboard goes with it.
-      if (ok && back) setTimeout(() => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(back)}"]`)?.focus(), 0);
-    }, failed("The card could not be put back"));
+      if (!ok || !back || !attempt) {
+        if (undoFocus.current === attempt) undoFocus.current = null;
+        return;
+      }
+      setTimeout(() => {
+        // Take the keyboard with the restored card only if it has not moved to something else while Undo was pending.
+        const own = undoFocus.current;
+        if (own !== attempt) return;
+        undoFocus.current = null;
+        const at = document.activeElement;
+        if (ctxRef.current.room !== room || (!focusLost() && at !== own.from && at !== own.fallback)) return;
+        const restored = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(back)}"]`);
+        if (!restored?.closest("[hidden]")) restored?.focus();
+      }, 0);
+    }, (error) => {
+      if (undoFocus.current === attempt) undoFocus.current = null;
+      failed("The card could not be put back")(error);
+    });
   };
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
@@ -3387,11 +3436,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // A narrow window shows one lane at a time, picked from the lane switch or by swiping the lanes sideways. The lane
   // that comes in slides from the side the finger moved towards (styles.css; no slide under reduced motion).
-  const narrow = useNarrow();
-  // A phone or tablet with no mouse or pen moves cards with their menu only: no card there is draggable (useTouchOnly).
-  const touchOnly = useTouchOnly();
   const [laneAt, setLaneAt] = useState(0);
   const [enterFrom, setEnterFrom] = useState<"next" | "prev" | null>(null);
+  const narrow = useNarrow(() => {
+    // Capture the keyboard's lane before a narrow render can hide it and blur its field.
+    const lane = document.activeElement?.closest<HTMLElement>("section.lane[data-lane]");
+    if (!lane || !lanesRef.current?.contains(lane)) return;
+    const index = board.lanes.findIndex((l) => l.lane.id === lane.dataset.lane);
+    if (index < 0) return;
+    setEnterFrom(null);
+    setLaneAt(index);
+  });
+  // A phone or tablet with no mouse or pen moves cards with their menu only: no card there is draggable (useTouchOnly).
+  const touchOnly = useTouchOnly();
   const laneCount = board.lanes.length;
   const at = Math.min(laneAt, Math.max(0, laneCount - 1));
   const showLane = useCallback((i: number) => {
@@ -3511,11 +3568,24 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Remember which cards were actually reviewed, even if a teammate removes one during the walk.
   const [walked, setWalked] = useState<ReadonlySet<string>>(() => new Set());
   const [pulse, setPulse] = useState<{ id: string; n: number } | null>(null);
+  const catchScroll = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useLayoutEffect(() => {
+    // A visibility change retires the queued scroll and its old highlight, even if votes are shown again.
+    setPulse(null);
+    return () => clearTimeout(catchScroll.current);
+  }, [caught, catchUpOn, room]);
   useEffect(() => {
     if (!catchUpOn || !ready || !room || seenRead.current) return;
     seenRead.current = true;
     const since = lastSeen(room.scope.key, opening.session);
-    if (since !== null) setCaught(catchUpOf(entries, board, me.id, since, veiled, mineAnonRef.current));
+    if (since !== null) {
+      const initial = catchUpOf(entries, board, me.id, since, veiled, mineAnonRef.current);
+      // Hiding votes mid-visit also removes voter names and faces. Use the same visit snapshot, not later arrivals.
+      if (initial) {
+        const cardsOnly = initial.voteCount ? catchUpOf(rs.entries, board, me.id, since, true) : initial;
+        setCatchUp({ initial, cardsOnly });
+      }
+    }
     markSeen(room.scope.key, opening.session);
   }, [catchUpOn, ready, room]);
   useEffect(() => {
@@ -3532,8 +3602,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!caught) return [];
     const here = new Set<string>();
     for (const l of board.lanes) for (const c of l.cards) here.add(c.id);
-    return caught.steps.filter((id) => here.has(id) && (caught.cards.has(id) || !veiled));
-  }, [caught, board, veiled]);
+    return caught.steps.filter((id) => here.has(id));
+  }, [caught, board]);
   const remaining = useMemo(() => steps.filter((id) => !walked.has(id)), [steps, walked]);
   const total = walked.size + remaining.length;
   const marks = useMemo(() => {
@@ -3552,7 +3622,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
     const text = cards.get(id)?.card.text;
     setSaid(`${walked.size + 1} of ${total}: ${text ? oneLine(text, 60) : ""}`.trim());
-    setTimeout(() => {
+    clearTimeout(catchScroll.current);
+    catchScroll.current = setTimeout(() => {
       const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, 0);
@@ -4039,6 +4110,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useKeepFocus(screen, (lost) => {
     const lanes = lanesRef.current;
     const open = (el: HTMLElement | null | undefined) => (el && !el.closest("[hidden]") ? el : null);
+    // When a wide layout removes the focused lane tab, keep the keyboard in that lane.
+    const lostTab = lost.closest<HTMLElement>('.lane-switch [role="tab"][data-lane]');
+    const laneId = lostTab?.dataset.lane;
+    if (!narrow && laneId) {
+      const lane = lanes?.querySelector<HTMLElement>(`section.lane[data-lane="${CSS.escape(laneId)}"]:not([hidden])`);
+      if (lane) {
+        (lane.querySelector<HTMLElement>('.card[tabindex="0"], .lane-add textarea') ?? lane).focus();
+        return;
+      }
+    }
     // Ending the session from the live bar, or the host ending it under the stage or Full view: the keyboard goes to the
     // recap, which opens for the end.
     if (lost.closest(".live-bar, .live-bar-group, .stage, .creative-focus") && ctxRef.current.live?.snapshot()?.phase === "ended") {
@@ -4054,6 +4135,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       ?? (was ? open(lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(was)}"]`)) : null)
       ?? open(lanes?.querySelector<HTMLElement>('section.lane:not([hidden]) .card[tabindex="0"]'))
       ?? open(lanes?.querySelector<HTMLElement>("section.lane:not([hidden]) .lane-add textarea"));
+    // The normal safety net may move the keyboard from the disappearing Undo notice while its write is in flight.
+    if (to && undoFocus.current?.from === lost) undoFocus.current.fallback = to;
     to?.focus();
   });
   const laneOfCard = useCallback((id: string) => cards.get(id)?.card.lane, [cards]);
@@ -4466,8 +4549,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {room && (steadyOn
             ? <SteadyM room={room} entries={rs.entries} offline={offline} me={me} peers={peers} laneName={laneTitle} quiet={clashQuiet} />
             : <ReconnectingM reconnecting={reconnecting} />)}
-          {pourOn && room && !loading && !rs.readOnly && !rewinding && (
-            <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
+          {pour.on && room && !loading && !rs.readOnly && !rewinding && (
+            <SessionPour key={`${pourGeneration}:${pour.generation}`} isCurrent={() => pour.isCurrent() && roomWriteEpoch.current === pourGeneration} lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
           )}
           {findOn && room && !loading && board.cards > 0 && (
@@ -4497,7 +4580,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined || faces ? hues : undefined}
-                marks={marks} pulse={pulse} reacts={reacts} stuck={stuck} meId={me.id} onTheBoard={onTheBoard}
+                marks={marks} pulse={catchUpShown && pulse && steps.includes(pulse.id) ? pulse : null} reacts={reacts} stuck={stuck} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} sealed={agreeLabOn ? agreement.sealed : undefined} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} coins={coinsOn} revealing={revealing}
                 pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} writing={writers.lanes.get(l.lane.id)} called={running && l.lane.id === calledId} writing={writingIn.get(l.lane.id)}

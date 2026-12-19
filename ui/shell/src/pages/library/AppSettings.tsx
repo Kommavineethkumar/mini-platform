@@ -1,5 +1,6 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { signal } from "@preact/signals";
 import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
 import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -42,6 +43,20 @@ import { MoreOptions } from "../settings/SettingsUi";
 import { isAppLabKey, isFoldedKey, libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
 
+const SETTING_CONTROL = "select, input, textarea, button, [role='switch'], [tabindex]";
+
+type SettingsVisit = { scope: string | null; typed: boolean };
+type SettingsSaved = { appVisit: string; scope: string; origin: SettingsVisit };
+// One Shell can close and reopen this page during a write. The Host keys writes by app id, not page instance.
+const pendingSettingsApps = signal<ReadonlySet<string>>(new Set());
+const settingsSavedListeners = new Set<(saved: SettingsSaved) => void>();
+function setSettingsPending(id: string, pending: boolean) {
+  const apps = new Set(pendingSettingsApps.peek());
+  if (pending) apps.add(id);
+  else apps.delete(id);
+  pendingSettingsApps.value = apps;
+}
+
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
   /**
@@ -61,7 +76,10 @@ export function AppSettings(props: {
    */
   openLedger?: (at: LedgerAreas) => void;
 }) {
-  const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
+  const active = props.tree?.active;
+  const appVisit = JSON.stringify([props.appId, active?.account, active?.org, active?.workspace, active?.project]);
+  // useLoad keeps its last answer during refresh. Do not display another app or workspace's form while this one loads.
+  const app = useLoad(async () => ({ visit: appVisit, data: await api.app(props.appId) }), [appVisit, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [saved, setSaved] = useState<Record<string, string | boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -74,7 +92,6 @@ export function AppSettings(props: {
     paintUninstallNeedsCheck(required);
   };
   const [purge, setPurge] = useState(false);
-  const save = useAction();
   const toggle = useAction();
   const revoke = useAction();
   const uninstall = useAction();
@@ -84,7 +101,7 @@ export function AppSettings(props: {
   // Bumped when "Don't allow any of it" struck or put back agent yeses, so Agents in this app reads the ledger again.
   const [agentsRead, setAgentsRead] = useState(0);
 
-  const a = app.data;
+  const a = app.data?.visit === appVisit ? app.data.data : undefined;
   // Round two hundred and sixty-two: the Granted table's Revoke. With What it can touch on, a grant given on a request (a Trust
   // line, `grant:<id>`) is struck through the ledger as the map strikes it (`revokeOneGrant`), so it can be restored from the
   // Trust ledger for 30 days; an install grant, a host without the ledger, and every grant with the lab off are deleted as before.
@@ -110,7 +127,6 @@ export function AppSettings(props: {
   const lastUse = useLoad(() => (labTouch.value ? api.activity({ app: props.appId, q: "capability.call", limit: 1000 })
     .then((rows) => ({ last: lastUsedByAgent(rows), use: agentUse(rows, Date.now(), 1000) })).catch(() => undefined) : Promise.resolve(undefined)),
     [props.appId, labTouch.value, a?.grants.length]);
-  const active = props.tree?.active;
   const removalReview = a?.uninstallReview;
   const installKey = a?.id === props.appId && !a.required && !app.error && removalReview?.keep && removalReview.purge
     ? JSON.stringify([a.id, scopeParam(a.scope), removalReview.keep, removalReview.purge, active?.account, active?.org, active?.workspace, active?.project])
@@ -202,7 +218,7 @@ export function AppSettings(props: {
     if (marks || !row || typeof document === "undefined") return;
     refocus.current = null;
     document.querySelector<HTMLElement>(`[data-app-setting="${row.replace(/["\\]/g, "")}"]`)
-      ?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
+      ?.querySelector<HTMLElement>(SETTING_CONTROL)?.focus({ preventScroll: true });
   }, [marks]);
   // Said once when the marks appear, so a screen reader hears which rows are marked as the whole page comes back.
   useEffect(() => {
@@ -214,14 +230,52 @@ export function AppSettings(props: {
   }, [marks, partF, markDefs.length]);
   // Typed fields (labs.typedfields, flow SET-34): JSON settings as JSON text, numbers held to their range.
   const typed = labTypedFields.value;
-  const settingsScope = a?.id === props.appId ? JSON.stringify([a.id, a.version, a.scope.kind, a.scope.id, typed,
-    active?.account, active?.org, active?.workspace, active?.project]) : null;
-  const loadedSettingsScope = useRef<string | null>(null);
+  const settingsScope = a?.id === props.appId
+    ? JSON.stringify([appVisit, a.version, a.scope.kind, a.scope.id, a.sha256, a.installedAt]) : null;
+  // Scope identifies the underlying settings, while changing the Lab opens a fresh form for that same scope.
+  const settingsVisit = useMemo<SettingsVisit>(() => ({ scope: settingsScope, typed }), [settingsScope, typed]);
+  const liveSettings = useRef<typeof settingsVisit>();
+  const loadedSettings = useRef<typeof settingsVisit>();
+  const [saveFailure, setSaveFailure] = useState<{ visit: typeof settingsVisit; error: string }>();
+  const saveError = saveFailure?.visit === settingsVisit ? saveFailure.error : undefined;
+  const saving = pendingSettingsApps.value.has(props.appId);
+  const incomingSettings = JSON.stringify(a?.settings);
+  const hydratedSettings = useRef<string>();
+  const [beforeRefresh, setBeforeRefresh] = useState<{ scope: string; data: typeof app.data }>();
+  const waitingForRefresh = beforeRefresh?.scope === settingsVisit.scope && beforeRefresh?.data === app.data;
+  const readyToSave = loadedSettings.current === settingsVisit && hydratedSettings.current === incomingSettings && !app.loading && !waitingForRefresh;
+  const uncheckedSave = useRef<SettingsSaved>();
+  useLayoutEffect(() => {
+    const refresh = (saved: SettingsSaved) => {
+      if (saved.appVisit !== appVisit) return;
+      if (!settingsVisit.scope) {
+        // Wait for the first read to identify this installation before acting on an earlier visit's success.
+        uncheckedSave.current = saved;
+        return;
+      }
+      if (saved.scope !== settingsVisit.scope) return;
+      if (saved.origin === settingsVisit && labTypedFields.peek() === settingsVisit.typed) return;
+      // Use a fresh scoped Host read, not the older form's receipt or success message.
+      // If that read fails, keep the draft but don't send the old baseline back to the Host.
+      setBeforeRefresh({ scope: settingsVisit.scope, data: app.data });
+      void app.reload();
+    };
+    const deferred = uncheckedSave.current;
+    uncheckedSave.current = undefined;
+    if (deferred) refresh(deferred);
+    settingsSavedListeners.add(refresh);
+    return () => { settingsSavedListeners.delete(refresh); };
+  }, [appVisit, settingsVisit, app.data, app.reload]);
+  useLayoutEffect(() => {
+    liveSettings.current = settingsVisit;
+    return () => { liveSettings.current = undefined; };
+  }, [settingsVisit]);
   useEffect(() => {
-    if (!a || !settingsScope) return;
+    if (!a || !settingsVisit.scope) return;
     const v = (typed ? typedInitialValues : initialValues)(defs, a.settings);
-    const sameScope = loadedSettingsScope.current === settingsScope;
-    loadedSettingsScope.current = settingsScope;
+    const sameScope = loadedSettings.current === settingsVisit;
+    loadedSettings.current = settingsVisit;
+    hydratedSettings.current = incomingSettings;
     // Refresh the saved baseline, keeping text entered after the save started.
     setValues(current => {
       if (!sameScope) return v;
@@ -232,7 +286,7 @@ export function AppSettings(props: {
       return next;
     });
     setSaved(v); setErrors({});
-  }, [settingsScope, JSON.stringify(a?.settings)]);
+  }, [settingsVisit, incomingSettings]);
   // Pre-mended: a saved choice that is no longer one of its options blocks Save; putting that one choice back to its
   // default in the form is staged (fixPlanners.ts). Nothing is saved until Save.
   const choiceErr = labPremended.value && a ? appSettingError(defs, values) : undefined;
@@ -264,20 +318,50 @@ export function AppSettings(props: {
   const slots = slotsOf(a);
 
   const doSave = async () => {
-    const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(defs, values);
+    const current = () => liveSettings.current === settingsVisit && labTypedFields.peek() === settingsVisit.typed;
+    if (!readyToSave || !current() || !settingsVisit.scope || pendingSettingsApps.peek().has(a.id)) return;
+    // Unedited JSON is not part of this save; the plain field may also stringify it lossily.
+    const fields = defs.filter((d) => !isJsonDef(d) || values[d.key] !== saved[d.key]);
+    const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(fields, values);
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    const ok = await save.run(() => api.saveSettings(a.id, payload));
-    if (ok !== undefined) { setSaved(values); props.toast("Settings saved"); void app.reload(); }
+    setSettingsPending(a.id, true);
+    setSaveFailure(undefined);
+    try {
+      const receipt = await api.saveSettings(a.id, payload);
+      const savedNotice = { appVisit, scope: settingsVisit.scope, origin: settingsVisit };
+      for (const refresh of settingsSavedListeners) refresh(savedNotice);
+      if (!current()) return;
+      const resetFields = typed ? fields.filter((d) => isJsonDef(d) && payload[d.key] === null) : [];
+      if (resetFields.length) {
+        // A reset may leave the effective Host settings unchanged, so the reload alone need not hydrate it.
+        const returned = receipt && typeof receipt === "object" && !Array.isArray(receipt) ? receipt as Record<string, unknown> : undefined;
+        const reset = typedInitialValues(resetFields, returned);
+        setValues((draft) => {
+          const next = { ...draft };
+          for (const [key, value] of Object.entries(reset)) {
+            if (draft[key] === values[key]) next[key] = value;
+          }
+          return next;
+        });
+        setSaved({ ...values, ...reset });
+      } else setSaved(values);
+      props.toast("Settings saved");
+      void app.reload();
+    } catch (error) {
+      if (current()) setSaveFailure({ visit: settingsVisit, error: humanError(error) });
+    } finally {
+      setSettingsPending(a.id, false);
+    }
   };
 
-  // The app's own settings, every row or only a part's (Save still saves every row, so nothing hidden is lost). On the whole page,
+  // The app's own settings, every row or only a part's (Save still includes edits to rows not shown). On the whole page,
   // the rows of the part it was opened from are marked, with a line naming them.
   const marked = new Set(markDefs.map((d) => d.key));
   const markWords = marks ? partMarksSay(marks.name, markDefs.map((d) => d.title)) : "";
   const appKey = a?.id ?? "";
   const settingsSection = (shown: SettingDef[]) => (
-    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving…" : "Save"}</Button>}>
+    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={!readyToSave || saving || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{saving ? "Saving…" : "Save"}</Button>}>
       {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
       {markWords && (
         <div class="app-part-marks" data-part-note="">
@@ -297,7 +381,13 @@ export function AppSettings(props: {
           );
         })()}
       </div>
-      <ErrorNote error={save.error} />
+      <ErrorNote error={saveError} />
+      {waitingForRefresh && app.error && (
+        <>
+          <ErrorNote error={`Could not refresh settings: ${app.error}`} />
+          <Button kind="ghost" size="sm" onClick={() => { void app.reload(); }}>Refresh settings</Button>
+        </>
+      )}
     </Section></div>
   );
 
@@ -532,12 +622,12 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
   marked?: boolean; onChange: (v: string | boolean) => void }) {
   const title = marked ? <><span class="set-part-dot app-part-mark" aria-hidden="true" />{def.title}</> : def.title;
   if (typed && isJsonDef(def)) {
-    // Save checks this same parse error; the warning always follows the current draft.
+    // Save checks the same text and reset rules; the warning always follows the current draft.
     const shown = jsonError(String(value));
     return (
       <div>
         <SettingRow first={first} title={title} sub={def.description ?? "JSON"} control={
-          <div style={{ width: 260 }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
+          <div style={{ width: 260 }}><TextArea ariaLabel={def.title} hint="Leave blank to reset this setting." mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
         {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
       </div>
     );
@@ -573,7 +663,7 @@ export function lightAppSetting(root: ParentNode, section: string, row?: string,
   void el.offsetWidth; // restart the animation when the same row is lit twice
   el.classList.add("app-set-flash");
   setTimeout(() => el.classList.remove("app-set-flash"), ms);
-  rowEl?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
+  rowEl?.querySelector<HTMLElement>(SETTING_CONTROL)?.focus({ preventScroll: true });
   return el;
 }
 

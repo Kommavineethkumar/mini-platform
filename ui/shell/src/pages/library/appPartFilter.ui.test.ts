@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { AppSettings } from "./AppSettings";
+import type { SettingDef } from "@mini/types";
 import { api } from "../../api/client";
+import { labTypedFields } from "../../state/labSignals";
 import { layout } from "../../state/store";
 import { emptyLayout } from "../../state/layout";
 import { appPartFrom, openAppSettings, resetPointForTests } from "../../frame/layoutEdit/point";
@@ -63,6 +65,41 @@ describe("an app's settings opened from a part", () => {
     expect(document.activeElement?.closest("[data-app-setting]")?.getAttribute("data-app-setting")).toBe("scheme");
     await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
     expect(root.querySelector('[role="status"]')?.textContent).toBe("Showing only the 2 settings for Terminal screen in Terminal settings.");
+  });
+
+  it("puts focus on the Typed Fields JSON textarea when opening, switching or clearing the part filter", async () => {
+    const typed = labTypedFields.peek();
+    const app = fixture();
+    app.manifest.settings = [...(app.manifest.settings ?? []), { key: "templates", type: "json", title: "Templates" } as unknown as SettingDef];
+    app.settings = { ...app.settings, templates: { weekly: true } };
+    vi.spyOn(api, "app").mockResolvedValue(app);
+    const save = vi.spyOn(api, "saveSettings");
+    const textarea = () => root.querySelector('[data-app-setting="templates"] textarea');
+    const press = async (label: string) => {
+      const control = button(label);
+      if (!control) throw new Error(`Missing ${label}`);
+      await act(() => { control.focus(); control.click(); });
+      await settle();
+    };
+    try {
+      labTypedFields.value = true;
+      await mount({
+        part: { name: "Templates", rows: ["templates"], at: 1 },
+        focus: { section: "settings", row: "templates", at: 1 },
+      });
+      await vi.waitFor(() => expect(textarea()).not.toBeNull());
+      await settle();
+      expect.soft(document.activeElement).toBe(textarea());
+
+      await press("Show all settings");
+      expect.soft(document.activeElement).toBe(textarea());
+      await press("Show only these");
+      expect.soft(document.activeElement).toBe(textarea());
+      await press("Show all settings");
+      await press("Hide marks");
+      expect.soft(document.activeElement).toBe(textarea());
+      expect(save).not.toHaveBeenCalled();
+    } finally { labTypedFields.value = typed; }
   });
 
   it("Show all settings brings the whole page back on the row the keyboard was on", async () => {

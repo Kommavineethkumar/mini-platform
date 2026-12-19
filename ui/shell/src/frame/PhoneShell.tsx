@@ -18,7 +18,7 @@ import { layoutMode } from "../state/layoutMode";
 import { shellAppActions } from "../state/nativeAppMenu";
 import { usageCounts } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
-import { failToast, focusView, focused, itemTitle, paletteOpen, phoneMode, sidebarSheet, toast } from "../state/store";
+import { failToast, focusView, focused, focusedId, itemTitle, paletteOpen, phoneMode, sidebarSheet, toast } from "../state/store";
 import { loadUsage, usageInfo } from "../state/usage";
 import { arcPoints, arcStep, awayLine, fanButtonLabel, optionsPoint, fanStops, positionLine, positionWords, stopHint, stripKey, type FanCommand, type FanStop } from "../state/phoneShell";
 import { fanOpen, goPhoneHome, phoneHand, phoneHome, setPhoneHand, stepPaneTo } from "../state/phoneShellStore";
@@ -39,10 +39,18 @@ import "./phoneShell.css";
 export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewItem[]; shown: ViewItem | null; away?: readonly ViewItem[] }) {
   const at = shown ? steps.findIndex((s) => s.id === shown.id) : -1;
   const n = steps.length;
-  const step = (dir: 1 | -1, refocus: boolean) => {
+  const step = (dir: 1 | -1, from?: HTMLButtonElement) => {
+    const origin = from && from.ownerDocument.activeElement === from ? from : null;
+    const strip = origin?.closest(".phone-strip");
     // As a swipe does: the pane that comes on screen eases in from that side.
-    stepPaneTo(dir === 1 ? "next" : "prev");
-    if (refocus) requestAnimationFrame(() => document.querySelector<HTMLElement>('.phone-strip [role="tab"][aria-selected="true"]')?.focus());
+    if (!stepPaneTo(dir === 1 ? "next" : "prev") || !origin || !strip) return;
+    const target = focusedId.peek();
+    requestAnimationFrame(() => {
+      // A newer keyboard focus, pane selection or Rooms screen owns the next move.
+      if (!strip.isConnected || origin.ownerDocument.activeElement !== origin ||
+          focusedId.peek() !== target || phoneHome.peek()) return;
+      strip.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    });
   };
   // Panes whose app needs a computer are left out of the steps (state/phoneShellStore.ts `phonePanes`); a line under the strip
   // says which, why, and how to see them.
@@ -53,7 +61,7 @@ export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewIt
       <button type="button" class="ph-btn" aria-label="Sidebar" title="Sidebar" aria-expanded={sidebarSheet.value} onClick={() => { sidebarSheet.value = !sidebarSheet.peek(); }}>
         <Icon name="sidebar" size={16} />
       </button>
-      <button type="button" class="ph-btn" aria-label="Previous pane" title="Previous pane" disabled={at <= 0} onClick={() => step(-1, false)}>
+      <button type="button" class="ph-btn" aria-label="Previous pane" title="Previous pane" disabled={at <= 0} onClick={() => step(-1)}>
         <Icon name="left" size={16} />
       </button>
       <div class="ph-tabs" role="tablist" aria-label="Panes">
@@ -69,14 +77,14 @@ export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewIt
                 const d = stripKey(k);
                 if (!d) return;
                 e.preventDefault();
-                step(d, true);
+                step(d, e.currentTarget);
               }}>
               <span class="ps-title">{on ? positionLine(name, i, n) : name}</span>
             </button>
           );
         })}
       </div>
-      <button type="button" class="ph-btn" aria-label="Next pane" title="Next pane" disabled={at < 0 || at >= n - 1} onClick={() => step(1, false)}>
+      <button type="button" class="ph-btn" aria-label="Next pane" title="Next pane" disabled={at < 0 || at >= n - 1} onClick={() => step(1)}>
         <Icon name="right" size={16} />
       </button>
       <button type="button" class="ph-btn ph-rooms" aria-haspopup="dialog" aria-expanded={phoneHome.value} title="Rooms" onClick={() => { goPhoneHome(); }}>

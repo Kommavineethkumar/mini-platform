@@ -300,6 +300,52 @@ describe("Go to where it came from, in the Canvas", () => {
     expect(document.activeElement).toBe(canvas());
   });
 
+  it("keeps newer keyboard focus when a held Living seams return reaches the same board", async () => {
+    const boardStore = () => JSON.stringify([...roomKv.store.entries()]);
+    const appKv = mocks.kv as ReturnType<typeof fakeKv>;
+    const appStore = () => JSON.stringify([...appKv.store.entries()]);
+    const beforeBoard = boardStore(), beforeApp = appStore();
+    const boardSet = vi.spyOn(roomKv, "set"), boardDelete = vi.spyOn(roomKv, "delete");
+    const appSet = vi.spyOn(appKv, "set"), appDelete = vi.spyOn(appKv, "delete");
+    const outside = document.createElement("button");
+    outside.textContent = "Other control";
+    host.after(outside);
+    let release: (() => void) | undefined;
+    try {
+      // An ordinary deliberate return still selects the exact shape and gives Canvas focus.
+      await handBack({ shape: "abc.1" });
+      expect(document.activeElement).toBe(canvas());
+      expect(seam().placeNow()).toEqual({ shape: "abc.1" });
+
+      const collab = mocks.collab as MiniCollab;
+      await act(() => { render(null, host); });
+      release = await delayBoard(collab, "canvas");
+      await handBack({ shape: "abc.2" });
+      expect(canvas().getAttribute("aria-label")).not.toContain("1 selected");
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      await act(() => { release?.(); });
+      await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected"));
+      const focusAfterReturn = document.activeElement;
+      expect(outside.isConnected).toBe(true);
+      // Read the accepted shape only after recording the automatic focus outcome.
+      canvas().focus();
+      expect(seam().placeNow()).toEqual({ shape: "abc.2" });
+      expect(boardStore()).toBe(beforeBoard);
+      expect(appStore()).toBe(beforeApp);
+      expect(boardSet).not.toHaveBeenCalled();
+      expect(boardDelete).not.toHaveBeenCalled();
+      expect(appSet).not.toHaveBeenCalled();
+      expect(appDelete).not.toHaveBeenCalled();
+      expect(mocks.toast).not.toHaveBeenCalled();
+      expect(focusAfterReturn).toBe(outside);
+    } finally {
+      await act(() => { release?.(); });
+      outside.remove();
+      boardSet.mockRestore(); boardDelete.mockRestore(); appSet.mockRestore(); appDelete.mockRestore();
+    }
+  });
+
   it("says so for a shape deleted since or a place on another board, and changes nothing", async () => {
     await handBack({ shape: "abc.9" });
     expect(mocks.toast).toHaveBeenLastCalledWith("That shape is no longer on the board.");

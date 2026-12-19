@@ -20,7 +20,7 @@ import { StainSent } from "./StainSent";
 import { StainWritten } from "./StainWritten";
 import { matchNotebook, Notebook } from "./Notebook";
 import { useSlashFind } from "./slashFind";
-import { Confirm } from "./bots/Confirm";
+import { heldSource, heldSuggestion, MemoryProposalActions } from "./MemoryProposalActions";
 
 type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
 const MORE_VIEWS_WIDTH = 200;
@@ -58,14 +58,7 @@ function download(name: string, text: string, mime: string) {
   }
 }
 
-/** A suggestion learned while a page was trying to give the agent instructions: it waits held, and Save asks again. */
-const heldSuggestion = (it: MemoryItem) => it.status === "proposed" && it.source.flagged === true;
-
-/** Where a held suggestion came from, in words: the pages the run had read, or a page when none was kept. */
-const heldSource = (it: MemoryItem) => `Source: ${it.source.web?.length ? it.source.web.slice(0, 3).join(", ") : "a web page the agent read"}, not you.`;
-
 function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
-  const [confirmSave, setConfirmSave] = useState(false);
   const held = heldSuggestion(it);
   const [edit, setEdit] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
@@ -147,22 +140,8 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
         {it.aliases?.length ? <div class="mem-sub">Also found by: {it.aliases.join(", ")}</div> : null}
       </div>
       <div class="mem-acts">
-        {held ? (
-          <>
-            <Button size="sm" onClick={() => setConfirmSave(true)}>Save</Button>
-            <Button size="sm" kind="primary" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
-            {confirmSave && (
-              <Confirm title="Save this anyway?" confirmLabel="Save anyway"
-                body={<>A page the agent read while learning “{it.text}” tried to give it instructions. Once saved, the agent uses this in later tasks. {heldSource(it)}</>}
-                onConfirm={async () => { await c.acceptMemory(it.id); setConfirmSave(false); }}
-                onCancel={() => setConfirmSave(false)} />
-            )}
-          </>
-        ) : it.status === "proposed" ? (
-          <>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Save</Button>
-            <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
-          </>
+        {it.status === "proposed" ? (
+          <MemoryProposalActions c={c} it={it} label="Save" />
         ) : (
           <>
             {it.digest ? null : it.type === "episode" ? (
@@ -317,6 +296,22 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   // Notebook (labs): with the lab on, the sheet opens on the notebook.
   const notebookOn = readSettings(c.mini.settings).labsNotebook;
   const [tab, setTab] = useState<Tab>(notebookOn ? "notebook" : "items");
+  const tabs = useRef<HTMLDivElement>(null);
+  const notebook = useRef<HTMLElement>(null);
+  const retiringNotebook = !notebookOn && tab === "notebook";
+  const visibleTab = retiringNotebook ? "items" : tab;
+  // Check who owns the keyboard before this commit removes the Notebook.
+  const before = retiringNotebook ? notebook.current?.ownerDocument.activeElement : null;
+  const retiringFocus = before && notebook.current?.contains(before) ? before : null;
+  useLayoutEffect(() => {
+    if (!retiringFocus || retiringFocus.isConnected) return;
+    const doc = retiringFocus.ownerDocument;
+    const active = doc.activeElement;
+    if (active && active !== doc.body && active !== retiringFocus) return;
+    tabs.current?.querySelector<HTMLElement>('button[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  }, [retiringFocus]);
+  const pickedIn = useRef<number>();
+  const pickTab = (next: Tab) => { pickedIn.current = m.focusVisit; setTab(next); };
   const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
   const [note, setNote] = useState("");
   const noteText = useRef("");
@@ -383,13 +378,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   useEffect(() => {
     if (!notebookOn && tab === "notebook") setTab("items");
   }, [notebookOn, tab]);
-  // Opened at a note (a row from Notes' shelf): the tab that lists it, all kinds shown.
+  // Opened at a note (a row from Notes' shelf): the tab that lists it, unless the person already chose a tab for this visit.
   const focusItem = m.focus && available ? m.items.find((i) => i.id === m.focus) : undefined;
   useEffect(() => {
-    if (!focusItem) return;
+    if (!focusItem || (m.focusVisit !== undefined && pickedIn.current === m.focusVisit)) return;
     setTab(focusTab(focusItem));
     setKind("all");
-  }, [focusItem?.id]);
+  }, [focusItem?.id, m.focusVisit]);
   if (!m.open) return null;
   const cfg = readSettings(c.mini.settings);
   const off = !cfg.memory;
@@ -504,13 +499,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     }
     if (!formShown) returnToImport.current = false;
   }, [formShown]);
-  const moreViews = views.filter((v) => !v.shown && v.value !== tab);
+  const moreViews = views.filter((v) => !v.shown && v.value !== visibleTab);
   return (
     <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
       {off && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Tabs<Tab> label="Memory" value={tab} onChange={pickTab} items={views.filter((v) => v.shown || v.value === tab)} />
+        <div ref={tabs} style={{ flex: 1, minWidth: 0 }}>
+          <Tabs<Tab> label="Memory" value={visibleTab} onChange={pickTab} items={views.filter((v) => v.shown || v.value === visibleTab)} />
         </div>
         {moreViews.length > 0 && (
           <IconButton icon="more" size={14} label="More memory views" haspopup="menu" expanded={!!moreAt}
@@ -551,7 +546,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
           </div>
         </div>
       ) : tab === "notebook" && notebookOn ? (
-        <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} />
+        <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} root={notebook} />
       ) : tab === "items" || tab === "notebook" ? (
         <>
           {!offHere && !m.hereFailed && (<>

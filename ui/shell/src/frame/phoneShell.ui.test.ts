@@ -199,6 +199,48 @@ describe("one pane at a time", () => {
     expect(roomsSheetOpen.value).toBe(false);
   });
 
+  it("keeps intentional Sidebar focus when a pane-key focus frame arrives", () => {
+    draw();
+    const originalLayout = layout.peek();
+    const sidebar = q<HTMLButtonElement>('.phone-strip [aria-label="Sidebar"]', root);
+    const frames = new Map<number, FrameRequestCallback>();
+    let seq = 0;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.set(++seq, cb); return seq; });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+    const flushFrame = () => act(() => {
+      const pending = [...frames.values()];
+      frames.clear();
+      for (const cb of pending) cb(16);
+    });
+
+    const browser = selectedTab();
+    act(() => { browser.focus(); });
+    key(browser, "ArrowRight");
+    expect(focusedId.peek()).toBe("n");
+    expect(shownPanes()).toEqual(["n"]);
+    expect(frames.size).toBeGreaterThan(0);
+    flushFrame();
+    const notes = selectedTab();
+    expect(notes.getAttribute("aria-label")).toBe("Notes, pane 2 of 3");
+    expect(document.activeElement).toBe(notes);
+
+    key(notes, "ArrowLeft");
+    expect(focusedId.peek()).toBe("b");
+    expect(frames.size).toBeGreaterThan(0);
+    act(() => { sidebar.focus(); });
+    expect(document.activeElement).toBe(sidebar);
+    flushFrame();
+
+    expect(selectedTab()).toBe(browser);
+    expect(shownPanes()).toEqual(["b"]);
+    expect(layout.peek()).toBe(originalLayout);
+    expect(sidebarSheet.peek()).toBe(false);
+    expect(root.querySelector("iframe")).toBeNull();
+    expect(host.invokes).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Sidebar");
+  });
+
   it("the dock is the room's last pane, shown alone when it is the one in front", () => {
     layout.value = { mode: 1, items: [v("b", "browser"), v("d", "term", "dock")] };
     draw();

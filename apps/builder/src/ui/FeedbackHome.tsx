@@ -10,7 +10,7 @@
 //
 // This file asks and keeps; what a person sees (the count, Read, the list, the line Done leaves) is drawn by the one strip under
 // the app's name, ui/AroundThisApp.tsx.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { WORK_FEEDBACK_POLL_MS, type WorkAsked, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkMade, type WorkMadeResult, type WorkOutline, type WorkReviewMade, type WorkScreenPart } from "@mini/sdk";
 import {
   DONE_UNDO_MS, doneFor, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom, type HomeNote,
@@ -70,48 +70,92 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
   const [after, setAfter] = useState<DoneAfter | null>(null);
   // While the pointer or the focus is on that line, it stays.
   const [held, setHeld] = useState(false);
-  const bookRef = useRef(book);
-  bookRef.current = book;
+  // The device stores one book for all projects. Fold each click onto the initial read, never
+  // onto a partial screen snapshot. Only the tail can reconcile the optimistic ticks below.
+  const tail = useRef<Promise<DoneBook | null>>(Promise.resolve(null));
+  const follow = useCallback((task: Promise<DoneBook | null>) => {
+    tail.current = task;
+    void task.then((next) => {
+      if (!next || tail.current !== task) return;
+      // An empty read must not redraw newly arriving notes and cancel their entrance.
+      setBook((prev) => !prev.length && !next.length ? prev : next);
+    });
+  }, []);
   const live = on && !!project && !!host;
   const source = useMemo(() => (live ? host?.source() ?? null : null), [live, host]);
+  const visit = useMemo(() => ({ source, project, host }), [source, project, host]);
+  const [drawnVisit, setDrawnVisit] = useState<typeof visit | null>(null);
+  const showing = live && drawnVisit === visit;
+  const marks = useRef(new Map<string, Promise<boolean>>());
 
   useEffect(() => {
-    if (!live || !host?.done) return;
-    let alive = true;
-    host.done.get().then((stored) => { if (alive) setBook(readDoneBook(stored)); }, () => {});
-    return () => { alive = false; };
-  }, [live, host]);
+    const storage = host?.done;
+    if (!live || !storage) return;
+    follow(tail.current.then(() => storage.get()).then(readDoneBook).catch(() => null));
+    // A new visit waits for outstanding writes, but the old visit cannot update the screen.
+    return () => { tail.current = tail.current.then(() => null); };
+  }, [live, host, follow]);
 
   useEffect(() => {
     setBack({ canvas: null, creative: null });
     setLater(new Set());
     setUndone(new Set());
     setAfter(null);
+    // The new app must not show the old app's feedback/Undo while this reset is waiting to run.
+    setDrawnVisit(visit);
+    const { source, project, host } = visit;
     if (!source || !project) return;
-    let alive = true, active = true, asking = false;
+    let alive = true, active = true;
+    let asking: symbol | null = null;
     const ask = () => {
       if (!alive || !active || asking) return;
-      asking = true;
-      source.ask(project).then((b) => { if (alive) setBack(b); }, () => {}).finally(() => { asking = false; });
+      const read = Symbol();
+      asking = read;
+      source.ask(project).then((b) => { if (asking === read) setBack(b); }, () => {})
+        .finally(() => { if (asking === read) asking = null; });
     };
     ask();
     const timer = setInterval(() => { if (focused()) ask(); }, WORK_FEEDBACK_POLL_MS);
     const onFocus = () => ask();
     window.addEventListener("focus", onFocus);
-    const offActive = host?.onActive?.((a) => { active = a; if (a) ask(); else source.rest(); });
-    return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", onFocus); offActive?.(); source.rest(); };
-  }, [source, project, host]);
+    const rest = () => {
+      // The next visible visit reads afresh; a reply on a closed link cannot replace it.
+      asking = null;
+      // A queued mark must not reopen links after leaving this app, hiding Builder or switching Trail off.
+      marks.current = new Map();
+      source.rest();
+    };
+    const offActive = host?.onActive?.((a) => { active = a; if (a) ask(); else rest(); });
+    return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", onFocus); offActive?.(); rest(); };
+  }, [visit]);
 
   const hidden = useMemo(() => new Set([...doneFor(book, project), ...later]), [book, project, later]);
   // Notes Builder makes itself (Make an app from a sketch, core/arrivedSketch.ts) stand among the others, hidden the same way.
-  const notes = useMemo(() => (live ? withOwn(homeNotes(back, hidden, undone), own, hidden) : []), [live, back, hidden, undone, own]);
-  const keep = (next: DoneBook) => { setBook(next); void host?.done?.set(storedDone(next)).catch(() => {}); };
+  const notes = useMemo(() => (showing ? withOwn(homeNotes(back, hidden, undone), own, hidden) : []), [showing, back, hidden, undone, own]);
+  const keep = (change: (prev: DoneBook) => DoneBook) => {
+    setBook(change);
+    const storage = host?.done;
+    if (!storage) return;
+    follow(tail.current.then(async (prev) => {
+      if (!prev) return null; // A failed read is not an empty book; keep this change local.
+      const next = change(prev);
+      await storage.set(storedDone(next)).catch(() => {});
+      return next;
+    }));
+  };
   // Tell the app the note came from. Its answer never shows an error: without it, Done here still holds.
   const tell = (key: string, done: boolean): Promise<boolean> => {
     const n = noteOf(key);
     // A note Builder made itself was written nowhere else, so there is nothing to tell.
     if (!project || !n || !source?.answer || isSketchNoteId(n.id)) return Promise.resolve(false);
-    return source.answer(project, n.from, n.id, done).then((ok) => ok === true, () => false);
+    // Keep Done and Undo for one note in click order without making other notes wait.
+    const pending = marks.current;
+    const send = async () => pending === marks.current && await source.answer?.(project, n.from, n.id, done) === true;
+    const prior = pending.get(key);
+    const task = (prior ? prior.then(send) : send()).catch(() => false);
+    pending.set(key, task);
+    void task.then(() => { if (pending.get(key) === task) pending.delete(key); });
+    return task;
   };
   // The line leaves on its own after a few seconds (counted again once nobody is on it); a newer Done or an Undo replaces it.
   useEffect(() => {
@@ -128,11 +172,11 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     hasBoard: live && !!back.canvas,
     // Where this app is (core/whereItIs.ts): what the board and the review session answered (their names and ways back).
     answers: live ? back : NO_ANSWERS,
-    after: live ? after : null,
+    after: showing ? after : null,
     done: (key: string) => {
       const n = noteOf(key);
       if (!project || !n) return;
-      keep(markDone(bookRef.current, project, key));
+      keep((prev) => markDone(prev, project, key));
       setHeld(false);
       setUndone((s) => { if (!s.has(key)) return s; const next = new Set(s); next.delete(key); return next; });
       const line: DoneAfter = { key, from: n.from, marked: false };
@@ -141,7 +185,7 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     },
     undo: (key: string) => {
       if (!project) return;
-      keep(unmarkDone(bookRef.current, project, key));
+      keep((prev) => unmarkDone(prev, project, key));
       setUndone((s) => new Set([...s, key]));
       setAfter(null);
       setHeld(false);

@@ -100,11 +100,19 @@ export function statusLine(run: Run): string {
   if (waiting) return waiting.virtual === "ask" ? "Asking you something" : `Waiting for you to allow ${stepName(waiting).replace(/^./, (x) => x.toLowerCase())}`;
   const going = [...steps].reverse().find((s) => s.status === "running" && s.kind !== "model");
   if (going?.virtual === "delegate") {
-    // Crew: a split across sub-agents says how many are at work, as the crew card in the thread does.
+    // Report actual activity and results, without counting waiting or finished children as at work.
     const kids = going.children ?? [];
     if (kids.length) {
-      const done = kids.filter((k) => k.status !== "running" && k.status !== "waiting").length;
-      return `${kids.length} sub-agents at work${done ? `, ${done} done` : ""}`;
+      const count = (...statuses: Run["status"][]) => kids.filter((k) => statuses.includes(k.status)).length;
+      const phases = [
+        [count("running"), "working"],
+        [count("waiting"), "waiting"],
+        [count("done"), "returned"],
+        [count("error"), "failed"],
+        [count("stopped", "interrupted"), "stopped"],
+      ] as const;
+      const summary = phases.filter(([n]) => n > 0).map(([n, phase]) => `${n} ${phase}`).join(", ");
+      return summary ? `Sub-agents: ${summary}` : "Sub-agent progress unavailable";
     }
     return "A sub-agent is working on it";
   }

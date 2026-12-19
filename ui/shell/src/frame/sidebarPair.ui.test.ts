@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { toolbarStates } from "../state/toolbar";
 import { Panes } from "./Panes";
+import { landPane } from "./paneSettle";
 import { Sidebar } from "./Sidebar";
 import { ArcList } from "./sidebar/Arc";
 import { columns, type ShellLayout, type ViewItem } from "../state/layout";
@@ -26,6 +27,7 @@ import type { ShellApp } from "../api/client";
 import { endDrag, externalPaneDrag, externalPaneHover, sbAnnounce, startDrag } from "./sidebar/dnd";
 import { sidebarCommand } from "./sidebar/commands";
 import { canRestorePairSplit, restorePairCommand } from "./paneCommands";
+import { noteFocus } from "./focusReturn";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn(async () => null) }));
 
@@ -54,7 +56,11 @@ beforeEach(() => {
   resetLabsForTest(); resetPairForTest();
 });
 afterEach(() => {
-  if (root) { act(() => render(null, root)); root.remove(); }
+  if (root) {
+    // Finish any outstanding motion before happy-dom tears down the document.
+    for (const pane of root.querySelectorAll<HTMLElement>("section.pane[data-pane]")) landPane(pane);
+    act(() => render(null, root)); root.remove();
+  }
   endDrag(); setTabDrag(null);
   for (const i of [...layout.value.items]) closeView(i.id);
   apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null; dragging.value = null;
@@ -376,6 +382,52 @@ describe("tab onto tab", () => {
     expect(sidebarCommand).not.toHaveBeenCalledWith(expect.anything(), "move", expect.anything());
   });
 
+  it.each(["closed", "moved", "redacted"])("does not split with a dragged tab that became %s", (change) => {
+    labPair.value = true;
+    const a = tabRow("A", 0), b = tabRow("B", 1);
+    mountRows({ mode: 1, items: [item(BROWSER, "br1")] } as ShellLayout, [a, b]);
+    drag("dragstart", rowEl("A"));
+    act(() => {
+      const rows = change === "closed" ? [] : [{ ...a, ...(change === "moved" ? { ownerInstance: "br2" } : { redacted: true }) }];
+      sidebarEntries.value = [...rows, b];
+    });
+    if (change === "closed") expect(rowEl("A")).toBeNull();
+    drag("drop", rowEl("B"), 15);
+    expect(layout.value.mode).toBe(1);
+    expect(pair.value).toBeNull();
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it("uses a renamed target without changing the Pair attachment", () => {
+    labPair.value = true;
+    const a = tabRow("A", 0), b = tabRow("B", 1);
+    mountRows({ mode: 1, items: [item(BROWSER, "br1")] } as ShellLayout, [a, b]);
+    drag("dragstart", rowEl("A"));
+    act(() => { sidebarEntries.value = [a, { ...b, title: "B renamed" }]; });
+    drag("drop", rowEl("B"), 15);
+    expect(layout.value.mode).toBe(2);
+    expect(columns(layout.value)[0]?.params).toEqual({ tabId: "A", adoptFrom: "br1", moveTab: true });
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B", title: "B renamed" }), "activate");
+  });
+
+  it("clears hover without splitting when the hovered target changes owner before drop", () => {
+    labPair.value = true;
+    const a = tabRow("A", 0), b = tabRow("B", 1);
+    const setup = { mode: 3, items: [item(BROWSER, "br1"), item("c"), item(BROWSER, "br2")] } as ShellLayout;
+    mountRows(setup, [a, b]);
+    drag("dragstart", rowEl("A"));
+    expect(drag("dragover", rowEl("B"), 15).defaultPrevented).toBe(true);
+    expect(rowEl("B").dataset.drop).toBe("into");
+    act(() => { sidebarEntries.value = [a, { ...b, ownerInstance: "br2" }]; });
+    drag("drop", rowEl("B"), 15);
+    expect(rowEl("B").dataset.drop).toBeUndefined();
+    expect(dragging.value).toBeNull();
+    expect(tabDrag.value).toBeNull();
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    expect(layout.value).toBe(setup);
+    expect(pair.value).toBeNull();
+  });
+
   it("tabs already in two Browser panes keep their panes", () => {
     labPair.value = true;
     mountRows({ mode: 3, items: [item(BROWSER, "br1"), item("c"), item(BROWSER, "br2")] } as ShellLayout, [tabRow("A", 0, "br2"), tabRow("B", 1, "br1")]);
@@ -471,6 +523,109 @@ describe("tap the tab in front", () => {
     act(() => { rowBtn("C").click(); });
     expect(layout.value.mode).toBe(2);
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "C" }), "activate");
+  });
+
+  it("activates a stale active row instead of hiding the other pane when the front tab is private", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "private-new", private: true }) };
+    act(() => { rowBtn("B").click(); });
+    expect(layout.value.mode).toBe(2);
+    expect(sidebarCommand).toHaveBeenCalledTimes(1);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B", ownerInstance: "br2" }), "activate");
+    expect(pair.value).toEqual({ left: "br1", right: "br2" });
+  });
+
+  it("restores both owners in their original order after solo and switching to the hidden pane", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br1: fixtureToolbar({ v: 1, tabId: "A" }), br2: fixtureToolbar({ v: 1, tabId: "C" }) };
+    act(() => { rowBtn("C").click(); });
+    expect(layout.value.mode).toBe(1);
+    expect(focusedId.value).toBe("br2");
+    act(() => { rowBtn("A").click(); });
+    expect(layout.value.mode).toBe(1);
+    expect(focusedId.value).toBe("br1");
+    expect(sidebarCommand).toHaveBeenCalledTimes(1);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "A", ownerInstance: "br1" }), "activate");
+    act(() => { restorePairCommand(); });
+    expect(layout.value.mode).toBe(2);
+    expect(columns(layout.value).map((c) => c.id)).toEqual(["br1", "br2"]);
+    expect(focusedId.value).toBe("br1");
+    expect(sidebarCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["still owns focus", "focus moved outside", "right pane closed"] as const)("waits for keyboard Pair restore only while current (%s)", async (change) => {
+    await pairedTabs();
+    toolbarStates.value = { br1: fixtureToolbar({ v: 1, tabId: "A" }), br2: fixtureToolbar({ v: 1, tabId: "C" }) };
+    act(() => { rowBtn("C").click(); rowBtn("A").click(); });
+    expect(canRestorePairSplit()).toBe(true);
+    expect(focusedId.value).toBe("br1");
+    const invokeCount = vi.mocked(sidebarCommand).mock.calls.length;
+    const pending: FrameRequestCallback[] = [];
+    const restore = document.createElement("button");
+    restore.textContent = "Restore Pair split";
+    restore.addEventListener("keydown", e => { if (e.key === "Enter") restorePairCommand(); });
+    const outside = document.createElement("button");
+    outside.textContent = "Newer keyboard control";
+    root.append(restore, outside);
+    const frame = document.createElement("iframe");
+    frame.srcdoc = "<!doctype html><title>Empty fixture frame</title>";
+    frame.dataset.item = "br1";
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(fn => pending.push(fn));
+    const step = () => act(() => { for (const fn of pending.splice(0)) fn(Date.now()); });
+    try {
+      restore.focus();
+      act(() => restore.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+      expect(columns(layout.value).map(i => i.id)).toEqual(["br1", "br2"]);
+      expect(focusedId.value).toBe("br1");
+      expect(pair.value).toEqual({ left: "br1", right: "br2" });
+      expect(pending.length).toBeGreaterThan(0);
+      step(); // The first paint cannot find the frame yet.
+      expect(document.activeElement).toBe(restore);
+      if (change === "focus moved outside") outside.focus();
+      if (change === "right pane closed") {
+        act(() => closeView("br2"));
+        expect(pair.value).toBeNull();
+      }
+      root.append(frame);
+      step();
+      expect(document.activeElement).toBe(change === "still owns focus" ? frame : change === "right pane closed" ? restore : outside);
+      expect(sidebarEntries.value.filter(e => e.id === "A" || e.id === "C").map(e => e.ownerInstance)).toEqual(["br1", "br2"]);
+      expect(sidebarCommand).toHaveBeenCalledTimes(invokeCount);
+    } finally {
+      raf.mockRestore();
+      frame.remove(); restore.remove(); outside.remove();
+    }
+  });
+
+  it("allows the closing command palette to hand focus back before the restored frame arrives", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "C" }) };
+    act(() => rowBtn("C").click());
+    expect(canRestorePairSplit()).toBe(true);
+    const launcher = document.createElement("button");
+    const palette = document.createElement("div");
+    palette.className = "palette"; palette.setAttribute("aria-modal", "true");
+    const field = document.createElement("input");
+    palette.append(field);
+    const frame = document.createElement("iframe");
+    frame.srcdoc = "<!doctype html><title>Empty fixture frame</title>";
+    frame.dataset.item = "br2";
+    root.append(launcher, palette);
+    const pending: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(fn => pending.push(fn));
+    try {
+      launcher.focus(); noteFocus(launcher);
+      field.focus();
+      act(() => restorePairCommand());
+      act(() => { for (const fn of pending.splice(0)) fn(Date.now()); });
+      expect(document.activeElement).toBe(field);
+      palette.remove(); launcher.focus();
+      root.append(frame);
+      act(() => { for (const fn of pending.splice(0)) fn(Date.now()); });
+      expect(document.activeElement).toBe(frame);
+      expect(columns(layout.value).map(i => i.id)).toEqual(["br1", "br2"]);
+      expect(sidebarCommand).not.toHaveBeenCalled();
+    } finally { raf.mockRestore(); launcher.remove(); palette.remove(); frame.remove(); }
   });
 
   it("another tab of the focused pane, or the other pane's tab in the split, is today's activate", async () => {

@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, settings: new Set<(s: unknown) => void>() }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = () => () => {};
@@ -14,7 +14,11 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
-      view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      view: { params: {} }, handle, duplicate: real.makeDuplicate(handle),
+      on: (event: string, cb: (s: unknown) => void) => {
+        if (event === "settings") mocks.settings.add(cb);
+        return () => { mocks.settings.delete(cb); };
+      },
       ui: { setTitle: () => {}, toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -24,7 +28,7 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isBox, validShape, type BoxShape, type Shape } from "../src/model";
-import { arrangeRow, closeMenus, menuRows } from "./fixtures/boardMenus";
+import { arrangeRow, boardAction, closeMenus, menuRows } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -116,6 +120,65 @@ afterEach(async () => {
   render(null, el);
 });
 
+it("returns keyboard focus when the Inspect Lab hides a focused panel", async () => {
+  const before = await saved();
+  const set = vi.spyOn(host.kv, "set");
+  const del = vi.spyOn(host.kv, "delete");
+  const exchange = vi.spyOn(host.kv as CollabHost["kv"] & Pick<ReturnType<typeof fakeKv>, "compareExchange">, "compareExchange");
+  const settings = (labsReviewRound: boolean) => act(async () => {
+    for (const receive of mocks.settings) receive({ labsReviewRound });
+  });
+  const inspectClose = () => el.querySelector<HTMLButtonElement>('[data-mini-region="inspect"] button[aria-label="Close inspect"]');
+  const waitForClose = () => vi.waitFor(() => {
+    const close = inspectClose();
+    if (!close) throw new Error("no mounted Close inspect button");
+    return close;
+  }, { timeout: 4000 });
+  const openInspect = async () => {
+    await boardAction("Inspect", el);
+    return waitForClose();
+  };
+
+  try {
+    await settings(true);
+    const more = button("More");
+    const explicit = await openInspect();
+    explicit.focus();
+    expect(document.activeElement).toBe(explicit);
+    await act(async () => { explicit.click(); });
+    expect(explicit.isConnected).toBe(false);
+    expect(document.activeElement).toBe(more);
+
+    const outside = await openInspect();
+    const stage = canvas();
+    stage.focus();
+    expect(document.activeElement).toBe(stage);
+    await settings(false);
+    expect(outside.isConnected).toBe(false);
+    expect(document.activeElement).toBe(stage);
+
+    await settings(true);
+    // Use whatever panel is visible after re-enabling; this test does not prescribe reopen behavior.
+    const owned = inspectClose() ?? await openInspect();
+    owned.focus();
+    expect(document.activeElement).toBe(owned);
+    await settings(false);
+    expect(owned.isConnected).toBe(false);
+    expect(more.isConnected).toBe(true);
+
+    expect(set).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
+    expect(exchange).not.toHaveBeenCalled();
+    expect(await saved()).toEqual(before);
+    expect(document.activeElement).toBe(more);
+  } finally {
+    await closeMenus();
+    set.mockRestore();
+    del.mockRestore();
+    exchange.mockRestore();
+  }
+});
+
 describe("snapping a drag on the canvas", () => {
   it("snaps to a neighbour's edges, drawing a guide while it holds, and lands there", async () => {
     await pointer("pointerdown", 50, 50);
@@ -135,6 +198,87 @@ describe("snapping a drag on the canvas", () => {
     // One undo step puts it back.
     await click("Undo");
     expect((await saved()).a).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it("repeats the row's gap only while Even gaps is on, saving on release and undoing in one step", async () => {
+    const before = await saved();
+    for (const labsGaps of [true, false]) {
+      await act(async () => { for (const cb of mocks.settings) cb({ labsGaps }); });
+      // A ends at 100 and B spans 203..303. Drag C to x=409: repeating their 103 gap gives 406, the grid gives 408.
+      await pointer("pointerdown", 525, 325);
+      drawn.length = 0;
+      await pointer("pointermove", 434, 62);
+      await tick();
+      const labels = drawn.filter(([op, text]) => op === "fillText" && text === "103");
+      expect(new Set(labels.map(([, , x]) => x))).toEqual(new Set(labsGaps ? [151.5, 354.5] : []));
+      expect(await saved()).toEqual(before);
+      await pointer("pointerup", 434, 62);
+      await tick();
+      expect(await saved()).toEqual({ ...before, c: { ...before.c, x: labsGaps ? 406 : 408, y: 37 } });
+      await click("Undo");
+      expect(await saved()).toEqual(before);
+    }
+  });
+
+  it("stops displaying Even gaps guides once the setting is off during a held drag", async () => {
+    const before = await saved();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    const set = vi.spyOn(host.kv, "set");
+    const del = vi.spyOn(host.kv, "delete");
+    const exchange = vi.spyOn(host.kv as CollabHost["kv"] & Pick<ReturnType<typeof fakeKv>, "compareExchange">, "compareExchange");
+    const html = document.documentElement, priorMotion = html.getAttribute("data-motion");
+    html.setAttribute("data-motion", "reduced");
+    const gaps = (on: boolean) => act(async () => { for (const receive of mocks.settings) receive({ labsGaps: on }); });
+    const labels = () => new Set(drawn.filter(([op, text]) => op === "fillText" && text === "103").map(([, , x]) => x));
+    const moveToGap = async () => {
+      await pointer("pointerdown", 525, 325);
+      drawn.length = 0;
+      await pointer("pointermove", 434, 62);
+      await tick();
+    };
+    let held = false;
+    try {
+      await gaps(true);
+      held = true;
+      await moveToGap();
+      expect(labels()).toEqual(new Set([151.5, 354.5]));
+
+      drawn.length = 0;
+      await gaps(false);
+      await tick();
+      const stationaryPaint = drawn.some(([op]) => op === "clearRect");
+      const stationaryLabelsAfterOff = labels();
+      drawn.length = 0;
+      await pointer("pointermove", 435, 62); // Same held gesture, fresh paint, still in the same gap's range.
+      await tick();
+      expect(drawn.some(([op]) => op === "clearRect")).toBe(true);
+      const labelsAfterOff = labels();
+
+      await pointer("pointercancel", 435, 62);
+      held = false;
+      await gaps(true);
+      held = true;
+      await moveToGap();
+      expect(labels()).toEqual(new Set([151.5, 354.5]));
+      await pointer("pointercancel", 434, 62);
+      held = false;
+
+      // The reducer's clock never advances to a drag checkpoint; no pointerup can commit.
+      expect(set).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+      expect(exchange).not.toHaveBeenCalled();
+      expect(await saved()).toEqual(before);
+      expect(labelsAfterOff).toEqual(new Set());
+      expect(stationaryPaint).toBe(true);
+      expect(stationaryLabelsAfterOff).toEqual(new Set());
+    } finally {
+      if (held) await pointer("pointercancel", 435, 62);
+      set.mockRestore();
+      del.mockRestore();
+      exchange.mockRestore();
+      clock.mockRestore();
+      if (priorMotion === null) html.removeAttribute("data-motion"); else html.setAttribute("data-motion", priorMotion);
+    }
   });
 
   it("with Cmd/Ctrl held snaps to the grid only, with no guide", async () => {

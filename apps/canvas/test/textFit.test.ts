@@ -9,6 +9,7 @@ import { STICKY_COLOUR_KEY, recallStickyColour, rememberStickyColour } from "../
 import { caretAt, editorLayout, endGrow, grownFor, growTo, heightFor, labelPad, linesOf, setEditorField, shownHeight, sizeEditor } from "../src/textFit";
 import { LINE, TEXT_SIZE } from "../src/textLayout";
 import type { ShapeId } from "../src/model";
+import { requireFixture } from "./fixtures/requireFixture";
 
 /** Every letter 10 units wide: easy to reason about. */
 const measure = (t: string) => t.length * 10;
@@ -77,7 +78,7 @@ describe("the box growing while it is typed into", () => {
 
   it("eases from its height to the new one over a short time", () => {
     expect(fitEase(100, 140, 0)).toBe(100);
-    const mid = fitEase(100, 140, FIT_MS / 2)!;
+    const mid = requireFixture(fitEase(100, 140, FIT_MS / 2), "fit midpoint");
     expect(mid).toBeGreaterThan(100);
     expect(mid).toBeLessThan(140);
     expect(fitEase(100, 140, FIT_MS)).toBeNull();
@@ -88,7 +89,7 @@ describe("the box growing while it is typed into", () => {
     growTo(ID, 160, 160, "a", 0, false);
     expect(shownHeight(ID, 0)).toEqual({ h: 160, easing: false });
     growTo(ID, 160, 200, "a longer text", 1000, false);
-    const mid = shownHeight(ID, 1000 + FIT_MS / 2)!;
+    const mid = requireFixture(shownHeight(ID, 1000 + FIT_MS / 2), "height midpoint");
     expect(mid.easing).toBe(true);
     expect(mid.h).toBeGreaterThan(160);
     expect(mid.h).toBeLessThan(200);
@@ -106,7 +107,7 @@ describe("the box growing while it is typed into", () => {
 
   it("keeps the words still while the box catches up: the field never scrolls a new line into view", () => {
     const field = document.createElement("textarea");
-    field.dataset["shape"] = ID;
+    field.dataset.shape = ID;
     document.body.append(field);
     setEditorField(field);
     try {

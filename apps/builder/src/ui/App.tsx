@@ -6,7 +6,7 @@ import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft } from "../core/types";
-import { History, type ProjectInfo, type Store } from "../core/persist";
+import { History, newProjectDraft, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
@@ -352,6 +352,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [picturesLab, setPicturesLab] = useState(() => { try { return picturesOn(host.settings?.()); } catch { return false; } });
   // Labs: App notes. Off unless the Builder setting `labsAppNotes` is on. `notesSkipped` is the turn whose offer was turned down.
   const [notesLab, setNotesLab] = useState(() => { try { return notesOn(host.settings?.()); } catch { return false; } });
+  const notesLabNow = useRef(notesLab);
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
   // Labs: Ask without changing. Off unless the Builder setting `labsAskAbout` is on. Questions and answers live only while the app
@@ -403,6 +404,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [answering, setAnswering] = useState<{ q: string; soFar: string } | undefined>(undefined);
   const [askProblem, setAskProblem] = useState<string | undefined>(undefined);
   const askCtl = useRef<AbortController | null>(null);
+  // A stopped stream can close without another chunk, so also invalidate its pending answer.
+  const stopAsking = () => { askCtl.current?.abort(); askCtl.current = null; setAnswering(undefined); };
   // Labs: Other ways kept together. Off unless the Builder setting `labsOtherWays` is on.
   const [waysLab, setWaysLab] = useState(() => { try { return waysOn(host.settings?.()); } catch { return false; } });
   // Labs: Versions in pictures. Off unless the Builder setting `labsVersions` is on.
@@ -417,7 +420,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // by (on this device), shows it, and Send to… carries it on; a prompt's trail waits for Make it before it is kept.
   const [trailLab, setTrailLab] = useState(() => { try { return trailOn(host.settings?.()); } catch { return false; } });
   const trailLabNow = useRef(trailLab);
-  trailLabNow.current = trailLab;
   useEffect(() => { if (trailLab) armTrailSendOff(); }, [trailLab]);
   const [trailBook, setTrailBook] = useState<TrailEntry[]>([]);
   const pendingTrail = useRef<TrailStop[] | null>(null);
@@ -443,19 +445,22 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setIdeasLab(ideasOn(s));
     const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
     setLookLab(lookOn(s));
-    setTrailLab(trailOn(s));
+    trailLabNow.current = trailOn(s);
+    setTrailLab(trailLabNow.current);
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
     setPicturesLab(picturesOn(s));
     setWaysLab(waysOn(s));
     setVersionsLab(versionsOn(s));
-    setAskLab(askOn(s));
+    const ask = askOn(s); setAskLab(ask); if (!ask && askCtl.current) stopAsking();
     setSizesLab(sizesOn(s));
     const line = lineUpOn(s); setLineLab(line); if (!line) { setLined([]); setLineHold(undefined); }
     const where = whereOn(s); setWhereLab(where); if (!where) { setTour(undefined); setToured(undefined); }
     const watch = watchOn(s); setWatchLab(watch); if (!watch) { watchRef.current = []; setWatched({ claims: [], phase: "running" }); }
     setStepsLab(planStepsOn(s));
     setTogetherLab(togetherOn(s));
-    const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
+    notesLabNow.current = notesOn(s);
+    setNotesLab(notesLabNow.current);
+    if (!notesLabNow.current) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
   useEffect(() => { if (fanOutLab && fanStart) setFanning(true); }, [fanOutLab]);
@@ -553,8 +558,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   const update = useCallback((d: Draft) => {
     switchSeq.current += 1;
-    if (currentDraft.current?.projectId !== d.projectId) history.current.reset(d);
-    else history.current.push(d);
+    if (currentDraft.current?.projectId !== d.projectId) {
+      setNotesOpen(false);
+      history.current.reset(d);
+    } else history.current.push(d);
     currentDraft.current = d;
     edited.current = true;
     setDraft(d);
@@ -766,8 +773,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(watchLab ? { leave: () => leftSearches(watchRef.current) } : {}),
         draft: base,
         ask,
-        // App notes (Labs): the person's own lines for this app go below the ask; off, nothing is added.
-        ...(notesLab && base.notes?.length ? { appNotes: base.notes } : {}),
+        // The switch can change while a copy is being saved or the engine loads.
+        ...(notesLab && notesLabNow.current && base.notes?.length ? { appNotes: base.notes } : {}),
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
@@ -837,6 +844,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         setPlanAsk({ ask, question: result.question, ...(base.projectId ? { project: base.projectId } : {}) });
         outcome.current = "unsent";
       } else if (result.committed) {
+        // A turn changes the app, not the notes saved (or removed) while it ran.
+        const current = currentDraft.current;
+        if (!current || current.projectId !== base.projectId || current.app !== base.app || !result.draft.app) return;
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
         const lit = pointedPaths(ask);
         if (lit.length > 0) {
@@ -845,7 +855,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           setPins((now) => now.filter((p) => !lit.includes(p.path)));
           setPointing(false);
         }
-        const next = result.draft;
+        const next = withApp(current, result.draft.app);
         const kept = next.app?.turns[next.app.head];
         const was = kept?.parent && kept.parent !== kept.sha ? next.app?.snapshots[kept.parent] : undefined;
         if (whereLab && kept && typeof was === "string") setTour((t) => ({ key: (t?.key ?? 0) + 1, before: was, sha: kept.sha }));
@@ -1021,8 +1031,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => {
     if (askedFor.current === draft.projectId) return;
     askedFor.current = draft.projectId;
-    askCtl.current?.abort();
-    setAsked([]); setAnswering(undefined); setAskProblem(undefined);
+    stopAsking();
+    setAsked([]); setAskProblem(undefined);
   }, [draft.projectId]);
   useEffect(() => () => askCtl.current?.abort(), []);
   const askQuestion = async (q: string) => {
@@ -1030,6 +1040,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const model = host.model;
     if (!d?.app || !model) return;
     askCtl.current?.abort();
+    // Undo keeps newer turns in history. Anchor this answer to the version sent with the question.
+    const after = d.app.head + 1;
     const ctl = new AbortController();
     askCtl.current = ctl;
     setAskProblem(undefined);
@@ -1041,7 +1053,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         onText: (soFar) => { if (askCtl.current === ctl) setAnswering({ q, soFar }); },
       });
       if (askCtl.current !== ctl) return;
-      setAsked((now) => [...now, { ...a, after: d.app?.turns.length ?? 0 }]);
+      setAsked((now) => [...now, { ...a, after }]);
     } catch (e) {
       if (askCtl.current !== ctl || ctl.signal.aborted) return;
       setAskProblem(`That question got no answer: ${e instanceof Error ? e.message : String(e)}`);
@@ -1049,7 +1061,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (askCtl.current === ctl) { askCtl.current = null; setAnswering(undefined); }
     }
   };
-  const stopAsking = () => { askCtl.current?.abort(); askCtl.current = null; setAnswering(undefined); };
   /** Versions in pictures (Labs): back to an earlier version, or forward to an undone one. */
   const versionTo = (i: number) => {
     const d = currentDraft.current;
@@ -1070,12 +1081,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try {
       cancelPendingSave();
       await host.store.save(from);
-      const fresh = await host.store.create("", from.blueprint);
-      const copy = anotherDraft(from, fresh, at, direction);
-      if (!copy || switchSeq.current !== seq) return;
-      await host.store.save(copy);
+      if (switchSeq.current !== seq) return;
+      const copy = anotherDraft(from, newProjectDraft("", from.blueprint), at, direction);
+      if (!copy) return;
+      // Keep only the full copy, without selecting it while the write is pending.
+      // If the person chose a different app in the meantime, respect that choice on reopen too.
+      await host.store.keep(copy);
       if (switchSeq.current !== seq) return;
       update(copy);
+      void host.store.save(copy);
       setProblem(undefined);
       setUnsent(null);
       setPins([]);
@@ -1139,7 +1153,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     });
     return () => { live = false; };
   }, [picturesLab, atStart, apps, host.store]);
-  const openApp = async (id: string) => {
+  const openApp = async (id: string, { fromHandoff = false } = {}) => {
     const seq = ++switchSeq.current;
     setAppsNotice(undefined);
     try {
@@ -1149,6 +1163,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const next = await host.store.project(id);
       if (switchSeq.current !== seq) return;
       update(next);
+      // Rapid takes belong to the app they were prepared in, not the project being opened.
+      setRapiding(false);
+      setPicked("");
       setProblem(undefined);
       setUnsent(null);
       setSample(undefined);
@@ -1157,7 +1174,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (next.app) setWorking(true);
       else { setWorking(false); setPane(next.visual ? "visual" : "compose"); }
     } catch (e) {
-      if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
+      if (switchSeq.current !== seq) return;
+      setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
+      // Only a current hand-off can fall back to Start and say the project could not be opened.
+      if (fromHandoff && host.model) { setWorking(false); setAtStart(true); }
     }
   };
   // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
@@ -1165,6 +1185,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // person's apps (the way back from a board or a session it was sent to). A hand-off is offered once: its id is kept.
   const onParams = useRef<(params: unknown) => Promise<void>>(async () => {});
   const handedIn = useRef(new Set<string>());
+  const promptOrder = useRef({ received: 0, offered: 0 });
   onParams.current = async (params: unknown) => {
     const project = projectParam(params);
     if (project) {
@@ -1183,9 +1204,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const h = read.value;
     if (handedIn.current.has(h.id)) return;
     handedIn.current.add(h.id);
+    const order = ++promptOrder.current.received;
     let seen: string[] = [];
     try { seen = readSeen(await host.handoffsSeen?.get()); } catch { /* this view still remembers it */ }
-    if (seen.includes(h.id)) return;
+    // A slow seen-ID read must not replace the newer prompt or any edits already made to it.
+    if (seen.includes(h.id) || order < promptOrder.current.offered) return;
+    promptOrder.current.offered = order;
     void host.handoffsSeen?.set(addSeen(seen, h.id)).catch(() => {});
     setArrivalProblem(undefined);
     const trail = trailLabNow.current ? promptTrail(params) : null;
@@ -1323,10 +1347,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     // Keeping the session in step (Labs, core/inStep.ts): the session is told what the app is now, so an update can say what changed.
     const made = to === "creative" && trailLab ? { handoff: { ...made0.handoff, outline: outlineNow(summary) } } : made0;
     const params = withTrail<{ handoff: object }>(made, trailLab ? trailFor(trailBook, d.projectId) : null);
-    const sent = await sendTo(to, params as unknown as Record<string, unknown>, { request: host.request ?? (async () => null), openView: (o) => open(o) });
+    let openedWithTrail = false;
+    const sent = await sendTo(to, params, {
+      request: host.request ?? (async () => null),
+      // The installed-app check can outlast Trail. Keep the hand-off but not its path or in-step outline if switched off.
+      openView: (o) => {
+        openedWithTrail = trailLab && trailLabNow.current;
+        return open(openedWithTrail ? o : { ...o, params: { ...made0 } });
+      },
+    });
     setSendNote(sent.ok ? null : sent.message);
     if (!sent.ok) leaving?.cancel();
-    if (sent.ok) boardInStep.sent(d.projectId, outlineNow(summary), to, trailLab ? screenOf(summary) : null);
+    if (sent.ok && openedWithTrail && trailLabNow.current) boardInStep.sent(d.projectId, outlineNow(summary), to, trailLab ? screenOf(summary) : null);
   };
   const renameApp = async (id: string, name: string) => {
     setAppsNotice(undefined);
@@ -1449,7 +1481,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // top of the notes list.
   const askSession = useAskSession(working && !atStart ? draft.projectId : null, feedbackHome.source, feedbackHome.hasSession, host.feedback?.asks, feedbackHome.notes,
     feedbackHome.hasBoard);
-  const [fillAsk, setFillAsk] = useState<{ ask: string; key: number }>();
+  // Keep unsent chat edits only in this Builder view, separate for each project, including edits to feedback.
+  const unsentAsks = useRef(new Map<string, string>());
+  const project = draft.projectId;
+  const fillScope = project ?? draft;
+  const [fillAsk, setFillAsk] = useState<{ scope: string | Draft; from: "trail" | "sizes"; ask: string; key: number }>();
   // Where this app is (Labs, Trail; ui/WhereItIs.tsx): the app's own chip opens the places it has gone to, one row each.
   const placesOn = trailLab && working && !atStart;
   // The talk in Where this app is (ui/talkHome.ts): a talk in Creative about the frame this app was made from.
@@ -1472,6 +1508,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // The sketch beside the app (Labs, Trail; ui/SketchBeside.tsx): an app made from a sketch shows it, part for part, beside the preview.
   const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,
     onPoint: setPointedPart, onAdd: (ask) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) });
+  const fillFrom = (from: "trail" | "sizes", ask: string) => {
+    const active = currentDraft.current;
+    if (!active || (active.projectId ?? active) !== fillScope) return;
+    setFillAsk((prior) => ({ scope: fillScope, from, ask, key: (prior?.key ?? 0) + 1 }));
+  };
+  // A handoff is one-shot, never a default to replay when a chat mounts again.
+  useEffect(() => { if (fillAsk) setFillAsk(undefined); }, [fillAsk]);
 
   if (atStart) {
     const view = host.openView;
@@ -1542,7 +1585,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
           after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onPoint={(n) => setPointedPart(n?.part ?? null)}
-          onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
+          onChange={(n) => fillFrom("trail", changeRequest(n))}
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})}
           inStep={{ behind: boardInStep.behind, to: boardInStep.to, said: boardInStep.said, busy: boardInStep.busy, onUpdate: () => { void boardInStep.update(); } }}
           ask={askSession.canAsk ? { busy: askSession.busy, onAsk: askSession.send, places: askSession.places, chosen: askSession.chosen, onToggle: askSession.toggle } : null}
@@ -1567,7 +1610,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           </Banner>
         ) : null}
         <div class="bd-work">
-          <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+          <Thread key={project} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
@@ -1589,7 +1632,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
             } } : {})}
-            {...(fillAsk ? { fill: fillAsk } : {})}
+            {...(project ? { composer: { initial: unsentAsks.current.get(project) ?? "", keep: (value: string) => {
+              if (value) unsentAsks.current.set(project, value); else unsentAsks.current.delete(project);
+            } } } : {})}
+            {...(fillAsk && fillAsk.scope === fillScope && (fillAsk.from === "trail" ? trailLab : sizesLab) ? { fill: fillAsk } : {})}
             {...(askLab && draft.app && host.model ? { ask: {
               asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
               onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
@@ -1612,7 +1658,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     onWidth={setStageWidth} sample={sample}
                     {...(previewAnswer ? { answer: previewAnswer } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
-                    {...(sizesLab ? { sizes: { onFix: (ask: string) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) } } : {})}
+                    {...(sizesLab ? { sizes: { onFix: (ask: string) => fillFrom("sizes", ask) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(whereLab ? { where: {

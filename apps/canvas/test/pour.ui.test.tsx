@@ -8,6 +8,8 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown>, settings: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
+const commands = vi.hoisted(() => new Set<(c: { name: string; args: unknown }) => void>());
+const settingsListeners = vi.hoisted(() => new Set<(s: Record<string, unknown>) => void>());
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -16,7 +18,14 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return mocks.settings; },
-      view: { get params() { return mocks.params; } }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      view: { get params() { return mocks.params; } },
+      on(event: string, cb: (value: Record<string, unknown>) => void) {
+        if (event === "settings") { settingsListeners.add(cb); return () => { settingsListeners.delete(cb); }; }
+        if (event !== "command") return () => {};
+        commands.add(cb);
+        return () => { commands.delete(cb); };
+      },
+      handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -77,14 +86,164 @@ beforeEach(async () => {
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); });
+afterEach(() => { render(null, el); handlers.clear(); commands.clear(); settingsListeners.clear(); });
 
 describe("Pour in Canvas", () => {
+  it("returns from the focused Add sheet when Alt+A closes it", async () => {
+    mocks.settings = { labsPour: true };
+    await mount();
+    const before = copy([...kv.store]);
+    const set = vi.spyOn(kv, "set");
+    const del = vi.spyOn(kv, "delete");
+    const exchange = vi.spyOn(kv, "compareExchange");
+    const stage = must(el.querySelector("canvas")), add = must(pill());
+    const sheet = () => el.querySelector<HTMLElement>('.pour-sheet[aria-label="Add to this board"]');
+    const key = (target: Element, init: KeyboardEventInit) => act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    });
+    const toggle = (target: Element) => key(target, { key: "a", code: "KeyA", altKey: true });
+    const openFrom = async (target: HTMLElement) => {
+      target.focus();
+      await toggle(target);
+      return vi.waitFor(() => {
+        const row = must(sheet()?.querySelector<HTMLButtonElement>('button[role="menuitem"]'));
+        expect(document.activeElement).toBe(row);
+        return row;
+      }, { timeout: 4000 });
+    };
+
+    try {
+      const esc = await openFrom(stage);
+      await key(esc, { key: "Escape", code: "Escape" });
+      expect(sheet()).toBeNull();
+      expect(document.activeElement).toBe(add);
+
+      await openFrom(stage);
+      stage.focus();
+      expect(document.activeElement).toBe(stage);
+      await toggle(stage);
+      expect(sheet()).toBeNull();
+      expect(document.activeElement).toBe(stage);
+
+      const owned = await openFrom(stage);
+      await toggle(owned);
+      expect(sheet()).toBeNull();
+      expect(owned.isConnected).toBe(false);
+      expect(add.isConnected).toBe(true);
+      expect(set).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+      expect(exchange).not.toHaveBeenCalled();
+      expect([...kv.store]).toEqual(before);
+      expect(document.activeElement).toBe(add);
+    } finally {
+      set.mockRestore();
+      del.mockRestore();
+      exchange.mockRestore();
+    }
+  });
+
+  describe("Pour live Lab retirement", () => {
+    it.each([false, true])("hands focus back only when the Add sheet owned it (outside=%s)", async (outsideOwnsFocus) => {
+      mocks.settings = { labsPour: true };
+      await mount();
+      const stage = must(el.querySelector("canvas"));
+      expect(canvasLabel()).toBe("Canvas with 1 shape");
+      const originalPill = must(pill());
+      const sheet = () => el.querySelector<HTMLElement>('.pour-sheet[aria-label="Add to this board"]');
+      const before = copy([...kv.store]);
+      const writes = [vi.spyOn(kv, "set"), vi.spyOn(kv, "delete"), vi.spyOn(kv, "compareExchange")];
+      try {
+        stage.focus();
+        // The shortcut opens only the local sheet, not any tile or pocket action.
+        await act(async () => { stage.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", altKey: true, bubbles: true, cancelable: true })); });
+        const row = await vi.waitFor(() => {
+          const first = must(sheet()?.querySelector<HTMLButtonElement>('button[role="menuitem"]'));
+          expect(document.activeElement).toBe(first);
+          return first;
+        }, { timeout: 4000 });
+        const outside = must(el.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]'));
+        if (outsideOwnsFocus) outside.focus();
+        expect(document.activeElement).toBe(outsideOwnsFocus ? outside : row);
+        const setOn = (on: boolean) => act(async () => {
+          mocks.settings = { labsPour: on };
+          expect(settingsListeners.size).toBeGreaterThan(0);
+          for (const listener of settingsListeners) listener(mocks.settings);
+        });
+        await setOn(false);
+        expect(sheet()).toBeNull();
+        expect(pill()).toBeNull();
+        expect(originalPill.isConnected).toBe(false);
+        expect(row.isConnected).toBe(false);
+        expect(stage.isConnected).toBe(true);
+        const activeAfterOff = document.activeElement;
+
+        await setOn(true);
+        expect(pill()?.isConnected).toBe(true);
+        expect(sheet()).toBeNull();
+        expect(canvasLabel()).toBe("Canvas with 1 shape");
+        expect([...kv.store]).toEqual(before);
+        for (const write of writes) expect(write).not.toHaveBeenCalled();
+        expect(activeAfterOff).toBe(outsideOwnsFocus ? outside : stage);
+        expect(document.activeElement).toBe(outsideOwnsFocus ? outside : stage);
+      } finally {
+        for (const write of writes) write.mockRestore();
+      }
+    });
+  });
+
   it("shows nothing while the Canvas's switch is off", async () => {
     await mount();
     expect(canvasLabel()).toBe("Canvas with 1 shape");
     expect(el.querySelector(".pour-dock")).toBeNull();
     expect(el.querySelector(".pour-layer")).toBeNull();
+  });
+
+  it.each([false, true])("selecting a diagram in view only follows the arrows only with Flow on (%s) and does not offer Pour", async (on) => {
+    mocks.settings = { labsFlow: on, labsPour: true };
+    const seed = await room("canvas");
+    const line: Connector = { kind: "connector", route: "straight", fromHead: "none", toHead: "arrow", parent: { id: "root", pos: "Y" }, from: { shape: "me1:1", side: "auto" }, to: { shape: "me1:2", side: "auto" }, stroke: "accent" } as Connector;
+    await seed.batch([
+      { op: "set", id: "me1:1", value: rect({ x: 100, y: 200 }) },
+      { op: "set", id: "me1:2", value: rect({ x: 390, y: 200, parent: { id: "root", pos: "W" } }) },
+      { op: "set", id: "me1:3", value: line },
+    ]);
+    const before = seed.entries();
+    seed.close();
+    host.scope = () => ({ ...scope, capabilities: { ...scope.capabilities, canWrite: false, canArrange: false } });
+    await mount();
+    expect(el.querySelector(".canvas-app")?.hasAttribute("data-readonly")).toBe(true);
+    expect(pill()).toBeNull();
+    const canvas = must(el.querySelector("canvas"));
+    for (const type of ["pointerdown", "pointerup"]) {
+      await act(async () => { canvas.dispatchEvent(new PointerEvent(type, { clientX: 190, clientY: 290, bubbles: true, button: 0, pointerId: 1 })); });
+    }
+    await tick(80);
+    expect(canvasLabel()).toContain("1 selected");
+    const said = must(el.querySelector(".sr-only[role=status][aria-live=polite]")).textContent;
+    if (on) expect(said).toContain("Leads to 1 shape.");
+    else expect(said).not.toContain("Leads to");
+    const changes = vi.fn();
+    const observer = new MutationObserver(changes);
+    observer.observe(must(el.querySelector(".sr-only[role=status][aria-live=polite]")), { childList: true, characterData: true, subtree: true });
+    for (const x of [280, 190]) {
+      for (const type of ["pointerdown", "pointerup"]) {
+        await act(async () => { canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: x === 280 ? 360 : 290, bubbles: true, button: 0, pointerId: 1 })); });
+      }
+      await tick(80);
+      if (x === 280) {
+        expect(canvasLabel()).not.toContain("selected");
+        changes.mockClear();
+      }
+    }
+    expect(canvasLabel()).toContain("1 selected");
+    observer.disconnect();
+    if (on) {
+      expect(must(el.querySelector(".sr-only[role=status][aria-live=polite]")).textContent).toContain("Leads to 1 shape.");
+      expect(changes).toHaveBeenCalled();
+    }
+    const read = await room("canvas");
+    expect(read.entries()).toEqual(before);
+    read.close();
   });
 
   it("switched on, offers the board's shape tools and a tile adds that shape", async () => {
@@ -117,6 +276,80 @@ describe("Pour in Canvas", () => {
     await act(async () => { must(back).click(); });
     await tick(60);
     expect(canvasLabel()).toBe("Canvas with 3 shapes, 1 selected");
+    const undo = must(el.querySelector<HTMLButtonElement>('.bar button[aria-label="Undo"]'));
+    for (const count of [2, 1]) {
+      await vi.waitFor(() => expect(undo.disabled).toBe(false));
+      await act(async () => { undo.click(); });
+      await vi.waitFor(() => expect(canvasLabel()).toContain(`Canvas with ${count} shape`));
+      const read = await room("canvas");
+      expect(read.entries().map(e => e.value.kind).sort()).toEqual(count === 2 ? ["rect", "sticky"] : ["rect"]);
+      read.close();
+    }
+    await vi.waitFor(() => expect(undo.disabled).toBe(true));
+  });
+});
+
+describe("a Pour action belongs to the board that started it", () => {
+  const copyBoard = "canvas.copy.pour-fixture";
+  const switchBoard = async () => {
+    await act(async () => { for (const cb of commands) cb({ name: "view.params", args: { board: copyBoard, go: "copy:1" } }); });
+    await vi.waitFor(() => expect(mocks.setTitle).toHaveBeenLastCalledWith("Canvas", "A copy on this device"));
+  };
+  const seedCopy = async () => {
+    const copy = await room(copyBoard);
+    await copy.batch([{ op: "set", id: "copy:1", value: rect({ kind: "ellipse" }) }]);
+    copy.close();
+  };
+  const tile = (name: string) => must([...el.querySelectorAll<HTMLButtonElement>(".pour-tile")].find((t) => t.textContent?.includes(name)));
+  const press = async (control: HTMLButtonElement) => { await act(async () => { control.click(); }); };
+
+  it("drops an accepted tile's deferred callback after navigating, and a fresh tile still works", async () => {
+    mocks.settings = { labsPour: true, labsFlow: true };
+    await seedCopy();
+    await mount();
+    await press(must(pill()));
+    const sticky = tile("Sticky note");
+    const held: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => { held.push(cb); return 9999; });
+    try { await press(sticky); } finally { raf.mockRestore(); }
+    expect(held.length).toBeGreaterThan(0);
+    await switchBoard();
+    await tick(60);
+    await act(async () => { for (const cb of held) cb(performance.now()); });
+    await tick(80);
+    const copied = await room(copyBoard);
+    expect(copied.entries().map((e) => e.value.kind)).toEqual(["ellipse"]);
+    copied.close();
+    const original = await room("canvas");
+    expect(original.entries().map((e) => e.value.kind)).toEqual(["rect"]);
+    original.close();
+
+    await press(must(pill()));
+    await press(tile("Sticky note"));
+    await vi.waitFor(() => expect(canvasLabel()).toBe("Canvas with 2 shapes, 1 selected"));
+    const after = await room(copyBoard);
+    expect(after.entries().map((e) => e.value.kind).sort()).toEqual(["ellipse", "sticky"]);
+    after.close();
+  });
+
+  it("does not carry a selection copied to the ephemeral pocket to the new board", async () => {
+    mocks.settings = { labsPour: true, labsFlow: true };
+    await seedCopy();
+    await mount();
+    await press(must(pill()));
+    await press(tile("Sticky note"));
+    await vi.waitFor(() => expect(canvasLabel()).toBe("Canvas with 2 shapes, 1 selected"));
+    await press(must(pill()));
+    await press(must(el.querySelector<HTMLButtonElement>(".pour-keep")));
+    await press(must(pill()));
+    expect(el.querySelector('[aria-label="Pour back Sticky note"]')).not.toBeNull();
+    await switchBoard();
+    await tick(60);
+    if (!el.querySelector(".pour-sheet")) await press(must(pill()));
+    expect(el.querySelector('[aria-label="Pour back Sticky note"]')).toBeNull();
+    const after = await room(copyBoard);
+    expect(after.entries().map((e) => e.value.kind)).toEqual(["ellipse"]);
+    after.close();
   });
 });
 

@@ -1,7 +1,7 @@
 // X-ray (Labs), threads in site information: a thread from the page to each company or lone site, drawn as a picture and
 // listed in words. Without cutting it only shows; with it, a live thread's Cut cuts its sites on the person's press, with
 // Reload and Undo for that press.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { XrayThreads, type ThreadCutting } from "./XrayThreads";
@@ -126,6 +126,55 @@ describe("X-ray threads in site information", () => {
     expect(root.querySelectorAll("svg path")).toHaveLength(THREADS_FIRST + 2);
     await act(async () => { (btn(root, "Show fewer") as HTMLButtonElement).click(); });
     expect(ends()).toHaveLength(THREADS_FIRST);
+  });
+
+  it("keeps focus with the owning X-ray Threads display toggle in either direction", async () => {
+    const many = Array.from({ length: THREADS_FIRST + 2 }, (_, i) => [`s${i}.test`, 20 - i] as [string, number]);
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(() => { throw new Error("Unexpected fetch from local thread display"); });
+    const outside = document.body.appendChild(document.createElement("button"));
+    const toggle = (label: "Show all" | "Show fewer") => {
+      const button = btn(root, label);
+      if (!button) throw new Error(`Missing ${label} display button`);
+      expect([...root.querySelectorAll("button")]).toEqual([button]);
+      return button;
+    };
+    const pressed = async (button: HTMLButtonElement, focus: HTMLElement) => {
+      focus.focus();
+      expect(document.activeElement).toBe(focus);
+      await act(() => { button.click(); });
+    };
+
+    try {
+      await show({ rows: rowsFor("thread-display.test", many), page: "thread-display.test" });
+      expect(ends()).toHaveLength(THREADS_FIRST);
+
+      const showAll = toggle("Show all");
+      await pressed(showAll, showAll);
+      const showFewer = toggle("Show fewer");
+      expect(ends()).toHaveLength(THREADS_FIRST + 2);
+      expect(root.querySelectorAll("svg path")).toHaveLength(THREADS_FIRST + 2);
+      const expandedFocus = document.activeElement === showFewer;
+
+      await pressed(showFewer, showFewer);
+      const collapsed = toggle("Show all");
+      expect(ends()).toHaveLength(THREADS_FIRST);
+      expect(root.querySelector(".xray-thread-more")?.textContent).toContain("and 2 more");
+      const collapsedFocus = document.activeElement === collapsed;
+
+      // A non-owning local display press must not steal deliberate outside focus.
+      await pressed(collapsed, outside);
+      expect(ends()).toHaveLength(THREADS_FIRST + 2);
+      expect(document.activeElement).toBe(outside);
+      await pressed(toggle("Show fewer"), outside);
+      expect(ends()).toHaveLength(THREADS_FIRST);
+      expect(document.activeElement).toBe(outside);
+      expect(fetch).not.toHaveBeenCalled();
+      expect([state.calls.length, state.widens.length, state.reloads]).toEqual([0, 0, 0]);
+      expect([expandedFocus, collapsedFocus], "the replacement display control owns keyboard focus").toEqual([true, true]);
+    } finally {
+      outside.remove();
+      fetch.mockRestore();
+    }
   });
 
   it("says when cuts are paused and draws nothing with no other sites", async () => {

@@ -27,6 +27,8 @@ import { __resetDeskForTests, deskPictures } from "../state/zoomDeskStore";
 import type { ShellLayout } from "../state/layout";
 import { must } from "../testSupport";
 
+// Keep the real dial and UI, without probing an app icon image.
+vi.mock("@mini/kit", async (load) => ({ ...(await load<typeof import("@mini/kit")>()), AppIcon: () => null }));
 vi.mock("./layer/FrameLayer", () => ({
   FrameSlot: ({ item }: { item: { id: string } }) => h("div", { class: "fl-slot", "data-frame-slot": item.id }),
   FrameLayer: () => null,
@@ -129,6 +131,53 @@ describe("Standing in the Commons", () => {
     expect(focusedId.value).toBe(NOTES.id);
     key(card(0), "ArrowLeft");
     expect(focusedId.value).toBe(NOTES.id);
+  });
+
+  it("keeps intentional Turn slider focus when a previous dial key's focus frame arrives", () => {
+    open();
+    const originalLayout = layout.peek();
+    const range = must(q<HTMLInputElement>(".cm-turn input"));
+    const frames = new Map<number, FrameRequestCallback>();
+    let seq = 0;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.set(++seq, cb); return seq; });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+    const flushFrame = () => act(() => {
+      const pending = [...frames.values()];
+      frames.clear();
+      for (const cb of pending) cb(16);
+    });
+    const persist = vi.spyOn(localStorage, "setItem").mockImplementation(() => {});
+    try {
+      const notes = card(0);
+      act(() => { notes.focus(); });
+      expect(document.activeElement).toBe(notes);
+      key(notes, "ArrowRight");
+      expect(focusedId.peek()).toBe(BROWSER.id);
+      expect(checked()).toBe("Browser");
+      expect(frames.size).toBeGreaterThan(0);
+      flushFrame();
+      const browser = card(1);
+      // A timely frame still carries normal keyboard focus into the facing card.
+      expect(document.activeElement).toBe(browser);
+
+      key(browser, "ArrowLeft");
+      expect(focusedId.peek()).toBe(NOTES.id);
+      expect(checked()).toBe("Notes");
+      expect(frames.size).toBeGreaterThan(0);
+      act(() => { range.focus(); });
+      expect(document.activeElement).toBe(range);
+      flushFrame();
+
+      expect(q(".cm-turn input")).toBe(range);
+      expect(front()).toBe(NOTES.id);
+      expect(layout.peek()).toBe(originalLayout);
+      expect(q("iframe, img[src]")).toBeNull();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(persist.mock.calls.every(([k]) => k === COMMONS_KEY)).toBe(true);
+      expect(document.activeElement).toBe(range);
+    } finally {
+      persist.mockRestore();
+    }
   });
 
   it("a click on a card turns to it", () => {

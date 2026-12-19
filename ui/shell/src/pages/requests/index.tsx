@@ -85,6 +85,7 @@ export function RequestsPage(props: PageProps) {
   const fill = useRowFill(rows.length, `${tab}|${showList}`, routeId !== undefined, filter);
   // Waiting or Decided picked: the list under the switch settles into place (not on the first paint, not as requests come and go).
   const listBox = useRef<HTMLDivElement>(null);
+  const listTitle = useRef<HTMLHeadingElement>(null);
   useSettleSm(listBox, tab);
   // The detail settles into place when the person's own choice replaced it (a row picked, the other tab, a request answered and the
   // next one shown), not when a request arriving or the first load does. Worked out on the draw where the choice changed; the
@@ -111,7 +112,7 @@ export function RequestsPage(props: PageProps) {
       <div ref={box} data-narrow={narrow ? "" : undefined} style={{ flex: 1, minHeight: 0, display: "flex" }}>
         {showList && <div style={{ width: narrow ? "100%" : 360, flex: narrow ? 1 : "none", minWidth: 0, borderRight: narrow ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-4) var(--sp-4) var(--sp-25)" }}>
-            <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
+            <h1 ref={listTitle} tabIndex={-1} class="t-head" style={{ margin: 0 }}>Requests</h1>
             <Badge>{pendingCountLabel(pending.length)}</Badge>
             <span style={{ flex: 1 }} />
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
@@ -148,7 +149,20 @@ export function RequestsPage(props: PageProps) {
           <RequestsLeash />
           {current
             ? <Detail key={current.id} settle={chosen} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
-                onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); setSel(undefined); void list.reload(); }} />
+                onDecided={(msg, action, from) => {
+                  if (action) props.toast(msg, action); else props.toast(msg);
+                  // A decision can finish after the person has picked another request. Refresh without replacing that choice.
+                  setSel((selected) => selected === current.id ? undefined : selected);
+                  void list.reload();
+                  // The decided card can disappear. Restore focus to the queue, not a button on a different request.
+                  // In a narrow pane the list isn't mounted until the detail closes.
+                  if (from) requestAnimationFrame(() => {
+                    const heading = listTitle.current;
+                    if (!heading?.isConnected) return;
+                    const doc = heading.ownerDocument;
+                    if (doc.activeElement === from || doc.activeElement === doc.body) heading.focus();
+                  });
+                }} />
             : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
         </div>}
       </div>
@@ -246,7 +260,7 @@ function checkLook(ok: boolean | "warn"): { icon: string; ink: string; word: str
   return { icon: "x", ink: "var(--danger-ink)", word: "Failed" };
 }
 
-function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void; /** Mounted by the person's own choice: settle into place (kit `.mini-settle-sm`), read once as it mounts. */ settle?: boolean }) {
+function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction, from?: HTMLButtonElement) => void; /** Mounted by the person's own choice: settle into place (kit `.mini-settle-sm`), read once as it mounts. */ settle?: boolean }) {
   const k = KIND_META[r.kind];
   const risk = RISK_META[r.risk];
   // Round two hundred and twenty-one: the summary and what the request carries are shown with every card or routing number
@@ -280,19 +294,50 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
   // Decisions the host refused (TRUST-HOST.md "Decide", Part 2): each takes away the buttons it rules out, the latest is said in
   // plain words above what is left.
   const [refused, setRefused] = useState<DecideRefusal[]>([]);
-  const decide = async (d: ReturnType<typeof decisionsFor>[number]) => {
+  const title = useRef<HTMLHeadingElement>(null);
+  // The countdown can remove the decision bar without a press. Remember focus before it leaves the DOM.
+  const expiringBar = !canDecide && r.expiresAt <= now ? decisionBar.current : null;
+  const expiringFocus = expiringBar?.ownerDocument.activeElement;
+  const lostAtExpiry = expiringFocus && expiringBar?.contains(expiringFocus) ? expiringFocus : null;
+  useLayoutEffect(() => {
+    const doc = lostAtExpiry?.ownerDocument;
+    if (doc && lostAtExpiry && !lostAtExpiry.isConnected && doc.activeElement === doc.body) title.current?.focus();
+  }, [lostAtExpiry]);
+  const refusedFocus = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const from = refusedFocus.current;
+    refusedFocus.current = null;
+    // Only replace focus lost with the refused button, never move it from a newer target.
+    if (from && !from.isConnected && from.ownerDocument.activeElement === from.ownerDocument.body) title.current?.focus();
+  }, [refused]);
+  const decide = async (d: ReturnType<typeof decisionsFor>[number], from: EventTarget | null) => {
+    const button = from instanceof HTMLButtonElement ? from : null;
+    const doc = button?.ownerDocument;
+    let owned = !!doc && doc.activeElement === button;
+    const track = new AbortController();
+    if (owned && doc && button) {
+      // Disabling the button while waiting can blur it. A deliberate move is different.
+      const moved = (e: Event) => { if (!e.composedPath().includes(button)) owned = false; };
+      doc.addEventListener("focusin", moved, { capture: true, signal: track.signal });
+      doc.addEventListener("pointerdown", moved, { capture: true, signal: track.signal });
+    }
     let no: DecideRefusal | undefined;
     const res = await act.run(async () => {
       try { return await decideShown(r, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
       catch (e) { no = decideRefusal(e); if (!no) throw e; return undefined; }
-    });
-    if (no) { const said = no; setRefused((x) => [...x, said]); return; }
+    }).finally(() => track.abort());
+    if (no) {
+      const said = no;
+      if (owned && button) refusedFocus.current = button;
+      setRefused((x) => [...x, said]);
+      return;
+    }
     if (!res) return;
     // Round two hundred and sixty-five: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line,
     // as the approval card's toast does (frame/decidedLedger.ts); nothing is read until it is pressed.
     const ledger = decidedLedgerAction(r.id, d.decision);
     onDecided(d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once",
-      ledger && { label: ledger.action, run: ledger.onAction });
+      ledger && { label: ledger.action, run: ledger.onAction }, owned && button ? button : undefined);
   };
 
   return (
@@ -302,7 +347,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
         <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
           <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
-            <h2 class="t-title" style={{ margin: 0 }}>{summaryShown(r)}</h2>
+            <h2 ref={title} tabIndex={-1} class="t-title" style={{ margin: 0 }}>{summaryShown(r)}</h2>
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {clock(r.createdAt)}</div>
           </div>
           <Pill kind={risk.pill}>{risk.label} risk</Pill>
@@ -398,7 +443,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
                 const shown = moreWays ? [...extra, ...main] : main;
                 return <>
                   {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy} onClick={() => { moreWaysFocus.current = true; setMoreWays(true); }}>More ways to allow</Button>}
-                  {shown.map((d) => <Button key={`${d.decision} ${d.label}`} kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}
+                  {shown.map((d) => <Button key={`${d.decision} ${d.label}`} kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={(e) => void decide(d, e.currentTarget)}>{d.label}</Button>)}
                 </>;
               })()}</div>
             : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{routed ? "An admin decides this one." : "This request expired."}</span>}

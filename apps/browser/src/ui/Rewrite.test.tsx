@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import type { CondenseRequest, CondenseResult } from "@mini/types";
 import type { Article } from "../core/reader";
 import { settings } from "../state";
-import { askAgain, closeRewrite, modelMissing, openRewrite, resetRewritesForTest, rewriteFor, runRewrite, setAsk } from "../rewrite";
+import { askAgain, closeRewrite, modelMissing, openRewrite, resetRewritesForTest, rewriteFor, rewrites, runRewrite, setAsk, type RewriteState } from "../rewrite";
 import { makeRewrite } from "../core/rewrite";
 import { RewriteView } from "./Rewrite";
 import { DEFAULT_READER } from "./Reader";
@@ -128,6 +128,115 @@ it("lights the source passage in the original when a sentence's mark is focused 
   const second = root.querySelectorAll<HTMLElement>(".rw-out .rw-s")[1];
   await act(async () => { second.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
   expect(lit()[0]).toContain("Boil the spaghetti");
+});
+
+it("does not carry a hovered source highlight into another already-ready rewrite", async () => {
+  const ready = (title: string, text: string, run: number) => {
+    const item = { ...article, url: `https://rewrite-fixture.invalid/${run}`, title,
+      blocks: [{ t: "p" as const, text }] };
+    const ask = { mode: "shorter", local: true } as const;
+    const words = text.split(/\s+/).length;
+    return { article: item, front: true, ask, status: "ready", restored: [], run, rewrite: {
+      ask, engine: "local",
+      sentences: [{ id: 0, block: 0, para: 1, start: 0, end: text.length, text, kind: "p" }],
+      paragraphs: [{ sentences: [{ text, sources: [0] }] }],
+      unchecked: [], dropped: [], sourceWords: words, words,
+    } } satisfies RewriteState;
+  };
+  const firstText = "The archive opens at noon.";
+  const secondText = "The garden opens at dawn.";
+  const first = ready("Archive notes", firstText, 101);
+  const second = ready("Garden notes", secondText, 102);
+  const preparing = vi.mocked(makeRewrite);
+  preparing.mockClear();
+  rewrites.value = { t1: first, t2: second };
+  const present = (tabId: string, current: typeof first) => act(() => {
+    render(h(RewriteView, { tabId, article: current.article, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root);
+  });
+  const lit = () => [...root.querySelectorAll(".rw-src .lit")].map(el => el.textContent?.trim());
+  const hover = () => act(() => {
+    must(root.querySelector(".rw-out .rw-s"), "rendered rewrite sentence").dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+  });
+
+  await present("t1", first);
+  expect(lit()).toEqual([]);
+  await hover();
+  expect(lit()).toEqual([firstText]);
+  expect(root.querySelector(".rw-out .rw-s.lit")).not.toBeNull();
+
+  // Main presents another ready rewrite in the same position when the selected tab changes without a pointer move.
+  await present("t2", second);
+  expect(root.querySelector(".rw-out h1")?.textContent).toBe(second.article.title);
+  const arrivedLit = lit();
+  const arrivedOutputLit = root.querySelector(".rw-out .rw-s.lit") !== null;
+  await present("t1", first);
+  const returnedLit = lit();
+  await present("t2", second);
+  await hover();
+  expect(lit()).toEqual([secondText]);
+  expect(preparing).not.toHaveBeenCalled();
+  expect(rewrites.peek()).toEqual({ t1: first, t2: second });
+  expect(arrivedLit).toEqual([]);
+  expect(arrivedOutputLit).toBe(false);
+  expect(returnedLit).toEqual([]);
+});
+
+it("keeps an unchecked-sentence disclosure open only for the same ready rewrite", async () => {
+  const ready = (title: string, text: string, unchecked: string, run: number) => {
+    const item = { ...article, url: `https://rewrite-fixture.invalid/disclosure-${run}`, title,
+      blocks: [{ t: "p" as const, text }] };
+    const ask = { mode: "shorter", local: false } as const;
+    const words = text.split(/\s+/).length;
+    return { article: item, front: true, ask, status: "ready", restored: [], run, rewrite: {
+      ask, engine: "model",
+      sentences: [{ id: 0, block: 0, para: 1, start: 0, end: text.length, text, kind: "p" }],
+      paragraphs: [{ sentences: [{ text, sources: [0] }] }],
+      unchecked: [{ text: unchecked, why: "Not in the fixture article." }], dropped: [], sourceWords: words, words,
+    } } satisfies RewriteState;
+  };
+  const oldUnchecked = "The archive has a hidden ballroom.";
+  const nextUnchecked = "The garden has a hidden lantern.";
+  const first = ready("Archive notes", "The archive opens at noon.", oldUnchecked, 201);
+  const second = ready("Garden notes", "The garden opens at dawn.", nextUnchecked, 202);
+  const preparing = vi.mocked(makeRewrite);
+  preparing.mockClear();
+  rewrites.value = { t1: first, t2: second };
+  const present = (tabId: string, current: typeof first, size = DEFAULT_READER.size) => act(() => {
+    render(h(RewriteView, { tabId, article: current.article, prefs: { ...DEFAULT_READER, size }, condenser: null, isPrivate: false }), root);
+  });
+  const disclosure = () => must(root.querySelector<HTMLDetailsElement>("details.rw-unchecked"), "unchecked sentence disclosure");
+
+  await present("t1", first);
+  expect(disclosure().querySelector("s")?.textContent).toBe(oldUnchecked);
+  expect(disclosure().open).toBe(false);
+  disclosure().open = true;
+  expect(disclosure().open).toBe(true);
+
+  const changedSize = DEFAULT_READER.size + 2;
+  await present("t1", first, changedSize);
+  expect(root.querySelector<HTMLElement>(".rw-out")?.style.fontSize).toBe(`${changedSize}px`);
+  expect(disclosure().open).toBe(true);
+
+  await present("t2", second, changedSize);
+  expect(root.querySelector(".rw-out h1")?.textContent).toBe(second.article.title);
+  expect(disclosure().querySelector("s")?.textContent).toBe(nextUnchecked);
+  const arrivedOpen = disclosure().open;
+  disclosure().open = true;
+  expect(disclosure().open).toBe(true);
+  expect(preparing).not.toHaveBeenCalled();
+  expect(rewrites.peek()).toEqual({ t1: first, t2: second });
+  expect(arrivedOpen).toBe(false);
+
+  const freshUnchecked = "The garden has a hidden reservoir.";
+  const nextRun = { ...second, run: 203, rewrite: {
+    ...second.rewrite, unchecked: [{ text: freshUnchecked, why: "Still not in the fixture article." }],
+  } };
+  await act(() => { rewrites.value = { t1: first, t2: nextRun }; });
+  await present("t2", nextRun, changedSize);
+  expect(disclosure().querySelector("s")?.textContent).toBe(freshUnchecked);
+  expect(disclosure().open).toBe(false);
+  expect(preparing).not.toHaveBeenCalled();
+  expect(rewrites.peek()).toEqual({ t1: first, t2: nextRun });
 });
 
 it("lists what it dropped, restores a passage where it stood and drops it again", async () => {
@@ -350,6 +459,61 @@ it("keeps the user's new keyboard focus when a rewrite finishes in the backgroun
     await vi.waitFor(() => expect(root.querySelector(".rw-out")).not.toBeNull());
     expect(document.activeElement).toBe(elsewhere);
   } finally { finish(); elsewhere.remove(); }
+});
+
+it("only focuses a newly completed rewrite in the same displayed tab and run", async () => {
+  const ready = (item: typeof article, text: string, run: number) => {
+    const ask = { mode: "shorter", local: true } as const;
+    const words = text.split(/\s+/).length;
+    return { article: item, front: true, ask, status: "ready", restored: [], run, rewrite: {
+      ask, engine: "local",
+      sentences: [{ id: 0, block: 0, para: 1, start: 0, end: text.length, text, kind: "p" }],
+      paragraphs: [{ sentences: [{ text, sources: [0] }] }],
+      unchecked: [], dropped: [], sourceWords: words, words,
+    } } satisfies RewriteState;
+  };
+  const other = { ...article, url: "https://rewrite-fixture.invalid/garden", title: "Garden notes",
+    blocks: [{ t: "p" as const, text: "The garden opens at dawn." }] };
+  const first = ready(article, "Heat the oven to 160 °C.", 101);
+  const second = ready(other, "The garden opens at dawn.", 102);
+  const working = { ...first, status: "working", rewrite: undefined } satisfies RewriteState;
+  const preparing = vi.mocked(makeRewrite);
+  preparing.mockClear();
+  rewrites.value = { t1: working, t2: second };
+  const present = (tabId: string, item: typeof article) => act(async () => {
+    render(h(RewriteView, { tabId, article: item, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root);
+  });
+
+  await present("t1", article);
+  expect(root.querySelector(".rw-wait")).not.toBeNull();
+  expect(document.activeElement).toBe(document.body);
+  await present("t2", other);
+  const headingB = must(root.querySelector<HTMLElement>("h1.rt"), "already-ready garden heading");
+  expect(headingB.textContent).toBe(other.title);
+  const focusOnArrival = document.activeElement;
+  headingB.blur();
+
+  await present("t1", article);
+  expect(root.querySelector(".rw-wait")).not.toBeNull();
+  expect(document.activeElement).toBe(document.body);
+  await act(() => { rewrites.value = { ...rewrites.peek(), t1: first }; });
+  const headingA = must(root.querySelector<HTMLElement>("h1.rt"), "newly completed heading");
+  expect(headingA.textContent).toBe(article.title);
+  expect(document.activeElement).toBe(headingA);
+  const outside = document.body.appendChild(document.createElement("button"));
+  try {
+    await act(() => { rewrites.value = { ...rewrites.peek(), t1: { ...working, run: 103 } }; });
+    expect(root.querySelector(".rw-wait")).not.toBeNull();
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+    await present("t2", other);
+    expect(root.querySelector("h1.rt")?.textContent).toBe(other.title);
+    expect(document.activeElement).toBe(outside);
+  } finally { outside.remove(); }
+
+  expect(rewrites.peek().t2).toBe(second);
+  expect(preparing).not.toHaveBeenCalled();
+  expect(focusOnArrival).toBe(document.body);
 });
 
 it("announces why a model answer with nothing in the page is not shown, in the same region", async () => {

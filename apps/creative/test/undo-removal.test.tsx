@@ -54,9 +54,10 @@ function fakeRoom(rows: Row[], self = { id: "me", name: "Rico" }) {
     entries: () => [...rows], arrangement: () => ({}), presence: () => [],
     setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: Listener) {
-      if (!watch.has(event)) watch.set(event, new Set());
-      watch.get(event)!.add(cb);
-      return () => { watch.get(event)?.delete(cb); };
+      const listeners = watch.get(event) ?? new Set<Listener>();
+      watch.set(event, listeners);
+      listeners.add(cb);
+      return () => { listeners.delete(cb); };
     },
     emit,
     changed: () => emit("change", {}),
@@ -121,6 +122,45 @@ describe("a session taken off the list", () => {
     expect(room.update).toHaveBeenCalledWith("s1", value);
     expect(rows.find(r => r.id === "s1")?.value).toBe(value);
     expect(undoNotice()).toBeNull();
+  });
+
+  it("keeps the keyboard in a newer session title while the old session is put back", async () => {
+    await show();
+    await click(named("Remove Planning from this list"));
+    const undo = named("Undo");
+    if (!undo) throw new Error("Missing Undo");
+    let complete: (() => void) | undefined;
+    room.update.mockImplementationOnce((id, value) => new Promise<void>((resolve) => {
+      complete = () => { rows.push({ id, value }); room.changed(); resolve(); };
+    }));
+    undo.focus();
+    await click(undo);
+    if (!complete) throw new Error("Undo did not start");
+    expect(root.querySelector('[data-session="s1"]')).toBeNull();
+
+    const draft = root.querySelector<HTMLInputElement>("form input");
+    if (!draft) throw new Error("Missing session title");
+    draft.focus();
+    await act(() => {
+      draft.value = "Next session";
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.activeElement === draft).toBe(true);
+    await act(async () => { complete?.(); });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 16)));
+    expect(root.querySelector('[data-session="s1"]')).not.toBeNull();
+    expect(draft.value).toBe("Next session");
+    expect(document.activeElement === draft).toBe(true);
+  });
+
+  it("returns the keyboard to the restored row when Undo still owns focus", async () => {
+    await show();
+    await click(named("Remove Planning from this list"));
+    const undo = named("Undo");
+    if (!undo) throw new Error("Missing Undo");
+    undo.focus();
+    await click(undo);
+    await vi.waitFor(() => expect(document.activeElement === root.querySelector('[data-session="s1"] .session-open')).toBe(true));
   });
 
   it("goes away by itself after six seconds", async () => {

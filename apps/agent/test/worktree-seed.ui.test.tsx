@@ -339,6 +339,105 @@ describe("Changes pane: worktree setup", () => {
     expect(worktreeSetupStatus).toHaveBeenCalledTimes(asked);
   });
 
+  it("keeps keyboard focus on setup status when the focused Stop button disappears", async () => {
+    const { stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
+    const stop = button("Stop");
+    stop.focus();
+    expect(document.activeElement).toBe(stop);
+    await act(async () => stop.click());
+    const status = root.querySelector(".ag-wt-setup [role='status']");
+    await vi.waitFor(() => expect(status?.textContent).toBe("Setup was stopped."));
+    expect(document.activeElement).toBe(status);
+    expect(stopWorktreeSetup).toHaveBeenCalledExactlyOnceWith("chat");
+  });
+
+  it.each(["before Stop", "while stopping"])("leaves newer focus alone %s", async (when) => {
+    const states: Status[] = [{ state: "running" }];
+    const { stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), states);
+    let finish = () => {};
+    stopWorktreeSetup.mockImplementationOnce(() => new Promise<void>(resolve => {
+      finish = () => { states.splice(0, states.length, { state: "killed" }); resolve(); };
+    }));
+    const stop = button("Stop"), output = button("Show output");
+    (when === "before Stop" ? output : stop).focus();
+    await act(async () => stop.click());
+    if (when === "while stopping") output.focus();
+    await act(async () => finish());
+    await vi.waitFor(() => expect(statuses()).toContain("Setup was stopped."));
+    expect(document.activeElement).toBe(output);
+    expect(stopWorktreeSetup).toHaveBeenCalledExactlyOnceWith("chat");
+  });
+
+  it("checks again when Stop completes during an earlier polling request", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { worktreeSetupStatus, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
+    let finishStop = () => {};
+    let finishPoll: (status: Status) => void = () => {};
+    stopWorktreeSetup.mockReturnValueOnce(new Promise<void>(resolve => { finishStop = resolve; }));
+    worktreeSetupStatus.mockReturnValueOnce(new Promise<Status>(resolve => { finishPoll = resolve; }))
+      .mockResolvedValueOnce({ state: "killed" });
+
+    await act(async () => { button("Stop").click(); await vi.advanceTimersByTimeAsync(2_000); });
+    expect(worktreeSetupStatus).toHaveBeenCalledTimes(2);
+    expect(button("Stop").disabled).toBe(true);
+    await act(async () => { finishStop(); await vi.advanceTimersByTimeAsync(0); });
+    expect(button("Stop").disabled).toBe(true);
+    await act(async () => { finishPoll({ state: "running" }); await vi.advanceTimersByTimeAsync(0); });
+
+    expect(statuses()).toContain("Setup was stopped.");
+    expect(() => button("Stop")).toThrow();
+    expect(stopWorktreeSetup.mock.calls).toEqual([["chat"]]);
+    expect(worktreeSetupStatus.mock.calls).toEqual([["chat"], ["chat"], ["chat"]]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+    expect(worktreeSetupStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a reopened setup on its own terminal status when an abandoned poll completes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { c, s, worktreeSetupStatus, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
+    let finishStop = () => {};
+    let finishPoll: (status: Status) => void = () => {};
+    stopWorktreeSetup.mockReturnValueOnce(new Promise<void>(resolve => { finishStop = resolve; }));
+    worktreeSetupStatus.mockReturnValueOnce(new Promise<Status>(resolve => { finishPoll = resolve; }))
+      .mockResolvedValueOnce({ state: "killed" });
+
+    await act(async () => { button("Stop").click(); await vi.advanceTimersByTimeAsync(2_000); });
+    await act(async () => { finishStop(); await vi.advanceTimersByTimeAsync(0); });
+    await act(() => render(null, root));
+    await act(async () => {
+      render(<ChangesPane c={c} s={s} />, root);
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(statuses()).toContain("Setup was stopped."));
+
+    await act(async () => { finishPoll({ state: "running" }); await vi.advanceTimersByTimeAsync(4_000); });
+    expect(statuses()).toContain("Setup was stopped.");
+    expect(stopWorktreeSetup.mock.calls).toEqual([["chat"]]);
+    expect(worktreeSetupStatus.mock.calls).toEqual([["chat"], ["chat"], ["chat"]]);
+  });
+
+  it("says when stopping a running setup failed, and lets the person try again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { worktreeSetupStatus, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
+    stopWorktreeSetup.mockRejectedValueOnce(new Error("Fixture stop unavailable"));
+    await act(async () => { button("Stop").click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(statuses()).toContain("Setup is running…");
+    expect(root.querySelector(".ag-wt-setup [role='alert']")?.textContent).toBe("Could not stop setup. Try again.");
+    expect(button("Stop").disabled).toBe(false);
+    expect(stopWorktreeSetup).toHaveBeenCalledExactlyOnceWith("chat");
+
+    await act(async () => {
+      const stop = button("Stop");
+      stop.click();
+      stop.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(statuses()).toContain("Setup was stopped.");
+    expect(root.querySelector(".ag-wt-setup [role='alert']")).toBeNull();
+    expect(stopWorktreeSetup.mock.calls).toEqual([["chat"], ["chat"]]);
+    expect(worktreeSetupStatus.mock.calls).toEqual([["chat"], ["chat"], ["chat"]]);
+  });
+
   it("stops asking about a running script when the pane closes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { worktreeSetupStatus } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
@@ -472,13 +571,44 @@ describe("Controller: worktree setup file", () => {
     Object.assign(tasks.get("task-1") ?? {}, { state: "exited", exitCode: 1, output: `${"x".repeat(70 * 1024)}END` });
     expect(await c.worktreeSetupStatus(id)).toEqual({ state: "exited", exitCode: 1 });
     const output = await c.worktreeSetupOutput(id);
+    if (output === null) throw new Error("Setup output was unexpectedly unavailable");
     expect(output).toHaveLength(64 * 1024);
     expect(output.endsWith("END")).toBe(true);
     restart();
     expect(await c.worktreeSetupStatus(id)).toEqual({ state: "gone" });
-    expect(await c.worktreeSetupOutput(id)).toBe("");
+    expect(await c.worktreeSetupOutput(id)).toBeNull();
     await expect(c.stopWorktreeSetup(id)).resolves.toBeUndefined();
     expect(await c.worktreeSetupStatus("no-such-chat")).toEqual({ state: "gone" });
+  });
+
+  it("reports output lost after a confirmed setup, and reopens without starting it again", async () => {
+    const { c, tasks, restart, started } = await start({ files: both });
+    const id = await thread(c);
+    const task = tasks.get("task-1");
+    if (!task) throw new Error("The setup task was not started");
+    Object.assign(task, { state: "exited", exitCode: 0, output: "Setup was recorded." });
+    const show = async () => {
+      await act(async () => { render(<ChangesPane c={c} s={c.state} />, root); });
+    };
+    await show();
+    await vi.waitFor(() => expect(statuses()).toContain("Setup finished."));
+
+    await act(async () => { button("Show output").click(); });
+    await vi.waitFor(() => expect(root.querySelector('pre[aria-label="Setup output"]')?.textContent).toBe("Setup was recorded."));
+    await act(async () => { button("Hide output").click(); });
+    restart();
+    await act(async () => { button("Show output").click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Setup output is no longer available."));
+    expect(root.textContent).not.toContain("No output yet.");
+    expect(button("Hide output")).toBeDefined();
+    expect(statuses()).toContain("Setup finished.");
+
+    await act(() => render(null, root));
+    await c.open(id);
+    await show();
+    await vi.waitFor(() => expect(statuses()).toContain("Setup status is no longer available."));
+    expect(() => button("Show output")).toThrow("Missing button");
+    expect(started).toHaveLength(1);
   });
 
   it("deleting one of two chats on a worktree leaves its script running; deleting the last one stops it", async () => {

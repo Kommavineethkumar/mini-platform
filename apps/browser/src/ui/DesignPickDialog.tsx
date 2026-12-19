@@ -21,14 +21,14 @@ export function tellPointOutcome(outcome: PointOutcome): void {
   else if (outcome === "full") quietToast(`You can point out up to ${DESIGN_LIMITS.parts} parts at a time.`);
 }
 
-function PartRow(props: { part: DesignPart; busy: boolean; dropped: boolean; onNote: (note: string) => void; onRemove: () => void; onComposition: (active: boolean) => void }) {
+function PartRow(props: { part: DesignPart; busy: boolean; composing: boolean; dropped: boolean; onNote: (note: string) => void; onRemove: () => void; onComposition: (active: boolean) => void }) {
   const { part } = props;
   const picture = part.picture;
   return (
     <li class="dp-part" data-part={part.n} onCompositionStart={() => props.onComposition(true)} onCompositionEnd={() => props.onComposition(false)} style={{ listStyle: "none", display: "grid", gap: "var(--sp-2)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{part.n}. {part.context.label}</strong>
-        <IconButton icon="x" label={`Remove part ${part.n}`} onClick={props.onRemove} disabled={props.busy} />
+        <IconButton icon="x" label={`Remove part ${part.n}`} onClick={props.onRemove} disabled={props.busy || props.composing} />
       </div>
       {/* biome-ignore lint/a11y/noRedundantAlt: the row's label names the part; this says the image is the captured picture of it */}
       {picture && <img alt={`Picture of part ${part.n}`} src={`data:${picture.mediaType};base64,${picture.data}`} style={{ maxHeight: 96, maxWidth: "100%", justifySelf: "start", borderRadius: "var(--r-sm)" }} />}
@@ -137,7 +137,9 @@ function DraftDialog(props: { tabId: string }) {
         <DesignPickSummary count={count} noted={parts.filter((p) => p.note.trim() !== "").length} limit={DESIGN_LIMITS.parts} />
         <ul style={{ margin: 0, padding: 0, display: "grid", gap: "var(--sp-3)" }}>
           {parts.map((p) => (
-            <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { discardReviewed.value = null; noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)}
+            <PartRow key={p.id} part={p} busy={busy} composing={composingPart.value === p.id} dropped={ask.dropped.includes(p.n)}
+              onNote={(note) => { discardReviewed.value = null; noteDesignPart(p.id, note); }}
+              onRemove={() => { if (composingPart.peek() !== p.id) removeDesignPart(p.id); }}
               onComposition={(active) => { if (active || composingPart.peek() === p.id) composingPart.value = active ? p.id : null; }} />
           ))}
         </ul>

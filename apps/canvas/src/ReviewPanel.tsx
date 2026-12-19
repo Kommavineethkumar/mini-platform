@@ -159,7 +159,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         )}
         {known && known.kind !== "frame" && (
           <Section title={known.kind === "text" ? "Text" : "Label"}>
-            <TextEdit key={oneId} value={known.text ?? ""} disabled={p.readOnly} clearable={known.kind !== "text"}
+            <TextEdit key={oneId} scope={drafts} value={known.text ?? ""} disabled={p.readOnly} clearable={known.kind !== "text"}
               onCancel={() => setProblem(null)}
               onCommit={(t) => {
                 if (!canCommit()) return;
@@ -343,7 +343,7 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
 }
 
 /** A teammate can revise the same text while this private edit is still in progress. */
-function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onCancel(): void; onCommit(text: string): boolean | Promise<boolean> | undefined }) {
+function TextEdit(p: { scope: object; value: string; disabled: boolean; clearable: boolean; onCancel(): void; onCommit(text: string): boolean | Promise<boolean> | undefined }) {
   type Draft = { text: string; base: string };
   const [draft, paintDraft] = useState<Draft>();
   const draftNow = useRef<Draft>();
@@ -359,6 +359,23 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
   boardNow.current = p.value;
   useLayoutEffect(() => () => { live.current = false; }, []);
   const conflict = !!draft && draft.base !== p.value && draft.text !== p.value;
+  const choices = useRef<HTMLDivElement>(null);
+  const committedScope = useRef(p.scope);
+  const previousChoices = choices.current;
+  const previousField = field.current;
+  const doc = previousChoices?.ownerDocument;
+  const previousFocus = doc?.activeElement;
+  // The board can settle an unsaved conflict without either choice being taken.
+  const settledChoice = committedScope.current === p.scope && !p.disabled && !pending.current
+    && draft?.text === p.value && draft.base !== p.value && previousChoices?.isConnected
+    && previousFocus?.matches("button") && previousChoices.contains(previousFocus);
+  useLayoutEffect(() => {
+    committedScope.current = p.scope;
+    if (!settledChoice || previousFocus?.isConnected || !doc?.hasFocus() || doc.activeElement !== doc.body) return;
+    if (previousField && field.current === previousField && previousField.isConnected && previousField.ownerDocument === doc
+        && !previousField.disabled && !previousField.readOnly && previousField.value === p.value
+        && !previousField.closest("[inert], [hidden]")) previousField.focus({ preventScroll: true });
+  });
   const clear = () => {
     attempted.current = undefined;
     draftNow.current = undefined;
@@ -426,7 +443,7 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
         onBlur={(e) => commit(e.currentTarget.value)} />
     </label>
     {waiting ? <p class="review-hint" id={statusId} role="status">Waiting to confirm this text edit…</p>
-      : conflict ? <div>
+      : conflict ? <div ref={choices}>
       <p class="review-hint" id={statusId} role="status">Board text changed. Your edit was kept.</p>
       <p class="chat-body">{p.value || "The board text is empty."}</p>
       <Button size="sm" kind="ghost" onClick={event => {

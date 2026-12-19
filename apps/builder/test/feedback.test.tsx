@@ -3,7 +3,7 @@
 // to its working screen. The notes merge and stay ticked off (core/feedback.ts); the line opens a list where "Change this" fills
 // the chat box and never runs the model, Done is kept per app, Not now sets a note aside; new notes step in unless motion is
 // reduced. Off, nothing is asked.
-import { h, render } from "preact";
+import { h, options, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkFeedbackBack } from "@mini/sdk";
@@ -180,6 +180,108 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     expect(root.querySelector("#bd-feedback-list")).toBeNull();
   });
 
+  it("keeps Change this and subsequent edits with their own project, not the next app", async () => {
+    const f = fakeHost();
+    let open!: (params: unknown) => void | Promise<void>;
+    f.host.onViewParams = (cb) => { open = cb; return () => {}; };
+    const other = { ...await appDraft(), projectId: "second", name: "Counter" };
+    await f.host.store.save(other);
+    await mount(f);
+    const box = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]');
+    const edit = async (value: string) => {
+      const field = box();
+      if (!field) throw new Error("Missing change box");
+      await act(async () => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    await openList();
+    await act(async () => { button("Change this")?.click(); });
+    expect(box()?.value).toBe("On “Sign up”: Make it say Join free");
+    await edit("On Sign up: Join today");
+    await act(async () => { await open({ project: other.projectId }); });
+    expect(f.asked.at(-1)).toBe(other.projectId);
+    expect(box()?.value).toBe("");
+    await edit("Group by week");
+    await act(async () => { await open({ project: PROJECT }); });
+    expect(box()?.value).toBe("On Sign up: Join today");
+    await act(async () => { await open({ project: other.projectId }); });
+    expect(box()?.value).toBe("Group by week");
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("ignores a late poll after Trail is turned off and keeps the edited chat box", async () => {
+    const f = fakeHost();
+    let settings!: (s: Record<string, unknown>) => void;
+    f.host.onSettings = (cb) => { settings = cb; };
+    let release!: (answer: WorkFeedbackBack) => void;
+    const late = new Promise<WorkFeedbackBack>((resolve) => { release = resolve; });
+    const source = f.source();
+    f.source.mockReturnValue(source);
+    await mount(f);
+    await openList();
+    await act(async () => { button("Change this")?.click(); });
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]');
+    if (!box) throw new Error("Missing change box");
+    await act(async () => { box.value = "Keep my edit"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    const ask = vi.spyOn(source, "ask").mockReturnValueOnce(late);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(ask).toHaveBeenCalledOnce();
+    await act(async () => { settings({ labsTrail: false }); });
+    await act(async () => { release(BACK); await late; });
+    expect(line()).toBeNull();
+    expect(box.value).toBe("Keep my edit");
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("merges a quick Done with a slow device read, preserving this app's and other apps' ticks on reopen", async () => {
+    const f = fakeHost();
+    const prior = markDone(markDone([], "other", "canvas:old"), PROJECT, "canvas:n2");
+    let release!: (v: unknown) => void;
+    const pending = new Promise<unknown>((resolve) => { release = resolve; });
+    if (!f.host.feedback?.done) throw new Error("Missing Done storage");
+    f.host.feedback.done.get = () => pending;
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    expect(line()?.textContent).toContain("2 notes came back");
+    expect(f.stored).toEqual([]);
+    await act(async () => { release(storedDone(prior)); await pending; });
+    await settle();
+    expect(line()?.textContent).toContain("1 note came back from the review session");
+    expect(f.stored).toEqual([storedDone(markDone(prior, PROJECT, "canvas:n1"))]);
+    render(null, root);
+    await mount(fakeHost(undefined, BACK, f.stored[0]));
+    expect(line()?.textContent).toContain("1 note came back from the review session");
+  });
+
+  it("serializes consecutive Done clicks so an older write cannot finish last", async () => {
+    const f = fakeHost();
+    if (!f.host.feedback?.done) throw new Error("Missing Done storage");
+    let release!: () => void;
+    const first = new Promise<void>((resolve) => { release = resolve; });
+    const save = f.host.feedback.done.set;
+    const write = vi.spyOn(f.host.feedback.done, "set").mockImplementationOnce(async (value) => { await first; await save(value); });
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    await act(async () => { button("Done")?.click(); });
+    expect(line()?.textContent).toContain("1 note came back from the board");
+    expect(write).toHaveBeenCalledOnce();
+    await act(async () => { release(); await first; });
+    await settle();
+    expect(f.stored.at(-1)).toEqual({ v: 1, projects: [{ project: PROJECT, notes: ["canvas:n1", "creative:n9"] }] });
+  });
+
+  it("does not replace unreadable device history with a single tick", async () => {
+    const f = fakeHost();
+    if (!f.host.feedback?.done) throw new Error("Missing Done storage");
+    f.host.feedback.done.get = async () => { throw new Error("Read failed"); };
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    expect(line()?.textContent).toContain("2 notes came back");
+    expect(f.stored).toEqual([]);
+  });
+
   it("Done ticks a note off for this app on this device; Not now sets one aside for this visit", async () => {
     const f = fakeHost();
     await mount(f);
@@ -208,6 +310,27 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     await settle();
     // Leave as one motion: the way back also says where it came from, the open app's name, in words.
     expect(f.opened.at(-1)).toEqual({ app: "dev.mini.creative", view: "main", params: { ...SESSION.back, from: { app: "builder", place: "Tally" } } });
+  });
+
+  it.each(["Done", "Not now"])("%s restores lost focus but respects a newer move to the composer", async (action) => {
+    await mount(fakeHost());
+    await openList();
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]');
+    if (!box) throw new Error("Missing change box");
+    const dismiss = async () => {
+      const control = button(action);
+      if (!control) throw new Error("Missing feedback action");
+      control.focus();
+      await act(async () => { control.click(); });
+      expect(control.isConnected).toBe(false);
+    };
+    await dismiss();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(button("Change this"));
+    await dismiss();
+    box.focus();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(box);
   });
 
   it("works from the keyboard: Escape closes the list and gives the line the focus back", async () => {
@@ -252,6 +375,32 @@ describe("Feedback comes home on the working screen (Labs, Trail)", () => {
     expect(f.asked).toHaveLength(3);
   });
 
+  it("refreshes after Builder is shown again without waiting for its old feedback read", async () => {
+    const f = fakeHost();
+    const source = f.source();
+    f.source.mockReturnValue(source);
+    await mount(f);
+    let release!: (result: WorkFeedbackBack) => void;
+    const oldRead = new Promise<WorkFeedbackBack>((resolve) => { release = resolve; });
+    const current: WorkFeedbackBack = {
+      canvas: { notes: [{ id: "now", text: "New feedback while away", at: 40 }], place: BOARD },
+      creative: null,
+    };
+    const ask = vi.spyOn(source, "ask").mockReturnValueOnce(oldRead).mockResolvedValueOnce(current);
+
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(ask).toHaveBeenCalledOnce();
+    await act(async () => { f.setActive(false); });
+    expect(f.rest).toHaveBeenCalled();
+    await act(async () => { f.setActive(true); });
+    expect(ask).toHaveBeenCalledTimes(2);
+
+    await openList();
+    expect(root.querySelector(".bd-feedback-text")?.textContent).toBe("New feedback while away");
+    await act(async () => { release({ canvas: null, creative: null }); await oldRead; });
+    expect(root.querySelector(".bd-feedback-text")?.textContent).toBe("New feedback while away");
+  });
+
   it("nothing came back, or no provider: nothing is shown", async () => {
     const f = fakeHost(undefined, { canvas: null, creative: null });
     await mount(f);
@@ -293,6 +442,159 @@ describe("Closing the loop on the working screen (Labs, Trail)", () => {
     expect(said()).toContain("3 notes came back");
     // The note is back in the list, and has the focus.
     expect(document.activeElement).toBe(button("Change this", root.querySelector('[data-note="canvas:n1"]') ?? root));
+  });
+
+  it.each(["canvas:n1", "creative:n9"])("keeps a quick Undo last even when the provider applies Done late: %s", async (key) => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const applied: boolean[] = [];
+    const answered = vi.fn<Answer>(async (_project, _app, _id, done) => {
+      if (done) await slow;
+      applied.push(done);
+      return true;
+    });
+    await mount(fakeHost(undefined, BACK, undefined, answered));
+    await openList();
+    const row = root.querySelector(`[data-note="${key}"]`);
+    if (!row) throw new Error("Missing feedback note");
+    await act(async () => { button("Done", row)?.click(); });
+    expect(answered).toHaveBeenCalledOnce();
+    await act(async () => { button("Undo", leftLine() ?? root)?.click(); });
+    expect(line()?.textContent).toContain("3 notes came back");
+    await act(async () => { release(); await slow; });
+    await settle();
+    expect(applied).toEqual([true, false]);
+    expect(answered.mock.calls).toEqual([true, false].map((done) => [PROJECT, ...key.split(":"), done]));
+    expect(leftLine()?.textContent).toBe("");
+  });
+
+  it("keeps a delayed Done receipt from changing the next app's notice, even for the same note key", async () => {
+    let releaseA!: (ok: boolean) => void;
+    let releaseB!: (ok: boolean) => void;
+    const fromA = new Promise<boolean>((resolve) => { releaseA = resolve; });
+    const fromB = new Promise<boolean>((resolve) => { releaseB = resolve; });
+    const answered = vi.fn<Answer>((project) => project === PROJECT ? fromA : fromB);
+    const f = fakeHost(undefined, BACK, undefined, answered);
+    let open!: (params: unknown) => void | Promise<void>;
+    f.host.onViewParams = (cb) => { open = cb; return () => {}; };
+    const other = { ...await appDraft(), projectId: "second", name: "Counter" };
+    await f.host.store.save(other);
+    await mount(f);
+    await openList();
+    const done = async () => {
+      const row = root.querySelector('[data-note="canvas:n1"]');
+      const control = row && button("Done", row);
+      if (!control) throw new Error("Missing Done");
+      await act(async () => { control.click(); });
+    };
+    await done();
+    expect(leftLine()?.textContent).toBe("Marked done.Undo");
+
+    await act(async () => { await open({ project: other.projectId }); });
+    await settle();
+    expect(f.asked.at(-1)).toBe(other.projectId);
+    expect(leftLine()?.textContent).toBe("");
+    if (line()?.getAttribute("aria-expanded") === "false") await openList();
+    await done();
+    expect(answered.mock.calls).toEqual([[PROJECT, "canvas", "n1", true], [other.projectId, "canvas", "n1", true]]);
+    await act(async () => { releaseA(true); await fromA; });
+    await settle();
+    expect(leftLine()?.textContent).toBe("Marked done.Undo");
+    await act(async () => { releaseB(true); await fromB; });
+    await settle();
+    expect(leftLine()?.textContent).toContain("Canvas will show it was changed.");
+  });
+
+  it("never draws the previous app's feedback or Undo under the next app's name", async () => {
+    const f = fakeHost();
+    let open!: (params: unknown) => void | Promise<void>;
+    f.host.onViewParams = (cb) => { open = cb; return () => {}; };
+    const other = { ...await appDraft(), projectId: "second", name: "Counter" };
+    await f.host.store.save(other);
+    let showNew!: (v: WorkFeedbackBack) => void;
+    const incoming = new Promise<WorkFeedbackBack>((resolve) => { showNew = resolve; });
+    const source = f.source();
+    const read = source.ask;
+    source.ask = (p) => p === other.projectId ? incoming : read(p);
+    f.source.mockReturnValue(source);
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    expect(leftLine()?.textContent).toBe("Marked done.Undo");
+
+    const seen: string[] = [];
+    const diffed = options.diffed;
+    options.diffed = (vnode) => {
+      diffed?.(vnode);
+      if (vnode.type === App && root.querySelector(".bd-work-name")?.textContent === other.name) {
+        seen.push(root.querySelector(".bd-feedback")?.textContent ?? "");
+      }
+    };
+    try {
+      await act(async () => { await open({ project: other.projectId }); });
+    } finally {
+      options.diffed = diffed;
+    }
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).toEqual(seen.map(() => ""));
+    await act(async () => { showNew({ canvas: { notes: [{ id: "fresh", text: "Feedback on Counter", at: 22 }], place: BOARD }, creative: null }); await incoming; });
+    await settle();
+    if (line()?.getAttribute("aria-expanded") === "false") await openList();
+    expect(root.querySelector(".bd-feedback-text")?.textContent).toBe("Feedback on Counter");
+  });
+
+  it("lets another note through and never reopens a closed feedback link for a queued Undo", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const answered = vi.fn<Answer>(async (_project, _app, id) => {
+      if (id === "n1") await slow;
+      return true;
+    });
+    const f = fakeHost(undefined, BACK, undefined, answered);
+    let settings!: (s: Record<string, unknown>) => void;
+    f.host.onSettings = (cb) => { settings = cb; };
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    await act(async () => { button("Undo", leftLine() ?? root)?.click(); });
+    const other = root.querySelector('[data-note="creative:n9"]');
+    if (!other) throw new Error("Missing review note");
+    await act(async () => { button("Done", other)?.click(); });
+    await settle();
+    expect(leftLine()?.textContent).toContain("Creative will show it was changed.");
+    await act(async () => { settings({ labsTrail: false }); });
+    expect(f.rest).toHaveBeenCalled();
+    await act(async () => { release(); await slow; });
+    await settle();
+    expect(answered.mock.calls).toEqual([[PROJECT, "canvas", "n1", true], [PROJECT, "creative", "n9", true]]);
+    expect(line()).toBeNull();
+  });
+
+  it("keeps Undo after a slow Done write and leaves a newly focused composer alone", async () => {
+    const prior = markDone(markDone([], "other", "canvas:old"), PROJECT, "canvas:n2");
+    const f = fakeHost(undefined, BACK, storedDone(prior));
+    if (!f.host.feedback?.done) throw new Error("Missing Done storage");
+    let release!: () => void;
+    const first = new Promise<void>((resolve) => { release = resolve; });
+    const save = f.host.feedback.done.set;
+    vi.spyOn(f.host.feedback.done, "set").mockImplementationOnce(async (value) => { await first; await save(value); });
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    await new Promise(requestAnimationFrame);
+    const undo = button("Undo", leftLine() ?? root);
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]');
+    if (!undo || !box) throw new Error("Missing Undo or composer");
+    undo.focus();
+    await act(async () => { undo.click(); });
+    box.focus();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(box);
+    expect(f.stored).toEqual([]);
+    await act(async () => { release(); await first; });
+    await settle();
+    expect(f.stored).toEqual([storedDone(markDone(prior, PROJECT, "canvas:n1")), storedDone(prior)]);
+    expect(line()?.textContent).toContain("2 notes came back: 1 from the board, 1 from the review session");
   });
 
   it("an older Canvas that does not know the call, or one that fails: Done still holds here, and nothing more is said", async () => {

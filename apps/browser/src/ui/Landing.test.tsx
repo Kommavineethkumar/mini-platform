@@ -29,7 +29,7 @@ const { mini } = await import("../mini");
 const { copyText } = await import("../tabActions");
 const { DownloadLanding } = await import("./Landing");
 const { DownloadsPopover } = await import("./Downloads");
-const { SETTLE_MS } = await import("../core/landing");
+const { addLanded, SETTLE_MS } = await import("../core/landing");
 
 let root: HTMLElement;
 const on = (v: boolean) => { state.settings.value = { ...DEFAULT_SETTINGS, labsDownloads: v }; };
@@ -200,6 +200,91 @@ describe("Downloads land", () => {
     expect(cards()).toHaveLength(4);
     expect(btn("Hide shelf")!.getAttribute("aria-expanded")).toBe("true");
   });
+
+  it("keeps keyboard focus at the shelf when a new landing displaces the focused fresh card", async () => {
+    vi.useFakeTimers();
+    on(true);
+    const now = Date.now();
+    const row = (id: string, age: number) => ({
+      id, name: `Display ${id.toUpperCase()}`, url: "", state: "completed" as const,
+      startedAt: now - age - 1, endedAt: now - age,
+    });
+    const a = row("a", 4), b = row("b", 3), c = row("c", 2), d = row("d", 1);
+    live.downloads.value = [c, b, a];
+    L.landedIds.value = ["c", "b", "a"];
+    await show();
+    const freshIds = () => cards().filter(card => card.classList.contains("fresh")).map(card => card.dataset.download);
+    expect(freshIds()).toEqual(["c", "b", "a"]);
+
+    const from = must(btn("Put Display A on the shelf"));
+    await act(() => { from.focus(); });
+    expect(document.activeElement).toBe(from);
+    // Only project the regular cap update into the local view. No download event, files, or Shelf action.
+    await act(() => {
+      live.downloads.value = [d, c, b, a];
+      L.landedIds.value = addLanded(L.landedIds.peek(), d.id);
+    });
+
+    expect(freshIds()).toEqual(["d", "c", "b"]);
+    expect(from.isConnected).toBe(false);
+    expect(L.shelf.peek().map(item => item.id)).toEqual(["d", "c", "b", "a"]);
+    expect(L.shelfOpen.peek()).toBe(false);
+    expect(mini.intents.send).not.toHaveBeenCalled();
+    expect(mini.cap).not.toHaveBeenCalled();
+    expect(copyText).not.toHaveBeenCalled();
+    expect(storage.size).toBe(0);
+    expect(document.activeElement).toBe(must(strip()?.querySelector(".dll-shelf-toggle")));
+  });
+
+  it.each(["the action owns focus", "a newer outside control owns focus"] as const)(
+    "preserves keyboard position after explicitly putting a fresh card on the closed shelf (%s)", async (focusOwner) => {
+      vi.useFakeTimers();
+      on(true);
+      const now = Date.now();
+      const row = (id: string, age: number) => ({
+        id, name: `Display ${id.toUpperCase()}`, url: "", state: "completed" as const,
+        startedAt: now - age - 1, endedAt: now - age,
+      });
+      const a = row("a", 2), b = row("b", 1);
+      // Project two metadata-only rows, without a download event, file, URL, or host work.
+      live.downloads.value = [b, a];
+      L.landedIds.value = ["b", "a"];
+      const rows = live.downloads.peek();
+      const history = L.shelfHistory.peek();
+      await show();
+      const area = must(strip());
+      const shelfToggle = must(area.querySelector<HTMLButtonElement>(".dll-shelf-toggle"));
+      const staying = must(cards().find(card => card.dataset.download === b.id));
+      const down = must(btn("Put Display A on the shelf"));
+      expect(staying.classList.contains("fresh")).toBe(true);
+      expect(shelfToggle.getAttribute("aria-expanded")).toBe("false");
+      const outside = document.createElement("button");
+      outside.textContent = "Unrelated local control";
+      root.append(outside);
+      await act(() => { down.focus(); });
+      expect(document.activeElement).toBe(down);
+
+      await act(() => {
+        down.click(); // Activate the already-focused button; Happy DOM need not synthesize keyboard activation.
+        if (focusOwner === "a newer outside control owns focus") outside.focus();
+      });
+      expect(down.isConnected).toBe(false);
+      expect(strip()).toBe(area);
+      expect(cards()).toEqual([staying]);
+      expect(staying.classList.contains("fresh")).toBe(true);
+      expect(area.querySelector(".dll-shelf-toggle")).toBe(shelfToggle);
+      expect(shelfToggle.getAttribute("aria-expanded")).toBe("false");
+      expect(L.landedIds.peek()).toEqual(["b"]);
+      expect(L.shelf.peek().map(item => item.id)).toEqual(["b", "a"]);
+      expect(L.shelfHistory.peek()).toBe(history);
+      expect(live.downloads.peek()).toBe(rows);
+      expect(mini.intents.send).not.toHaveBeenCalled();
+      expect(mini.cap).not.toHaveBeenCalled();
+      expect(copyText).not.toHaveBeenCalled();
+      expect(storage.size).toBe(0);
+      expect(document.activeElement).toBe(focusOwner === "the action owns focus" ? shelfToggle : outside);
+    },
+  );
 
   it("takes a download off the shelf without touching the Downloads list, and remembers only its id", async () => {
     on(true); await show();

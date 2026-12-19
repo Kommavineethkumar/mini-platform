@@ -1,8 +1,7 @@
 // Typed fields in an app's settings (flow SET-34, behind labs.typedfields): a setting of type `json` is edited as JSON text and
-// saved as the value it parses to, and a `number` with `min` and `max` says its range ("2 to 60") and is checked against it.
+// saved as the value it parses to (a cleared editor resets the override), and a `number` with `min` and `max` is checked against its range.
 // Everything else goes through the form's usual rules (logic.ts initialValues and buildSettings). The SDK's SettingDef does not
-// name `json`, `min` or `max` yet, and the host's manifest schema refuses a json setting and keeps neither bound, so these are
-// read off the manifest as it arrives, and a setting without them is drawn as before.
+// name `json`, `min` or `max` yet, so these are read off the manifest as it arrives, and a setting without them is drawn as before.
 import type { SettingDef } from "@mini/types";
 import { buildSettings, initialValues } from "./logic";
 
@@ -32,11 +31,20 @@ export function rangeHint(d: SettingDef | TypedDef): string | undefined {
   return r.min !== undefined ? `${fmt(r.min)} or more` : `${fmt(r.max as number)} or less`;
 }
 
-/** What is wrong with a JSON text, in a sentence; undefined when it parses (or is empty: an empty box saves nothing). */
+/** An empty editor is an explicit reset. The Host reserves top-level JSON null for resets. */
 export function jsonError(text: string): string | undefined {
-  if (!text.trim()) return undefined;
-  try { JSON.parse(text); return undefined; }
-  catch (e) { return `Not valid JSON: ${(e instanceof Error ? e.message : String(e)).replace(/^JSON\.parse: /, "")}`; }
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  if (trimmed === "null") return "This setting cannot store JSON null. Leave it blank to reset.";
+  try {
+    let overflowing = false;
+    JSON.parse(text, (_key, value) => {
+      if (typeof value === "number" && !Number.isFinite(value)) overflowing = true;
+      return value;
+    });
+    // JSON.stringify would turn Infinity into null, possibly resetting the override.
+    return overflowing ? "A JSON number is outside the supported range." : undefined;
+  } catch (e) { return `Not valid JSON: ${(e instanceof Error ? e.message : String(e)).replace(/^JSON\.parse: /, "")}`; }
 }
 
 /** The form's first values, with a JSON setting shown as its JSON text. */
@@ -57,7 +65,8 @@ export function typedBuildSettings(defs: (SettingDef | TypedDef)[], values: Reco
     if (isJsonDef(d)) {
       const text = String(values[d.key] ?? "");
       delete payload[d.key];
-      if (!text.trim()) { if (d.default !== undefined) payload[d.key] = d.default; continue; }
+      // Null on the wire removes the override; copying the default would pin that particular value.
+      if (!text.trim()) { payload[d.key] = null; continue; }
       const err = jsonError(text);
       if (err) errors[d.key] = err;
       else payload[d.key] = JSON.parse(text);

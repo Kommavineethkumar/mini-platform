@@ -31,8 +31,10 @@ export function noteUpdated(appId: string, to: string | undefined, from?: string
   if (!to) return;
   recentUpdates.value = { ...recentUpdates.value, [appId]: { to, at, ...(from ? { from } : {}) } };
 }
+/** The version installed by this invocation, or nothing when its permission review is dismissed. */
+type UpdateSettled = (version?: string) => void;
 /** The review the person must answer before an update that adds permissions installs. */
-export const updateReview = signal<{ review: InstallReview; appId: string } | null>(null);
+export const updateReview = signal<{ review: InstallReview; appId: string; onSettled?: UpdateSettled } | null>(null);
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastFocusRefresh = 0;
@@ -63,7 +65,7 @@ const fail = (id: string, failure?: UpdateFailure) => { const f = { ...updateFai
 type UpdateAttempt = "updated" | "review" | "already-updating" | "unconfirmed" | "failed";
 
 /** Return what this invocation did; another update can already own the app. */
-export async function startUpdate(appId: string, offer: UpdateOffer): Promise<UpdateAttempt> {
+export async function startUpdate(appId: string, offer: UpdateOffer, onSettled?: UpdateSettled): Promise<UpdateAttempt> {
   if (updatingApps.value.has(appId)) return "already-updating";
   const key = attemptKey(offer);
   mark(appId, true);
@@ -77,7 +79,9 @@ export async function startUpdate(appId: string, offer: UpdateOffer): Promise<Up
     if (r?.status === "review") {
       molt?.cancel();
       claimInstallReview(r.review.reviewId);
-      updateReview.value = { review: r.review, appId };
+      const previous = updateReview.peek();
+      updateReview.value = { review: r.review, appId, ...(onSettled ? { onSettled } : {}) };
+      previous?.onSettled?.();
       return "review";
     }
     if (r?.status !== "updated") {
@@ -88,6 +92,7 @@ export async function startUpdate(appId: string, offer: UpdateOffer): Promise<Up
     // The molt leaves its own note in the pane that changed.
     if (molt) void molt.swap(); else toast(`${offer.name} updated`);
     noteUpdated(appId, offer.to, offer.from);
+    onSettled?.(r.app?.version);
     return "updated";
   } catch (e) {
     molt?.cancel();
@@ -99,9 +104,14 @@ export async function startUpdate(appId: string, offer: UpdateOffer): Promise<Up
   }
 }
 
-export function finishUpdateReview(done: boolean, name?: string, moved?: { appId: string; to: string; from?: string }) {
+export function finishUpdateReview(reviewId: string, installedVersion?: string) {
+  const current = updateReview.peek();
+  if (!current || current.review.reviewId !== reviewId) return;
   updateReview.value = null;
-  if (done && name) toast(`${name} updated`);
-  if (done && moved) noteUpdated(moved.appId, moved.to, moved.from);
+  if (installedVersion) {
+    toast(`${current.review.app.name} updated`);
+    noteUpdated(current.appId, installedVersion, current.review.update?.from);
+  }
+  current.onSettled?.(installedVersion);
   void refreshUpdates();
 }

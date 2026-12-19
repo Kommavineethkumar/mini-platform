@@ -34,6 +34,7 @@ import "./sidebar/rooms.css";
 import "./cueSheet.css";
 
 const deskWords = (c: Pick<Cue, "desk">) => miseApps(c.desk, appName) || "No panes";
+const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** A cue's desk drawn as a room, so the miniature reads the same as the Rooms list. */
@@ -103,6 +104,11 @@ export function CueSheetMount() {
   return <CueSheetPanel />;
 }
 
+function dismissCueSheetAndRestoreFocus() {
+  cueOpen.value = false;
+  document.querySelector<HTMLElement>("[data-cuesheet-chip]")?.focus();
+}
+
 function CueSheetPanel() {
   const s = cueSheet.value;
   const roomName = cueRoom.value?.name ?? "";
@@ -120,13 +126,12 @@ function CueSheetPanel() {
   }, []);
   // Escape closes; so does a press outside the sheet (it holds native pages aside while it is open).
   useEffect(() => {
-    const close = () => { cueOpen.value = false; (document.querySelector("[data-cuesheet-chip]") as HTMLElement | null)?.focus(); };
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || composing(e)) return;
       if ((e.target as Element | null)?.closest?.(".cs-edit")) return; // an edit in a row closes itself first
       e.preventDefault();
       e.stopPropagation();
-      close();
+      dismissCueSheetAndRestoreFocus();
     };
     const down = (e: PointerEvent) => {
       const t = e.target as Element | null;
@@ -254,8 +259,9 @@ function LookAhead({ s }: { s: Sheet }) {
         onInput={(e) => { lookAhead(Number((e.currentTarget as HTMLInputElement).value)); }} />
       <div class="cs-row">
         <span class="cs-note" id="cs-ahead-v" aria-live="polite">{words}</span>
-        {k === null && c && <button type="button" class="cs-quiet" onClick={() => { lookAhead(value); }}>Show cue {value + 1}</button>}
-        {k !== null && <button type="button" class="cs-quiet" onClick={() => { lookAhead(null); }}>Done looking</button>}
+        {(k !== null || c) && <button key="look-ahead-toggle" type="button" class="cs-quiet" onClick={() => { lookAhead(k === null ? value : null); }}>
+          {k === null ? `Show cue ${value + 1}` : "Done looking"}
+        </button>}
       </div>
     </div>
   );
@@ -288,7 +294,12 @@ function Ahead({ s, i }: { s: Sheet; i: number }) {
       <p class="cs-note">{previewWords(p)}</p>
       <div class="cs-row">
         {!live && <button type="button" class="cs-go" onClick={() => { goToCue(i); }}>Go to this cue</button>}
-        <button type="button" class="cs-quiet" onClick={() => { lookAhead(null); }}>Done looking</button>
+        <button type="button" class="cs-quiet" onClick={(e) => {
+          const button = e.currentTarget;
+          // This footer is about to disappear; leave focus in Look ahead only if it was here.
+          if (document.activeElement === button) button.closest(".cs-panel")?.querySelector<HTMLInputElement>("#cs-ahead")?.focus({ preventScroll: true });
+          lookAhead(null);
+        }}>Done looking</button>
       </div>
     </div>
   );
@@ -329,7 +340,7 @@ function CueDetail({ s, c }: { s: Sheet; c: Cue }) {
       <div class="cs-row">
         <label class="cs-field cs-grow"><span>Cue {i + 1}</span>
           <input value={title} maxLength={MAX_TITLE} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} onBlur={() => { if (title.trim() && title !== c.title) renameCue(c.id, title); }}
-            onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur(); }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) (e.currentTarget as HTMLInputElement).blur(); }} />
         </label>
         {!live && <button type="button" class="cs-quiet" onClick={() => { goToCue(i); }}>Go to this cue</button>}
       </div>
@@ -446,7 +457,7 @@ function MinuteRow({ m, c, draft }: { m: Minute; c: Cue; draft?: boolean }) {
       {editing ? (
         <div class="cs-edit cs-row">
           <input class="cs-grow" aria-label={draft ? "Edit the drafted line" : "Edit the minute"} value={text} maxLength={MAX_LINE} onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
-            onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { e.preventDefault(); setEditing(false); } }} />
+            onKeyDown={(e) => { if (composing(e)) return; if (e.key === "Enter") save(); if (e.key === "Escape") { e.preventDefault(); setEditing(false); } }} />
           {!draft && <SourcePick c={c} value={m.source} label="Where this minute came from" onChange={(o) => linkMinute(m.id, o)} />}
           <button type="button" class="cs-quiet" onClick={save}>Save</button>
         </div>
@@ -476,7 +487,7 @@ function Minutes({ s, c }: { s: Sheet; c: Cue }) {
     <>
       {mine.length > 0 ? <ol class="cs-min" aria-label={`Minutes for ${c.title}`}>{mine.map((m) => <MinuteRow key={m.id} m={m} c={c} />)}</ol> : <p class="cs-note">No minutes for this cue yet.</p>}
       <div class="cs-row cs-compose">
-        <input class="cs-grow" aria-label={`Write a minute for ${c.title}`} placeholder="Write a minute…" value={text} maxLength={MAX_LINE} onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
+        <input class="cs-grow" aria-label={`Write a minute for ${c.title}`} placeholder="Write a minute…" value={text} maxLength={MAX_LINE} onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) add(); }} />
         {c.objects.length > 0 && <SourcePick c={c} value={source} label="Where it came from" onChange={setSource} />}
         <button type="button" class="cs-quiet" disabled={!text.trim()} onClick={add}>Add</button>
       </div>

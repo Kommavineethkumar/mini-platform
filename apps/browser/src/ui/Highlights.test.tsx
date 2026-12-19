@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, KV, type Settings } from "../core/types";
+import type { CondenseRequest, CondenseResult } from "@mini/types";
 import type { Article } from "../core/reader";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
@@ -328,6 +329,103 @@ const key = async (el: Element | null, k: string, shiftKey = false) => {
   const target = must(el, "The field");
   await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true })); }); await settle();
 };
+
+it("jumps to a verbatim Gathered highlight while the Reader is shortened", async () => {
+  const quote = "I went to the woods";
+  const blocks = [...article.blocks, ...article.blocks.slice(1)];
+  const sourceText = blocks.map(b => b.text).join("\n\n");
+  const reading = { ...article, blocks, words: sourceText.split(/\s+/).length };
+  const page = { url: reading.url, title: reading.title };
+  const saved = { [page.url]: kept(page.url, page.title, [{ id: "keep-me", text: quote }], 5) };
+  kv.m.set(KV.highlights, saved);
+  const write = vi.spyOn(kv, "set");
+  const short = `${quote} because I wanted to live deliberately.`;
+  const condense = vi.fn(async (_req: CondenseRequest): Promise<CondenseResult> => ({
+    text: short, level: "short", words: short.split(/\s+/).length, sourceWords: reading.words, unchanged: false,
+  }));
+  await act(() => render(h(ReaderView, {
+    article: reading, prefs: DEFAULT_READER, gather: page, zoom: { condenser: { text: condense }, private: false },
+  }), root));
+  await settle();
+  expect(root.querySelector('mark[data-hl="keep-me"]')?.textContent).toBe(quote);
+  expect(condense).not.toHaveBeenCalled();
+
+  const shortButton = must([...root.querySelectorAll<HTMLButtonElement>(".reader-zoom button")]
+    .find(b => b.textContent?.trim() === "Short"), "Short button");
+  await act(() => shortButton.click());
+  await settle();
+  expect(condense).toHaveBeenCalledExactlyOnceWith({ text: sourceText, kind: "article", level: "short", keep: [quote] });
+  expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toBe(short);
+  expect([...root.querySelectorAll(".zoom-keep")].map(el => el.textContent).join("")).toBe(quote);
+  const jump = must(byLabel(`Jump to “${quote}”`), "jump to the kept passage");
+  expect(jump.disabled).toBe(false);
+  await act(() => jump.click());
+  await settle();
+
+  expect(toasts).not.toContain("That passage isn't on the page any more.");
+  expect([...root.querySelectorAll(".hl-flash")].map(el => el.textContent).join("")).toBe(quote);
+  expect(condense).toHaveBeenCalledTimes(1);
+  expect(write).not.toHaveBeenCalled();
+  expect(kv.m.get(KV.highlights)).toEqual(saved);
+  expect(sent).toEqual([]);
+  expect(opened).toEqual([]);
+  expect(openedPages).toEqual([]);
+});
+
+it("retires the unsaved Gathered toolbar when Pinch replaces the selected source blocks", async () => {
+  const blocks = [...article.blocks, ...article.blocks.slice(1)];
+  const sourceText = blocks.map(b => b.text).join("\n\n");
+  const reading = { ...article, blocks, words: sourceText.split(/\s+/).length };
+  const page = { url: reading.url, title: reading.title };
+  const result: CondenseResult = {
+    text: "The writer chose to live deliberately.", level: "short", words: 6, sourceWords: reading.words, unchanged: false,
+  };
+  let finish!: (value: CondenseResult) => void;
+  const held = new Promise<CondenseResult>(resolve => { finish = resolve; });
+  const condense = vi.fn((_req: CondenseRequest) => held);
+  const write = vi.spyOn(kv, "set");
+  const toolbar = () => root.querySelector('[aria-label="Highlight the selection"]');
+  await act(() => render(h(ReaderView, {
+    article: reading, prefs: DEFAULT_READER, gather: page, zoom: { condenser: { text: condense }, private: false },
+  }), root));
+  await settle();
+  select(0, 0, 6);
+  await mouseup(block(0));
+  expect(document.getSelection()?.toString()).toBe("I went");
+  expect(toolbar()).not.toBeNull();
+  expect(condense).not.toHaveBeenCalled();
+
+  const pinch = new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true });
+  Object.defineProperty(pinch, "ctrlKey", { value: true });
+  await act(() => { must(root.querySelector(".reader"), "Reader").dispatchEvent(pinch); });
+  await settle();
+  expect(pinch.defaultPrevented).toBe(true);
+  expect(condense).toHaveBeenCalledExactlyOnceWith({ text: sourceText, kind: "article", level: "short" });
+  expect(root.querySelector(".zoom-pending")).not.toBeNull();
+  expect(root.querySelector("[data-b]")).not.toBeNull();
+  expect(toolbar()).not.toBeNull();
+  await act(async () => { finish(result); await held; });
+  await settle();
+
+  expect(root.querySelector(".zoom-shrunk .zoom-sr")?.textContent).toBe(result.text);
+  expect(root.querySelector("[data-b]")).toBeNull();
+  const retiredToolbar = toolbar();
+  const full = must([...root.querySelectorAll<HTMLButtonElement>(".reader-zoom button")]
+    .find(b => b.textContent?.trim() === "Full"), "Full button");
+  await act(() => full.click());
+  await settle();
+  select(1, 0, 8);
+  await mouseup(block(1));
+  expect(document.getSelection()?.toString()).toBe("Our life");
+  expect(toolbar()).not.toBeNull();
+  expect(condense).toHaveBeenCalledTimes(1);
+  expect(write).not.toHaveBeenCalled();
+  expect(kv.m.size).toBe(0);
+  expect(sent).toEqual([]);
+  expect(opened).toEqual([]);
+  expect(openedPages).toEqual([]);
+  expect(retiredToolbar).toBeNull();
+});
 
 describe("a thought beside a highlight", () => {
   it.each(["Escape", "Cancel", "Enter"] as const)("returns %s to the thought action on the exact highlight row", async (action) => {
@@ -730,6 +828,48 @@ describe("gathered across your reading", () => {
     expect(sent).toEqual([]);
   });
 
+  it("reports the full match count when All reading shows only its page cap", async () => {
+    const allMatches = Array.from({ length: 41 }, (_, i) => {
+      const n = i + 1;
+      const url = `https://reading.invalid/${n}`;
+      const title = n === 1 ? "Oldest fixture" : `Fixture ${n}`;
+      return [url, kept(url, title, [{ id: `passage-${n}`, text: "A shared phrase in this passage." }], n)] as const;
+    });
+    const unrelated = "https://reading.invalid/unrelated";
+    const snapshot = Object.fromEntries([
+      ...allMatches,
+      [unrelated, kept(unrelated, "Unrelated fixture", [{ id: "unrelated", text: "Something different." }], 42)],
+    ]);
+    kv.m.set(KV.highlights, snapshot);
+    const write = vi.spyOn(kv, "set");
+    const postedBefore = posted.length;
+    const titles = () => [...root.querySelectorAll(".hl-page-title")].map(node => node.textContent);
+    const overflow = () => root.querySelector(".hl-page + .hl-empty")?.textContent ?? null;
+
+    await show({ url: article.url, title: article.title });
+    await act(() => must(tab("All reading"), "All reading").click());
+    await settle();
+    expect(titles()).toHaveLength(40);
+    expect(titles()[0]).toBe("Unrelated fixture");
+    expect(root.querySelector(".hl-head")?.textContent).toContain("Highlights · 42");
+    expect(overflow()).toBe("Showing the 40 pages marked most recently. Search to find the others.");
+    const queries = () => root.querySelector<HTMLInputElement>('input[aria-label="Search highlights"]');
+
+    await typeInto(queries(), "shared phrase");
+    expect(titles()).toEqual(Array.from({ length: 40 }, (_, i) => `Fixture ${41 - i}`));
+    expect(root.querySelectorAll(".hl-page .hl-card")).toHaveLength(40);
+    const cappedMatchSummary = overflow();
+
+    await typeInto(queries(), "shared phrase oldest");
+    expect(titles()).toEqual(["Oldest fixture"]);
+    expect(overflow()).toBeNull();
+    expect(root.querySelector(".hl-head")?.textContent).toContain("Highlights · 1");
+    expect(write).not.toHaveBeenCalled();
+    expect(kv.m.get(KV.highlights)).toBe(snapshot);
+    expect([copied.length, sent.length, opened.length, openedPages.length, posted.length - postedBefore]).toEqual([0, 0, 0, 0, 0]);
+    expect(cappedMatchSummary, "distinguishes the display cap from the number of pages found").toMatch(/\b40 of 41 matching pages\b/);
+  });
+
   it("a passage on the page you are reading glows in place instead", async () => {
     await show({ url: article.url, title: article.title });
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
@@ -737,6 +877,62 @@ describe("gathered across your reading", () => {
     await act(async () => { byLabel("Jump to “Time”")?.click(); }); await settle();
     expect(root.querySelector("mark.hl")?.classList.contains("hl-flash")).toBe(true);
     expect(openedPages).toEqual([]);
+  });
+
+  it("keeps a lost quote readable without offering a dead jump from All reading", async () => {
+    const local = { ...article, url: "https://gathered.fixture.invalid/current", title: "Current fixture reading" };
+    const remote = "https://gathered.fixture.invalid/elsewhere";
+    const lostQuote = "These words are no longer in the original.";
+    const lostThought = "Keep this thought with the original quote.";
+    const liveQuote = "I went to the woods";
+    const remoteQuote = "An unread fixture page's saved quote";
+    const snapshot = {
+      [local.url]: kept(local.url, local.title, [
+        { id: "live", text: liveQuote }, { id: "lost", text: lostQuote, note: lostThought },
+      ], 60),
+      [remote]: kept(remote, "Elsewhere fixture", [{ id: "elsewhere", text: remoteQuote }], 50),
+    };
+    kv.m.set(KV.highlights, snapshot);
+    const read = vi.spyOn(kv, "get");
+    const write = vi.spyOn(kv, "set").mockImplementation(async () => { throw new Error("No highlight writes in this fixture."); });
+    const postedBefore = posted.length;
+    const row = (quote: string) => must([...root.querySelectorAll<HTMLElement>(".hl-card")]
+      .find(item => item.querySelector(".hl-quote")?.textContent === quote), quote);
+    try {
+      await show({ url: local.url, title: local.title }, local);
+      // The real Reader has anchored one saved item and failed to anchor the other against the original article.
+      expect(root.querySelector('mark[data-hl="live"]')?.textContent).toBe(liveQuote);
+      expect(root.querySelector('mark[data-hl="lost"]')).toBeNull();
+      const lostHere = row(lostQuote);
+      expect(lostHere.querySelector<HTMLButtonElement>("button.hl-quote")?.disabled).toBe(true);
+      expect(lostHere.querySelector(".hl-lost")?.textContent).toBe("No longer on this page");
+      expect(lostHere.querySelector(".hl-note")?.textContent).toBe(lostThought);
+
+      const all = must(tab("All reading"), "All reading");
+      await act(() => { all.click(); });
+      await settle();
+      expect(all.getAttribute("aria-selected")).toBe("true");
+      const lostThere = row(lostQuote);
+      expect(lostThere.querySelector(".hl-quote")?.textContent).toBe(lostQuote);
+      expect(lostThere.querySelector(".hl-note")?.textContent).toBe(lostThought);
+      const liveJump = must(byLabel("Jump to “I went to the woods”"), "live jump");
+      const remoteOpen = must(byLabel("Open “An unread fixture page's saved quote” in Elsewhere fixture"), "other page link");
+      expect(liveJump.isConnected && !liveJump.disabled).toBe(true);
+      expect(remoteOpen.isConnected && !remoteOpen.disabled).toBe(true);
+
+      expect(read).toHaveBeenCalledWith(KV.highlights);
+      expect(kv.m.get(KV.highlights)).toBe(snapshot);
+      expect(write).not.toHaveBeenCalled();
+      expect([openedPages.length, sent.length, opened.length, copied.length, toasts.length, posted.length - postedBefore]).toEqual([0, 0, 0, 0, 0, 0]);
+      const lostJump = lostThere.querySelector<HTMLButtonElement>("button.hl-quote");
+      expect({
+        enabled: !!lostJump && !lostJump.disabled && lostJump.getAttribute("aria-disabled") !== "true",
+        promisesJump: [lostJump?.getAttribute("aria-label"), lostJump?.title].some(label => /^Jump to\b/i.test(label ?? "")),
+      }).toEqual({ enabled: false, promisesJump: false });
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
   });
 
   it("sends what the search found to Notes as one note that keeps each source, and to the Agent", async () => {
@@ -1151,6 +1347,71 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
   });
 });
 
+it("keeps an unsaved thought recoverable when an accepted refresh removes its highlight", async () => {
+  const page = { url: article.url, title: article.title };
+  const originalQuote = "I went to the woods";
+  const siblingQuote = "Our life is frittered";
+  const siblingNote = "Existing sibling thought";
+  const draft = "Keep these exact unsaved words.";
+  const original = kept(page.url, page.title, [
+    { id: "retired-fixture", text: originalQuote },
+    { id: "sibling-fixture", text: siblingQuote, note: siblingNote },
+  ], 1);
+  const newer = { ...original, updatedAt: 2, items: original.items.filter(item => item.id !== "retired-fixture") };
+  const read = vi.spyOn(kv, "get").mockResolvedValueOnce({ [page.url]: original }).mockResolvedValueOnce({ [page.url]: newer });
+  const write = vi.spyOn(kv, "set");
+  const postedBefore = posted.length;
+  const outside = document.body.appendChild(document.createElement("button"));
+  const rowFor = (quote: string) => [...root.querySelectorAll(".hl-card")].find(node =>
+    node.querySelector(".hl-quote")?.textContent === quote);
+  const hasDraft = (el: Element) => el.textContent?.includes(draft) === true ||
+    [...el.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input:not([type="hidden"])')].some(field => field.value === draft);
+  try {
+    await show(page);
+    expect(root.querySelector('mark[data-hl="retired-fixture"]')).not.toBeNull();
+    const owner = must(rowFor(originalQuote), "The original highlight");
+    const add = must(owner.querySelector<HTMLButtonElement>('button[aria-label="Add a thought"]'), "The original thought editor opener");
+    await act(() => { add.click(); });
+    await settle();
+    const input = must(owner.querySelector("textarea"), "The original thought editor");
+    await typeInto(input, draft);
+    expect(input.value).toBe(draft);
+    expect(hasDraft(must(rowFor(siblingQuote), "The other highlight"))).toBe(false);
+
+    outside.focus();
+    const notify = must(listeners.get("storage.changed"), "The in-memory storage listener");
+    await act(() => { notify({ appId: "dev.mini.browser", workspace: "w1", key: KV.highlights }); });
+    await settle();
+
+    expect(S.highlightStore.peek()[page.url]?.items.map(item => item.id)).toEqual(["sibling-fixture"]);
+    expect(root.querySelector('mark[data-hl="retired-fixture"]')).toBeNull();
+    const sibling = must(rowFor(siblingQuote), "The accepted surviving highlight");
+    expect(sibling.textContent).toContain(siblingNote);
+    expect(hasDraft(sibling)).toBe(false);
+    expect(document.activeElement).toBe(outside);
+    expect(read.mock.calls).toEqual([[KV.highlights], [KV.highlights]]);
+    expect(write).not.toHaveBeenCalled();
+    expect([copied.length, sent.length, opened.length, openedPages.length, posted.length - postedBefore]).toEqual([0, 0, 0, 0, 0]);
+    expect(hasDraft(root), "keep the original unsaved text recoverable without moving it to the other highlight").toBe(true);
+    const recovery = must(root.querySelector('section[aria-label="Unsaved thought from a removed highlight"]'), "The local draft recovery");
+    expect(recovery.textContent).toContain(originalQuote);
+    expect(recovery.textContent).toContain(draft);
+    expect([...recovery.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Discard draft"]);
+
+    const another = { ...article, url: "https://other.fixture.invalid/local-reader", title: "Another fixture" };
+    await show({ url: another.url, title: another.title }, another, { id: "another-fixture" });
+    expect(hasDraft(root)).toBe(false);
+    await show(page);
+    expect(hasDraft(root)).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect([copied.length, sent.length, opened.length, openedPages.length, posted.length - postedBefore]).toEqual([0, 0, 0, 0, 0]);
+  } finally {
+    outside.remove();
+    read.mockRestore();
+    write.mockRestore();
+  }
+});
+
 describe("reopening a conflicted highlight note", () => {
   it.each(["changed", "removed", "changed with a failed refresh"] as const)("refreshes storage after cancelling an editor for a %s highlight", async (remote) => {
     await show({ url: article.url, title: article.title });
@@ -1176,6 +1437,7 @@ describe("reopening a conflicted highlight note", () => {
     expect(root.querySelector("textarea")).toBeNull();
     if (remote === "removed") {
       expect(card()).toBeUndefined();
+      expect(root.querySelector('section[aria-label="Unsaved thought from a removed highlight"]')).toBeNull();
     } else {
       const edit = must(card()?.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]'), "Edit refreshed thought");
       await act(() => edit.click());

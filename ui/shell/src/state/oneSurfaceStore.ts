@@ -71,7 +71,12 @@ export const surfaceDeps: SurfaceDeps = {
       const storage = ls();
       if (!storage) return false;
       if (book?.objects.length) storage.setItem(SURFACE_KEY, JSON.stringify(book));
-      else storage.removeItem(SURFACE_KEY);
+      else {
+        // A failed removal leaves stale links for the next window. If the key is still
+        // writable, replace only its contents with an empty book before giving up.
+        try { storage.removeItem(SURFACE_KEY); }
+        catch { storage.setItem(SURFACE_KEY, JSON.stringify(emptyBook())); }
+      }
       return true;
     } catch { return false; /* full or private */ }
   },
@@ -143,8 +148,11 @@ async function offer(id: string): Promise<void> {
     commit(after);
     deps.announce(`It is on ${answer.place.where} now, the same as before, not a copy.`);
   } else {
-    commit(notTaken(before, id));
+    const after = notTaken(before, id);
     openedFor.delete(id);
+    // No pending offer remains after it was left or forgotten; do not write or report its failure.
+    if (after === before) return;
+    commit(after);
     const why = answer && "refused" in answer ? answer.refused : reply.error?.code === "timeout" ? `${toName} did not answer.` : `This version of ${toName} cannot take it.`;
     deps.toast(`Not put on ${toName}: ${why}`);
   }

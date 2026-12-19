@@ -3,6 +3,8 @@
 import { signal } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { useState } from "preact/hooks";
+import { Popover } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineInfo, SiteRules } from "../engines/model";
 
@@ -62,6 +64,67 @@ beforeEach(() => {
   saveRule.mockClear(); requestEngine.mockClear(); quietToast.mockClear(); onDone.mockClear(); onMore.mockClear();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+describe("the lens popup", () => {
+  it("enters the popup from the focused ring, previews with ArrowDown, and returns on Escape", async () => {
+    engines.value = [builtIn, chromium];
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return h("div", {},
+        h(LensRing, { view: lensView(tab), onOpen: () => setOpen(true) }),
+        open && h(Popover, { x: 20, y: 20, label: "Engine lens", onClose: () => setOpen(false) },
+          h(LensPanel, { tab, onDone, onMore })),
+      );
+    }
+    await act(() => render(h(Harness, {}), root));
+    const ring = must(root.querySelector<HTMLButtonElement>("[data-testid=lens-ring]"), "lens ring");
+    ring.focus();
+    expect(document.activeElement).toBe(ring);
+    await act(() => ring.click());
+    const menu = must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Engine lens"]'), "lens popup");
+    const choices = [...menu.querySelectorAll<HTMLButtonElement>(".lens-opt")];
+    expect(choices).toHaveLength(2);
+    const initial = document.activeElement;
+    await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+    const afterArrow = document.activeElement;
+    const preview = menu.querySelector("[data-testid=lens-change]")?.textContent;
+    await act(async () => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(requestEngine).not.toHaveBeenCalled();
+    expect(saveRule).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onMore).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="menu"][aria-label="Engine lens"]')).toBeNull();
+    expect(document.activeElement).toBe(ring);
+    expect(initial).toBe(choices[0]);
+    expect(afterArrow).toBe(choices[1]);
+    expect(preview).toContain("This tab reloads in Chromium");
+  });
+
+  it("starts on the available menu action when the Lens lists no engine", async () => {
+    engines.value = [];
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return h("div", {},
+        h(LensRing, { view: lensView(tab), onOpen: () => setOpen(true) }),
+        open && h(Popover, { x: 20, y: 20, label: "Engine lens", onClose: () => setOpen(false) },
+          h(LensPanel, { tab, onDone, onMore })),
+      );
+    }
+    await act(() => render(h(Harness, {}), root));
+    const ring = must(root.querySelector<HTMLButtonElement>("[data-testid=lens-ring]"), "lens ring");
+    ring.focus();
+    await act(() => ring.click());
+    const menu = must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Engine lens"]'), "lens popup");
+    const footer = must(menu.querySelector<HTMLButtonElement>(".lens-foot button"), "safe Lens menu action");
+    expect(document.activeElement).toBe(footer);
+    expect(requestEngine).not.toHaveBeenCalled();
+    expect(saveRule).not.toHaveBeenCalled();
+    expect(onMore).not.toHaveBeenCalled();
+  });
+});
 
 describe("the ring", () => {
   it("follows the Browser's own Labs switch", () => { expect(lensOn.value).toBe(true); });
@@ -125,7 +188,7 @@ describe("with two engines", () => {
     const choice = opt("Chromium");
     expect(choice.getAttribute("aria-disabled")).toBe("true");
     expect(choice.textContent).toContain("Not for this profile.");
-    expect(opt("Built-in").getAttribute("aria-pressed")).toBe("true");
+    expect(opt("Built-in").getAttribute("aria-checked")).toBe("true");
     await act(() => { choice.focus(); choice.click(); });
     expect(say()).toBe("Chromium: Not for this profile.");
     expect(onDone).not.toHaveBeenCalled();
@@ -167,9 +230,46 @@ describe("with two engines", () => {
     expect(say()).toBe("Point at a lens to see what changes before you turn it.");
   });
 
+  it("does not revive a hover preview when the same option is listed again", async () => {
+    await panel();
+    const prompt = "Point at a lens to see what changes before you turn it.";
+    const hover = (choice: HTMLButtonElement) => act(() => {
+      choice.dispatchEvent(new MouseEvent("mouseenter"));
+    });
+    const first = must(opt("Chromium"), "first Chromium option");
+    expect(say()).toBe(prompt);
+    await hover(first);
+    expect(say()).toContain("This tab reloads in Chromium");
+
+    await act(() => { engines.value = [{ ...builtIn }, { ...chromium }]; });
+    expect(opt("Chromium")).toBe(first);
+    expect(say()).toContain("This tab reloads in Chromium");
+
+    await act(() => { engines.value = [builtIn]; });
+    expect(first.isConnected).toBe(false);
+    expect(opt("Chromium")).toBeUndefined();
+    expect(say()).toBe("Only one engine can run on this computer, so there is no other lens to turn to yet.");
+
+    await act(() => { engines.value = [builtIn, chromium]; });
+    const replacement = must(opt("Chromium"), "new Chromium option");
+    expect(replacement).not.toBe(first);
+    const beforeNewHover = say();
+    await hover(replacement);
+    expect(say()).toContain("This tab reloads in Chromium");
+    await act(() => { replacement.focus(); });
+    await act(() => { engines.value = [{ ...builtIn }, { ...chromium }]; });
+    expect(document.activeElement).toBe(replacement);
+    expect(say()).toContain("This tab reloads in Chromium");
+    expect(requestEngine).not.toHaveBeenCalled();
+    expect(saveRule).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onMore).not.toHaveBeenCalled();
+    expect(beforeNewHover).toBe(prompt);
+  });
+
   it("does nothing on a press of the lens already in use", async () => {
     await panel();
-    expect(opt("Built-in").getAttribute("aria-pressed")).toBe("true");
+    expect(opt("Built-in").getAttribute("aria-checked")).toBe("true");
     await act(() => opt("Built-in").click());
     expect(requestEngine).not.toHaveBeenCalled();
   });

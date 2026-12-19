@@ -54,9 +54,10 @@ function Ring({ phase, done, total }: { phase: Phase; done: number; total: numbe
   const r = 8, len = 2 * Math.PI * r;
   const frac = total ? done / total : 0;
   const live = isLive(phase);
-  const label = total ? `${done} of ${total} steps done` : live ? "Working" : PHASE_DOT[phase].label;
+  const spinning = live && !total && phase !== "paused";
+  const label = total ? `${done} of ${total} steps done` : spinning ? "Working" : PHASE_DOT[phase].label;
   return (
-    <span class={`ph-ring ${phase}${live && !total ? " spin" : ""}`} role="img" aria-label={label}>
+    <span class={`ph-ring ${phase}${spinning ? " spin" : ""}`} role="img" aria-label={label}>
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
         <circle cx="10" cy="10" r={r} class="ph-ring-track" />
         {live && <circle cx="10" cy="10" r={r} class="ph-ring-arc" stroke-dasharray={`${total ? Math.max(len * frac, 2) : len * 0.28} ${len}`} transform="rotate(-90 10 10)" />}

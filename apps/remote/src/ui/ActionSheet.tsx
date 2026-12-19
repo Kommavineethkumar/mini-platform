@@ -11,11 +11,14 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
   const confirm = req.confirm ?? needsConfirm(req.action);
+  // Keep phone input in the sheet while its host is unreachable. Reconnecting never submits it.
+  const offline = ctl.via !== "mini" && (ctl.conn !== "live" || ctl.snapshot.hostOnline === false);
   const close = () => ctl.setSheet(null);
   const set = (k: string, v: string | boolean) => { setValues((x) => ({ ...x, [k]: v })); setErrors((e) => { const n = { ...e }; delete n[k]; return n; }); };
 
   async function submit(e?: Event) {
     e?.preventDefault();
+    if (offline) return;
     const r = coerceForm(fields, values);
     if (!r.ok) { setErrors(r.errors); return; }
     if (confirm && !confirming) { setConfirming(true); return; }
@@ -36,9 +39,10 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
         </div>
       )}
       {confirming && <p class="sheet-confirm" role="alert">{confirm}</p>}
+      {offline && <p class="muted sheet-desc" role="status">Reconnect to the desktop to run this action.</p>}
       <div class="sheet-actions">
         <Button kind="ghost" size="sm" onClick={close}>Cancel</Button>
-        <Button kind={confirming && req.action?.sideEffect === "destructive" ? "danger" : "primary"} size="sm" type="submit">{confirming ? "Yes, run it" : confirm && !fields.length ? "Run…" : "Run"}</Button>
+        <Button kind={confirming && req.action?.sideEffect === "destructive" ? "danger" : "primary"} size="sm" type="submit" disabled={offline}>{confirming ? "Yes, run it" : confirm && !fields.length ? "Run…" : "Run"}</Button>
       </div>
     </form>
   );

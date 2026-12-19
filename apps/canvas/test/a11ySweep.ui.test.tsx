@@ -88,15 +88,6 @@ const press = async (label: string) => {
   await act(async () => { b.click(); });
   await tick(20);
 };
-const pick = async (x: number, y: number) => {
-  const canvas = el.querySelector("canvas");
-  if (!canvas) throw new Error("no canvas");
-  for (const type of ["pointerdown", "pointerup"]) {
-    await act(async () => { canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0, pointerId: 1 })); });
-  }
-  await tick(10);
-};
-
 const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
 const drag = async (type: string, x: number, y: number) => {
   await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1 })); });

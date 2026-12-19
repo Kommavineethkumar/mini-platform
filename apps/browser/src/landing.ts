@@ -15,19 +15,32 @@ export const downloadsLandOn = computed(() => settings.value.labsDownloads === t
 
 /** Ids of the cards landed in this pane, newest first (this view only: the pane that started the download). */
 export const landedIds = signal<string[]>([]);
+let retiredLandings = 0;
+/** Distinguish a new landing's cap from a timer, dismissal, or strip retirement in the same render. */
+export const landingRetirementEpoch = (): number => retiredLandings;
+const setWithoutArrival = (ids: string[]) => {
+  retiredLandings++;
+  landedIds.value = ids;
+};
 /** The strip shows the shelf as well as the landed cards. */
 export const shelfOpen = signal(false);
+const shelfVisit = signal(0);
 export const shelfHistory = signal<"loading" | "ready" | "unavailable">("loading");
 /** Downloads the person took off the shelf (ids only). */
 export const shelfHidden = signal<string[]>([]);
+/** The first saved-removals read succeeded; cached Downloads rows can now be shown on the shelf. */
+export const shelfRemovalsKnown = signal(false);
 
 /** The landed downloads, newest first, without rows removed from the list meanwhile. */
 export const landed = computed(() => {
   const list = downloads.value;
   return liveLanded(landedIds.value, list).map((id) => list.find((d) => d.id === id)!);
 });
-/** The shelf now (recomputed when the list or the removals change; the 7-day window is read at that moment). */
-export const shelf = computed(() => shelfOf(downloads.value, shelfHidden.value, Date.now()));
+/** Recheck age on open even if both history and removals come back unchanged. */
+export const shelf = computed(() => {
+  void shelfVisit.value;
+  return shelfOf(downloads.value, shelfHidden.value, Date.now());
+});
 
 /** Called with every live change to the list: a download that just finished lands here. */
 export function noteLanding(before: Parameters<typeof justLanded>[0], after: Parameters<typeof justLanded>[1]): void {
@@ -40,9 +53,9 @@ export function noteLanding(before: Parameters<typeof justLanded>[0], after: Par
 downloadChanges.add(noteLanding);
 
 /** One card settles onto the shelf (it leaves the landed row; it is on the shelf already unless taken off). */
-export function settle(id: string): void { landedIds.value = landedIds.peek().filter((x) => x !== id); }
+export function settle(id: string): void { setWithoutArrival(landedIds.peek().filter((x) => x !== id)); }
 /** Every landed card settles, and the strip closes. */
-export function closeStrip(): void { landedIds.value = []; shelfOpen.value = false; }
+export function closeStrip(): void { setWithoutArrival([]); shelfOpen.value = false; }
 
 let hiddenLoaded: Promise<boolean> | null = null;
 let shelfRead: Promise<void> | null = null;
@@ -50,6 +63,7 @@ let hiddenWrites = Promise.resolve();
 function loadHidden(): Promise<boolean> {
   hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => {
     shelfHidden.value = [...new Set([...shelfHidden.peek(), ...readHidden(raw)])];
+    shelfRemovalsKnown.value = true;
     return true;
   }, () => { hiddenLoaded = null; return false; });
   return hiddenLoaded;
@@ -58,7 +72,10 @@ function loadHidden(): Promise<boolean> {
 /** Open the strip on the shelf (from the Downloads list). Reads the saved list first so older downloads are there too. */
 export async function openShelf(): Promise<void> {
   if (!downloadsLandOn.peek()) return;
-  shelfOpen.value = true;
+  if (!shelfOpen.peek()) {
+    shelfVisit.value = shelfVisit.peek() + 1;
+    shelfOpen.value = true;
+  }
   if (shelfRead) return shelfRead;
   shelfHistory.value = "loading";
   const read = Promise.all([loadHidden(), loadDownloads()]).then(([hidden, items]) => {
@@ -96,7 +113,10 @@ export function takeOffShelf(id: string): void {
 }
 
 // Turning the switch off takes the strip away at once.
-effect(() => { if (!downloadsLandOn.value) { landedIds.value = []; shelfOpen.value = false; } });
+effect(() => { if (!downloadsLandOn.value) { setWithoutArrival([]); shelfOpen.value = false; } });
 
 /** Test hook. */
-export function resetLandingForTest(): void { landedIds.value = []; shelfOpen.value = false; shelfHidden.value = []; hiddenLoaded = null; shelfRead = null; shelfHistory.value = "loading"; }
+export function resetLandingForTest(): void {
+  setWithoutArrival([]); shelfOpen.value = false; shelfHidden.value = []; shelfRemovalsKnown.value = false;
+  hiddenLoaded = null; shelfRead = null; shelfHistory.value = "loading"; shelfVisit.value = 0;
+}

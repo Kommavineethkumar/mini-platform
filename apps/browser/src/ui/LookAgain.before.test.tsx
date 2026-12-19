@@ -166,6 +166,54 @@ describe("Show what it said before", () => {
     expect(toggle().getAttribute("aria-pressed")).toBe("false");
   });
 
+  it.each(["Hide", "Escape", "newer outside focus", "another tab"] as const)("scopes Before-strip focus after %s", async (way) => {
+    const added = { kind: "added", text: "Inert new passage" } as const;
+    const next = { kind: "added", text: "Other inert passage" } as const;
+    await act(() => {
+      L.changeNotes.value = {
+        t1: { url: URL_, since: t - DAY, at: t, added: 1, removed: 0, changed: 0, seen: false, entries: [added] },
+        t2: { url: OTHER, since: t - 2 * DAY, at: t, added: 1, removed: 0, changed: 0, seen: false, entries: [next] },
+      };
+      L.pageMarks.value = {
+        tabId: "t1", url: URL_, index: 0, total: 1, busy: false, seq: 1, passages: [{ ...added, entry: 0 }],
+      };
+      B.showBefore.value = true;
+    });
+    const ownToggle = toggle();
+    expect(ownToggle.getAttribute("aria-pressed")).toBe("true");
+    const before = must(strip());
+    expect(before.textContent).toContain("New: this wasn’t on the page when you last looked.");
+    const hide = must(button("Hide what it said before", before));
+    const outside = document.createElement("button");
+    outside.textContent = "Outside control";
+    document.body.appendChild(outside);
+    try {
+      hide.focus();
+      expect(document.activeElement).toBe(hide);
+      const escapeEvent = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      await act(() => {
+        if (way === "Escape") hide.dispatchEvent(escapeEvent);
+        else hide.click();
+        if (way === "newer outside focus") outside.focus();
+        if (way === "another tab") tabs.value = { ...tabs.value, activeId: "t2" };
+      });
+      await settle();
+      expect(strip()).toBeNull();
+      expect(B.showBefore.value).toBe(false);
+      expect(runs).toEqual([]);
+      if (way === "another tab") {
+        expect(front()?.id).toBe("t2");
+        const currentChip = must(root.querySelector<HTMLElement>(".la-chip-wrap .la-chip"));
+        expect(document.activeElement).not.toBe(currentChip);
+      } else {
+        expect(toggle()).toBe(ownToggle);
+        expect(ownToggle.getAttribute("aria-pressed")).toBe("false");
+        if (way === "Escape") expect(escapeEvent.defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(way === "newer outside focus" ? outside : ownToggle);
+      }
+    } finally { outside.remove(); }
+  });
+
   it("with it off, a rewritten paragraph is not counted as seen", async () => {
     await rewritten();
     await showMarks();

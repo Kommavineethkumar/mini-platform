@@ -114,6 +114,78 @@ describe("seen change by change", () => {
     expect(chip()).toBeNull();
   });
 
+  it("does not count the new tab's rows as seen in an old tab's queued scroll frame", async () => {
+    const denied = vi.fn((): never => { throw new Error("No snapshot storage for this viewport fixture."); });
+    L.resetSnapshotsForTests({ get: denied, set: denied, delete: denied, list: denied }, () => t);
+    const seen = vi.spyOn(L, "markChangesSeen").mockReturnValue(false);
+    const { changeIds } = await import("../core/lookAgainSeen");
+    const first = { ...tab, id: "view-a", url: "https://look-again.fixture.invalid/a", title: "First fixture view" };
+    const second = { ...tab, id: "view-b", url: "https://look-again.fixture.invalid/b", title: "Second fixture view" };
+    const record = (view: Tab) => ({
+      url: view.url, at: t, since: t - DAY, added: 4, removed: 0, changed: 0, seen: false,
+      entries: ["first", "second", "third", "fourth"].map(part => ({ kind: "added" as const, text: `${view.title} ${part}` })),
+    } satisfies import("../lookAgain").ChangeNote);
+    const a = record(first), b = record(second);
+    const aIds = changeIds(a.entries), bIds = changeIds(b.entries);
+    const notes = { [first.id]: a, [second.id]: b };
+    const frames = new Map<number, FrameRequestCallback>();
+    let frame = 0;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.set(++frame, callback);
+      return frame;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+    const showView = async (view: Tab, offset: number) => {
+      scroll = offset;
+      await act(() => {
+        tabs.value = { ...tabs.peek(), tabs: [first, second], activeId: view.id };
+        // Project the panel the Browser is currently showing, with no click or open/read action.
+        L.changePanel.value = view.id;
+        render(h(LookAgainPanel, { tab: view, now: () => t }), root);
+      });
+      await settle();
+    };
+    const scheduleScroll = async (offset: number) => {
+      scroll = offset;
+      const before = frame;
+      await act(() => { must(panel()).dispatchEvent(new Event("scroll")); });
+      expect(frame).toBe(before + 1);
+      return frame;
+    };
+    const runFrame = (id: number) => act(() => {
+      const callback = frames.get(id);
+      frames.delete(id);
+      callback?.(0);
+    });
+
+    try {
+      L.changeNotes.value = notes;
+      await showView(first, 0);
+      expect(seen.mock.calls).toEqual([[first.id, aIds.slice(0, 2)]]);
+      await runFrame(await scheduleScroll(60));
+      expect(seen.mock.calls.at(-1)).toEqual([first.id, aIds.slice(1, 3)]);
+      expect(seen.mock.calls.flatMap(([, ids]) => ids)).not.toContain(aIds[3]);
+
+      const retired = await scheduleScroll(60);
+      await showView(second, 170);
+      expect(must(panel()).querySelector('li[data-change="3"]')?.textContent).toContain("Second fixture view fourth");
+      expect(seen.mock.calls.at(-1)).toEqual([second.id, [bIds[3]]]);
+      const beforeRetired = seen.mock.calls.length;
+      // A valid fix may cancel the original frame or retire it owner-side before it publishes anything.
+      await runFrame(retired);
+      const retiredCalls = seen.mock.calls.slice(beforeRetired);
+
+      await runFrame(await scheduleScroll(0));
+      expect(seen.mock.calls.at(-1)).toEqual([second.id, bIds.slice(0, 2)]);
+      expect(L.changeNotes.peek()).toBe(notes);
+      expect(denied).not.toHaveBeenCalled();
+      expect(retiredCalls).toEqual([]);
+    } finally {
+      seen.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("what was seen stays seen on the next visit: the chip counts the rest and those rows say Seen", async () => {
     await changed();
     await click(must(chip()));

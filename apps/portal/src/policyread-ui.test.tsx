@@ -16,6 +16,9 @@ import { clearPortalGetCache } from "./portal";
 const state = vi.hoisted(() => ({
   settings: { labsPolicyRead: true } as Record<string, unknown>,
   listeners: [] as ((s: Record<string, unknown>) => void)[],
+  portalInvalidations: new Set<(detail: Record<string, unknown>) => void>(),
+  user: { id: "me", name: "Me" },
+  effectiveReads: 0,
   writes: [] as { method: string; path: string; body?: unknown }[],
   agentPublished: { allowFull: false } as Record<string, unknown>,
   effective: { dashboard: { version: 3, json: { startPage: "dashboard" } } } as Record<string, unknown>,
@@ -38,7 +41,12 @@ vi.mock("./host", async (orig) => {
     hostStatus: async () => ({ portals: [] }),
     mini: {
       get settings() { return state.settings; },
-      on: (ev: string, fn: (s: Record<string, unknown>) => void) => { if (ev === "settings") state.listeners.push(fn); return () => {}; },
+      on: (ev: string, fn: (s: Record<string, unknown>) => void) => {
+        if (ev === "settings") state.listeners.push(fn);
+        if (ev !== "portal.invalidate") return () => {};
+        state.portalInvalidations.add(fn);
+        return () => { state.portalInvalidations.delete(fn); };
+      },
       visible: true,
       onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
       activeInterval: () => () => {},
@@ -46,12 +54,13 @@ vi.mock("./host", async (orig) => {
       portal: {
         async request(_: string, method: string, path: string, body?: unknown) {
           if (method !== "GET") { state.writes.push({ method, path, body }); return {}; }
-          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: state.workspaces }] };
+          if (path === "/me") return { user: state.user, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: state.workspaces }] };
           const url = new URL(path, "https://fixture.invalid");
           if (state.workspaceApps && (url.pathname === "/orgs/acme/templates/effective" || url.pathname === "/catalog")) {
             return state.workspaceApps(url.pathname, url.searchParams.get("workspace") ?? "");
           }
           if (url.pathname === "/orgs/acme/templates/effective") return { apps: [] };
+          if (path === "/orgs/acme/policy") state.effectiveReads++;
           if (path === "/orgs/acme/policy" && state.heldEffective) {
             const prior = state.heldEffective;
             state.heldEffective = undefined;
@@ -82,7 +91,7 @@ function Harness() {
   return h(SessionProvider, { session: boot.session }, h(Policies, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 
-beforeEach(() => { clearPortalGetCache("acct"); state.effectiveFails = false; state.skillsFail = false; state.skillReads = 0; state.heldEffective = undefined; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
+beforeEach(() => { clearPortalGetCache("acct"); state.effectiveFails = false; state.skillsFail = false; state.skillReads = 0; state.heldEffective = undefined; state.portalInvalidations.clear(); state.user = { id: "me", name: "Me" }; state.effectiveReads = 0; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("Policies editor with the lab on", () => {
@@ -437,6 +446,110 @@ describe("Home, through the real page", () => {
     await act(() => retry.click());
     await vi.waitFor(() => expect(line("dashboard.startPage")).toBeTruthy());
     expect(state.writes).toEqual([]);
+  });
+
+  it("keeps the Home policy retry in place while the read is pending and restores it after failure", async () => {
+    state.effectiveFails = true;
+    let reject!: () => void;
+    const held = new Promise<never>((_resolve, refuse) => { reject = () => refuse(new Error("Fixture policy still unavailable")); });
+    const policySection = () => heading()?.closest("section");
+    const retryIn = (label: string) => [...(policySection()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label);
+
+    try {
+      await act(() => render(h(HomeHarness, {}), root));
+      const retry = await vi.waitFor(() => {
+        const button = retryIn("Try again");
+        if (!button || button.disabled) throw new Error("Missing enabled Home policy retry");
+        return button;
+      });
+      state.heldEffective = held;
+      await act(() => retry.click());
+      await vi.waitFor(() => expect(state.heldEffective).toBeUndefined());
+      expect(line("dashboard.startPage")).toBeNull();
+      expect(state.writes).toEqual([]);
+      expect(retryIn("Trying…")).toBe(retry);
+      expect(retry.disabled).toBe(true);
+
+      await act(async () => { reject(); await held.catch(() => undefined); });
+      await vi.waitFor(() => expect(retryIn("Try again")?.disabled).toBe(false));
+      expect(policySection()?.querySelector('[role="alert"]')?.textContent).toContain("Portal could not load what Acme sets");
+      expect(line("dashboard.startPage")).toBeNull();
+      expect(state.writes).toEqual([]);
+    } finally {
+      reject();
+      await held.catch(() => undefined);
+    }
+  });
+
+  it("leaves a held Home policy retry with its old member and lets the new member retry", async () => {
+    const holdRead = () => {
+      let resolve!: (reply: unknown) => void;
+      let reject!: (reason: unknown) => void;
+      const promise = new Promise<unknown>((yes, no) => { resolve = yes; reject = no; });
+      void promise.catch(() => undefined);
+      return { promise, resolve, reject };
+    };
+    const oldRetryRead = holdRead();
+    const newMemberRead = holdRead();
+    const newRetryRead = holdRead();
+    const dashboard = (startPage: string, version: number) => ({ orgId: "acme", policies: { dashboard: { version, json: { startPage } } } });
+    const policySection = () => heading()?.closest("section");
+    const retryIn = (label: string) => [...(policySection()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label);
+    const enabledRetry = async () => vi.waitFor(() => {
+      const button = retryIn("Try again");
+      if (!button || button.disabled) throw new Error("Missing enabled Home policy retry");
+      return button;
+    });
+    state.effectiveFails = true;
+
+    try {
+      await act(() => render(h(HomeHarness, {}), root));
+      const oldRetry = await enabledRetry();
+      expect(state.effectiveReads).toBe(1);
+      state.heldEffective = oldRetryRead.promise;
+      await act(() => oldRetry.click());
+      await vi.waitFor(() => expect(state.effectiveReads).toBe(2));
+
+      state.heldEffective = newMemberRead.promise;
+      state.user = { id: "member-b", name: "MemberB" };
+      await act(() => {
+        expect(state.portalInvalidations.size).toBe(1);
+        for (const notify of state.portalInvalidations) notify({ account: "acct", orgId: "acme", scopes: ["tree"] });
+      });
+      await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toContain("MemberB"), { timeout: 2000 });
+      await vi.waitFor(() => expect(state.effectiveReads).toBe(3));
+      expect(heading()).toBeUndefined();
+      expect(oldRetry.isConnected).toBe(false);
+      expect(line("dashboard.startPage")).toBeNull();
+
+      await act(async () => {
+        newMemberRead.reject(new Error("Fixture replacement member read unavailable"));
+        await newMemberRead.promise.catch(() => undefined);
+      });
+      const newRetry = await enabledRetry();
+      expect(newRetry).not.toBe(oldRetry);
+      state.heldEffective = newRetryRead.promise;
+      await act(() => newRetry.click());
+      await vi.waitFor(() => expect(state.effectiveReads).toBe(4));
+      expect(retryIn("Trying…")).toBe(newRetry);
+      expect(newRetry.disabled).toBe(true);
+
+      await act(async () => { oldRetryRead.resolve(dashboard("dashboard", 7)); });
+      await flush();
+      expect(retryIn("Trying…")).toBe(newRetry);
+      expect(newRetry.disabled).toBe(true);
+      expect(line("dashboard.startPage")).toBeNull();
+
+      await act(async () => { newRetryRead.resolve(dashboard("newtab", 8)); });
+      await vi.waitFor(() => expect(line("dashboard.startPage")?.textContent).toContain("Mini opens on a new tab, not the Dashboard."));
+      expect(policySection()?.querySelector('[role="alert"]')).toBeNull();
+      expect(retryIn("Trying…")).toBeUndefined();
+      expect(state.effectiveReads).toBe(4);
+      expect(state.writes).toEqual([]);
+    } finally {
+      for (const read of [oldRetryRead, newMemberRead, newRetryRead]) read.resolve(dashboard("dashboard", 0));
+      await Promise.allSettled([oldRetryRead.promise, newMemberRead.promise, newRetryRead.promise]);
+    }
   });
 
   it("shows no failure line with the lab off", async () => {

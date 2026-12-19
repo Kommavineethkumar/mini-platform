@@ -16,6 +16,7 @@ import { Layout } from "../src/spatial";
 import { keepAspect, resizeTurned, step, type Ctx, type Handle, type Input, type Mode } from "../src/tools";
 import { useDrawLoop, type DrawLoopHost } from "../src/useDrawLoop";
 import { FIXED_PALETTE, recorder, rect, sceneOf } from "./fixtures/boards";
+import { requireFixture } from "./fixtures/requireFixture";
 
 const A = "a:1" as ShapeId, B = "b:1" as ShapeId, C = "c:1" as ShapeId;
 const size = { w: 800, h: 600, dpr: 1 }, vp = { x: 0, y: 0, zoom: 1 };
@@ -24,7 +25,7 @@ describe("handle and selection-box motion", () => {
   it("a handle grows over HANDLE_HOVER_MS as the pointer comes over it, and shrinks back after it leaves", () => {
     expect(HANDLE_HOVER_MS).toBe(100);
     expect(handleGrow(0, true)).toBe(1);
-    const mid = handleGrow(HANDLE_HOVER_MS / 2, true)!;
+    const mid = requireFixture(handleGrow(HANDLE_HOVER_MS / 2, true), "hover midpoint");
     expect(mid).toBeGreaterThan(1);
     expect(mid).toBeLessThan(HANDLE_HOVER_SCALE);
     expect(handleGrow(HANDLE_HOVER_MS, true)).toBeNull();
@@ -135,7 +136,7 @@ describe("drawing the handles and the selection box", () => {
     const calls = frame({ selection: [A, B] });
     expect(squares(calls)).toHaveLength(0);
     expect(calls.some((c) => c.op === "setLineDash")).toBe(true);
-    const box = selectionBounds(layout, new Map(), [A, B])!;
+    const box = requireFixture(selectionBounds(layout, new Map(), [A, B]), "selection bounds");
     expect(box).toEqual({ x: 100, y: 100, w: 250, h: 150 });
     // The dashed outline sits just outside that box.
     expect(calls.some((c) => c.op === "strokeRect" && c.args[0] === 96 && c.args[2] === 258)).toBe(true);
@@ -153,14 +154,14 @@ describe("the draw loop around handles", () => {
   const later = (ms: number) => { clock += ms; flush(); };
   let api: ReturnType<typeof useDrawLoop>;
   function Probe() { api = useDrawLoop(host); return null; }
-  const last = () => drawn[drawn.length - 1]!.calls;
+  const last = () => requireFixture(drawn.at(-1), "recorded frame").calls;
   const texts = () => last().filter((c) => c.op === "fillText").map((c) => c.args[0]);
   const sides = () => last().filter((c) => c.op === "fillRect" && (c.args[2] as number) < 20).map((c) => c.args[2] as number);
   const paint = () => { act(() => api.invalidate()); flush(); };
   const set = (m: Mode) => { host.mode.current = m; paint(); };
   const hover = (h: Handle | null) => { setHover(host.mode, h, clock); paint(); };
   /** The dashed group box of the last paint, as stroked. */
-  const groupBox = () => last().filter((c) => c.op === "strokeRect").map((c) => c.args as number[]).find((a) => a[0] === 96);
+  const groupHeight = () => requireFixture(last().filter((c) => c.op === "strokeRect").map((c) => c.args as number[]).find((a) => a[0] === 96)?.[3], "group height");
 
   beforeEach(() => {
     let n = 0;
@@ -247,7 +248,7 @@ describe("the draw loop around handles", () => {
     expect(texts()).toEqual(["300 × 150"]);
     expect(frames.size).toBe(1);
     later(CONSTRAIN_MS / 2);
-    const outline = () => last().find((c) => c.op === "strokeRect" && c.args[0] === 100)!.args[3] as number;
+    const outline = () => requireFixture(last().find((c) => c.op === "strokeRect" && c.args[0] === 100)?.args[3], "outline height") as number;
     expect(outline()).toBeGreaterThan(110);
     expect(outline()).toBeLessThan(150);
     later(CONSTRAIN_MS);
@@ -268,15 +269,15 @@ describe("the draw loop around handles", () => {
     host.selRef.current = [A, B];
     paint();
     later(SELECT_BOX_MS);
-    const before = groupBox()!;
+    const before = groupHeight();
     host.selRef.current = [A, B, C];
     paint();
     later(SELECT_BOX_MS / 2);
-    const mid = groupBox()!;
-    expect(mid[3]).toBeGreaterThan(before[3]!);
+    const mid = groupHeight();
+    expect(mid).toBeGreaterThan(before);
     later(SELECT_BOX_MS);
-    const after = groupBox()!;
-    expect(after[3]).toBeGreaterThan(mid[3]!);
+    const after = groupHeight();
+    expect(after).toBeGreaterThan(mid);
     expect(frames.size).toBe(0);
   });
 
@@ -284,10 +285,10 @@ describe("the draw loop around handles", () => {
     document.documentElement.setAttribute("data-motion", "reduced");
     host.selRef.current = [A, B];
     paint();
-    const before = groupBox()!;
+    const before = groupHeight();
     host.selRef.current = [A, B, C];
     paint();
-    expect(groupBox()![3]).toBeGreaterThan(before[3]!);
+    expect(groupHeight()).toBeGreaterThan(before);
     expect(frames.size).toBe(0);
   });
 });

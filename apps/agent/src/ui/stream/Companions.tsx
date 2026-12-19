@@ -131,17 +131,17 @@ export function StreamWithCompanions({ mini, now, fastMs = COMPANIONS_FAST_MS, s
     const list = byNote.get(e.id);
     const item = laterByNote.get(e.id);
     const back = backlinksOf(tools).get(e.id);
-    const waiting = !!item && item.at > tools.now;
+    const waiting = !!item && item.at > tools.dueNow;
     if (!list?.length && !waiting && !back?.length) return null;
     return (
       <>
-        {item && <LaterLine item={item} now={tools.now} api={later} />}
+        {item && <LaterLine item={item} now={tools.now} dueNow={tools.dueNow} api={later} />}
         {back?.length ? <Backlinks list={back} tools={tools} /> : null}
         {list?.length ? <Replies list={list} faces={faces} tools={tools} item={item} later={later} /> : null}
       </>
     );
   }, [byNote, faces, laterByNote, backlinksOf, later]);
-  const renderEntryTools = useCallback((e: StreamEntry) => <LaterButton entry={e} item={laterByNote.get(e.id)} clock={clock} api={later} />, [laterByNote, clock, later]);
+  const renderEntryTools = useCallback((e: StreamEntry, tools: StreamTools) => <LaterButton entry={e} item={laterByNote.get(e.id)} clock={clock} dueNow={tools.dueNow} api={later} />, [laterByNote, clock, later]);
   const renderEnd = useCallback((tools: StreamTools) => <BackForYou api={later} tools={tools} clock={clock} />, [later, clock]);
   return (
     <StreamView mini={mini} now={now} onPosted={posted} noteRooms={rooms.map} renderReplies={renderReplies} renderEntryTools={renderEntryTools} renderEnd={renderEnd}
@@ -205,7 +205,7 @@ function Reply({ r, c, tools, item, later }: { r: StreamReply; c?: CompanionView
           </button>
         )}
         <EchoLinks text={replyWords(r)} noteId={r.noteId} tools={tools} />
-        <LaterSuggestion noteId={r.noteId} followUpAt={r.followUpAt} botId={r.botId} botName={name} item={item} now={tools.now} api={later} />
+        <LaterSuggestion noteId={r.noteId} followUpAt={r.followUpAt} botId={r.botId} botName={name} item={item} now={tools.now} dueNow={tools.dueNow} api={later} />
       </div>
     </article>
   );

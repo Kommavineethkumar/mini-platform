@@ -13,7 +13,7 @@ import { HOME_SHORTCUTS, KEYS } from "./shortcuts";
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
 import { UndoNotice, useUndo } from "./undo";
-import { useKeepFocus } from "./keepFocus";
+import { focusLost, useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
 import { LiveTiles, SoonTiles, TemplateDeck, useWelcomeLab, WelcomeHero } from "./WelcomeHome";
@@ -67,7 +67,7 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   const [ready, setReady] = useState(false);
   const hintId = useFieldId("kind-hint");
   useLayoutEffect(() => {
-    const on = group.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    const on = group.current?.querySelector<HTMLInputElement>("input:checked")?.closest("label");
     if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
     setBox({ x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight });
   }, [value]);
@@ -75,6 +75,12 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    // Enter on a choice must not submit the title form.
+    if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+      e.preventDefault();
+      e.target.click();
+      return;
+    }
     const key = e.key === "ArrowDown" ? "ArrowRight" : e.key === "ArrowUp" ? "ArrowLeft" : e.key;
     const next = rovingNext(KIND_ITEMS, value, key);
     if (!next) return;
@@ -88,11 +94,12 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
         class={`kind-seg ${value}${box ? " measured" : ""}${ready ? " ready" : ""}`} onKeyDown={onKeyDown}>
         {box && <span class="kind-thumb" aria-hidden="true" style={{ width: box.w, height: box.h, transform: `translate(${box.x}px, ${box.y}px)` }} />}
         {KINDS.map((k) => (
-          <button key={k} type="button" role="radio" data-kind={k} aria-checked={k === value} tabIndex={k === value ? 0 : -1}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => { onChange(k); if (e.detail > 0) back(); }}>
+          <label key={k} class="kind-option">
+            <input type="radio" name="kind" value={k} data-kind={k} checked={k === value} tabIndex={k === value ? 0 : -1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => { onChange(k); if (e.detail > 0) back(); }} />
             <Icon name={KIND_ICON[k]} size={14} />{KIND_LABEL[k]}
-          </button>
+          </label>
         ))}
       </div>
       {/* Every hint sits in the one line, so the line keeps its height and a new choice fades its words in over the old. */}
@@ -118,7 +125,7 @@ function typingIn(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
   const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  return (tag === "INPUT" && target.getAttribute("type") !== "radio") || tag === "TEXTAREA" || tag === "SELECT";
 }
 
 const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
@@ -517,9 +524,13 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     doc.addEventListener("focusin", moved, true);
     return attempt;
   };
+  const undoFocus = useRef<{ from: Element | null; fallback?: HTMLElement } | null>(null);
   const undoForget = () => {
     const back = undoOffer?.items[0]?.id, list = lists.current, scope = room?.scope;
     const focus = watchUndoFocus(screen.current?.querySelector<HTMLButtonElement>(".creative-undo .mini-banner-actions button"));
+    const at = document.activeElement;
+    const attempt = back ? { from: at?.closest(".creative-undo") ? at : null } : null;
+    undoFocus.current = attempt;
     undo().then((ok) => {
       if (!ok || !back || !focus || undoFocus.current !== focus) { focus?.release(); return; }
       // The restored row gets focus only while the same visible list still owns the Undo's keyboard.
@@ -537,6 +548,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       }, 0);
     }, (e: unknown) => {
       focus?.release();
+      {
+      if (undoFocus.current === attempt) undoFocus.current = null;
       setNotice(`The session could not be put back on the list: ${explain(e)}`);
     });
   };
@@ -554,6 +567,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       ?? titleInput();
     const pending = undoFocus.current;
     if (pending?.from === lost) pending.fallback = to ?? null;
+    if (to && undoFocus.current?.from === lost) undoFocus.current.fallback = to;
     to?.focus();
   });
 

@@ -51,6 +51,13 @@ let ws: string | null = null;
 /** The file picked for the bookmarks box, held until the press and never stored. */
 let pendingHtml: string | null = null;
 let previewVisit: symbol | null = null;
+let previewBusy: symbol | null = null;
+
+function releasePreview(visit: symbol | null): void {
+  if (!visit || previewBusy !== visit) return;
+  previewBusy = null;
+  movingBusy.value = false;
+}
 
 function persist(home: string, s: Stored) {
   try { local?.setItem(KEY + home, JSON.stringify(s)); } catch { /* full or blocked: the move still works this visit */ }
@@ -87,16 +94,19 @@ function restore(id: SourceId): Move {
 
 /** Load the move for the active workspace and return the cleanup for this visit’s file preview. */
 export function openMoving(): () => void {
+  const oldPreview = previewBusy;
   const visit = Symbol();
   previewVisit = visit;
   ws = activeWorkspaceId.peek();
   stored = readStored(ws);
   pendingHtml = null;
   move.value = restore(stored.current);
+  releasePreview(oldPreview);
   return () => {
     if (previewVisit !== visit) return;
     previewVisit = null;
     pendingHtml = null;
+    releasePreview(visit);
   };
 }
 
@@ -179,6 +189,7 @@ export async function pickBookmarksFile(file: File): Promise<void> {
   const home = ws;
   // The same workspace can be reopened while a read or dry run waits. Drop results from the previous visit.
   const here = () => previewVisit === visit && activeWorkspaceId.peek() === home;
+  previewBusy = visit;
   movingBusy.value = true;
   try {
     // Size is checked before the file is read, so a huge file is never loaded into memory.
@@ -197,7 +208,7 @@ export async function pickBookmarksFile(file: File): Promise<void> {
     pendingHtml = added ? html : null;
     save(setCount(move.peek(), "bookmarks", added, previewNote(r.out)));
   } finally {
-    movingBusy.value = false;
+    releasePreview(visit);
   }
 }
 
@@ -213,12 +224,17 @@ export async function moveIn(): Promise<void> {
   try {
     for (const b of started.boxes.filter((x) => x.state === "moving")) {
       // Every result lands in the workspace the press was made in, even if the person has moved on to another.
-      const land = (r: BoxResult) => landIn(home, (m) => finishBox(m, b.kind, r), b.kind);
+      const land = (r: BoxResult, clearCount = false) => landIn(home, (m) => {
+        const next = finishBox(m, b.kind, r);
+        return clearCount ? setCount(next, b.kind, null) : next;
+      }, b.kind);
       if (b.kind === "bookmarks" && b.viaFile && html) {
         const r = await invoke(IMPORT_ACTION, { html, source: sourceOf(started.source).name });
         if (!r.ok) {
+          // A retired preview cannot be retried. Drop its count before saving the actual move outcome.
+          const clearCount = r.pending || ws !== home || pendingHtml === null;
           if (r.pending && ws === home) pendingHtml = null;
-          land({ ok: false, note: r.pending ? "The Browser is waiting for your approval in Requests. If you approve it there, the bookmarks move, but Mini can't offer an undo for them. Choose the file again to check." : r.note });
+          land({ ok: false, note: r.pending ? "The Browser sent this move to Requests for approval. If it moves after approval, Mini can't offer an undo. Choose the file again to check." : r.note }, clearCount);
           continue;
         }
         const added = r.out.added ?? 0;
@@ -268,5 +284,5 @@ export async function undoMoved(kind: BoxKind): Promise<void> {
 
 /** Test hook. */
 export function __resetMovingForTests(): void {
-  previewVisit = null; ws = null; stored = { current: "file", moves: {} }; pendingHtml = null; movingBusy.value = false; move.value = newMove("file");
+  previewVisit = null; previewBusy = null; ws = null; stored = { current: "file", moves: {} }; pendingHtml = null; movingBusy.value = false; move.value = newMove("file");
 }

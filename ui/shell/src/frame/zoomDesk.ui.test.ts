@@ -96,6 +96,29 @@ describe("the desk", () => {
     expect(document.activeElement).toBe(card("Read"));
   });
 
+  it.each([true, false])("keeps keyboard focus on the desk with an empty screen (saved rooms: %s)", (saved) => {
+    leaveRoom();
+    layout.value = { mode: 1, items: [] };
+    if (!saved) { localStorage.clear(); sessionStorage.clear(); __resetRoomsForTests(""); }
+    const opener = document.createElement("button");
+    document.body.appendChild(opener);
+    try {
+      opener.focus();
+      act(() => { openDesk(); });
+      mount();
+      expect(root.querySelector(".zd-card[data-on]")).toBeNull();
+      expect(root.querySelectorAll(".zd-card")).toHaveLength(saved ? 3 : 0);
+      const target = saved ? card("Read") : root.querySelector(".zd-btn.primary");
+      if (!target) throw new Error("Expected a focus target on the desk");
+      expect(document.activeElement === target).toBe(true);
+      key(target, "Escape");
+      expect(deskOpen.value).toBe(false);
+      expect(document.activeElement === opener).toBe(true);
+    } finally {
+      opener.remove();
+    }
+  });
+
   it("zooms into a room on a click and goes back in on Escape", () => {
     act(() => { openDesk(); });
     mount();
@@ -148,6 +171,45 @@ describe("the desk", () => {
     }
 
     const finishCurrent = selectAnimatedRoom("Run");
+    act(finishCurrent);
+    expect(currentRoomId.value).toBe(ids.run);
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["term"]);
+    expect(deskOpen.value).toBe(false);
+  });
+
+  it("opens only the latest room chosen with the keyboard before the desk animation finishes", () => {
+    applyMotion("full");
+    act(() => { openDesk(); });
+    mount();
+    const world = root.querySelector<HTMLElement>(".zd-world");
+    if (!world) throw new Error("Expected a synthetic desk world");
+    const animations: Array<{ onfinish: (() => void) | null; cancel: () => void }> = [];
+    world.animate = () => {
+      const animation = { onfinish: null, cancel: vi.fn() };
+      animations.push(animation);
+      return animation as unknown as Animation;
+    };
+
+    key(card("Read"), "End");
+    expect(document.activeElement === card("Write")).toBe(true);
+    key(card("Write"), "Enter");
+    const finishFirst = animations[0]?.onfinish;
+    if (!finishFirst) throw new Error("Expected the first zoom animation");
+
+    key(card("Write"), "ArrowLeft");
+    expect(document.activeElement === card("Run")).toBe(true);
+    key(card("Run"), "Enter");
+    const finishCurrent = animations[1]?.onfinish;
+    if (!finishCurrent) throw new Error("Expected the latest zoom animation");
+    expect(animations).toHaveLength(2);
+    expect(animations[0]?.cancel).toHaveBeenCalledOnce();
+
+    act(finishFirst);
+    expect(currentRoomId.value).toBe(ids.read);
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser"]);
+    expect(deskOpen.value).toBe(true);
+    expect(document.activeElement === card("Run")).toBe(true);
+
     act(finishCurrent);
     expect(currentRoomId.value).toBe(ids.run);
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["term"]);

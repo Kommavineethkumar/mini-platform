@@ -9,11 +9,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ViewItem } from "../state/layout";
 import { columns, maxPanesFor } from "../state/layout";
+import { emptyHistory } from "../state/layoutHistory";
 import { labTabletRooms } from "../state/labs";
-import { __resetRoomsForTests, currentRoomId, rooms, saveAsRoom } from "../state/roomsStore";
+import { __resetRoomsForTests, currentRoomId, deleteRoomWithUndo, enterRoom, rooms, saveAsRoom } from "../state/roomsStore";
 import { folded, sidebarEntries } from "../state/sidebar";
-import { apps, coarsePointer, focusedId, layout, layoutHistory, maxPanes, tabletMode, winH, winW } from "../state/store";
+import { apps, coarsePointer, contexts, focusedId, focusView, layout, layoutHistory, maxPanes, tabletMode, winH, winW } from "../state/store";
 import { closeRoomsSheet, installSwipes, openRoomsSheet, roomsSheetOpen, slideOpen, wireTabletRooms } from "../state/tabletRoomsStore";
+import { paneRunners } from "./paneCommands";
 import { Panes } from "./Panes";
 import { RoomsSheetMount, TabletRoomsButton } from "./TabletRooms";
 import { TABLET_COMMANDS, TABLET_PALETTE_COMMANDS } from "./tabletRoomsCommands";
@@ -85,6 +87,7 @@ beforeEach(() => {
   sidebarEntries.value = [];
   folded.value = new Set();
   layout.value = THREE;
+  layoutHistory.value = emptyHistory;
   focusedId.value = "b";
   __resetRoomsForTests("");
   root = document.createElement("div");
@@ -92,6 +95,10 @@ beforeEach(() => {
   unwire = wireTabletRooms(window);
 });
 afterEach(() => {
+  // A fixture has no native transitionend. Retire any pane flights before the document goes away.
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  visibility.mockRestore();
   act(() => render(null, root));
   root.remove();
   unwire?.();
@@ -102,6 +109,7 @@ afterEach(() => {
   __resetRoomsForTests("");
   layout.value = { mode: 1, items: [] };
   apps.value = [];
+  contexts.value = null;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -216,6 +224,112 @@ describe("with the lab on", () => {
     expect(slideOpen.value).toBe(false);
     expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
     expect(document.activeElement).toBe(root.querySelector(".tr-slide-tab"));
+    expect(focusedId.value).toBe("b");
+  });
+
+  it("Escape dismisses the slide-over without taking focus from an outside control", () => {
+    sizeWindow(800);
+    draw(h("div", null, h("button", { id: "outside" }, "Other controls"), h(Panes, {})));
+    const outside = q<HTMLButtonElement>("#outside");
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    act(() => outside.focus());
+    const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => { outside.dispatchEvent(escapeKey); });
+    expect(escapeKey.defaultPrevented).toBe(true);
+    expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
+    expect(focusedId.value).toBe("b");
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it.each(["Escape", "Close"] as const)("%s from the slide-over toolbar restores focus to its own tab", (action) => {
+    sizeWindow(800);
+    draw(h(Panes, {}));
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    const close = q<HTMLButtonElement>('.tr-slide-bar [title="Close"]');
+    act(() => close.focus());
+    act(() => {
+      if (action === "Escape") close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else close.click();
+    });
+    expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
+    expect(focusedId.value).toBe("b");
+    expect(document.activeElement).toBe(q(".tr-slide-tab"));
+  });
+
+  it("does not restore focus to a new slide tab after a close followed by disabling and re-enabling the lab", () => {
+    sizeWindow(800);
+    draw(h("div", null, h("button", { id: "outside" }, "Other controls"), h(Panes, {})));
+    const outside = q<HTMLButtonElement>("#outside");
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    const close = q<HTMLButtonElement>('.tr-slide-bar [title="Close"]');
+    act(() => close.focus());
+    act(() => { close.click(); labTabletRooms.value = false; outside.focus(); });
+    expect(root.querySelector(".tr-slide-tab")).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    act(() => { labTabletRooms.value = true; });
+    expect(q(".tr-slide-tab").getAttribute("aria-controls")).toBe("pane-t");
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("keeps newer outside focus when the toolbar closes the slide-over", () => {
+    sizeWindow(800);
+    draw(h("div", null, h("button", { id: "outside" }, "Other controls"), h(Panes, {})));
+    const outside = q<HTMLButtonElement>("#outside");
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    const close = q<HTMLButtonElement>('.tr-slide-bar [title="Close"]');
+    act(() => close.focus());
+    act(() => { close.click(); outside.focus(); });
+    expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("after closing the slide-over, Swap with next pane acts on the visible pane, not the hidden one", () => {
+    sizeWindow(800);
+    draw(h(Panes, {}));
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    act(() => q<HTMLButtonElement>('[aria-label="Close the slide-over (Terminal)"]').click());
+    expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
+    const swap = paneRunners["pane.swapNext"];
+    if (!swap) throw new Error("missing swap command");
+    act(() => swap());
+    expect(order()).toEqual(["n", "b", "t"]);
+  });
+
+  it("opening Rooms over the slide-over then dismissing restores the previous right pane", () => {
+    sizeWindow(800);
+    focusedId.value = "n";
+    draw(h("div", null, h(Panes, {}), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    expect(focusedId.value).toBe("t");
+    act(() => q<HTMLButtonElement>(".tr-band-btn").click());
+    act(() => q<HTMLButtonElement>(".tr-grab").click());
+    expect(slideOpen.value).toBe(false);
+    expect(focusedId.value).toBe("n");
+  });
+
+  it("the palette falls back to a visible pane if the previous pane was replaced, but respects a deliberate dock focus", () => {
+    sizeWindow(800);
+    focusedId.value = "n";
+    act(() => cmd("tabletrooms.slide")());
+    layout.value = { mode: 3, items: [v("b", "browser"), v("new", "notes"), v("t", "term"), { ...v("dock", "notes"), slot: "dock" }] };
+    act(() => cmd("tabletrooms.slide")());
+    expect(focusedId.value).toBe("b");
+    act(() => cmd("tabletrooms.slide")());
+    act(() => { focusedId.value = "dock"; });
+    act(() => cmd("tabletrooms.slide")());
+    expect(focusedId.value).toBe("dock");
+  });
+
+  it("does not carry the previous focus into a workspace that reuses the same pane ids", () => {
+    sizeWindow(800);
+    const workspace = (id: string) => ({ local: [{ id, name: id }], accounts: [], active: { workspace: id } });
+    contexts.value = workspace("local:one");
+    focusedId.value = "n";
+    act(() => cmd("tabletrooms.slide")());
+    act(() => { contexts.value = workspace("local:two"); });
+    expect(focusedId.value).toBe("t");
+    act(() => { openRoomsSheet(); });
+    expect(focusedId.value).toBe("b");
   });
 
   it("focusing one of the side-by-side panes puts the slide-over back", () => {
@@ -310,6 +424,129 @@ describe("the Rooms sheet", () => {
     expect(roomsSheetOpen.value).toBe(false);
     expect(root.querySelector(".tr-sheet")).toBeNull();
     expect(document.activeElement).toBe(btn);
+  });
+
+  it("keeps Escape available when the room card with focus is removed", () => {
+    draw(h("div", null, h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    const opener = q<HTMLButtonElement>(".tr-band-btn");
+    act(() => { opener.focus(); opener.click(); });
+    const ferry = at(rooms.value.filter((r) => r.name === "Ferry research"), 0);
+    const weekly = at(rooms.value.filter((r) => r.name === "Weekly plan"), 0);
+    const card = q(`.tr-card[data-room="${ferry.id}"]`);
+    expect(document.activeElement).toBe(card);
+
+    act(() => { expect(deleteRoomWithUndo(ferry.id)).toBe(true); });
+    expect(card.isConnected).toBe(false);
+    const remaining = q(`.tr-card[data-room="${weekly.id}"]`);
+    expect(document.activeElement).toBe(remaining);
+    act(() => { expect(deleteRoomWithUndo(weekly.id)).toBe(true); });
+    const close = q(".tr-grab");
+    expect(document.activeElement).toBe(close);
+    act(() => { close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(roomsSheetOpen.value).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("returns focus inside the sheet when the focused Save button disappears", () => {
+    draw(h(RoomsSheetMount, {}));
+    act(() => { openRoomsSheet(); });
+    const save = at([...root.querySelectorAll<HTMLButtonElement>(".tr-btn")].filter((b) => b.textContent === "Save this screen"), 0);
+    act(() => save.focus());
+    expect(document.activeElement).toBe(save);
+    act(() => { layout.value = { mode: 1, items: [] }; });
+    expect(save.isConnected).toBe(false);
+    expect(document.activeElement).toBe(q('.tr-card[aria-current="true"]'));
+  });
+
+  it("does not take deliberate newer outside focus when a card disappears", () => {
+    draw(h("div", null, h("button", { id: "outside" }, "Other controls"), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    const opener = q<HTMLButtonElement>(".tr-band-btn");
+    const outside = q<HTMLButtonElement>("#outside");
+    act(() => { opener.focus(); opener.click(); });
+    const ferry = at(rooms.value.filter((r) => r.name === "Ferry research"), 0);
+    expect(document.activeElement).toBe(q(`.tr-card[data-room="${ferry.id}"]`));
+    act(() => { expect(deleteRoomWithUndo(ferry.id)).toBe(true); outside.focus(); });
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("keeps newer Browser focus when a saved-room card closes the sheet over a folded Terminal", () => {
+    const ownerParams = { browser: { fixtureOwner: "browser" }, term: { fixtureOwner: "terminal" } };
+    layout.value = { ...THREE, items: THREE.items.map(item => ({ ...item, params: ownerParams[item.appId as keyof typeof ownerParams] })) };
+    focusedId.value = "t";
+    const target = saveAsRoom({ name: "Saved focus in Terminal" });
+    if (!target) throw new Error("missing target room");
+    focusedId.value = "b";
+    saveAsRoom({ name: "Temporary Browser focus" });
+    draw(h("div", null, h(Panes, {}), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    const opener = q<HTMLButtonElement>(".tr-band-btn");
+    const browser = q<HTMLButtonElement>('[aria-label="View options"]', pane("b"));
+    act(() => { opener.focus(); opener.click(); });
+    const card = q<HTMLButtonElement>(`.tr-card[data-room="${target.id}"]`);
+    act(() => {
+      card.click();
+      focusView("b");
+      browser.focus();
+    });
+    expect(currentRoomId.value).toBe(target.id);
+    expect(root.querySelector(".tr-sheet")).toBeNull();
+    expect(document.activeElement).toBe(browser);
+    expect(focusedId.value).toBe("b");
+    expect(pane("t").dataset.slideOver).toBe("shut");
+    expect(layout.value.items.find(item => item.id === "b")?.params).toEqual(ownerParams.browser);
+    expect(layout.value.items.find(item => item.id === "t")?.params).toEqual(ownerParams.term);
+  });
+
+  it("does not restore keyboard focus to the Terminal opener after Rooms folded its slide-over", () => {
+    draw(h("div", null, h(Panes, {}), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    const terminal = q<HTMLButtonElement>('[aria-label="View options"]', pane("t"));
+    act(() => terminal.focus());
+    expect(document.activeElement).toBe(terminal);
+    const refocus = vi.spyOn(terminal, "focus");
+    try {
+      act(() => { openRoomsSheet(); });
+      expect(pane("t").dataset.slideOver).toBe("shut");
+      const close = q<HTMLButtonElement>(".tr-grab");
+      act(() => { close.focus(); close.click(); });
+      expect(root.querySelector(".tr-sheet")).toBeNull();
+      expect(terminal.isConnected).toBe(true);
+      expect(refocus).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(q(".tr-band-btn"));
+      expect(focusedId.value).toBe("b");
+    } finally { refocus.mockRestore(); }
+  });
+
+  it.each(["sheet", "direct", "wide"] as const)("entering a three-pane room keeps saved focus visible (%s)", (via) => {
+    focusedId.value = "t";
+    const saved = saveAsRoom({ name: "Folded editor" });
+    if (!saved) throw new Error("room not saved");
+    expect(saved.focus).toBe("c2");
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    focusedId.value = "n";
+    if (via === "wide") sizeWindow(1440);
+    draw(h("div", null, h(Panes, {}), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+
+    if (via === "sheet") {
+      act(() => q<HTMLButtonElement>(".tr-band-btn").click());
+      act(() => q<HTMLButtonElement>(`.tr-card[data-room="${saved.id}"]`).click());
+    } else act(() => { expect(enterRoom(saved.id)).toBe(true); });
+    expect(currentRoomId.value).toBe(saved.id);
+    expect(roomsSheetOpen.value).toBe(false);
+    const focusedPane = q<HTMLElement>('.pane[data-focus="1"]');
+    expect(focusedId.value).toBe(focusedPane.dataset.pane);
+    expect(at(order(), 2)).toBe(focusedId.value);
+
+    if (via === "wide") {
+      expect(slideOpen.value).toBe(false);
+      expect(root.querySelector("[data-slide-over], .tr-slide-tab")).toBeNull();
+    } else {
+      expect(focusedPane.dataset.slideOver).toBe("open");
+      const close = q<HTMLButtonElement>('.tr-slide-bar [title="Close"]');
+      act(() => { close.focus(); close.click(); });
+      expect(focusedId.value).toBe(at(order(), 0));
+      expect(focusedPane.dataset.slideOver).toBe("shut");
+      expect(document.activeElement).toBe(q(".tr-slide-tab"));
+    }
   });
 
   it("a card enters its room and the sheet goes away", () => {
@@ -409,6 +646,29 @@ describe("what a verification round found", () => {
     act(() => { labTabletRooms.value = false; });
     expect(media.listeners()).toBe(0);
     expect(document.documentElement.hasAttribute("data-tablet-rooms")).toBe(false);
+  });
+
+  it.each([false, true])("opening Rooms cancels a swipe already in progress (closed before release: %s)", (closeBeforeRelease) => {
+    act(() => { labTabletRooms.value = true; });
+    sizeWindow(800, 820);
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    const a = saveAsRoom({ name: "A" });
+    layout.value = THREE;
+    const b = saveAsRoom({ name: "B" });
+    if (!a || !b) throw new Error("rooms not saved");
+    draw(h("div", null, h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+
+    act(() => { touch("pointerdown", 1, 500, 300); touch("pointerdown", 2, 540, 360); });
+    act(() => q<HTMLButtonElement>(".tr-band-btn").click());
+    expect(roomsSheetOpen.value).toBe(true);
+    if (closeBeforeRelease) act(() => q<HTMLButtonElement>(".tr-grab").click());
+    act(() => { touch("pointerup", 1, 360, 305); touch("pointerup", 2, 400, 365); });
+    expect(currentRoomId.value).toBe(b.id);
+    expect(roomsSheetOpen.value).toBe(!closeBeforeRelease);
+
+    if (!closeBeforeRelease) act(() => q<HTMLButtonElement>(".tr-grab").click());
+    act(() => swipeLeft());
+    expect(currentRoomId.value).toBe(a.id);
   });
 
   it("a swipe on the dimmed screen behind the open Rooms sheet does not change the room underneath", () => {

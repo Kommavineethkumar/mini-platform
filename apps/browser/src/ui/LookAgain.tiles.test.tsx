@@ -230,6 +230,78 @@ describe("the Bookmarks page", () => {
     expect(onOpen.mock.calls).toEqual([[STORY]]);
   });
 
+  it("retires only the displayed badge named by a confirmed reading-removal notification", async () => {
+    t = new Date(2026, 11, 8, 10, 0).getTime();
+    const scope = "project-badges";
+    const reading = (url: string, before: string[], after: string[]) => ({
+      url, profile: scope, pending: true as const,
+      prev: { text: before.map(P).join("\n\n"), at: t - DAY, seen: t - DAY },
+      latest: { text: after.map(P).join("\n\n"), at: t, seen: t },
+    });
+    const store = L.snapshots();
+    const records = new Map([
+      [STORY, reading(STORY, ["Alpha", "Bravo", "Charlie"], ["Alpha", "Delta", "Charlie"])],
+      [OTHER, reading(OTHER, ["Mica", "Nacre"], ["Mica", "Nacre", "Onyx"])],
+    ]);
+    const read = vi.spyOn(store, "read").mockImplementation(async (url, profile) =>
+      profile === scope ? records.get(url) : undefined);
+    const deliver = async (profile: string | undefined) => {
+      await act(() => {
+        for (const listener of L.lookAgainListeners) listener.forgot?.((url, p) => url === STORY && p === profile);
+      });
+      await settle();
+    };
+    const badge = (row: HTMLElement) => row.querySelector(".hist-changes")?.textContent;
+    try {
+      await showBookmarks({ profile: scope });
+      const story = bookmarkRow("Harbour story");
+      const other = bookmarkRow("Other start");
+      const storyCount = badge(story);
+      const otherCount = badge(other);
+      expect(storyCount).toMatch(/^2 changes since /);
+      expect(otherCount).toMatch(/^1 change since /);
+      expect(read.mock.calls).toHaveLength(2);
+      expect(read.mock.calls).toContainEqual([STORY, scope]);
+      expect(read.mock.calls).toContainEqual([OTHER, scope]);
+
+      await deliver(undefined); // Same address in the Personal viewer, not this project's confirmed count.
+      expect(badge(story)).toBe(storyCount);
+      expect(badge(other)).toBe(otherCount);
+      await deliver(scope);
+      expect(bookmarkRow("Harbour story")).toBe(story);
+      expect(bookmarkRow("Other start")).toBe(other);
+      expect(badge(other)).toBe(otherCount);
+      expect(read.mock.calls).toHaveLength(2);
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(onOpenAtChange).not.toHaveBeenCalled();
+      expect(badge(story)).toBeUndefined();
+    } finally { read.mockRestore(); }
+  });
+
+  it("does not revive a tile badge from a read pending when its reading was removed", async () => {
+    t = new Date(2026, 11, 8, 10, 0).getTime();
+    const profile = "project-pending-badge";
+    const viewer = viewerOf({ profile });
+    const late = {
+      url: STORY, profile, pending: true as const,
+      prev: { text: [P("Alpha"), P("Bravo")].join("\n\n"), at: t - DAY, seen: t - DAY },
+      latest: { text: [P("Alpha"), P("Delta")].join("\n\n"), at: t, seen: t },
+    };
+    let finish!: (value: typeof late) => void;
+    const pending = new Promise<typeof late>((resolve) => { finish = resolve; });
+    const read = vi.spyOn(L.snapshots(), "read").mockReturnValue(pending);
+    try {
+      const lookup = T.lookUpTileChanges([STORY], viewer);
+      expect(read.mock.calls).toEqual([[STORY, profile]]);
+      for (const listener of L.lookAgainListeners) listener.forgot?.((url, scope) => url === STORY && scope === profile);
+      finish(late);
+      await lookup;
+      expect(T.tileChangeFor(STORY, viewer)).toBeUndefined();
+      await T.lookUpTileChanges([STORY], viewer);
+      expect(read.mock.calls).toEqual([[STORY, profile]]);
+    } finally { read.mockRestore(); }
+  });
+
   it("shows nothing and reads nothing in a private tab or with no way to open at the change", async () => {
     await unseenChanges();
     const read = vi.spyOn(L.snapshots(), "read");

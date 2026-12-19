@@ -8,7 +8,8 @@ import "./islandControls.css";
 
 /** Where focus goes back to when the control centre folds: the island's own button, or the Island app's frame (its pill keeps
  *  its own focus inside it) when the app draws the island. */
-const islandButton = () => document.querySelector<HTMLElement>(".island-wrap .island") ?? document.querySelector<HTMLElement>(".vi-host iframe");
+const islandButton = (doc: Document) => doc.querySelector<HTMLElement>(".island-wrap .island") ?? doc.querySelector<HTMLElement>(".vi-host iframe");
+const latestVisit = new WeakMap<Document, symbol>();
 
 export function IslandControls() {
   const ref = useRef<HTMLDivElement>(null);
@@ -16,14 +17,22 @@ export function IslandControls() {
   useEffect(() => {
     if (!open) return;
     const el = ref.current;
-    const first = el?.querySelector<HTMLButtonElement>("button:not(:disabled)");
-    first?.focus();
-    const outside = (e: PointerEvent) => { if (el && !el.contains(e.target as Node)) closeControls(); };
-    document.addEventListener("pointerdown", outside, true);
+    if (!el) return;
+    const doc = el.ownerDocument;
+    const visit = Symbol();
+    latestVisit.set(doc, visit);
+    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    const outside = (e: PointerEvent) => { if (!el.contains(e.target as Node)) closeControls(); };
+    doc.addEventListener("pointerdown", outside, true);
     return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      // Folding back from inside it: focus returns to the island, never to the page.
-      if (el && (el.contains(document.activeElement) || document.activeElement === document.body)) requestAnimationFrame(() => islandButton()?.focus());
+      doc.removeEventListener("pointerdown", outside, true);
+      if (!el.contains(doc.activeElement) && doc.activeElement !== doc.body) return;
+      // The opener renders after the toolbar folds. By then a newer visit or focus may own the keyboard.
+      doc.defaultView?.requestAnimationFrame(() => {
+        if (latestVisit.get(doc) !== visit || ccOpen.peek() || doc.activeElement !== doc.body) return;
+        const target = islandButton(doc);
+        if (target?.isConnected) target.focus();
+      });
     };
   }, [open]);
   if (!open) return null;

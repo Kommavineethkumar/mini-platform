@@ -7,6 +7,8 @@
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
 import { fastUse } from "../state/firstHints";
 import { PaneRim, rimLabel } from "./Rim";
+import { bandSettled } from "../state/chromeOnDemand";
+import { takeover } from "./voice/hostState";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../state/focusDimSignals";
 import "./focusDim.css";
 import "./sayland.css";
@@ -372,6 +374,8 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
   // The Agent panel as the rightmost column sits on the plane, not on a card (agentPlane.ts, design brief D5).
   const onPlane = planeEligible(item, pos, !!slideOver);
   const def = frameDef(packFrame.value);
+  // The visible Classic band draws the solo rim instead. A theme frame, the seam, or Voice may not show that band.
+  const rimInBand = !def && bare && soloPane.value?.id === item.id && !bandSettled.value && takeover.value === "rest";
   // There it is a side column with one header row, like the sidebar: the app's row carries the controls (its More button opens
   // this pane's View options), so the shell draws none. A theme frame keeps its own pane head.
   const merged = onPlane && !def;
@@ -401,7 +405,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
       {/* Ambient rim (labs.rim): under the frame layer, so it shows only over the pane's own chrome. */}
-      <PaneRim id={item.id} here={focusedPane && multi} />
+      {!rimInBand && <PaneRim id={item.id} here={focusedPane && multi} />}
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && (merged
         // Merged, the shell still draws the strip, so the column's top bar is the colour of every other pane's; the app's row sits on it.
         ? <div class="phead phead-under" aria-hidden="true" />

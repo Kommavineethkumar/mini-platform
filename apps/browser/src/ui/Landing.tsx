@@ -6,8 +6,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, nameWarning, sourceLine, type Download } from "../core/downloads";
-import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
-import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfHistory, shelfOpen, takeOffShelf } from "../landing";
+import { MAX_LANDED, SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
+import { closeStrip, downloadsLandOn, landed, landingRetirementEpoch, openShelf, settle, shelf, shelfHistory, shelfOpen, shelfRemovalsKnown, takeOffShelf } from "../landing";
 import { openDownloadInReader, openingDownloads, reviewedDownload } from "../live";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
@@ -21,6 +21,7 @@ export function DownloadLanding() {
   const onShelf = shelf.value;
   const history = shelfHistory.value;
   const strip = useRef<HTMLElement>(null);
+  const fullStrip = useRef<{ area: HTMLElement; cards: readonly Download[]; epoch: number }>();
   const retryAnchor = useRef<HTMLButtonElement>();
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
@@ -36,9 +37,31 @@ export function DownloadLanding() {
 
   const drawn = on && (cards.length > 0 || open);
   useEffect(() => { if (!drawn) setHovered(false); }, [drawn]);
+  const full = on && !open && cards.length === MAX_LANDED;
+  const epoch = landingRetirementEpoch();
+  const previous = fullStrip.current;
+  const displaced = previous?.cards[MAX_LANDED - 1];
+  let lostFocus: { area: HTMLElement; control: HTMLElement } | undefined;
+  if (full && previous && previous.area === strip.current && previous.epoch === epoch && displaced &&
+      !previous.cards.some(d => d.id === cards[0]?.id) &&
+      cards.every((d, i) => i === 0 || d.id === previous.cards[i - 1]?.id) && onShelf.includes(displaced)) {
+    // Read the active control while the old strip still exists; a newer focus never belongs to this handoff.
+    const active = previous.area.ownerDocument.activeElement;
+    if (active instanceof HTMLElement && previous.area.contains(active) &&
+        active.closest<HTMLElement>(".dll-card.fresh")?.dataset.download === displaced.id) {
+      lostFocus = { area: previous.area, control: active };
+    }
+  }
   // Removing a focused card or its action need not dispatch blur, even if the strip stays open.
   useLayoutEffect(() => {
     const area = strip.current;
+    fullStrip.current = full && area ? { area, cards, epoch } : undefined;
+    if (area && lostFocus?.area === area && area.isConnected && !lostFocus.control.isConnected &&
+        landingRetirementEpoch() === epoch && downloadsLandOn.peek() && !shelfOpen.peek() &&
+        area.ownerDocument.hasFocus() &&
+        area.ownerDocument.activeElement === area.ownerDocument.body) {
+      area.querySelector<HTMLButtonElement>(".dll-shelf-toggle")?.focus({ preventScroll: true });
+    }
     if (focusWithin && !area?.contains(area.ownerDocument.activeElement)) setFocusWithin(false);
   });
   useLayoutEffect(() => {
@@ -62,8 +85,9 @@ export function DownloadLanding() {
     void openShelf();
   };
   if (!drawn) return null;
-  const rest = open ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
-  const count = onShelf.length;
+  const removalsKnown = shelfRemovalsKnown.value;
+  const rest = open && removalsKnown ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
+  const count = removalsKnown ? onShelf.length : 0;
   return (
     <section ref={strip} class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
       onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
@@ -136,7 +160,16 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
           }
         }} />}
         {fresh
-          ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => { if (currentCard()) settle(d.id); }} />
+          ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={(e) => {
+            if (!currentCard()) return;
+            const control = e.currentTarget;
+            // The focused action will disappear, but with another fresh card the closed Shelf control survives.
+            if (control instanceof HTMLButtonElement && control.ownerDocument.activeElement === control &&
+                !shelfOpen.peek() && landed.peek().some(row => row.id !== d.id)) {
+              control.closest(".dl-land")?.querySelector<HTMLButtonElement>(".dll-shelf-toggle")?.focus({ preventScroll: true });
+            }
+            settle(d.id);
+          }} />
           : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => { if (currentCard()) takeOffShelf(d.id); }} />}
       </div>
     </div>

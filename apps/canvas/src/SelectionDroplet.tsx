@@ -149,8 +149,9 @@ export function SelectionDroplet(p: SelectionDropletProps) {
   const touch = fingerSized();
   const w = stage.clientWidth, h = stage.clientHeight;
   const at = placeBar(sel, rowSize(items, touch ? DROP.touch : DROP.size), { w, h });
+  // A new selection starts a new bar. Unmounting the old one cancels its gathering Done callback.
   return (
-    <Droplet class="canvas-droplet" label={ids.length === 1 ? "Selection" : `Selection of ${ids.length} shapes`} title={selectionTitle(p.doc, ids)}
+    <Droplet key={JSON.stringify(ids)} class="canvas-droplet" label={ids.length === 1 ? "Selection" : `Selection of ${ids.length} shapes`} title={selectionTitle(p.doc, ids)}
       items={items} at={{ x: at.x, y: at.y }} below={at.below} gathered={moving} touch={touch}
       room={{ left: BAR_MARGIN - at.x, right: w - BAR_MARGIN - at.x }} onEscape={p.focusBoard} />
   );

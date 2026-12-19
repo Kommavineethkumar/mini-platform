@@ -1,6 +1,7 @@
 // "Describe a diagram" (Labs: `labsDiagram`): a dialog with the ask, the wait, and what the answer would put on the
 // board. It only reads and reports: the owner (diagram.tsx) asks the model and writes the shapes, and nothing is
 // written until Insert or Apply is pressed.
+import { useId } from "preact/hooks";
 import { Button, Dialog, Segmented, Spinner, TextArea } from "@mini/kit";
 import type { Ask, Want } from "./diagramAsk";
 import { MAX_ASK } from "./diagramAsk";
@@ -73,6 +74,7 @@ const TITLE: Record<DiagramMode, string> = { new: "Describe a diagram", refine: 
 
 export function DiagramPanel(p: DiagramPanelProps) {
   const { mode, state } = p;
+  const diagnosticId = useId();
   const asking = state?.step === "asking", ready = state?.step === "ready" ? state : null, failed = state?.step === "failed" ? state : null;
   const blank = !p.ask.trim(), paused = !!p.paused;
   const pausedReason = p.pausedReason ?? PAUSED;
@@ -97,7 +99,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
         </>;
 
   return (
-    <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} class="canvas-diagram" footer={footer}>
+    <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} preserveNewerFocus class="canvas-diagram" footer={footer}>
       {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{pausedReason}</p>}
       {mode !== "children" && (
         <div onCompositionStartCapture={() => p.onComposition(true)}
@@ -141,7 +143,13 @@ export function DiagramPanel(p: DiagramPanelProps) {
       {failed && (
         <>
           <p class="canvas-mermaid-error" role="alert">{failed.line > 0 ? `Line ${failed.line}: ${failed.error}` : failed.error}</p>
-          {failed.raw && <div class="canvas-diagram-raw"><TextArea label="What came back" mono rows={8} value={failed.raw} disabled /></div>}
+          {failed.raw && <div class="canvas-diagram-raw">
+            <div>
+              <label class="lbl" for={diagnosticId}>What came back</label>
+              <textarea id={diagnosticId} class="inp" rows={8} value={failed.raw} readOnly spellcheck={false}
+                autocapitalize="off" autocorrect="off" style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", fontFamily: "var(--mono)" }} />
+            </div>
+          </div>}
         </>
       )}
     </Dialog>

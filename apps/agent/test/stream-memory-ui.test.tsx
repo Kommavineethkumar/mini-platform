@@ -182,4 +182,75 @@ describe("come back to it", () => {
     await open([reply({ noteId: "n_2", summary: "Sam may move it", text: "", followUpAt: at(9, 14) })]);
     expect(entry("n_2").querySelector(".st-suggest")).toBeNull();
   });
+
+  it.each(["saved", "refused"] as const)("keeps Back for you current after Go to entry and Mark done (%s)", async (outcome) => {
+    const { mini, kv } = stub({ later: [{ noteId: "n_1", at: at(9, 14), setAt: 1 }, { noteId: "n_2", at: at(9, 14), setAt: 2 }] });
+    kv.delete("conversations"); // no companion to wake; all actions and storage below are synthetic
+    let holdNext = false;
+    let staleStarted = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const read = mini.kv.get;
+    const readSpy = vi.spyOn(mini.kv, "get").mockImplementation(async (key, workspace) => {
+      const snapshot = await read(key, workspace);
+      if (key === LATER_KEY && holdNext) {
+        holdNext = false;
+        staleStarted = true;
+        await held;
+      }
+      return snapshot;
+    });
+    const polls = new Map<number, () => void>();
+    mini.activeInterval = (tick, ms) => {
+      polls.set(ms, tick);
+      return () => { polls.delete(ms); };
+    };
+    const cards = () => [...root.querySelectorAll(".st-back-text")].map((e) => e.textContent);
+    const forA = () => need([...root.querySelectorAll<HTMLElement>(".st-back-card")].find((c) => c.textContent?.includes("Plan the launch")));
+    try {
+      await act(() => { render(<StreamWithCompanions mini={mini} now={now} slowMs={5777} />, root); });
+      await settle();
+      expect(cards()).toEqual(["Plan the launch for Friday #work", "Lunch with Sam"]);
+      holdNext = true;
+      await act(() => { need(polls.get(5777))(); });
+      await vi.waitFor(() => expect(staleStarted).toBe(true));
+
+      const back = forA();
+      await act(() => { button(back, "Go to entry").click(); });
+      const target = entry("n_1");
+      expect(document.activeElement).toBe(target);
+      expect(target.dataset.flash).toBe("true");
+      const writes = vi.mocked(mini.cap);
+      const before = writes.mock.calls.length;
+      if (outcome === "refused") writes.mockRejectedValueOnce(Object.assign(new Error("Fixture storage refused the save"), { code: "forbidden" }));
+      await act(() => { button(back, "Mark done").click(); });
+      await settle();
+      const expectLater = outcome === "saved"
+        ? [{ noteId: "n_2", at: at(9, 14), setAt: 2 }]
+        : [{ noteId: "n_1", at: at(9, 14), setAt: 1 }, { noteId: "n_2", at: at(9, 14), setAt: 2 }];
+      const expectCards = outcome === "saved" ? ["Lunch with Sam"] : ["Plan the launch for Friday #work", "Lunch with Sam"];
+      expect(cards()).toEqual(expectCards);
+      expect(kv.get(LATER_KEY)).toEqual(expectLater);
+      expect(writes.mock.calls.slice(before).map(([, op]) => op)).toEqual(["compareExchange"]);
+
+      await act(async () => { release(); await held; });
+      await settle();
+      expect(cards()).toEqual(expectCards);
+      expect(writes.mock.calls.slice(before).map(([, op]) => op)).toEqual(["compareExchange"]);
+      expect(entry("n_1")).toBe(target);
+      expect(document.activeElement).toBe(target);
+      expect(kv.get(LATER_KEY)).toEqual(expectLater);
+      expect(vi.mocked(mini.invoke).mock.calls.map(([action]) => action).filter((action) => action.startsWith("notes."))).toEqual(["notes.list.v1"]);
+
+      // A fresh poll still trusts a different, legitimately returned reminder.
+      kv.set(LATER_KEY, [{ noteId: "n_3", at: at(9, 13), setAt: 3 }]);
+      await act(() => { need(polls.get(5777))(); });
+      await vi.waitFor(() => expect(cards()).toEqual(["Taking Friday off"]));
+      expect(document.activeElement).toBe(target);
+    } finally {
+      release();
+      await held;
+      readSpy.mockRestore();
+    }
+  });
 });

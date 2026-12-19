@@ -41,7 +41,7 @@
 // stepping alone can settle a page. The removed text stays in Mini and never goes to the page. A page whose only changes are
 // removals has nothing to mark, yet it still offers Show in page (the pin reads "Show where text was removed"): it starts at the
 // first removed paragraph, so that page can be settled by stepping too.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
 import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
 import { markablePassages, stepLine } from "../core/lookAgainMarks";
@@ -261,13 +261,26 @@ function GapLine({ note, gap }: { note: ChangeNote; gap: GapStop }) {
  * to a removed paragraph shows it here too, with the switch off, since the text is not on the page.
  */
 function BeforeStrip({ tab, note }: { tab: NonNullable<PageTab>; note: ChangeNote }) {
+  const strip = useRef<HTMLElement>(null);
   const marks = marksFor(tab);
   if (!marks || marks.problem) return null;
   const on = showBefore.value;
   if (!on && !gapOf(marks)) return null;
-  const hide = () => { if (on) toggleBefore(); setTimeout(() => chipOf()?.focus(), 0); };
+  const hide = () => {
+    if (!on) return;
+    const from = document.activeElement;
+    const target = strip.current?.contains(from)
+      ? document.querySelector<HTMLButtonElement>('.la-chip-wrap .la-steps button[aria-label="Show what it said before"]')
+      : null;
+    toggleBefore();
+    if (target) setTimeout(() => {
+      if (!showBefore.peek() && !changePanel.peek() && target.isConnected && ownsMarksFocus(tab.id, from)) {
+        target.focus({ preventScroll: true });
+      }
+    }, 0);
+  };
   return (
-    <section class="la-before-band" aria-label={on ? "What it said before" : "What was removed here"}
+    <section ref={strip} class="la-before-band" aria-label={on ? "What it said before" : "What was removed here"}
       onKeyDown={(e) => { if (e.key === "Escape" && on) { e.preventDefault(); e.stopPropagation(); hide(); } }}>
       <Icon name="history" size={14} />
       <BeforeLine tabId={tab.id} note={note} marks={marks} />
@@ -374,7 +387,13 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   useEffect(() => { if (!open) setProblem(false); }, [open]);
   useEffect(() => { setEarlier(open ? new Set(note?.seenIds ?? []) : null); }, [open, tabId, at]);
   /** The rows on screen now count as seen. */
-  const scrollRaf = useRef<number | null>(null);
+  const scrollRaf = useRef<{ id: number } | null>(null);
+  // A pending scroll belongs to the panel projection that scheduled it, not the next tab's DOM.
+  useLayoutEffect(() => () => {
+    const pending = scrollRaf.current;
+    scrollRaf.current = null;
+    if (pending && typeof cancelAnimationFrame === "function") cancelAnimationFrame(pending.id);
+  }, [open, tabId, at, note?.url, note?.profile, note?.entries]);
   const look = () => {
     const box = ref.current;
     const n = tab ? noteFor(tab) : undefined;
@@ -387,12 +406,13 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const lookOnScroll = () => {
     if (typeof requestAnimationFrame !== "function") { look(); return; }
     if (scrollRaf.current !== null) return;
-    scrollRaf.current = requestAnimationFrame(() => {
+    const pending = { id: requestAnimationFrame(() => {
+      if (scrollRaf.current !== pending) return;
       scrollRaf.current = null;
-      look();
-    });
+      if (changePanel.peek() === tabId) look();
+    }) };
+    scrollRaf.current = pending;
   };
-  useEffect(() => () => { if (scrollRaf.current !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(scrollRaf.current); }, []);
   useEffect(() => { if (open) look(); }, [open, tabId, at]);
   // Closed: the strip with what the current mark said before, when that is on.
   if (!open || !note || !tab) return note && tab ? <BeforeStrip tab={tab} note={note} /> : null;

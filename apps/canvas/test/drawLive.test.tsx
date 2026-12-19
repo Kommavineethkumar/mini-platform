@@ -11,12 +11,18 @@ import { READOUT_FINGER_GAP, READOUT_GAP, draw, readoutBox } from "../src/render
 import { setFinger } from "../src/handleHover";
 import { createSnapper } from "../src/snap";
 import { Layout } from "../src/spatial";
+import { TALLY_PULSE_MS } from "../src/tallies";
 import { angleTo, squareTo, step, type Ctx, type Input, type Mode } from "../src/tools";
 import { useDrawLoop, type DrawLoopHost } from "../src/useDrawLoop";
 import { FIXED_PALETTE, recorder, rect, sceneOf } from "./fixtures/boards";
 
 const ctx = (o: Partial<Ctx> = {}): Ctx => ({ tool: "rect", selection: [], viewport: { x: 0, y: 0, zoom: 1 }, now: 0, readOnly: false, rectOf: () => undefined, within: () => [], ...o });
 const down = (x: number, y: number, shift = false): Input => ({ type: "down", at: { x, y }, screen: { x, y }, hit: null, handle: null, shift, pan: false });
+function requireFixture<T>(value: T | null | undefined, description: string): T {
+  if (value === null || value === undefined) throw new Error(`Missing test fixture: ${description}`);
+  return value;
+}
+
 const move = (x: number, y: number, shift?: boolean): Input => ({ type: "move", at: { x, y }, screen: { x, y }, ...(shift !== undefined ? { shift } : {}) });
 function run(inputs: Input[], o: Partial<Ctx> = {}) {
   let mode: Mode = { kind: "idle" };
@@ -60,7 +66,7 @@ describe("drawing motion", () => {
   it("constrainEase eases between dragged and square over CONSTRAIN_MS, then is done", () => {
     expect(CONSTRAIN_MS).toBe(100);
     expect(constrainEase(0, 1, 0)).toBe(0);
-    const mid = constrainEase(0, 1, CONSTRAIN_MS / 2)!;
+    const mid = requireFixture(constrainEase(0, 1, CONSTRAIN_MS / 2), "constraint midpoint");
     expect(mid).toBeGreaterThan(0.5);
     expect(mid).toBeLessThan(1);
     expect(constrainEase(1, 0, CONSTRAIN_MS / 2)).toBeCloseTo(1 - mid);
@@ -83,7 +89,7 @@ describe("drawing motion", () => {
     expect(plain.calls.some((c) => c.op === "fillText")).toBe(false);
     const live = recorder();
     draw(live.g, sceneOf(layout, { readout: { text: "240 × 120", at: { x: 790, y: 590 } } }), { x: 0, y: 0, zoom: 1 }, size, FIXED_PALETTE);
-    const text = live.calls.find((c) => c.op === "fillText")!;
+    const text = requireFixture(live.calls.find((c) => c.op === "fillText"), "readout text call");
     expect(text.args[0]).toBe("240 × 120");
     // Kept inside the board near its corner, not drawn off the edge.
     expect(text.args[1] as number).toBeLessThan(800);
@@ -111,8 +117,8 @@ describe("the draw loop while drawing", () => {
   const later = (ms: number) => { clock += ms; flush(); };
   let api: ReturnType<typeof useDrawLoop>;
   function Probe() { api = useDrawLoop(host); return null; }
-  const texts = (i: number) => drawn[i]!.calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
-  const lastPaint = () => drawn[drawn.length - 1]!;
+  const texts = (i: number) => requireFixture(drawn[i], `paint ${i}`).calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+  const lastPaint = () => requireFixture(drawn.at(-1), "last paint");
   /** How far down the draft outline reaches, as the last paint traced it (after its dashes are set). */
   const draftBottom = () => {
     const calls = lastPaint().calls, from = calls.findIndex((c) => c.op === "setLineDash"), upto = calls.findIndex((c, i) => i > from && c.op === "stroke");
@@ -197,6 +203,41 @@ describe("the draw loop while drawing", () => {
     later(CONSTRAIN_MS);
     expect(draftBottom()).toBeCloseTo(210);
     expect(frames.size).toBe(0);
+  });
+
+  it("pulses the painted frame count on a later frame when a synthetic snapshot changes it", () => {
+    host.talliesRef = { current: true };
+    const frame = "t:1" as ShapeId, child = "t:2" as ShapeId, second = "t:3" as ShapeId;
+    const first: Doc = new Map([
+      [frame, rect({ kind: "frame", x: 100, y: 100, w: 500, h: 350, text: "Fixture frame" })],
+      [child, rect({ x: 35, y: 65, parent: { id: frame, pos: "V" } })],
+      [second, rect({ x: 700, y: 200, parent: { id: "root", pos: "W" } })],
+    ]);
+    const next = new Map(first);
+    next.set(second, rect({ x: 200, y: 65, parent: { id: frame, pos: "W" } }));
+    const show = (doc: Doc) => {
+      host.store.current.update(doc);
+      act(() => api.invalidate());
+      flush();
+    };
+    const countInk = (count: string) => {
+      const { calls } = lastPaint();
+      const at = calls.findIndex(c => c.op === "fillText" && c.args[0] === count);
+      if (at < 0) throw new Error(`missing painted frame tally ${count}`);
+      return calls.slice(0, at).reverse().find(c => c.op === "=fillStyle")?.args[0];
+    };
+    show(first);
+    expect(countInk("1")).toBe(FIXED_PALETTE.muted);
+    later(TALLY_PULSE_MS);
+    show(next);
+    // A valid pulse starts at zero; the changed count still paints immediately.
+    expect(countInk("2")).toBe(FIXED_PALETTE.muted);
+    // No explicit invalidate here: the tally animation itself has to request this frame.
+    later(TALLY_PULSE_MS / 4);
+    const movingInk = countInk("2");
+    later(TALLY_PULSE_MS);
+    expect(countInk("2")).toBe(FIXED_PALETTE.muted);
+    expect(movingInk).toBe(FIXED_PALETTE.accent);
   });
 
   it("with reduced motion the square is reached at once and the size goes as soon as the drag lets go", () => {

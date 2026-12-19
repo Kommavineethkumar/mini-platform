@@ -13,11 +13,12 @@ vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "link" ? mocks.link : Reflect.get(t, k)) }) };
 });
-import { createCollabRoom, feedbackNoteId, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { createCollabRoom, feedbackNoteId, MiniApiError, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { findSessionCard, markSessionNote, readSessionFeedback, sessionNotes, sessionsFrom, useServeSessionFeedback } from "../src/feedbackLink";
 import { roomOf, validItem, type Card, type Item, type SessionInfo } from "../src/model";
 import { ChangedMark } from "../src/ChangedMark";
 import { keepOpenRoom, TRAIL_BOOK_KEY } from "../src/trail";
+import { fakeCollabHost, fakePortal, teamScope } from "../../../sdk/js/test/harness";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function must<T>(v: T | null | undefined, what = "value"): T {
@@ -151,6 +152,60 @@ describe("work.feedback.creative (Labs, Trail)", () => {
     drop();
   });
 
+  it.each(["the Trail book read", "opening a session"])("does not mark a card after Trail is switched off during %s", async (step) => {
+    const f = fakeCollab(SCOPE);
+    const kv = fakeKv();
+    await kv.set(TRAIL_BOOK_KEY, [started("s1")]);
+    const room = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    await room.update("c1", card("Sort by date", 10));
+    const closeRoom = step === "opening a session" ? () => {} : keepOpenRoom("s1", room);
+    const l = fakeLink();
+    mocks.link = l.link;
+    const pane = () => ({ collab: f.collab, kv: kv as never, listed: (id: string) => LISTED[id] });
+    const mount = (on: boolean) => act(async () => render(h(Serve, { on, pane }), root));
+    const mark = () => l.served.get("work.feedback.creative")?.onCall?.(
+      "answered", { project: "p1", id: feedbackNoteId("creative", "s1", "c1"), done: true }, { appId: "dev.mini.builder" },
+    );
+    let release = () => {};
+    let signal = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const entered = new Promise<void>((resolve) => { signal = resolve; });
+    const open = f.collab.room;
+    if (step === "opening a session") {
+      vi.spyOn(f.collab, "room").mockImplementationOnce(async (...args) => {
+        const opened = await open(...args);
+        signal();
+        await gate;
+        return opened;
+      });
+    } else {
+      const get = kv.get;
+      vi.spyOn(kv, "get").mockImplementationOnce(async (key) => {
+        signal();
+        await gate;
+        return get(key);
+      });
+    }
+    try {
+      await mount(true);
+      const pending = mark();
+      expect(pending).toBeDefined();
+      await entered;
+      await mount(false);
+      expect(l.served.size).toBe(0);
+      await mount(true);
+      release();
+      expect(await pending).toEqual({ ok: false });
+      const after = await open<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+      try { expect((after.get("c1")?.value as Card | undefined)?.changed).toBeUndefined(); } finally { after.close(); }
+      expect(await mark()).toEqual({ ok: true });
+    } finally {
+      release();
+      closeRoom();
+      room.close();
+    }
+  });
+
   it("with the lab off, serves nothing", async () => {
     const l = fakeLink();
     mocks.link = l.link;
@@ -200,6 +255,27 @@ describe("closing the loop: Done in Builder marks the card in the session", () =
     expect(f.opened).toEqual([]);
     expect((room.get("c1")?.value as Card | undefined)?.changed).toEqual({ at: 9, app: "Launch tracker" });
     room.close();
+  });
+
+  it.each([true, false])("does not report a repeated pending team mark (done=%s) as confirmed", async (done) => {
+    const portal = fakePortal();
+    const base = { ...card("Sort by date", 10), changed: done ? null : { at: 10, app: "Launch tracker" } };
+    portal.set("c1", base);
+    const route = vi.fn(portal.request);
+    const host = fakeCollabHost(teamScope(), { request: route });
+    await host.kv.set(TRAIL_BOOK_KEY, [started("s1")]);
+    const room = await createCollabRoom<Item, unknown>(host.host, roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    const collab: MiniCollab = { scope: host.host.scope, onScope: host.host.onScope, room: () => { throw new Error("Session is already open"); }, setMode: vi.fn() };
+    const pane = { collab, kv: host.kv, listed: (id: string) => LISTED[id], openRoom: () => room };
+    const change = { project: "p1", id: feedbackNoteId("creative", "s1", "c1"), done };
+    try {
+      route.mockRejectedValueOnce(new MiniApiError("network_error", "No connection.", 0));
+      expect(await markSessionNote(change, pane, () => 55)).toBe(false);
+      expect(room.get("c1")).toMatchObject({ pending: true, value: { changed: done ? { at: 55, app: "Launch tracker" } : null } });
+      expect(await markSessionNote(change, pane, () => 99)).toBe(false);
+      expect(portal.entries.c1.value).toEqual(base);
+      expect(host.requests.filter((r) => r.method === "POST" && r.path.includes("/ops"))).toHaveLength(1);
+    } finally { room.close(); }
   });
 
   it("an unknown card, another project's, a session not listed here or no host: not marked", async () => {

@@ -5,9 +5,11 @@
 // the person keeps them. "Show what the last answer used" lights up the lines put in front of the agent for the last
 // answer in this chat. The model is `core/memory/notebook.ts`; this view only reads it and calls the controller.
 import { Button, Empty, Field, Icon, IconButton } from "@mini/kit";
-import { useRef, useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { notebookPage, saidBy, saidByWords, whereWords, type MemoryItem } from "../core/memory";
 import type { Run } from "../core/types";
+import { MemoryProposalActions } from "./MemoryProposalActions";
 import type { Controller, UiState } from "./controller";
 import { useSlashFind } from "./slashFind";
 
@@ -24,7 +26,9 @@ export function lastAnswerUsed(conv: { lastRunId?: string } | undefined, runs: R
   return run?.memory?.ids;
 }
 
-function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: MemoryItem; used: boolean; waiting?: string }) {
+type ForgetLine = (id: string, trigger: EventTarget | null) => void;
+
+function Line({ c, s, it, used, forget, waiting }: { c: Controller; s: UiState; it: MemoryItem; used: boolean; forget: ForgetLine; waiting?: string }) {
   const [edit, setEdit] = useState<string | undefined>();
   const draft = useRef<string>();
   const changeEdit = (value?: string) => { draft.current = value; setEdit(value); };
@@ -65,7 +69,7 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
   const proposed = it.status === "proposed";
   const struck = !!it.struck;
   return (
-    <li class={`nb-line${used ? " used" : ""}${struck ? " struck" : ""}${waiting ? " waiting" : ""}`} data-said={by}>
+    <li class={`nb-line${used ? " used" : ""}${struck ? " struck" : ""}${waiting ? " waiting" : ""}`} data-said={by} tabIndex={-1}>
       <div class="nb-body">
         {edit === undefined ? (
           struck ? <s class="nb-text">{it.text}</s> : <div class="nb-text">{it.text}</div>
@@ -84,19 +88,16 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
       </div>
       <div class="nb-acts">
         {proposed ? (
-          <>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Keep</Button>
-            <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
-          </>
+          <MemoryProposalActions c={c} it={it} label="Keep" />
         ) : waiting ? (
           <>
             <Button size="sm" kind="primary" onClick={() => void c.keepHeldMemory(it.id)}>Keep</Button>
-            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={(e) => forget(it.id, e.currentTarget)} />
           </>
         ) : struck ? (
           <>
             <Button size="sm" onClick={() => void c.strikeMemory(it.id, false)}>Restore</Button>
-            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={(e) => forget(it.id, e.currentTarget)} />
           </>
         ) : (
           <>
@@ -104,7 +105,7 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
             <IconButton icon="minus" size={13} label={`Strike out: ${it.text}`} disabled={protectEdit} title={editHint}
               onClick={() => beforeLeavingLine(() => void c.strikeMemory(it.id, true))} />
             <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} disabled={protectEdit} title={editHint}
-              onClick={() => beforeLeavingLine(() => void c.forgetMemory(it.id))} />
+              onClick={(e) => beforeLeavingLine(() => forget(it.id, e.currentTarget))} />
           </>
         )}
       </div>
@@ -112,8 +113,49 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
   );
 }
 
-export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: boolean }) {
+export function Notebook({ c, s, hold, root }: { c: Controller; s: UiState; hold: boolean; root: RefObject<HTMLElement> }) {
   const [showUsed, setShowUsed] = useState(false);
+  const focusAfterForget = useRef<{ from: HTMLButtonElement; neighbors: Element[]; done: boolean }>();
+  const [, reconsiderFocus] = useState(0);
+  useLayoutEffect(() => {
+    const doc = root.current?.ownerDocument;
+    const moved = (event: FocusEvent) => {
+      if (event.target !== focusAfterForget.current?.from) focusAfterForget.current = undefined;
+    };
+    doc?.addEventListener("focusin", moved);
+    return () => { focusAfterForget.current = undefined; doc?.removeEventListener("focusin", moved); };
+  }, []);
+  useLayoutEffect(() => {
+    const pending = focusAfterForget.current;
+    if (!pending) return;
+    if (pending.from.isConnected) {
+      if (pending.done) focusAfterForget.current = undefined;
+      return;
+    }
+    focusAfterForget.current = undefined;
+    const doc = pending.from.ownerDocument;
+    if (doc.activeElement !== doc.body && doc.activeElement !== pending.from) return;
+    // Land on the neighboring line itself, not another destructive button. With no neighbor, stay on the Notebook tab.
+    const target = pending.neighbors.find((line): line is HTMLElement => line instanceof HTMLElement && line.isConnected)
+      ?? root.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    target?.focus();
+  });
+  const forget: ForgetLine = (id, trigger) => {
+    const row = trigger instanceof HTMLButtonElement ? trigger.closest(".nb-line") : null;
+    if (!(trigger instanceof HTMLButtonElement) || trigger.ownerDocument.activeElement !== trigger || !row) {
+      void c.forgetMemory(id);
+      return;
+    }
+    const neighbors = [row.nextElementSibling, row.previousElementSibling].filter((line): line is Element => line !== null);
+    const pending = { from: trigger, neighbors, done: false };
+    focusAfterForget.current = pending;
+    void c.forgetMemory(id).finally(() => {
+      if (focusAfterForget.current !== pending) return;
+      pending.done = true;
+      reconsiderFocus((n) => n + 1);
+    });
+  };
+
   const [query, setQuery] = useState("");
   useSlashFind("Find a line in the notebook");
   const full = notebookPage(s.memory.items, hold);
@@ -129,7 +171,7 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
     : !showUsed ? ""
     : usedHere ? `${usedHere} of these lines were used.` : "None of these lines were used.";
   return (
-    <div class="nb" aria-label="Notebook">
+    <section class="nb" aria-label="Notebook" ref={root}>
       <div class="nb-tools">
         <button type="button" class="pick" aria-pressed={showUsed} disabled={!usedIds} onClick={() => setShowUsed(!showUsed)}>
           <Icon name="eye" size={11} />Show what the last answer used
@@ -149,13 +191,13 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
         <section aria-label="Waiting for you" class="nb-section">
           <div class="menu-head">Waiting for you · {page.waiting.length}</div>
           <div class="muted nb-note">Not used until you keep them. Their words came from a page, a file or another tool, or read like an instruction.</div>
-          <ul class="nb-list">{page.waiting.map((w) => <Line key={w.item.id} c={c} s={s} it={w.item} used={false} waiting={w.why} />)}</ul>
+          <ul class="nb-list">{page.waiting.map((w) => <Line key={w.item.id} c={c} s={s} it={w.item} forget={forget} used={false} waiting={w.why} />)}</ul>
         </section>
       )}
       <section aria-label="What the agent knows" class="nb-section">
         <div class="menu-head">What I know about you{page.lines.length ? ` · ${page.lines.length}` : ""}</div>
         {page.lines.length ? (
-          <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} used={used.has(i.id)} />)}</ul>
+          <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} forget={forget} used={used.has(i.id)} />)}</ul>
         ) : query.trim() && total ? (
           <div class="muted nb-note">No lines here match “{query.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setQuery("")}>Clear the search</button></div>
         ) : (
@@ -166,9 +208,9 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
         <section aria-label="Struck out" class="nb-section">
           <div class="menu-head">Struck out · {page.struck.length}</div>
           <div class="muted nb-note">Still here for you to read. The agent does not use them.</div>
-          <ul class="nb-list">{page.struck.map((i) => <Line key={i.id} c={c} s={s} it={i} used={false} />)}</ul>
+          <ul class="nb-list">{page.struck.map((i) => <Line key={i.id} c={c} s={s} it={i} forget={forget} used={false} />)}</ul>
         </section>
       )}
-    </div>
+    </section>
   );
 }

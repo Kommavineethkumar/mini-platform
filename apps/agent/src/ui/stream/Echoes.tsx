@@ -37,18 +37,24 @@ export function EchoLinks({ text, noteId, tools }: { text: string; noteId: strin
 export function Backlinks({ list, tools }: { list: readonly Backlink[]; tools: StreamTools }) {
   const shown = list.flatMap((b) => {
     const from = tools.reach.get(b.fromNoteId);
-    return from ? [{ b, from }] : [];
+    return from ? [{ b, when: writtenWhen(from.createdAt, tools.now) }] : [];
   });
   if (!shown.length) return null;
+  const counts = new Map<string, number>();
+  const seen = new Map<string, number>();
+  for (const { when } of shown) counts.set(when, (counts.get(when) ?? 0) + 1);
   return (
     <ul class="st-backlinks" aria-label="Came up again">
-      {shown.map(({ b, from }) => {
-        const when = writtenWhen(from.createdAt, tools.now);
+      {shown.map(({ b, when }) => {
+        const total = counts.get(when) ?? 1;
+        const ordinal = (seen.get(when) ?? 0) + 1;
+        seen.set(when, ordinal);
+        const position = total > 1 ? `, ${ordinal} of ${total}` : "";
         return (
           <li key={`${b.fromNoteId}:${b.botId}`} class="st-backlink">
             <Icon name="history" size={13} />
             <span>{`${b.botName} brought this up again under what you wrote ${when}.`}</span>
-            <button type="button" class="st-link-btn" aria-label={`Go to what you wrote ${when}`} onClick={() => tools.jump(b.fromNoteId)}>Go there</button>
+            <button type="button" class="st-link-btn" aria-label={`Go there: what you wrote ${when}${position}`} onClick={() => tools.jump(b.fromNoteId)}>Go there</button>
           </li>
         );
       })}

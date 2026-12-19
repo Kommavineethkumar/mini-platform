@@ -29,8 +29,10 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
   const [door, setDoor] = useState<string | undefined>();
   const root = useRef<HTMLDivElement>(null);
   const doorHead = useRef<HTMLHeadingElement>(null);
+  const doorFocus = useRef<{ key: string; from: Element | null }>();
   const index = new Map(street.order.map((s, i) => [s.key, i]));
   const open = door ? street.order.find((s) => s.key === door) : undefined;
+  const openKey = open?.key;
   // Following the same shop across a refresh moves only its tab stop, not actual focus.
   const at = (stop.key === undefined ? undefined : index.get(stop.key)) ?? Math.min(stop.fallback, Math.max(0, street.order.length - 1));
   const atKey = street.order[at]?.key;
@@ -43,13 +45,29 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
   useEffect(() => { if (door && !open) setDoor(undefined); }, [door, open]);
   // If the stop's shop is gone, keep the old positional fallback (clamped), without reclaiming it if that shop returns.
   useEffect(() => { if (atKey !== stop.key) setStop({ key: atKey, fallback: at }); }, [at, atKey, stop.key]);
-  // Walking up to a door moves focus into it, so its name is read and its buttons are next.
-  useEffect(() => { if (open) doorHead.current?.focus(); }, [open?.key]);
+  // Read the door name only if the activation still owns focus when the heading is ready.
+  useEffect(() => {
+    const pending = doorFocus.current;
+    if (!pending || pending.key !== openKey) return;
+    doorFocus.current = undefined;
+    if (root.current?.ownerDocument.activeElement === pending.from) doorHead.current?.focus();
+  }, [openKey]);
 
-  const enter = (s: Shop) => { setStop({ key: s.key, fallback: index.get(s.key) ?? 0 }); setDoor(s.key); };
+  const enter = (s: Shop) => {
+    setStop({ key: s.key, fallback: index.get(s.key) ?? 0 });
+    // Re-entering the same shop does not change the key that triggers the focus effect.
+    if (door === s.key) {
+      doorFocus.current = undefined;
+      doorHead.current?.focus();
+    } else {
+      doorFocus.current = { key: s.key, from: root.current?.ownerDocument.activeElement ?? null };
+      setDoor(s.key);
+    }
+  };
   const back = () => {
     if (!open) return;
     const i = index.get(open.key) ?? 0;
+    doorFocus.current = undefined;
     setDoor(undefined);
     queueMicrotask(() => walkTo(i));
   };

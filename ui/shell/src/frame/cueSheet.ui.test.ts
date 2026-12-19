@@ -24,6 +24,9 @@ import { CUE_GO, CUE_NEXT, CUE_OPEN, CUE_SHORTCUT, CUESHEET_PALETTE_COMMANDS } f
 import { runCommand } from "./commands";
 import { CueSheetChip, CueSheetMount, liveWords } from "./CueSheet";
 
+// Keep the actual Cue Sheet and miniatures, without image or app requests.
+vi.mock("@mini/kit", async (load) => ({ ...(await load<typeof import("@mini/kit")>()), AppIcon: () => null }));
+
 const BROWSER = "dev.mini.browser";
 const app = (id: string, name: string, views = [{ id: "main", title: name, slots: ["pane", "dock"] }]) =>
   ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views } }) as never;
@@ -262,6 +265,49 @@ describe("with the lab on", () => {
     expect(apps3(layout.value)).toContain(CHECKIN_APP);
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])("lets the IME finish the title and minutes before Enter or Escape acts (%o)", (ime) => {
+    makeTwoCues();
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    const type = (el: HTMLInputElement, text: string) => act(() => {
+      el.focus();
+      el.value = text;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const key = (el: HTMLInputElement, name: string, init: KeyboardEventInit = {}) => act(() => {
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init }));
+    });
+
+    const title = must(document.querySelector<HTMLInputElement>(".cs-field input"));
+    type(title, "投票");
+    key(title, "Enter", ime);
+    expect(document.activeElement).toBe(title);
+    expect(cueSheet.value?.cues[1].title).toBe("Vote on plan names");
+    key(title, "Enter");
+    expect(cueSheet.value?.cues[1].title).toBe("投票");
+
+    const input = must(document.querySelector<HTMLInputElement>(".cs-compose input"));
+    type(input, "金");
+    key(input, "Enter", ime);
+    key(input, "Escape", ime);
+    expect(cueOpen.value).toBe(true);
+    expect(cueSheet.value?.minutes).toEqual([]);
+    key(input, "Enter");
+    expect(cueSheet.value?.minutes.map((m) => m.text)).toEqual(["金"]);
+
+    click(byText("Edit"));
+    const edit = must(document.querySelector<HTMLInputElement>(".cs-edit input"));
+    type(edit, "金色");
+    key(edit, "Enter", ime);
+    key(edit, "Escape", ime);
+    expect(document.querySelector(".cs-edit input")).toBe(edit);
+    expect(cueSheet.value?.minutes[0].text).toBe("金");
+    key(edit, "Enter");
+    expect(parseBook(localStorage.getItem(bookKey("")))[ROOM.id].minutes[0].text).toBe("金色");
+    key(input, "Escape");
+    expect(cueOpen.value).toBe(false);
+  });
+
   it("hands the brief to the Agent only as a draft in its message box", () => {
     makeTwoCues();
     const c = must(cueSheet.value?.cues[1]);
@@ -488,6 +534,137 @@ describe("looking ahead", () => {
     expect(cueSheet.value?.live).toBe(1);
     expect(cueAhead.value).toBeNull();
     expect(apps3(layout.value)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
+  });
+
+  it("keeps keyboard focus in Look ahead after activating the preview footer's Done looking", () => {
+    const forbidden = vi.fn(() => { throw new Error("Look ahead is a presentation-only fixture"); });
+    const persist = vi.spyOn(localStorage, "setItem").mockImplementation(forbidden);
+    const remove = vi.spyOn(localStorage, "removeItem").mockImplementation(forbidden);
+    vi.mocked(fetch).mockImplementation(forbidden);
+    setCueDepsForTest({ invoke: forbidden });
+    // Seed a single fictional cue, without creating or saving anything through the app.
+    const book = {
+      [ROOM.id]: {
+        title: ROOM.name, cues: [{ id: "fixture-preview", title: "Preview only", desk: ROOM.layout, objects: [], brief: "" }],
+        live: null, stops: [], minutes: [], drafts: [], updatedAt: 1,
+      },
+    };
+    cueBook.value = book;
+    const history = layoutHistory.value;
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    const sheet = must(document.querySelector(".cs-panel"));
+    const slider = must(sheet.querySelector<HTMLInputElement>("#cs-ahead"));
+    const show = must(byText("Show cue 1"));
+    click(show);
+    expect(cueAhead.value).toBe(0);
+    expect(sheet.querySelector("#cs-ahead-v")?.textContent).toContain("Preview only");
+    expect(sheet.querySelector("#cs-ahead-v")?.textContent).toContain("Your desk did not move.");
+    const preview = must(sheet.querySelector(".cs-detail[data-ahead]"));
+    const done = must([...preview.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Done looking"));
+
+    act(() => { done.focus(); });
+    expect(document.activeElement).toBe(done);
+    click(done); // Activate the focused native button; do not assume Happy DOM synthesizes Enter's default click.
+    expect(cueAhead.value).toBeNull();
+    expect(cueOpen.value).toBe(true);
+    expect(document.querySelector(".cs-panel")).toBe(sheet);
+    expect(done.isConnected).toBe(false);
+    expect(sheet.querySelector(".cs-detail[data-ahead]")).toBeNull();
+    expect(sheet.querySelector("#cs-ahead")).toBe(slider);
+    const showAgain = must(byText("Show cue 1"));
+    expect(sheet.contains(showAgain)).toBe(true);
+    expect(cueBook.value).toBe(book);
+    expect(cueSheet.value?.live).toBeNull();
+    expect(layout.value).toBe(before);
+    expect(layoutHistory.value).toBe(history);
+    expect(sheet.querySelector("iframe, img[src]")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(forbidden).not.toHaveBeenCalled();
+    expect([slider, showAgain]).toContain(document.activeElement);
+  });
+
+  it.each(["show", "done"] as const)("keeps the focused Look ahead control when activating %s inline", (method) => {
+    const forbidden = vi.fn(() => { throw new Error("Look ahead is a presentation-only fixture"); });
+    vi.spyOn(localStorage, "setItem").mockImplementation(forbidden);
+    vi.spyOn(localStorage, "removeItem").mockImplementation(forbidden);
+    vi.mocked(fetch).mockImplementation(forbidden);
+    setCueDepsForTest({ invoke: forbidden });
+    const book = {
+      [ROOM.id]: {
+        title: ROOM.name, cues: [{ id: "fixture-preview", title: "Preview only", desk: ROOM.layout, objects: [], brief: "" }],
+        live: null, stops: [], minutes: [], drafts: [], updatedAt: 1,
+      },
+    };
+    cueBook.value = book;
+    const history = layoutHistory.value;
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    if (method === "done") act(() => { lookAhead(0); });
+    const sheet = must(document.querySelector(".cs-panel"));
+    const toggle = must(sheet.querySelector<HTMLButtonElement>(".cs-ahead .cs-row button"));
+    expect(toggle.textContent?.trim()).toBe(method === "show" ? "Show cue 1" : "Done looking");
+    toggle.focus();
+    expect(document.activeElement).toBe(toggle);
+    click(toggle);
+
+    expect(cueAhead.value).toBe(method === "show" ? 0 : null);
+    expect(document.querySelector(".cs-panel")).toBe(sheet);
+    expect(cueOpen.value).toBe(true);
+    expect(cueBook.value).toBe(book);
+    expect(cueSheet.value?.live).toBeNull();
+    expect(layout.value).toBe(before);
+    expect(layoutHistory.value).toBe(history);
+    expect(forbidden).not.toHaveBeenCalled();
+    expect(sheet.querySelector(".cs-ahead .cs-row button")?.textContent?.trim()).toBe(method === "show" ? "Done looking" : "Show cue 1");
+    expect(toggle.isConnected).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it.each(["Close button", "Escape", "outside pointer"] as const)("dismisses via %s without ending the live cue", (method) => {
+    const forbidden = vi.fn(() => { throw new Error("Dismissing the panel must not change the cue"); });
+    const persist = vi.spyOn(localStorage, "setItem").mockImplementation(forbidden);
+    const remove = vi.spyOn(localStorage, "removeItem").mockImplementation(forbidden);
+    vi.mocked(fetch).mockImplementation(forbidden);
+    setCueDepsForTest({ invoke: forbidden });
+    const book = {
+      [ROOM.id]: {
+        title: ROOM.name, cues: [{ id: "fixture-live", title: "Live cue", desk: ROOM.layout, objects: [], brief: "" }],
+        live: 0, stops: [], minutes: [], drafts: [], updatedAt: 1,
+      },
+    };
+    cueBook.value = book;
+    const history = layoutHistory.value;
+    cueOpen.value = true;
+    act(() => render(h("div", {}, h(CueSheetChip, { rail: false }), h(CueSheetMount, {}), h("button", { id: "outside-cue" }, "Outside")), root));
+    const chip = must(root.querySelector<HTMLButtonElement>("[data-cuesheet-chip]"));
+    const close = must(document.querySelector<HTMLButtonElement>(".cs-panel .cs-x"));
+    const outside = must(root.querySelector<HTMLButtonElement>("#outside-cue"));
+    const expected = method === "outside pointer" ? outside : chip;
+
+    if (method === "outside pointer") {
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      act(() => { outside.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+    } else {
+      close.focus();
+      expect(document.activeElement).toBe(close);
+      if (method === "Close button") click(close);
+      else act(() => { close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    }
+    expect(cueOpen.value).toBe(false);
+    expect(document.querySelector(".cs-panel")).toBeNull();
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(cueBook.value).toBe(book);
+    expect(cueSheet.value?.live).toBe(0);
+    expect(layout.value).toBe(before);
+    expect(layoutHistory.value).toBe(history);
+    expect(persist).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(forbidden).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(expected);
   });
 
   it("says what stays and what is not installed, and a replay or Done looking ends it", () => {

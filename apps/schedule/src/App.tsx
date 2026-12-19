@@ -192,6 +192,8 @@ export function App() {
     focusBannerMore.current = false;
     document.querySelector<HTMLElement>(".schedule-app .notice .banner-more")?.focus();
   }, [bannerPick]);
+  const scheduleMain = useRef<HTMLElement>(null);
+  const closingRiverFocus = useRef<{ control: Element; generation: number }>();
   const searchRegion = useRef<HTMLDivElement>(null);
   const focusAgendaSearch = useRef(false);
   useLayoutEffect(() => {
@@ -217,11 +219,25 @@ export function App() {
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const riverRef = useRef(river);
+  useLayoutEffect(() => {
+    // The fallback effect still has to replace the River with Day.
+    if (!river && view === "river") return;
+    const previous = closingRiverFocus.current;
+    closingRiverFocus.current = undefined;
+    if (river || view !== "day" || !previous || previous.generation !== openGen.current ||
+      roomContext.current !== scheduleContext() || previous.control.isConnected) return;
+    const doc = previous.control.ownerDocument;
+    // The live setting removed the focused River control. Leave any newer focus alone.
+    if (doc.hasFocus() && (doc.activeElement === doc.body || doc.activeElement === doc.documentElement || doc.activeElement === previous.control)) {
+      scheduleMain.current?.querySelector<HTMLButtonElement>('[role="tablist"][aria-label="View"] [aria-selected="true"]')?.focus();
+    }
+  }, [river, view]);
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
   const riverLayoutChosen = useRef(false);
   const [planned, renderPlanned] = useState<Planned | null>(null);
   const latestPlan = useRef<Planned | null>(null);
+  const planAttempt = useRef(0);
   const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
   const planning = useRef(new WeakMap<Room, Set<string>>());
   const undoing = useRef(new Set<Planned>());
@@ -352,13 +368,29 @@ export function App() {
   useEffect(() => {
     try {
       return mini.on("settings", (s) => {
-        riverRef.current = riverLab(s);
-        setRiver(riverRef.current);
+        const enabled = riverLab(s);
+        if (enabled) closingRiverFocus.current = undefined;
+        if (riverRef.current && !enabled) {
+          const main = scheduleMain.current;
+          const doc = main?.ownerDocument;
+          const control = doc?.activeElement;
+          const riverView = main?.querySelector(".river-view");
+          const selected = main?.querySelector('[role="tablist"][aria-label="View"] [aria-selected="true"]');
+          if (doc?.hasFocus() && control && riverView && (riverView.contains(control) || selected === control)) {
+            closingRiverFocus.current = { control, generation: openGen.current };
+          }
+          // A pending save may finish after River is turned back on. Retire its receipt, not the block.
+          planAttempt.current++;
+          setPlanned(null);
+        }
+        riverRef.current = enabled;
+        setRiver(enabled);
         setRemind(remindersOn(s));
       });
     } catch { return undefined; }
   }, []);
-  useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
+
+  useEffect(() => { if (!river) setView((v) => (v === "river" ? "day" : v)); }, [river]);
 
   // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
   // check to match. Nothing is asked while it is off, unless it was on earlier in this session and must now be taken away.
@@ -410,10 +442,14 @@ export function App() {
       .catch(() => { /* nothing remembered, or no storage: the river runs down */ });
     return () => { alive = false; };
   }, []);
+  const layoutWrite = useRef<Promise<unknown>>(Promise.resolve());
   const chooseRiverLayout = (l: RiverLayout) => {
     riverLayoutChosen.current = true;
     setRiverLayout(l);
-    mini.cap("storage.kv", "set", { key: LAYOUT_KEY, value: l }).catch(() => { /* kept for this session only */ });
+    // Apply clicks immediately, but save in order so a slow Across cannot overwrite a later Down.
+    layoutWrite.current = layoutWrite.current
+      .then(() => mini.cap("storage.kv", "set", { key: LAYOUT_KEY, value: l }))
+      .catch(() => { /* kept for this session only */ });
   };
 
   // Ask the apps that are shown, each on its own: one that is missing or fails is "unavailable" and nothing else changes.
@@ -623,6 +659,13 @@ export function App() {
   const showsToday = view === "month" ? startOfMonth(anchor) === startOfMonth(now) : days.includes(todayStart);
   const newEventDay = showsToday ? todayStart : startOfDay(anchor);
   const period = oneDay ? "day" : view === "month" ? "month" : "week";
+  const goToToday = () => {
+    portfolio.close();
+    // The display clock can still show yesterday just after local midnight.
+    const current = Date.now();
+    setNow(current);
+    setAnchor(startOfDay(current));
+  };
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
@@ -788,6 +831,9 @@ export function App() {
     if (!delivered || delivered.pending || delivered.seq !== written.seq || roomFor(toPrivate) !== destination || roomFor(s.private) !== source) {
       throw new Error("The destination copy could not be confirmed. The original event was kept.");
     }
+    // Undo of the River plan cannot take back a copy that is already in another calendar.
+    const receipt = latestPlan.current;
+    if (receipt?.id === s.id && receipt.private === s.private) setPlanned(null);
     let removed = false;
     try {
       await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
@@ -911,7 +957,6 @@ export function App() {
   const confirmedTaskId = visiblePlan && ownsOverlayRoom() &&
     (visiblePlan.private ? ps : rs).entries.some(entry => entry.id === visiblePlan.id && entry.seq === visiblePlan.seq)
     ? visiblePlan.taskId : undefined;
-  const planAttempt = useRef(0);
   const cannotPlan = nowOnDay(riverDay, now) === 1440
     ? "This day has passed, so nothing can be planned on it. Your tasks are listed here to look at."
     : planWhere === null
@@ -958,8 +1003,10 @@ export function App() {
     if (!p || p.day !== currentRiverDay.current || latestPlan.current !== p || undoing.current.has(p)) return;
     setNotice(null); setInfo(null);
     const target = roomFor(p.private);
-    const current = target?.get(p.id);
-    if (!target || !current) { setPlanned(null); setInfo("That block is already gone."); return; }
+    // A schedule change prevents the lookup; it does not mean the old block is gone.
+    if (!target) { setPlanned(null); return; }
+    const current = target.get(p.id);
+    if (!current) { setPlanned(null); setInfo("That block is already gone."); return; }
     if (current.seq !== p.seq) { setPlanned(null); setNotice("That block changed after you planned it, so it was left as it is. Open it to delete it."); return; }
     const relevant = () => latestPlan.current === p && roomFor(p.private) === target;
     const onPlanDay = () => p.day === currentRiverDay.current;
@@ -1093,7 +1140,7 @@ export function App() {
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming");
 
   return (
-    <main class="schedule-app">
+    <main class="schedule-app" ref={scheduleMain}>
       <header class="bar">
         <div class="group">
           <IconButton icon="left" label={`Previous ${period}`} shortcut="ArrowLeft" onClick={() => stepBy(-1)} />

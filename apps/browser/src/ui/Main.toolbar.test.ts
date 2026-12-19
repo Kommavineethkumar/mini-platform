@@ -241,6 +241,67 @@ it("offers an exit for an unreadable preview only with the lab on, without decla
   }
 });
 
+it.each(["switches", "navigates", "closes", "reloads", "changes workspace"] as const)("retires the refused preview action when the person %s", async (change) => {
+  const { openTab } = await import("../tabActions");
+  const { settings, dispatch } = await import("../state");
+  const { pages, iframeSrc } = await import("../pages");
+  const { noteFrameLoad, forgetFrame } = await import("../frameRefused");
+  const before = settings.peek();
+  const initial = "https://refused-old.invalid/";
+  const replacement = "https://refused-current.invalid/";
+  const outside = vi.spyOn(window, "open").mockReturnValue(null);
+  const button = () => [...root.querySelectorAll<HTMLButtonElement>(".page-note button")].find(b => b.textContent === "Open in a new tab");
+  const opened: string[] = [];
+  const scope = change === "changes workspace" ? vi.spyOn(mini, "context", "get").mockReturnValue({ workspace: "fixture:before" }) : undefined;
+  const blank = (id: string, url: string) => {
+    iframeSrc.value = { ...iframeSrc.peek(), [id]: url };
+    pages.value = { ...pages.peek(), [id]: { loading: false, loadCompletion: (pages.peek()[id]?.loadCompletion ?? 0) + 1 } };
+    noteFrameLoad(id, url, "about:blank");
+  };
+  let old = "", another = "";
+  vi.stubGlobal("origin", "http://localhost:3000");
+  try {
+    await act(async () => {
+      settings.value = { ...before, labsFrameRefused: true };
+      another = await openTab(replacement);
+      old = await openTab(initial);
+      opened.push(old, another);
+      blank(old, initial);
+    });
+    expect(root.textContent).toContain("refused-old.invalid asks browsers");
+    expect(outside).not.toHaveBeenCalled();
+    const previous = must(button());
+    await act(async () => {
+      const now = Date.now();
+      const moved = change === "switches" ? dispatch({ type: "activate", id: another, now })
+        : change === "navigates" ? dispatch({ type: "update", id: old, patch: { url: replacement } })
+          : change === "closes" ? dispatch({ type: "close", id: old }, { type: "activate", id: another, now }) : undefined;
+      if (change === "reloads") blank(old, initial);
+      scope?.mockReturnValue({ workspace: "fixture:after" });
+      expect(previous.isConnected).toBe(true);
+      noteFrameLoad(old, initial, "about:blank");
+      previous.click();
+      await moved;
+    });
+    expect(outside).not.toHaveBeenCalled();
+    const sameAddress = change === "reloads" || change === "changes workspace";
+    if (!sameAddress) expect(root.textContent).not.toContain("refused-old.invalid asks browsers");
+    const current = change === "navigates" || sameAddress ? old : another;
+    const url = sameAddress ? initial : replacement;
+    act(() => { blank(current, url); });
+    expect(root.textContent).toContain(`${new URL(url).host} asks browsers`);
+    expect(outside).not.toHaveBeenCalled();
+    act(() => { must(button()).click(); });
+    expect(outside).toHaveBeenCalledExactlyOnceWith(url, "_blank", "noopener");
+  } finally {
+    scope?.mockRestore();
+    act(() => { settings.value = before; for (const id of opened) forgetFrame(id); });
+    await act(async () => { for (const id of opened) await dispatch({ type: "close", id }); });
+    outside.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("disables Open in system browser on the internal New Tab page", async () => {
   await call("toolbar.hosted", { on: false, tabs: false });
   const { newTab } = await import("../tabActions");

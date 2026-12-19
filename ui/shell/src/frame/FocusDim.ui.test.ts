@@ -127,6 +127,39 @@ describe("Focus dims the world, drawn", () => {
     expect((must(stack.props.at(-1)).items as { id: string | number }[]).map((i) => i.id)).toContain("req:a");
   });
 
+  it.each(["same visit", "turned off", "ended then turned off"] as const)("keeps a delayed digest in its own Lab visit (%s)", async (when) => {
+    let finish!: (rows: ApprovalRequest[]) => void;
+    const held = new Promise<ApprovalRequest[]>(resolve => { finish = resolve; });
+    vi.mocked(api.requests).mockReturnValueOnce(held);
+    const dashboard = () => draw(h("div", {}, h("button", { id: "focusdim-other" }, "Keep typing"), h(FocusChip, {}),
+      h(FocusMenuItems, { close: () => {} }), h(FocusDigestMount, {})));
+    await act(() => { startFocus(); pendingRequests.value = [req("fixture")]; });
+    dashboard();
+    await act(() => { pendingRequests.value = []; });
+
+    if (when !== "turned off") await press($("[data-testid=focus-chip]"));
+    if (when !== "same visit") await act(() => { labFocusDim.value = false; });
+    expect(api.requests).toHaveBeenCalledExactlyOnceWith("all");
+    expect(document.documentElement.dataset.focusdim).toBeUndefined();
+    expect($("[data-testid=focus-digest]")).toBeNull();
+    if (when !== "same visit") await act(() => { labFocusDim.value = true; });
+    const other = must($("#focusdim-other"));
+    other.focus();
+
+    await act(async () => { finish([]); await held; });
+    dashboard();
+    expect(focusDigest.value?.endedBy).toBe(when === "turned off" ? "lab-off" : "you");
+    if (when !== "same visit") {
+      expect($("[data-testid=focus-digest]")).toBeNull();
+      expect(document.activeElement).toBe(other);
+      expect(document.documentElement.dataset.focusdim).toBeUndefined();
+      await press(byText("What waited during the last block"));
+      dashboard();
+    }
+    expect($("[data-testid=focus-digest]")).not.toBeNull();
+    expect(api.decide).not.toHaveBeenCalled();
+  });
+
   it("the digest lists what waited and what was held, each one press to open, and answers nothing", async () => {
     const undo = vi.fn();
     const d: FocusDigest = {

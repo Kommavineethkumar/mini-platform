@@ -14,12 +14,13 @@ import { labRecdo } from "../state/labs";
 import type { ShellLayout, ViewItem } from "../state/layout";
 import { protection } from "../state/lock";
 import {
-  type ActionTap, noteRecdoAction, noteTopbarAction, recdoDraft, recdoError, recdoRecording, recdoShown, resetRecdoForTests, saveDraft, setRecdoDeps, startRecording, stopRecording, tapActionsSeen, wireRecdo,
+  type ActionTap, noteRecdoAction, noteTopbarAction, recdoDraft, recdoError, recdoRecording, recdoShown, recdoTitle, resetRecdoForTests, saveDraft, setRecdoDeps, startRecording, stopRecording, tapActionsSeen, wireRecdo,
 } from "../state/recdoStore";
 import { sidebarEntries } from "../state/sidebar";
 import { stageRequested } from "../state/stageMode";
 import type { SbEntry } from "../state/sidebarModel";
-import { apps, confirmDlg, layout } from "../state/store";
+import { apps, confirmDlg, layout, shortcutsOpen } from "../state/store";
+import { ShortcutsSheet } from "./Overlays";
 import { pressTopbarAction } from "../state/topbarActions";
 import { PALETTE_COMMANDS, handlePaletteDispatch, runCommand } from "./commands";
 import { runAction } from "./paneRun";
@@ -272,6 +273,194 @@ describe("with the lab on", () => {
     expect(root.textContent).toBe("");
   });
 
+  it.each(["ok", "pending", "denied", "error"] as const)("a late save leaves the next recording alone (%s)", async status => {
+    let finish = () => {};
+    const reply = new Promise<InvokeResponse>((resolve, reject) => {
+      finish = () => {
+        if (status === "error") reject(new Error("Earlier save failed"));
+        else if (status === "ok") resolve({ status, invocation: "i", output: {} });
+        else if (status === "pending") resolve({ status, invocation: "i", request: "r", expiresAt: clock + 1000 });
+        else resolve({ status, invocation: "i", error: { code: "denied_by_rule", message: "Earlier save denied" } });
+      };
+    });
+    const invoke = vi.fn(() => reply);
+    setRecdoDeps({ invoke, announce: vi.fn(), toast: () => 1, now: () => clock });
+    expect(startRecording()).toBe(true);
+    await noteRecdoAction(NOTE_ACTION, { title: "First" }, "ok");
+    stopRecording();
+    const saving = saveDraft();
+    expect(invoke).toHaveBeenCalledTimes(1);
+    recdoShown.value = false;
+    expect(startRecording()).toBe(true);
+    await noteRecdoAction(NOTE_ACTION, { title: "Second" }, "ok");
+    stopRecording();
+    const next = recdoDraft.peek();
+    expect(next).not.toBeNull();
+    finish();
+    expect(await saving).toBe(status === "ok" || status === "pending");
+    expect(recdoDraft.peek()).toBe(next);
+    expect(recdoShown.peek()).toBe(true);
+    expect(recdoError.peek()).toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["closed before replying", "escaped before replying", "still open", "same review"])("does not let a delayed save take focus from Keyboard shortcuts (%s)", async (visit) => {
+    let release!: (result: InvokeResponse) => void;
+    const reply = new Promise<InvokeResponse>((resolve) => { release = resolve; });
+    const invoke = vi.fn((_request: InvokeRequest) => reply);
+    const openRecipe = vi.fn();
+    setRecdoDeps({ invoke, announce: vi.fn(), toast: (t) => { toasts.push(t); return 1; }, openRecipe, now: () => clock });
+    const opener = document.body.appendChild(document.createElement("textarea"));
+    opener.setAttribute("aria-label", "Original editor");
+    let newer: HTMLInputElement | null = null;
+    const overlays = () => h("div", {}, h(RecdoMount, {}), shortcutsOpen.value ? h(ShortcutsSheet, {}) : null);
+    try {
+      act(() => { shortcutsOpen.value = false; render(h(overlays, {}), root); });
+      expect(startRecording()).toBe(true);
+      await noteRecdoAction(NOTE_ACTION, { title: "Fixture note" }, "ok");
+      opener.focus();
+      await act(async () => { runCommand(RECDO_STOP); });
+      const field = root.querySelector<HTMLInputElement>("input");
+      if (!field) throw new Error("Missing recipe name");
+      await vi.waitFor(() => expect(document.activeElement).toBe(field));
+      const prepared = recdoDraft.peek();
+      expect(prepared?.steps).toHaveLength(1);
+      const save = byText("Save as recipe");
+      if (!save) throw new Error("Missing Save as recipe");
+      await act(() => { save.focus(); save.click(); save.click(); });
+      expect(invoke).toHaveBeenCalledTimes(1);
+      const request = invoke.mock.calls[0]?.[0];
+      expect(request?.action).toBe("recipes.save.v1");
+      const submitted = validateRecipe((request?.input as { recipe?: unknown } | undefined)?.recipe);
+
+      if (visit === "closed before replying" || visit === "escaped before replying") {
+        if (visit === "escaped before replying") {
+          await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+        } else {
+          const close = root.querySelector<HTMLButtonElement>("[aria-label='Close']");
+          if (!close) throw new Error("Missing Close");
+          await act(() => { close.click(); });
+        }
+        expect(recdoShown.peek()).toBe(false);
+        expect(recdoDraft.peek()).toBe(prepared);
+        await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+      }
+      if (visit === "same review") {
+        field.focus();
+      } else {
+        // The actual shell command for Mod+/ opens its own sheet without waiting for the Recipes review.
+        await act(() => { expect(runCommand("openShortcuts")).toBe(true); });
+        newer = root.querySelector<HTMLInputElement>("input[aria-label='Find a binding']");
+        if (!newer) throw new Error("Missing shortcut editor search");
+        await vi.waitFor(() => expect(document.activeElement).toBe(newer));
+        const search = newer;
+        await act(() => { search.value = "pane"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+      }
+      await act(async () => { release({ status: "ok", invocation: "fixture-save", output: { recipe: { id: submitted.id } } }); await reply; });
+
+      expect(recdoDraft.peek()).toBeNull();
+      expect(root.querySelector("[aria-label='Recorded recipe']")).toBeNull();
+      expect(toasts.at(-1)).toContain("Nothing has run");
+      expect(openRecipe).not.toHaveBeenCalled();
+      expect(invoke).toHaveBeenCalledTimes(1);
+      if (newer) {
+        expect(newer.value).toBe("pane");
+        expect(newer.isConnected).toBe(true);
+      }
+      expect(document.activeElement).toBe(newer ?? opener);
+    } finally {
+      release({ status: "denied", invocation: "fixture-save-finished", error: { code: "denied_by_rule", message: "Fixture finished" } });
+      await reply;
+      await act(() => { shortcutsOpen.value = false; });
+      opener.remove();
+    }
+  });
+
+  it.each(["refused", "saved"] as const)("lets a new recording save while an earlier save is still pending (%s)", async (earlier) => {
+    type Release = (response: InvokeResponse) => void;
+    const releases: Release[] = [];
+    const openRecipe = vi.fn();
+    const invoke = vi.fn((_request: InvokeRequest) => new Promise<InvokeResponse>((resolve) => { releases.push(resolve); }));
+    setRecdoDeps({ invoke, openRecipe, announce: vi.fn(), toast: (t) => { toasts.push(t); return 1; }, now: () => clock });
+    const button = (label: string) => {
+      const found = byText(label);
+      if (!(found instanceof HTMLButtonElement)) throw new Error(`Missing button: ${label}`);
+      return found;
+    };
+    const field = () => {
+      const input = root.querySelector<HTMLInputElement>("input");
+      if (!input) throw new Error("Missing recipe name");
+      return input;
+    };
+    const fill = (input: HTMLInputElement, title: string) => {
+      input.focus();
+      input.value = title;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const refused: InvokeResponse = { status: "denied", invocation: "earlier", error: { code: "denied_by_rule", message: "Only the earlier save was refused." } };
+    const saved = (id: string): InvokeResponse => ({ status: "ok", invocation: id, output: { recipe: { id } } });
+    const overlays = () => h("div", {}, h(RecdoPill, {}), h(RecdoMount, {}));
+    try {
+      await act(() => { render(h(overlays, {}), root); expect(runCommand(RECDO_START)).toBe(true); });
+      await act(async () => { await noteRecdoAction(NOTE_ACTION, { title: "First note" }, "ok"); });
+      await act(() => { button("Stop").click(); });
+      await act(() => { fill(field(), "Earlier recipe"); button("Save as recipe").click(); });
+      expect(button("Saving…").disabled).toBe(true);
+      expect(invoke).toHaveBeenCalledTimes(1);
+
+      await act(() => { button("Record again").click(); });
+      expect(root.querySelector("[aria-label='Recorded recipe']")).toBeNull();
+      clock += 1000;
+      await act(async () => { await noteRecdoAction(NOTE_ACTION, { title: "Second note" }, "ok"); });
+      await act(() => { button("Stop").click(); });
+      const newer = field();
+      await act(() => { fill(newer, "Newer recipe"); });
+      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(byText("Saving…")).toBeUndefined();
+      expect(button("Save as recipe").disabled).toBe(false);
+      await act(() => { button("Save as recipe").click(); });
+      expect(invoke).toHaveBeenCalledTimes(2);
+      const submitted = invoke.mock.calls.map(([r]) => validateRecipe((r.input as { recipe?: unknown }).recipe));
+      expect(invoke.mock.calls.map(([r]) => r.action)).toEqual(["recipes.save.v1", "recipes.save.v1"]);
+      expect(submitted.map((r) => [r.title, r.inputs[0]?.default])).toEqual([["Earlier recipe", "First note"], ["Newer recipe", "Second note"]]);
+      expect(submitted[0]?.id).not.toBe(submitted[1]?.id);
+      expect(button("Saving…").disabled).toBe(true);
+      await act(() => { button("Saving…").click(); });
+      expect(invoke).toHaveBeenCalledTimes(2);
+
+      await act(async () => { releases[0]?.(earlier === "refused" ? refused : saved(submitted[0]?.id ?? "earlier")); });
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(newer.value).toBe("Newer recipe");
+      expect(document.activeElement).toBe(newer);
+      expect(button("Saving…").disabled).toBe(true);
+      expect(toasts).toHaveLength(earlier === "refused" ? 0 : 1);
+      expect(openRecipe).not.toHaveBeenCalled();
+
+      await act(async () => { releases[1]?.(saved(submitted[1]?.id ?? "newer")); });
+      expect(root.querySelector("[aria-label='Recorded recipe']")).toBeNull();
+      expect(toasts.at(-1)).toContain("Saved “Newer recipe”");
+      expect(openRecipe).not.toHaveBeenCalled();
+      expect(invoke).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => { for (const release of releases) release(refused); });
+    }
+  });
+
+  it("a late save keeps a renamed draft open", async () => {
+    const invoke = vi.fn(async () => ({ status: "ok", output: {}, invocation: "i" }) as InvokeResponse);
+    setRecdoDeps({ invoke, announce: vi.fn(), toast: () => 1, now: () => clock });
+    expect(startRecording()).toBe(true);
+    await noteRecdoAction(NOTE_ACTION, { title: "First" }, "ok");
+    stopRecording();
+    const before = recdoDraft.peek();
+    const saving = saveDraft();
+    recdoTitle.value = "Renamed while saving";
+    expect(await saving).toBe(true);
+    expect(recdoDraft.peek()).toBe(before);
+    expect(recdoShown.peek()).toBe(true);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the draft when Recipes does not save it, and says why", async () => {
     setRecdoDeps({ invoke: async () => ({ status: "denied", error: { code: "denied_by_rule", message: "A rule stopped it." }, invocation: "i" }) as InvokeResponse, now: () => clock });
     runCommand(RECDO_START);
@@ -349,6 +538,34 @@ describe("with the lab on", () => {
     expect(recdoRecording.value).toBeNull();
     expect(recdoDraft.value).toBeNull();
     expect(said.at(-1)).toBe("Recording cancelled. Nothing was kept.");
+  });
+
+  it("keeps the review when Record again cannot start, then restarts once the top bar returns", async () => {
+    expect(startRecording()).toBe(true);
+    await noteRecdoAction(NOTE_ACTION, { title: "Daily" }, "ok");
+    act(() => { stageRequested.value = "full-skin"; });
+    try {
+      const draft = recdoDraft.value;
+      expect(draft?.steps).toHaveLength(1);
+      recdoTitle.value = "Morning notes";
+      act(() => { render(h(RecdoMount, {}), root); });
+      const again = byText("Record again");
+      if (!again) throw new Error("Missing Record again button");
+      act(() => { again.click(); });
+      expect(recdoRecording.value).toBeNull();
+      expect(recdoDraft.value).toBe(draft);
+      expect(recdoShown.value).toBe(true);
+      expect(recdoTitle.value).toBe("Morning notes");
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("top bar");
+    } finally {
+      act(() => { stageRequested.value = "full-shell"; });
+    }
+    act(() => { byText("Record again")?.click(); });
+    expect(recdoRecording.value?.events).toEqual([]);
+    expect(recdoDraft.value).toBeNull();
+    expect(recdoShown.value).toBe(false);
+    expect(recdoError.value).toBeNull();
+    expect(invoked).toEqual([]);
   });
 
   it("is offered only while the top bar that carries the pill shows, and stops when the bar goes", async () => {

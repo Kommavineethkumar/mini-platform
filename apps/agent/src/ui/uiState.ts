@@ -192,6 +192,8 @@ export interface MemorySheetState {
   importing?: boolean;
   /** An import is running; the form is held and a second press does nothing. */
   importBusy?: boolean;
+  /** Which open request owns this automatic note selection. */
+  focusVisit?: number;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */

@@ -54,6 +54,42 @@ describe("where a tab goes", () => {
     const spots = [{ x: right, y: bottom, peer: "a" }, { x: right, y: bottom, peer: "b" }];
     expect(spread(spots, 400, 60)).toEqual(spots);
   });
+
+  it.each([
+    [{ x: EDGE_INSET, y: 276 }, { x: EDGE_INSET, y: 277 }, "y"],
+    [{ x: 400 - EDGE_INSET, y: 276 }, { x: 400 - EDGE_INSET, y: 277 }, "y"],
+    [{ x: 379, y: EDGE_INSET }, { x: 379.6, y: EDGE_INSET }, "x"],
+    [{ x: 379, y: 300 - EDGE_INSET }, { x: 379.6, y: 300 - EDGE_INSET }, "x"],
+  ] as const)("backs up on the original edge when forward spacing hits a bound (%j, %j)", (first, second, along) => {
+    const result = spread([first, second], 400, 300);
+    const rest = result[1];
+    if (!rest) throw new Error("Missing second tab");
+    expect(result[0]).toEqual(first);
+    const fixed = along === "x" ? "y" : "x";
+    expect(rest[fixed]).toBe(second[fixed]);
+    expect(Math.round(first[along]) - Math.round(rest[along])).toBeGreaterThanOrEqual(EDGE_GAP);
+    expect(rest[along]).toBeGreaterThanOrEqual(EDGE_INSET);
+  });
+
+  it("does not count adjacent blocked integer intervals as a space between edge marks", () => {
+    const x = 400 - EDGE_INSET;
+    const points = [{ x, y: 224 }, { x, y: 279 }, { x, y: 277 }];
+    // At this x, the first two occupy consecutive blocked integer intervals; only y196 or above it fits.
+    expect(spread(points, 400, 300)).toEqual([{ x, y: 224 }, { x, y: 279 }, { x, y: 196 }]);
+  });
+
+  it("keeps all edge marks bounded and deterministic when the view cannot fit the full gap", () => {
+    const points = [0, 1, 2, 3, 4].map((n) => ({ key: `fixture-${n}`, x: 48 - EDGE_INSET, y: 25 }));
+    const result = spread(points, 48, 48);
+    expect(result.map((p) => p.key)).toEqual(points.map((p) => p.key));
+    expect(result[0]).toEqual(points[0]);
+    expect(spread(points, 48, 48)).toEqual(result);
+    for (const mark of result) {
+      expect(mark.x).toBe(48 - EDGE_INSET);
+      expect(mark.y).toBeGreaterThanOrEqual(EDGE_INSET);
+      expect(mark.y).toBeLessThanOrEqual(48 - EDGE_INSET);
+    }
+  });
 });
 
 describe("the rest", () => {
@@ -173,6 +209,40 @@ describe("the tabs", () => {
     act(() => { tabs[0]?.click(); tabs[1]?.click(); });
     expect(go).toHaveBeenNthCalledWith(1, { x: 0, y: 30 }, { key: "first-session", name: "Alex", hue: 5 }, false);
     expect(go).toHaveBeenNthCalledWith(2, { x: 0, y: 30 }, { key: "second-session", name: "Alex", hue: 7 }, false);
+  });
+
+  it("keeps two lower-right edge marks separate when the second has no room below", () => {
+    const nearCorner = [
+      { id: "one", session: "s-one", name: "First fixture peer", hue: 1, cursor: { x: 1000, y: 710 } },
+      { id: "two", session: "s-two", name: "Second fixture peer", hue: 2, cursor: { x: 1100, y: 785 } },
+    ];
+    const go = vi.fn();
+    const vp = { x: 0, y: 0, zoom: 1 };
+    const show = (next: typeof nearCorner) => act(() => {
+      render(<EdgeMarks peers={next} vp={vp} w={400} h={300} go={go} />, host);
+    });
+    const point = (name: string) => {
+      const node = host.querySelector<HTMLButtonElement>(`button[aria-label="Go to ${name}"]`);
+      const transform = node?.style.transform.match(/^translate\((-?\d+)px, (-?\d+)px\)/);
+      if (!transform) throw new Error(`Missing rendered edge position for ${name}`);
+      return { x: Number(transform[1]), y: Number(transform[2]) };
+    };
+
+    show(nearCorner);
+    expect(host.querySelectorAll("button.edge-mark")).toHaveLength(2);
+    const first = point("First fixture peer"), second = point("Second fixture peer");
+    expect(first).toEqual({ x: 400 - EDGE_INSET, y: 276 });
+    expect(second.x).toBe(first.x);
+    expect(second.y).toBeGreaterThanOrEqual(EDGE_INSET);
+    expect(second.y).toBeLessThanOrEqual(300 - EDGE_INSET);
+
+    const [offscreen, moving] = nearCorner;
+    if (!offscreen || !moving) throw new Error("Missing fixture peers");
+    show([offscreen, { ...moving, cursor: { x: 100, y: 100 } }]);
+    expect(host.querySelectorAll("button.edge-mark")).toHaveLength(1);
+    expect(point("First fixture peer")).toEqual(first);
+    expect(go).not.toHaveBeenCalled();
+    expect(Math.abs(second.y - first.y)).toBeGreaterThanOrEqual(EDGE_GAP);
   });
 
   it("shows nothing when everyone is in view", () => {

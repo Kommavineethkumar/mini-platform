@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { requireFixture } from "./requireFixture";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
@@ -84,9 +85,9 @@ async function open() {
 const card = (id: string) => root.querySelector<HTMLElement>(`.card[data-card="${id}"]`) as HTMLElement;
 const order = () => [...root.querySelectorAll<HTMLElement>(".card")].map(c => c.dataset.card);
 async function sortByVotes() {
-  await act(() => { root.querySelector<HTMLElement>('header button[aria-label="More"]')!.click(); });
+  await act(() => { requireFixture(root.querySelector<HTMLElement>('header button[aria-label="More"]'), "More button").click(); });
   const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')].find(n => n.textContent?.includes("Most votes first"));
-  await act(() => { item!.click(); });
+  await act(() => { requireFixture(item, "Most votes first").click(); });
 }
 
 it("slides cards to their new places when votes reorder the lane", async () => {
@@ -112,8 +113,8 @@ it("puts cards straight in their new places under reduced motion", async () => {
 it("folds a long card to its first lines behind a named Show more toggle", async () => {
   await open();
   expect(card("c1").querySelector(".card-text-toggle")).toBeNull();
-  const text = card("c3").querySelector<HTMLElement>(".card-text")!;
-  const toggle = card("c3").querySelector<HTMLButtonElement>("button.card-text-toggle")!;
+  const text = requireFixture(card("c3").querySelector<HTMLElement>(".card-text"), "card text");
+  const toggle = requireFixture(card("c3").querySelector<HTMLButtonElement>("button.card-text-toggle"), "card text toggle");
   expect(text.classList.contains("clamped")).toBe(true);
   expect(toggle.textContent).toBe("Show more");
   expect(toggle.getAttribute("aria-expanded")).toBe("false");

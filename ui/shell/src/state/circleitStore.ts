@@ -12,7 +12,7 @@
 // Arrows and scribbles need Patch cables (labs.cables) on, and say so when it is off. Everything is in this window's memory.
 // A result's Undo stays offered for UNDO_KEEP_MS after its prompt closes (a small Undo beside where the prompt was, the
 // command bar, and ⌘Z while the shell's focus is not in a field).
-import { batch, signal } from "@preact/signals";
+import { batch, effect, signal } from "@preact/signals";
 import { broadcast, callFrame, frameById, handleCentrally } from "../frame/bridge";
 import { frameEl } from "../frame/layoutEdit/pointFrame";
 import { announce } from "./announce";
@@ -377,9 +377,13 @@ function proposeUnplug(a: PaneBox, b: PaneBox): void {
   });
 }
 
+// Latest input that can own an outstanding loop or caret proposal.
+let inkProposalRequest = 0;
+
 /** Read a finished stroke and put what Mini read to the person. */
 export async function readInk(pts: readonly Pt[]): Promise<void> {
   if (!labCircleIt.peek()) return;
+  const request = ++inkProposalRequest;
   const panes = deps.panes();
   const r = readStroke(pts, panes);
   if (!r) { info("Not read as a command", "Mini reads a loop or a strike on a paragraph in Notes, an arrow from one into another pane, or a scribble across a seam."); return; }
@@ -389,25 +393,47 @@ export async function readInk(pts: readonly Pt[]): Promise<void> {
     info(r.kind === "arrow" ? "An arrow starts on a paragraph in Notes" : "Nothing to pick there", r.kind === "arrow" ? "Mini reads arrows from paragraphs and list items in Notes for now." : `Mini reads ${r.kind === "loop" ? "loops" : "strikes"} on paragraphs and list items in Notes, and on paragraphs and lines in the Editor, for now.`);
     return;
   }
-  const b = await blockAt(pane.item, r.at);
-  const inNotes = pane.app === NOTES_APP;
-  if (!b) { info(r.kind === "arrow" ? "An arrow starts on a paragraph" : "No paragraph there", r.kind === "arrow" ? "Start the arrow on a paragraph or list item in Notes." : inNotes ? "Draw it over a paragraph or list item of the open note." : "Draw it over a paragraph or line of the open file."); return; }
-  if (r.kind === "arrow") proposePlug(pane, r.to, b);
-  else proposeBlock(r.kind, pane.item, b, pane.app);
+  // A loop is drawn on a visible pane, not necessarily the pane with the keyboard.
+  let ownsLoop = true;
+  const stopWatching = r.kind === "loop" ? labCircleIt.subscribe((on) => { if (!on) ownsLoop = false; }) : null;
+  try {
+    const b = await blockAt(pane.item, r.at);
+    if (r.kind === "loop" && (!ownsLoop || request !== inkProposalRequest)) return;
+    const inNotes = pane.app === NOTES_APP;
+    if (!b) { info(r.kind === "arrow" ? "An arrow starts on a paragraph" : "No paragraph there", r.kind === "arrow" ? "Start the arrow on a paragraph or list item in Notes." : inNotes ? "Draw it over a paragraph or list item of the open note." : "Draw it over a paragraph or line of the open file."); return; }
+    if (r.kind === "arrow") proposePlug(pane, r.to, b);
+    else proposeBlock(r.kind, pane.item, b, pane.app);
+  } finally {
+    stopWatching?.();
+  }
 }
 
 /** The typed twin of a loop or a strike: the block at the cursor in the focused Notes (or Editor) pane. */
 export async function inkAtCaret(kind: "loop" | "strike"): Promise<void> {
   if (!labCircleIt.peek()) return;
+  const request = ++inkProposalRequest;
   const it = focused.peek();
   if (!it || !INK_BLOCK_APPS.has(it.appId)) { info("Put the cursor in Notes or the Editor first", `Click into a paragraph of a note or a file, then choose “${kind === "loop" ? "Pick" : "Cut"} the paragraph at the cursor” again.`); return; }
-  const b = await blockAt(it.id, "caret");
-  if (!b) { info("No paragraph at the cursor", it.appId === NOTES_APP ? "Put the cursor in a paragraph or list item of the open note." : "Put the cursor in a paragraph or line of the open file."); return; }
-  proposeBlock(kind, it.id, b, it.appId);
+  // A visit that went away stays retired even if the Lab or the original pane comes back.
+  let ownsPrompt = true;
+  const stopWatching = effect(() => {
+    const enabled = labCircleIt.value;
+    const pane = focused.value;
+    if (!enabled || !pane || pane.id !== it.id || pane.appId !== it.appId || pane.viewId !== it.viewId) ownsPrompt = false;
+  });
+  try {
+    const b = await blockAt(it.id, "caret");
+    if (!ownsPrompt || request !== inkProposalRequest) return;
+    if (!b) { info("No paragraph at the cursor", it.appId === NOTES_APP ? "Put the cursor in a paragraph or list item of the open note." : "Put the cursor in a paragraph or line of the open file."); return; }
+    proposeBlock(kind, it.id, b, it.appId);
+  } finally {
+    stopWatching();
+  }
 }
 
 /** Test hook: forget everything. */
 export function resetInkForTest(): void {
+  inkProposalRequest++;
   closeInk();
   forgetKept();
   stroke = null; inkTrace.value = null; seq = 0;

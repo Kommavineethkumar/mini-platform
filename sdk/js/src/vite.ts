@@ -256,7 +256,7 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
       const staticDir = join(root, "static");
       if (existsSync(staticDir)) cpSync(staticDir, dist, { recursive: true });
 
-      const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter(Boolean).map((f) => join(root, f!)).find((f) => existsSync(f));
+      const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter((f): f is string => Boolean(f)).map((f) => join(root, f)).find((f) => existsSync(f));
       const workerOut = join(dist, "worker.js");
       rmSync(workerOut, { force: true });
       const declared = manifest.entry?.worker as string | undefined;

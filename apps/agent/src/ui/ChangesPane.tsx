@@ -461,35 +461,71 @@ function WorktreeSetup({ c, convId, setup }: {
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
-  const [output, setOutput] = useState<{ state: "hidden" | "reading" | "failed" } | { state: "shown"; text: string }>({ state: "hidden" });
+  const [output, setOutput] = useState<{ state: "hidden" | "reading" | "failed" } | { state: "shown"; text: string | null }>({ state: "hidden" });
   const reading = useRef(false);
   const [stopping, setStopping] = useState(false);
+  const stopInFlight = useRef(false);
+  const statusLine = useRef<HTMLSpanElement>(null);
+  const setupActions = useRef<HTMLDivElement>(null);
+  const focusVersion = useRef(0);
+  const retiringStop = useRef<{ button: HTMLButtonElement; target: HTMLSpanElement; version: number }>();
+  useLayoutEffect(() => {
+    const doc = statusLine.current?.ownerDocument;
+    const moved = () => { focusVersion.current++; };
+    doc?.addEventListener("focusin", moved);
+    return () => { doc?.removeEventListener("focusin", moved); retiringStop.current = undefined; };
+  }, []);
+  useLayoutEffect(() => {
+    if (!status || status.state === "running") return;
+    const retired = retiringStop.current;
+    retiringStop.current = undefined;
+    if (!retired || retired.version !== focusVersion.current || retired.button.isConnected) return;
+    const { target } = retired;
+    const doc = target.ownerDocument;
+    if (statusLine.current === target && target.isConnected && doc.activeElement === doc.body) target.focus({ preventScroll: true });
+  }, [status]);
+  const [stopFailed, setStopFailed] = useState(false);
   const active = useRef(true);
-  const poll = useRef<() => Promise<void>>(async () => {});
+  const poll = useRef<(fresh?: boolean) => Promise<void>>(async () => {});
   useEffect(() => {
     active.current = true;
     let here = true;
-    let checking = false;
+    let checking: Promise<SetupStatus> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const check = async () => {
-      if (!here || checking || !setup.taskId) return;
-      checking = true;
+    const check = async (fresh = false) => {
+      if (!here || !setup.taskId) return;
+      if (checking) {
+        if (!fresh) return;
+        // A poll started before Stop returned can still report the old state.
+        try { await checking; } catch { /* The original read handles its own error. */ }
+        if (!here) return;
+      }
       clearTimeout(timer);
+      // Capture actual focus before the passive read can disable and then retire Stop.
+      const button = !fresh && setupActions.current?.querySelector<HTMLButtonElement>(".ag-wt-setup-stop");
+      const target = statusLine.current;
+      const owned = button && target && button.ownerDocument.activeElement === button
+        ? { button, target, version: focusVersion.current } : undefined;
       setCheckingStatus(true);
       try {
-        const next = await c.worktreeSetupStatus(convId);
+        checking = c.worktreeSetupStatus(convId);
+        const next = await checking;
         if (!here) return;
+        retiringStop.current = next.state === "running" ? undefined : owned;
         setStatus(next);
         setStatusFailed(false);
         if (next.state === "running") timer = setTimeout(() => void check(), SETUP_POLL_MS);
       } catch {
         if (here) setStatusFailed(true);
       } finally {
-        checking = false;
+        checking = undefined;
         if (here) setCheckingStatus(false);
       }
     };
     poll.current = check;
+    stopInFlight.current = false;
+    setStopping(false);
+    setStopFailed(false);
     setStatus(null);
     setStatusFailed(false);
     setCheckingStatus(false);
@@ -514,27 +550,41 @@ function WorktreeSetup({ c, convId, setup }: {
   };
   return (
     <div class="ag-wt-setup">
-      <div class="ag-commit-acts">
-        <span role="status">{statusFailed && !checkingStatus ? "Could not check setup status." : status && !statusFailed ? setupLine(status) : "Checking setup status…"}</span>
+      <div ref={setupActions} class="ag-commit-acts">
+        <span ref={statusLine} role="status" tabIndex={-1}>{statusFailed && !checkingStatus ? "Could not check setup status." : status && !statusFailed ? setupLine(status) : "Checking setup status…"}</span>
         {statusFailed && <>
           {status && <span class="muted">Last confirmed: {setupLine(status)}</span>}
           <Button size="sm" disabled={checkingStatus} onClick={() => void poll.current()}>Retry setup status</Button>
         </>}
-        {status?.state === "running" && <Button size="sm" disabled={stopping || statusFailed || checkingStatus} onClick={() => {
+        {status?.state === "running" && <Button size="sm" class="ag-wt-setup-stop" disabled={stopping || statusFailed || checkingStatus} onClick={(event) => {
+          if (stopInFlight.current) return;
           const check = poll.current;
+          const current = () => active.current && poll.current === check;
+          stopInFlight.current = true;
+          // Focus moves before disabling Stop, but only if Stop owned the keyboard.
+          const stop = event.currentTarget;
+          if (stop instanceof HTMLButtonElement && stop.ownerDocument.activeElement === stop) statusLine.current?.focus();
           setStopping(true);
-          void c.stopWorktreeSetup(convId).catch(() => {}).then(check).finally(() => { if (active.current) setStopping(false); });
+          setStopFailed(false);
+          void c.stopWorktreeSetup(convId).catch(() => {
+            if (current()) setStopFailed(true);
+          }).then(() => check(true)).finally(() => {
+            if (!current()) return;
+            stopInFlight.current = false;
+            setStopping(false);
+          });
         }}>Stop</Button>}
         {(output.state === "shown" || status && status.state !== "gone") && <Button size="sm" kind="ghost" disabled={output.state === "reading"} onClick={() => void toggleOutput()}>
           {output.state === "shown" ? "Hide output" : output.state === "reading" ? "Reading output…" : output.state === "failed" ? "Retry output" : "Show output"}
         </Button>}
       </div>
+      {stopFailed && status?.state === "running" && <div class="muted" role="alert">Could not stop setup. Try again.</div>}
       {output.state === "failed" && <div class="muted" role="alert">Could not read setup output.</div>}
-      {output.state === "shown" && <>
+      {output.state === "shown" && (output.text === null ? <div class="muted" role="status">Setup output is no longer available.</div> : <>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
         {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the name tells a screen reader what the focused block holds. */}
         <pre class="ag-wt-script" tabIndex={0} aria-label="Setup output">{output.text || "No output yet."}</pre>
-      </>}
+      </>)}
     </div>
   );
 }

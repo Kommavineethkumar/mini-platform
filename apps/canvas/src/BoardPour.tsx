@@ -3,9 +3,9 @@
 // selection onto the pill keeps a copy in the pocket (the shapes stay on the board); from the pocket it pours back out.
 // The pocket lives while the board is open; nothing of it is stored or sent.
 import type { ComponentChild, JSX, RefObject } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { PourMenu, pourLab, usePourPocket, type CollabPeerLike, type PourHandle, type PourTile, type RectLike } from "@mini/kit";
+import { PourMenu, frameHidden, pourLab, usePourPocket, type CollabPeerLike, type PourHandle, type PourTile, type RectLike } from "@mini/kit";
 import { boundsOfAll } from "./fit";
 import { DEFAULT_SIZE, KINDS, type BoxKind } from "./kinds";
 import { topLevel, type DocOp, type Rect, type ShapeId } from "./model";
@@ -33,6 +33,11 @@ const glyph = (kind: BoxKind) => (
 );
 
 export interface BoardPourArgs {
+  /** A new room or a same-room replacement gets a new ephemeral pocket. */
+  room: object | null;
+  generation: number;
+  /** Capture the current board, so a deferred menu choice can't write into its successor. */
+  target(): (() => boolean) | null;
   readOnly: boolean;
   peers: readonly CollabPeerLike[];
   stageRef: RefObject<HTMLDivElement>;
@@ -53,11 +58,39 @@ export interface BoardPourArgs {
 export function useBoardPour(a: BoardPourArgs): JSX.Element | null {
   const [on, setOn] = useState(() => { try { return pourLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => mini.on("settings", (s) => setOn(pourLab(s))), []);
+  const previous = useRef<{ on: boolean; room: BoardPourArgs["room"]; generation: number; stage: HTMLDivElement | null } | null>(null);
+  const stage = a.stageRef.current;
+  const was = previous.current;
+  // Turning the Lab off removes the dock too, so the ordinary dismissal's Add pill is no longer a destination.
+  const owner = !on && was?.on && !a.readOnly && was.room === a.room && was.generation === a.generation && stage === was.stage
+    ? stage?.ownerDocument.activeElement : null;
+  const dock = owner?.closest(".pour-dock");
+  const canvas = dock && dock.parentElement === stage ? stage?.querySelector("canvas") : null;
+  const target = canvas && owner?.isConnected ? a.target() : null;
+  useLayoutEffect(() => {
+    previous.current = { on, room: a.room, generation: a.generation, stage: a.stageRef.current };
+    if (!owner || owner.isConnected || !canvas?.isConnected || canvas.parentElement !== stage || !target?.()) return;
+    const doc = canvas.ownerDocument;
+    if (owner.ownerDocument !== doc || doc.activeElement !== doc.body || !doc.hasFocus() ||
+      frameHidden(doc) || canvas.closest("[hidden], [inert]")) return;
+    canvas.focus({ preventScroll: true });
+  });
+  const visit = useRef({ room: a.room, generation: a.generation, key: 0 });
+  if (visit.current.room !== a.room || visit.current.generation !== a.generation) {
+    visit.current = { room: a.room, generation: a.generation, key: visit.current.key + 1 };
+  }
+  return <BoardPour key={visit.current.key} args={a} live={on && !a.readOnly} />;
+}
+
+function BoardPour({ args: a, live }: { args: BoardPourArgs; live: boolean }): JSX.Element | null {
   const pocket = usePourPocket<BoardPiece>();
   const handle = useRef<PourHandle | null>(null);
   const args = useRef(a);
   args.current = a;
-  const live = on && !a.readOnly;
+  const target = a.target();
+  const visitTarget = useRef(target);
+  visitTarget.current = target;
+  const current = () => target?.() === true;
 
   // A world box on screen: where the stage is, plus where the view is.
   const onScreen = (r: Rect): RectLike | null => {
@@ -89,6 +122,7 @@ export function useBoardPour(a: BoardPourArgs): JSX.Element | null {
       const m = dragging(), h = handle.current;
       if (!m || !h) return;
       h.thirsty(false);
+      if (visitTarget.current?.() !== true) return;
       if (!h.over(e.clientX, e.clientY)) return;
       const d = keepOf(m.ids, { x: m.dx, y: m.dy });
       // The shapes go back to where they were: the pocket keeps a copy and the board keeps its shapes.
@@ -108,6 +142,7 @@ export function useBoardPour(a: BoardPourArgs): JSX.Element | null {
     icon: glyph(kind),
     hint: `Shortcut: ${KINDS[kind].tool.key.toUpperCase()}`,
     run: () => {
+      if (!current()) return null;
       const size = DEFAULT_SIZE[kind], c = middle();
       const rect = { x: Math.round(c.x - size.w / 2), y: Math.round(c.y - size.h / 2), ...size };
       args.current.create(kind, rect);
@@ -125,6 +160,7 @@ export function useBoardPour(a: BoardPourArgs): JSX.Element | null {
         items: pocket.items,
         empty: pocket.empty,
         pour: (item) => {
+          if (!current()) return null;
           const { store, fits, commit, nextId, setSelection } = args.current;
           const piece = item.data;
           if (!fits(piece.shapes.length)) return null;

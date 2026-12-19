@@ -7,7 +7,7 @@ import { MovingPage } from "../pages/moving";
 import { apps, contexts } from "./store";
 import { labMoving } from "./labSignals";
 import { boxOf } from "./moving";
-import { __resetMovingForTests, BROWSER_APP, IMPORT_ACTION, move, openMoving, pickBookmarksFile } from "./movingStore";
+import { __resetMovingForTests, BROWSER_APP, IMPORT_ACTION, move, moveIn, movingBusy, openMoving, pickBookmarksFile } from "./movingStore";
 
 const HTML = '<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://fixture.invalid/">Example</A></DL>';
 const workspace = (id: string) => { contexts.value = { local: [], accounts: [], active: { workspace: id } }; };
@@ -66,6 +66,59 @@ describe("Moving day's file preview belongs to one visit", () => {
     await pickBookmarksFile(new File([HTML], "new-fixture.html"));
     expect(count()).toBe(1);
     expect(api.invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets a reopened visit start its own preview without waiting for the old one", async () => {
+    let finishOld: () => void = () => undefined;
+    let finishNew: () => void = () => undefined;
+    const fresh = { ...preview, output: { recognized: true, added: 2 } };
+    vi.mocked(api.invoke)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOld = () => resolve(preview); }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishNew = () => resolve(fresh); }));
+    const close = openMoving();
+    const oldPick = pickBookmarksFile(new File([HTML], "old-fixture.html"));
+    await vi.waitFor(() => expect(api.invoke).toHaveBeenCalledTimes(1));
+    close();
+
+    const closeNew = openMoving();
+    const newPick = pickBookmarksFile(new File([HTML], "new-fixture.html"));
+    try {
+      await vi.waitFor(() => expect(api.invoke).toHaveBeenCalledTimes(2));
+      finishOld();
+      await oldPick;
+      expect(movingBusy.peek()).toBe(true);
+      expect(count()).toBeNull();
+      finishNew();
+      await newPick;
+      expect(count()).toBe(2);
+      expect(movingBusy.peek()).toBe(false);
+    } finally {
+      finishOld();
+      finishNew();
+      await Promise.all([oldPick, newPick]);
+      closeNew();
+    }
+  });
+
+  it("keeps a real move busy when its visit closes and reopens", async () => {
+    let finish: () => void = () => undefined;
+    vi.mocked(api.invoke).mockResolvedValueOnce(preview)
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(preview); }));
+    const close = openMoving();
+    await pickBookmarksFile(new File([HTML], "fixture.html"));
+    const pending = moveIn();
+    close();
+    const closeNew = openMoving();
+    try {
+      expect(movingBusy.peek()).toBe(true);
+      await pickBookmarksFile(new File([HTML], "second-fixture.html"));
+      expect(api.invoke).toHaveBeenCalledTimes(2);
+    } finally {
+      finish();
+      await pending;
+      closeNew();
+    }
+    expect(movingBusy.peek()).toBe(false);
   });
 
   it("does not ask for a preview after the person leaves the page", async () => {

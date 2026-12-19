@@ -17,7 +17,7 @@ import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, typ
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
-import { talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
+import { TALLY_PULSE_MS, talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
 import { sproutFor, sproutGhost } from "./sprout";
 import { cornerPoint, turnLabel, wrap, type Corner } from "./turn";
 import { borrowPreview, lookOf } from "./borrow";
@@ -57,6 +57,8 @@ export interface DrawLoopHost {
   shownRef?: { current: Viewport };
   selRef: { current: ShapeId[] };
   snapper: ReturnType<typeof createSnapper>;
+  /** Even gaps (Labs): show the equal-gap guides without changing the held gesture's snap geometry. */
+  gapsRef?: { current: boolean };
   canvasRef: { current: HTMLCanvasElement | null };
   stageRef: { current: HTMLDivElement | null };
   /** Comments to the Agent pins (Labs): placed with the comment markers. */
@@ -88,7 +90,7 @@ export interface DrawLoopHost {
   /** Frame tallies (Labs, `labsTallies`): each frame's name carries a count of what it holds (tallies.ts). */
   talliesRef?: { current: boolean };
   /** Sprout (Labs, `labsSprout`): "+" buttons round the one selected shape, and the one under the pointer (sprout.ts). */
-  sproutRef?: { current: boolean };
+  sproutOn?: () => boolean;
   sproutHot?: { current: Dir | null };
   /** Turn (Labs, `labsTurn`): the corner of the selected shape whose turning zone the pointer is in (turn.ts). */
   turnRef?: { current: boolean };
@@ -105,8 +107,10 @@ export interface DrawLoopHost {
   votes?: { current: readonly VoteMark[] | null };
   /** Find on the board (Labs, find.ts): the matches, the one in view, and when finding began or began to end. */
   findLook?: { current: FindLook | null };
-  /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
+  /** What the current selection's visible flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
+  /** Another view owns the status line, even while the board underneath is still painted. */
+  flowSpeechQuiet?: () => boolean;
 }
 
 export interface DrawLoopApi {
@@ -294,8 +298,15 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const lastGuides = useRef<{ guides: readonly Guide[]; since: number | null; sel: readonly ShapeId[] | null }>(NONE);
   const guidesNow = (t: number, idle: boolean): { guides: readonly Guide[]; alpha?: number } => {
     const live = snapper.guides(), last = lastGuides.current, sel = selRef.current;
-    if (live.length) { lastGuides.current = { guides: live, since: null, sel }; return { guides: live }; }
-    if (!last.guides.length) return { guides: live };
+    const visible = (guides: readonly Guide[]) => host.gapsRef?.current === false ? guides.filter((guide) => guide.gap === undefined) : guides;
+    if (live.length) {
+      const guides = visible(live);
+      lastGuides.current = { guides, since: null, sel };
+      return { guides };
+    }
+    // Retire hidden labels from the fade cache too, so the next paint cannot bring an old gap back.
+    last.guides = visible(last.guides);
+    if (!last.guides.length) { lastGuides.current = NONE; return { guides: live }; }
     if (last.since === null) last.since = t;
     const alpha = !idle || last.sel !== sel || reduced() ? null : guideFade(t - last.since);
     if (alpha === null) { lastGuides.current = NONE; return { guides: live }; }
@@ -390,8 +401,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const welcome = (t: number, doc: Layout["doc"], sel: readonly ShapeId[]) => {
     const seen = lastSeen.current;
     lastSeen.current = { doc, sel };
-    if (!seen.doc || seen.doc === doc || seen.sel === sel || reduced()) return;
-    const was = new Set(seen.sel), fresh = sel.filter((id) => !was.has(id) && !seen.doc!.has(id) && doc.has(id) && !isConnector(doc.get(id)) && !arrivals.current.has(id));
+    const previous = seen.doc;
+    if (!previous || previous === doc || seen.sel === sel || reduced()) return;
+    const was = new Set(seen.sel), fresh = sel.filter((id) => !was.has(id) && !previous.has(id) && doc.has(id) && !isConnector(doc.get(id)) && !arrivals.current.has(id));
     if (fresh.length > MAX_GLIDES) return;
     for (const id of fresh) arrivals.current.set(id, t);
   };
@@ -555,17 +567,17 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   };
   // Follow the flow (Labs): the flow is worked out again only when the doc or the selection changes; it ripples out from
   // the selection a step at a time, then its dots travel for a few seconds and come to rest, so an idle board goes quiet.
-  const flowSeen = useRef<{ doc: Doc; sel: readonly ShapeId[]; flow: Flow; t0: number } | null>(null);
+  const flowSeen = useRef<{ doc: Doc; sel: readonly ShapeId[]; flow: Flow; summary: string | null; t0: number } | null>(null);
   const flowNow = (t: number, m: Mode, doc: Doc): { look: FlowLook | null; easing: boolean } => {
     const sel = selRef.current;
     if (!host.flowRef?.current || !sel.length || (m.kind !== "idle" && m.kind !== "editingText")) { flowSeen.current = null; return { look: null, easing: false }; }
     let seen = flowSeen.current;
-    if (!seen || seen.sel !== sel) {
-      const flow = followFlow(doc, sel), said = flowSummary(flow);
-      seen = flowSeen.current = { doc, sel, flow, t0: t };
-      if (said) host.sayFlow?.(said);
-    } else if (seen.doc !== doc) {
-      seen.flow = followFlow(doc, sel); seen.doc = doc;
+    if (!seen || seen.sel !== sel || seen.doc !== doc) {
+      const newSelection = !seen || seen.sel !== sel, previousSummary = seen?.summary;
+      const flow = followFlow(doc, sel), summary = flowSummary(flow);
+      seen = flowSeen.current = { doc, sel, flow, summary, t0: !seen || newSelection ? t : seen.t0 };
+      // Refresh the words when the visible result changes, not on every replica update or animation frame.
+      if (summary && (newSelection || summary !== previousSummary) && !host.flowSpeechQuiet?.()) host.sayFlow?.(summary);
     }
     const { flow } = seen;
     if (!flow.out.size && !flow.in.size) return { look: null, easing: false };
@@ -598,12 +610,15 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const talliesNow = (t: number, layout: Layout): { list: Map<ShapeId, ShownTally> | null; easing: boolean } => {
     const changed = talliesChanged.current;
     if (!host.talliesRef?.current) { talliesSeen.current = null; changed.clear(); return { list: null, easing: false }; }
+    const still = reduced();
+    if (still) changed.clear();
     const seen = talliesSeen.current;
     let tallies = seen?.tallies;
     if (!seen || seen.doc !== layout.doc) {
       const next = talliesOf(layout.doc);
       // A count that moved pulses; the first count after the switch is turned on does not (nothing changed yet).
-      if (seen && !reduced()) {
+      if (seen && !still) {
+        for (const id of changed.keys()) if (!next.has(id)) changed.delete(id);
         for (const [id, n] of next) if (seen.tallies.get(id)?.total !== n.total) changed.set(id, t);
       }
       talliesSeen.current = { doc: layout.doc, tallies: next };
@@ -613,7 +628,11 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     let easing = false;
     for (const [id, n] of tallies ?? []) {
       const since = changed.get(id), pulse = since === undefined ? 0 : tallyPulse(t - since);
-      if (pulse > 0) easing = true; else if (since !== undefined && t - since >= 0) changed.delete(id);
+      // The first frame has zero pulse but still needs a follow-up paint.
+      if (since !== undefined) {
+        if (t - since < TALLY_PULSE_MS) easing = true;
+        else changed.delete(id);
+      }
       list.set(id, { ...n, pulse });
     }
     return { list, easing };
@@ -737,7 +756,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const finding = fd && findAt > 0 ? { keep: fd.matches, alpha: 1 - (1 - FIND_DIM) * findAt } : null;
     const findEasing = !!fd && !reduced() && t - fd.since < FIND_MS;
     const ringed = finding && fd ? findRings(haloed.lit, fd, findAt) : haloed.lit;
-    const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
+    const sprouting = flat || !host.sproutOn?.() || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
     const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.

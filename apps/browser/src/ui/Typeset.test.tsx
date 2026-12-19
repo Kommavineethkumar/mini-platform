@@ -386,6 +386,83 @@ describe("zoom", () => {
     expect(must(root.querySelector(".ts-side"), "margin notes").textContent).toContain("Written at Walden Pond, 1845.");
   });
 
+  it("jumps from Short to the original Scroll highlight without losing its passage", async () => {
+    const id = "fixture-retained";
+    const quote = "The blue fixture tag marks the inner hinge.";
+    const intro = "These invented parts only demonstrate the positions of two painted tabs. ".repeat(5).trim();
+    const detail = `${quote} The temporary labels in this sample have no other purpose.`;
+    const text = `${intro}\n\n${detail}`;
+    const typedArticle: Article & { url: string } = {
+      byline: "", siteName: "", minutes: 1, words: text.split(/\s+/).length, typeset: true,
+      url: "https://reading-fixture.invalid/typeset-scroll",
+      title: "Fixture assembly notes",
+      notes: [],
+      text,
+      blocks: [{ t: "p", text: intro }, { t: "p", text: detail }],
+    };
+    const page = { url: typedArticle.url, title: typedArticle.title };
+    const saved = { [page.url]: { ...page, updatedAt: 1, items: [{ id, color: "green", at: 1, parts: [{ block: 1, start: 0, end: quote.length, text: quote }] }] } };
+    kv.m.set(KV.highlights, saved);
+    settings.value = { ...settings.peek(), labsGathered: true, labsZoom: true };
+    const shortened = `A brief fixture outline. ${quote}`;
+    const condense = vi.fn(async () => ({ text: shortened, level: "short" as const, words: 12, sourceWords: typedArticle.words, unchanged: false }));
+    const blocked = () => { throw new Error("No external request or write expected"); };
+    const open = vi.fn(blocked);
+    const write = vi.spyOn(kv, "set").mockImplementation(blocked);
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(blocked);
+    const { mini } = await import("../mini");
+    const send = vi.spyOn(mini.intents, "send").mockImplementation(blocked);
+    const openView = vi.spyOn(mini.ui, "openView").mockImplementation(blocked);
+    const visits: HTMLElement[] = [];
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === "MARK") visits.push(this);
+    });
+    const railJump = `Jump to “${quote}”`;
+    const mark = () => root.querySelector<HTMLElement>(`.ts-in [data-b="1"] mark[data-hl="${id}"]`);
+
+    try {
+      await show({ article: typedArticle, page, gathered: true, prefs: { ...DEFAULT_READER, paged: false }, zoom: { condenser: { text: condense }, private: false }, onOpenPage: open });
+      expect(root.querySelector(".ts-pager")).toBeNull();
+      const original = must(mark(), "full Scroll fixture highlight");
+      expect(original.textContent).toBe(quote);
+      await press("Show highlights");
+      expect(byLabel(railJump)?.disabled).toBe(false);
+      await press(railJump);
+      expect(visits).toEqual([original]);
+      expect(original.classList.contains("hl-flash")).toBe(true);
+      visits.length = 0;
+
+      const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((button) => button.textContent === "Short"), "Scroll Short control");
+      await act(async () => { short.click(); });
+      await settle();
+      expect(condense).toHaveBeenCalledExactlyOnceWith({ text, level: "short", kind: "article", keep: [quote] });
+      expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toBe(shortened);
+      expect([...root.querySelectorAll(".zoom-text .zoom-keep")].map((node) => node.textContent).join("")).toBe(quote);
+      expect(mark()).toBeNull();
+      expect(byLabel(railJump)?.disabled).toBe(false);
+
+      await press(railJump);
+      expect(condense).toHaveBeenCalledTimes(1);
+      expect(kv.m.get(KV.highlights)).toEqual(saved);
+      expect(write).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+      expect(openView).not.toHaveBeenCalled();
+      expect(toasts).not.toContain("That passage isn't on the page any more.");
+      const restored = must(mark(), "original Scroll mark restored after Short Jump");
+      expect(restored.textContent).toBe(quote);
+      expect(visits).toEqual([restored]);
+      expect(restored.classList.contains("hl-flash")).toBe(true);
+    } finally {
+      scroll.mockRestore();
+      write.mockRestore();
+      request.mockRestore();
+      send.mockRestore();
+      openView.mockRestore();
+    }
+  });
+
   it.each([false, true])("does not shorten the next typeset article without asking (paged: %s)", async (paged) => {
     const requested: string[] = [];
     const condenser = { text: async (req: { text: string; level: "short" | "line" }) => {
