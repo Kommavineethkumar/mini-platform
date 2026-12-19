@@ -72,6 +72,73 @@ describe("semantic zoom", () => {
     expect(root.querySelector(".zoom-link")!.textContent).toBe("Shorten again");
   });
 
+  it("keeps focus in the item after activating Show all", async () => {
+    const { c, calls } = fakeCondenser();
+    act(() => { render(<Thread condenser={c} start="short" />, root); });
+    await flush();
+    const action = root.querySelector<HTMLButtonElement>(".zoom-shrunk .zoom-link");
+    if (!action) throw new Error("missing Show all");
+    expect(action.textContent).toBe("Show all");
+    action.focus();
+    expect(document.activeElement).toBe(action);
+    act(() => action.click());
+    await flush();
+    expect(root.querySelector(".full")?.textContent).toBe(LONG);
+    expect(calls.map(call => call.level)).toEqual(["short"]);
+    const again = root.querySelector(".zoom-link");
+    expect(again?.textContent).toBe("Shorten again");
+    expect(document.activeElement).toBe(again);
+  });
+
+  it.each(["warm", "waiting in item", "waiting with focus elsewhere"] as const)("keeps focus local for Shorten again (%s)", async (mode) => {
+    const result: CondenseResult = { text: "Fixture shortened reply.", level: "short", words: 3, sourceWords: 44, unchanged: false };
+    let resolve!: (value: CondenseResult) => void;
+    const held = new Promise<CondenseResult>(accept => { resolve = accept; });
+    const text = vi.fn((_request: CondenseRequest) => Promise.resolve(result)).mockImplementationOnce(() => Promise.resolve(result));
+    if (mode !== "warm") text.mockImplementationOnce(() => held);
+    const peek = vi.fn(() => mode === "warm" && text.mock.calls.length > 0 ? result : undefined);
+    act(() => { render(<><Thread condenser={{ text, peek }} start="short" /><button type="button" id="outside-zoom">Outside</button></>, root); });
+    await flush();
+    const initial = root.querySelector<HTMLButtonElement>(".zoom-shrunk .zoom-link");
+    if (!initial) throw new Error("missing Show all");
+    act(() => initial.click()); // Only the second transition is operated with focus in this test.
+    await flush();
+    const again = root.querySelector<HTMLButtonElement>(".zoom-link");
+    const outside = root.querySelector<HTMLButtonElement>("#outside-zoom");
+    if (!again || !outside) throw new Error("missing controls");
+    expect(again.textContent).toBe("Shorten again");
+    again.focus();
+    expect(document.activeElement).toBe(again);
+    act(() => again.click());
+    await flush();
+
+    if (mode === "warm") {
+      expect(text).toHaveBeenCalledTimes(1);
+      expect(root.querySelector(".zoom-shrunk .zoom-sr")?.textContent).toBe(result.text);
+      expect(document.activeElement).toBe(root.querySelector(".zoom-shrunk .zoom-link"));
+      return;
+    }
+
+    const pending = root.querySelector(".zoom-pending");
+    expect(pending?.textContent).toContain("Shortening");
+    expect(text).toHaveBeenCalledTimes(2);
+    const interim = document.activeElement;
+    if (mode === "waiting with focus elsewhere") {
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+    }
+    await act(async () => { resolve(result); await held; });
+    await flush();
+    expect(root.querySelector(".zoom-shrunk .zoom-sr")?.textContent).toBe(result.text);
+    expect(text).toHaveBeenCalledTimes(2);
+    if (mode === "waiting with focus elsewhere") {
+      expect(document.activeElement).toBe(outside);
+    } else {
+      expect(interim).toBe(region());
+      expect(document.activeElement).toBe(region());
+    }
+  });
+
   it("keeps Show all for one region-level visit, not a return to the same level", async () => {
     const { c, calls } = fakeCondenser(r => r.level === "line" ? "Fixture one line." : "Fixture shortened reply.");
     const control = async (selector: string, label: string) => {

@@ -7,7 +7,7 @@
 // source. An item that is `locked` (a private tab, say) asks before its text goes to a model.
 import type { ComponentChildren } from "preact";
 import { createContext } from "preact";
-import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   keepPassages, keptWords, stepZoom, worthCondensing, zoomCaption, clipForCondense,
   type CondenseKind, type CondenseLevel, type CondenseRequest, type CondenseResult, type ZoomLevel, type ZoomToken,
@@ -113,7 +113,7 @@ export function ZoomRegion({ level, onLevel, condenser, label, target, children,
   const value = useMemo<ZoomCtx>(() => ({ level: condenser ? level : "full", condenser }), [level, condenser]);
   return (
     <ZoomContext.Provider value={value}>
-      <div ref={ref} {...rest} class={`zoom-region${cls ? ` ${cls}` : ""}`} data-zoom={value.level}>
+      <div ref={ref} tabIndex={condenser ? -1 : undefined} {...rest} class={`zoom-region${cls ? ` ${cls}` : ""}`} data-zoom={value.level}>
         {children}
         {condenser && <span class="zoom-sr" role="status" aria-live="polite">{level === "full" ? "" : `${label ? `${label}: ` : ""}${LEVEL_WORDS[level].toLowerCase()}`}</span>}
       </div>
@@ -197,8 +197,38 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
     return () => { live = false; };
   }, [key, blocked, retry]);
 
+  const backControl = useRef<HTMLButtonElement>(null);
+  const keyboardToggle = useRef<{ button: HTMLButtonElement; region: HTMLElement; again: boolean; visit: typeof visit; from: typeof state }>();
+  useLayoutEffect(() => {
+    const request = keyboardToggle.current;
+    if (!request) return;
+    const stop = () => { keyboardToggle.current = undefined; };
+    if (!request.region.isConnected || request.visit !== visit) { stop(); return; }
+    const doc = request.button.ownerDocument;
+    const active = doc.activeElement;
+    if (active && active !== doc.body && active !== request.button) { stop(); return; }
+    if (!request.button.isConnected) {
+      const replacement = backControl.current;
+      if (!replacement?.isConnected) {
+        // Pending has no item action. Keep focus in this region, and never move it on settlement.
+        request.region.focus({ preventScroll: true });
+        stop();
+        return;
+      }
+      replacement.focus({ preventScroll: true });
+      request.button = replacement;
+    }
+    // The first render can briefly show the previous ready result before the effect publishes loading.
+    if (!request.again || state !== request.from) stop();
+  }, [showAll, state, visit]);
+
   const back = regionLevel !== "full" && (
-    <button type="button" class="zoom-link" onClick={() => setOwn(showAll ? null : visit)}>
+    <button key="zoom-back" ref={backControl} type="button" class="zoom-link" onClick={(e) => {
+      const button = e.currentTarget;
+      const region = button.closest<HTMLElement>(".zoom-region");
+      if (region && button.ownerDocument.activeElement === button) keyboardToggle.current = { button, region, again: showAll, visit, from: state };
+      setOwn(showAll ? null : visit);
+    }}>
       {level === "full" ? "Shorten again" : "Show all"}
     </button>
   );
