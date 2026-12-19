@@ -1,0 +1,48 @@
+/* Cards you can pick up (Labs, tactile.ts). Everything here waits for .tactile on the session's main, which is only set
+   while the lab is on and motion is in full, so reduced motion needs no rules of its own. Loaded after styles.css. */
+
+/* At rest, each card leans by its own steady angle (--rest, from its id). Reaching for it straightens it, with a little
+   spring (--ease-pop); so does anything that asks to be read: its menu, its edit, the stage, a turn, a drop onto it. */
+.creative-app.tactile .card { rotate: var(--rest, 0deg); transform-origin: 50% 80%; transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), rotate var(--dur-slow) var(--ease-pop), scale var(--dur-slow) var(--ease-pop); }
+/* A card lit by votes (Light up) keeps its slower colour changes, with the lean and the lift added. */
+.creative-app.tactile .card:where([data-heat]) { transition: border-color var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease), background-color var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease), transform var(--dur-fast) var(--ease), rotate var(--dur-slow) var(--ease-pop), scale var(--dur-slow) var(--ease-pop); }
+.creative-app.tactile .card:is(:hover, :focus-visible, :focus-within, .menu-open, .dragging, .on, .stack-over, .turning, :has(.card-edit)) { rotate: 0deg; }
+/* Lifted a little higher than a plain card under the pointer, so it reads as something you could take. */
+@media (hover: hover) and (pointer: fine) { .creative-app.tactile .card[draggable="true"]:hover:not(.dragging) { transform: translateY(-2px); box-shadow: var(--hover-shadow); } }
+/* Pressed, before it comes away: it sinks into the board and its shadow goes. */
+.creative-app.tactile .card[draggable="true"]:active:not(.dragging, :has(button:active, .card-edit)) { transform: none; scale: .985; box-shadow: none; transition-duration: var(--t-press); }
+
+/* A card dropped onto this one (Card stacks): it rises a touch to take it. */
+.creative-app.tactile .card.stack-over { scale: 1.02; }
+/* The pile under a stack's top card: its edges lie a little crooked, each its own way, from the top card's lean. */
+.creative-app.tactile .stack-edge { rotate: calc(var(--rest, 0deg) * -2.2); }
+.creative-app.tactile .stack-edge.second { rotate: calc(var(--rest, 0deg) * 2.8); }
+/* An open stack deals its cards out under the top one. */
+.creative-app.tactile .card.tucked:not([data-in]) { animation: creative-deal calc(var(--dur-slow) * 1.6) var(--ease-pop) backwards; }
+@keyframes creative-deal { from { opacity: 0; translate: 0 calc(var(--sp-3) * -1); rotate: calc(var(--rest, 0deg) * 4); } to { opacity: 1; } }
+
+/* A new card is pressed on like a sticker: in from just above, a little big and tipped, then flat, with a small squash
+   as it meets the board. A card someone else added lands from higher (--pop), so it is noticed across the room. The
+   stops are a spring (springCurve({ k: 380, c: 19 }) over 12 steps in tactile.ts), so the motion has a real bounce. */
+.creative-app.tactile .card:not([data-in], .back, .turning, .tucked, .tactile-ghost, .card-gone *) { --pop: 1; animation: creative-stick calc(var(--dur-slow) * 2.3) var(--ease-linear, linear) backwards; }
+.creative-app.tactile .card.arrived:not([data-in], .back, .turning, .tucked, .tactile-ghost, .card-gone *) { --pop: 1.6; }
+@keyframes creative-stick {
+  0% { opacity: 0; transform: translateY(calc(-8px * var(--pop))) scale(calc(1 + .07 * var(--pop))); rotate: calc(var(--rest, 0deg) + 2.5deg * var(--pop)); }
+  8.33% { opacity: .5; transform: translateY(calc(-5.23px * var(--pop))) scale(calc(1 + .046 * var(--pop))); rotate: calc(var(--rest, 0deg) + 1.64deg * var(--pop)); }
+  16.67% { opacity: 1; transform: translateY(calc(-1.42px * var(--pop))) scale(calc(1 + .012 * var(--pop))); rotate: calc(var(--rest, 0deg) + .44deg * var(--pop)); }
+  25% { transform: translateY(calc(.8px * var(--pop))) scale(calc(1 + .013 * var(--pop)), calc(1 - .021 * var(--pop))); rotate: calc(var(--rest, 0deg) - .25deg * var(--pop)); }
+  33.33% { transform: translateY(calc(1.25px * var(--pop))) scale(calc(1 + .02 * var(--pop)), calc(1 - .033 * var(--pop))); rotate: calc(var(--rest, 0deg) - .39deg * var(--pop)); }
+  41.67% { transform: translateY(calc(.77px * var(--pop))) scale(calc(1 + .012 * var(--pop)), calc(1 - .02 * var(--pop))); rotate: calc(var(--rest, 0deg) - .24deg * var(--pop)); }
+  50% { transform: translateY(calc(.18px * var(--pop))) scale(calc(1 + .003 * var(--pop)), calc(1 - .005 * var(--pop))); rotate: calc(var(--rest, 0deg) - .06deg * var(--pop)); }
+  66.67% { transform: translateY(calc(-.19px * var(--pop))) scale(calc(1 + .002 * var(--pop))); rotate: calc(var(--rest, 0deg) + .06deg * var(--pop)); }
+  100% { opacity: 1; transform: none; rotate: var(--rest, 0deg); }
+}
+
+/* The real card waits hidden while its picture flies to it (tactile.ts sets the mark). */
+.creative-app [data-tactile-away] { visibility: hidden; }
+
+/* The card in the hand: a picture of it over the page, with its own shadow, moved by tactile.ts every frame. */
+.creative-app .tactile-layer { position: fixed; inset: 0; z-index: 5; /* style-ok: local stacking, the card in the hand passes over every lane */ overflow: hidden; pointer-events: none; contain: strict; }
+.creative-app.tactile .card.tactile-ghost { position: absolute; top: 0; left: 0; margin: 0; box-sizing: border-box; list-style: none; rotate: none; scale: none; animation: none; transition: none; cursor: grabbing; box-shadow: var(--hover-shadow); will-change: transform; }
+.creative-app .tactile-shade { position: absolute; top: 0; left: 0; box-sizing: border-box; background: var(--scrim-dark); filter: blur(calc(var(--sp-1) + var(--sp-3) * var(--lift, 0))); opacity: 0; will-change: transform, opacity, filter; }
+@media (forced-colors: active) { .creative-app .tactile-shade { display: none; } .creative-app.tactile .card.tactile-ghost { outline: 2px solid Highlight; } }

@@ -270,6 +270,20 @@ On a phone held in one hand the top of the screen is the hardest to reach, and t
 
 The dock rises in once, the lane's name slides in from the side the lane came from, and the dock steps down out of the way while you write or edit a card or carry one, coming back when you are done. Every target is at least 44 px. Under reduced motion nothing moves; in forced colours the dock and its dots are outlined. In a right-to-left language the arrows turn round.
 
+### Labs: Cards you can pick up
+
+Off by default. Turn it on in Settings › Labs (`Cards you can pick up`) or in Creative's own settings. It changes only how cards look and move; nothing new is saved to the board.
+
+Each card rests at a slight lean of its own, under a degree either way and the same on every device, so a board looks placed by hand. Pointing at a card, focusing it, opening its menu or editing it straightens it. Pressing it sinks it a little into the board before it comes away.
+
+Picked up, the browser's still drag picture gives way to a picture of the card drawn over the page: it lifts a touch, its shadow drops away under it and softens, and it tips from where you hold it and swings behind you as you carry it, on springs. Let go on a lane and it flies to its new place as the lane makes room, then is pressed down with a small give; let go nowhere and it flies home. Dropped on another card (Card stacks), it slides under that card, which sinks a little to take it. A stack's edges lie a little crooked, and an open stack deals its cards out.
+
+A new card is pressed on like a sticker, with a little bounce; a card someone else added lands from higher, so it is noticed across the room.
+
+With reduced motion, or with the lab off, cards lie flat and drag as before. On a touch screen cards are moved with their menu, as before.
+
+The idea comes from the sticker-board revamp of Vinny's live-building prototype, "Apps made together", where cards sit tilted on a pinboard and straighten when touched. Creative takes it from a hover to the whole life of a card: picked up, carried, put down and arriving.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -378,5 +392,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
 | Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
 | Welcome home (Labs) | `apps/creative/src/welcome.ts` (greeting, headline, templates), `WelcomeHome.tsx`, `WelcomeHome.css`, `Home.tsx`, `App.tsx`, `Session.tsx` (placing a template's cards) |
+| Cards you can pick up (Labs) | `apps/creative/src/tactile.ts` (springs, a card's lean, the card in the hand, landing and settling), `tactile.css` (loaded after `styles.css` in `main.tsx`), `Session.tsx`, `flipSettled.ts` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

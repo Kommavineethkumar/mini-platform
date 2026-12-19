@@ -30,6 +30,7 @@ import { OccasionLights, useOccasion, useOccasionsLab } from "./OccasionLights";
 import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
 import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
+import { drop as dropHeld, landOn, letGo, pickUp, restTilt, TactileOn, useTactile, useTactileOn } from "./tactile";
 import { PeopleHere } from "./PeopleHere";
 import { useAwayBeacon } from "./away";
 import { type FaceInfo, facesLab, writerHue } from "./faces";
@@ -396,6 +397,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
+  // Cards you can pick up (Labs, tactile.ts): the card leans at rest and is carried by a picture that swings in the hand.
+  const tactile = useTactileOn();
   // Set on each press: whether a drag that follows may pick the card up (see grabbable).
   const grab = useRef(true);
   // Editing puts the pointer in the field, and Save, Cancel or Escape hands the keyboard back to the card.
@@ -586,7 +589,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     if (wasDragged.current === dragged) return;
     wasDragged.current = dragged;
     if (!dragged) setLift(false);
-    setBack(!dragged && motionLevel() === "full");
+    // Carried (Cards you can pick up), the picture in the hand takes the card back itself.
+    setBack(!dragged && motionLevel() === "full" && !tactile);
   }, [dragged]);
   const onDragStart = (e: DragEvent) => {
     const self = el.current;
@@ -600,6 +604,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       // The picture under the pointer is the card itself, held where it was pressed.
       const r = self.getBoundingClientRect();
       dt.setDragImage?.(self, Math.max(0, e.clientX - r.left), Math.max(0, e.clientY - r.top));
+      // Cards you can pick up: the browser's still picture gives way to one that lifts and swings (tactile.ts).
+      if (tactile) pickUp(self, view.id, e);
     }
     onDrag(view);
   };
@@ -607,7 +613,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   // reorder the lane, does not play it again: the browser restarts a moved element's animations.
   const onAnimationEnd = (e: AnimationEvent) => {
     if (e.target !== e.currentTarget) return;
-    if (e.animationName === "creative-card-in") (e.currentTarget as HTMLElement).dataset.in = "";
+    if (e.animationName === "creative-card-in" || e.animationName === "creative-stick" || e.animationName === "creative-deal") (e.currentTarget as HTMLElement).dataset.in = "";
     else if (back && e.animationName === "creative-back") setBack(false);
   };
   const onEditKey = (e: KeyboardEvent) => {
@@ -618,10 +624,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
   return (
     <li
-      ref={el} style={hold !== null || reveal !== undefined || turn !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined} data-by-hue={byHue}
+      ref={el} style={hold !== null || reveal !== undefined || turn !== undefined || tactile ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}), ...(tactile ? { "--rest": `${restTilt(view.id)}deg` } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined} data-by-hue={byHue}
       onAnimationEnd={onAnimationEnd}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E L"}
-      draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
+      draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => { if (tactile) letGo(); onDrag?.(null); }}
       onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
@@ -2016,6 +2022,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // people write in it are left out of this person's board and gather face down at the foot of their lane; off, or once
   // the round is over, every card shows as before.
   const roundLabOn = useRoundLab();
+  // Cards you can pick up (Labs, tactile.ts): on only with the lab and full motion; a card still in the hand when the
+  // session closes is put back at once.
+  const tactile = useTactile();
+  useEffect(() => dropHeld, []);
   // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
   const playOn = usePlayLab();
   // Play sounds (playSound.ts): off unless turned on in More, kept on this device.
@@ -2559,14 +2569,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const d = draggingRef.current;
     setDragging(null);
     const c = d ? cardsRef.current.get(d.id) : undefined;
-    if (c && dropsOn(d, lane, ctxRef.current.room?.readOnly ?? true)) act.move(c, lane);
+    if (c && dropsOn(d, lane, ctxRef.current.room?.readOnly ?? true)) { landOn({ lane }); act.move(c, lane); }
   }, [act]);
   // Card stacks (Labs): a card dropped on the middle of another goes into a stack with it.
   const onStackDrop = useCallback((onto: CardView) => {
     const d = draggingRef.current;
     setDragging(null);
     const c = d ? cardsRef.current.get(d.id) : undefined;
-    if (c && c.id !== onto.id) act.stack(c, onto);
+    if (c && c.id !== onto.id) { landOn({ onto: onto.id }); act.stack(c, onto); }
   }, [act]);
   useEffect(() => {
     if (!dragging) return;
@@ -3262,7 +3272,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   return (
     // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
     <AboutLab.Provider value={togetherOn}>
-    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}`} data-faces={faces ? "" : undefined}>
+    <TactileOn.Provider value={tactile}>
+    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}`} data-faces={faces ? "" : undefined}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
@@ -3520,5 +3531,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
     </AboutLab.Provider>
+    </TactileOn.Provider>
   );
 }
