@@ -272,6 +272,70 @@ describe("Inspect", () => {
     expect(writes).toEqual([[{ op: "update", id: T, patch: { text: "Keep this label" } }]]);
   });
 
+  it("keeps Inspect text focus when a same-shape board refresh makes the draft choice unnecessary", async () => {
+    const { el, props, room, writes } = mount({ selection: [T] });
+    const original = must(props.doc.get(T));
+    if (original.kind !== "text") throw new Error("Expected the fixture text shape");
+    const field = input(el, "Text");
+    const outside = document.createElement("button");
+    outside.textContent = "Elsewhere";
+    document.body.append(outside);
+    const boardText = (text: string) => {
+      const next = new Map(props.doc);
+      next.set(T, { ...original, text });
+      return act(async () => { render(<ReviewPanel {...props} doc={next} />, el); });
+    };
+    const choice = () => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Use board text");
+    const status = () => el.querySelector('[role="status"].review-hint');
+    const startConflict = async (draft: string, changed: string) => {
+      field.focus();
+      expect(document.activeElement).toBe(field);
+      await typeIn(field, draft);
+      await boardText(changed);
+      expect(input(el, "Text")).toBe(field);
+      expect(field.value).toBe(draft);
+      expect(status()?.textContent).toBe("Board text changed. Your edit was kept.");
+      expect(el.textContent).toContain(changed);
+      expect(document.activeElement).toBe(field);
+      expect(writes).toEqual([]);
+      return must(choice());
+    };
+    const checkConverged = (oldChoice: HTMLButtonElement, accepted: string) => {
+      expect(oldChoice.isConnected).toBe(false);
+      expect(choice()).toBeUndefined();
+      expect(status()).toBeNull();
+      expect(field.hasAttribute("aria-describedby")).toBe(false);
+      expect(input(el, "Text")).toBe(field);
+      expect(field.isConnected && !field.disabled && !field.readOnly).toBe(true);
+      expect(field.value).toBe(accepted);
+      expect(writes).toEqual([]);
+      expect(room.update).not.toHaveBeenCalled();
+      expect(room.get).not.toHaveBeenCalled();
+      expect(props.onOpenComments).not.toHaveBeenCalled();
+      expect(props.onClose).not.toHaveBeenCalled();
+    };
+
+    try {
+      const first = await startConflict("First private draft", "First different board text");
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      expect(writes).toEqual([]); // The conflict already owns the blur; no commit request.
+      await boardText("First private draft");
+      checkConverged(first, "First private draft");
+      expect(document.activeElement).toBe(outside);
+
+      const owned = await startConflict("Second private draft", "Second different board text");
+      owned.focus(); // Do not activate the choice.
+      expect(document.activeElement).toBe(owned);
+      expect(writes).toEqual([]);
+      await boardText("Second private draft");
+      checkConverged(owned, "Second private draft");
+      expect(document.activeElement).toBe(field);
+    } finally {
+      outside.remove();
+    }
+  });
+
   it("edits a text shape's words and every selected shape's colour", async () => {
     const { el, writes } = mount({ selection: [T] });
     const t = input(el, "Text");
