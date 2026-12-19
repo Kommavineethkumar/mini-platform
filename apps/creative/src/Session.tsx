@@ -77,6 +77,8 @@ import { FLOOR_ID, floorOf, type Floor } from "./floor";
 import { FloorControls, useGiveFloorLab } from "./SessionFloor";
 import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "./BreakoutGroups";
 import { BREAKOUT_ID, bringBack, withoutOtherTables } from "./breakout";
+import { DecideSpace, useDecideLab } from "./DecideSpace";
+import { decisionsText } from "./decide";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { ActionItemsContext, ActionItemsLayer, ActionItemsRecap, ActionStamp, useActionItems, useActionItemsHere, useActionItemsLab } from "./ActionStamps";
 import { actionItemsText, type ActionView } from "./actionItems";
@@ -2144,6 +2146,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // session closes is put back at once.
   const tactile = useTactile();
   useEffect(() => dropHeld, []);
+  // Weigh up a choice (Labs, DecideSpace.tsx): pros and cons, an impact and effort square, and a decided moment with a record.
+  const decideOn = useDecideLab();
+  const [decideAsk, setDecideAsk] = useState(0);
   // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
   const playOn = usePlayLab();
   // Play sounds (playSound.ts): off unless turned on in More, kept on this device.
@@ -2246,6 +2251,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [asThen, kind, me.id, byVotes, veiled]);
   lastBoard.current = board;
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
+  // Weigh up a choice (Labs): the cards a question can be put to, by lane, and the shortlist it starts from.
+  const decideCards = useMemo(() => ({
+    cards: board.lanes.flatMap((l) => l.cards.map((c) => ({ id: c.id, text: c.card.text, lane: l.lane.title }))),
+    shortlist: board.lanes.find((l) => l.lane.id === "shortlist")?.cards.map((c) => c.id) ?? [],
+  }), [board]);
   // One function for every lane, so a change on the board does not draw lanes it did not touch; it reads the board of
   // the commit under way.
   const cardsNow = useRef(cards);
@@ -2985,7 +2995,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
     return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "") + actionItemsText(actionsNow.current)
       + themesText(themesNow.current, veiled) + parkedSummary(ticketsNow.current, LANES[kind])
-      + sealedSummary(agreementNow.current.sealed, new Map(read.lanes.flatMap((l) => l.cards.map((c) => [c.id, c.card] as const))));
+      + sealedSummary(agreementNow.current.sealed, new Map(read.lanes.flatMap((l) => l.cards.map((c) => [c.id, c.card] as const))))
+      // Weigh up a choice (Labs) adds what was decided, and why, after that.
+      + (decideOn ? decisionsText(rs.entries, (id) => cards.get(id)?.card.text) : "");
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   // Action items (Labs) add theirs after the awards: what, who, by when, and whether each is in Tasks.
@@ -3865,6 +3877,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {canRun && bo.lab && (bo.live && bo.b
             ? <MenuItem icon="users" onClick={() => { setMenu(null); if (bo.b) writeBreakout(BREAKOUT_ID, bringBack(bo.b, ctxRef.current.me, Date.now()), BREAKOUT_FAILED); }}>Bring everyone back</MenuItem>
             : <MenuItem icon="users" onClick={() => { setMenu(null); setBoSetup(true); }}>Breakout groups</MenuItem>)}
+          {decideOn && !rs.readOnly && board.cards >= 2 && <MenuItem icon="columns" onClick={() => { setMenu(null); setDecideAsk((n) => n + 1); }}>Weigh up a choice</MenuItem>}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
           {sortOn && board.cards > 1 && (
@@ -3989,6 +4002,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && bo.lab && (
         <BreakoutHere bo={bo} entries={rs.entries} board={board} here={peers} me={me} canRun={canRun} ready={loaded && rs.room === room}
           lanes={lanesRef} setup={boSetup} onSetupClose={() => setBoSetup(false)} write={writeBreakout} />
+      )}
+      {room && !loading && decideOn && (
+        <DecideSpace room={room} entries={rs.entries} me={me} runs={canRun} readonly={rs.readOnly} ask={decideAsk} hues={hues}
+          cards={decideCards.cards} shortlist={decideCards.shortlist} />
       )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} coins={coinsOn} />

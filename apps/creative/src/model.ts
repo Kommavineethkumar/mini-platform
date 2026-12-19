@@ -21,6 +21,7 @@ import { actionEntryProblem, actionProblem, type ActionItem } from "./actionItem
 import { parkId, parkProblem, type Park } from "./park";
 import { agreePlaceProblem, agreeProblem, type Agree, type Call, type Sealed } from "./agree";
 import { calmPlace, calmProblem, isCalmKind, type CalmItem } from "./calm";
+import { decideIdProblem, decideProblem, isDecideKind, type DecideItem } from "./decide";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -255,7 +256,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -349,6 +350,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "ink") return inkProblem(x);
   // Keep the room calm (Labs; calm.ts): the board's locks, a person paused or asked to leave, a hidden card.
   if (isCalmKind(x.t)) return calmProblem(x);
+  // Weigh up a choice (Labs; decide.ts): a question, a reason for or against a choice, or one person's place on the square.
+  if (isDecideKind(x.t)) return decideProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -485,6 +488,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // The board's locks, a person's pause and a hidden card each live under their own id (calm.ts).
   const calm = calmPlace(id, value as { t?: unknown });
   if (calm !== null) return calm;
+  // Weigh up a choice (Labs): each kind under its own ids, and those ids hold nothing else.
+  const weighed = decideIdProblem(id, value);
+  if (weighed !== null) return weighed;
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
