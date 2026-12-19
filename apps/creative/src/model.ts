@@ -15,6 +15,7 @@ import { LEAD_ID, leadProblem, type Lead } from "./lead";
 import { kudosProblem, type Kudos } from "./kudos";
 import { alongPlaceProblem, alongProblem, isAlongKind, type Along, type AlongMe, type AlongShow } from "./along";
 import { SHELF_PREFIX, shelfProblem, type Shelf } from "./history";
+import { actionEntryProblem, actionProblem, type ActionItem } from "./actionItems";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -244,7 +245,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -323,6 +324,8 @@ export function itemProblem(x: unknown): string | null {
   // Breakout groups (Labs; breakout.ts): the tables, and a person moving themselves to one.
   if (x.t === "breakout") return breakoutProblem(x);
   if (x.t === "bjoin") return joinProblem(x);
+  // Action items (Labs; actionItems.ts): who does a card and by when, and where it went in Tasks.
+  if (x.t === "todo") return actionProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -442,6 +445,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // Breakout groups: the breakout under its own id, a person's move under their own.
   const breakoutPlace = breakoutPlaceProblem(id, value as { t?: unknown; by?: unknown });
   if (breakoutPlace !== null) return breakoutPlace;
+  // An action item lives under its card's own id, and that id holds nothing else.
+  const action = actionEntryProblem(id, value);
+  if (action !== null) return action;
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;

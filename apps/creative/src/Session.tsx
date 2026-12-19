@@ -71,6 +71,8 @@ import { FloorControls, useGiveFloorLab } from "./SessionFloor";
 import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "./BreakoutGroups";
 import { BREAKOUT_ID, bringBack, withoutOtherTables } from "./breakout";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
+import { ActionItemsContext, ActionItemsLayer, ActionItemsRecap, ActionStamp, useActionItems, useActionItemsHere, useActionItemsLab } from "./ActionStamps";
+import { actionItemsText, type ActionView } from "./actionItems";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
 import { BuildAlong, useAlongLab } from "./BuildAlong";
@@ -517,6 +519,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const label = isLabel(card.label) ? card.label : null;
   // Each row closes the menu first, then acts.
   const pick = (run: () => void) => () => { setMenu(null); run(); };
+  // Action items (Labs; ActionStamps.tsx): the card's stamp, and "Make it an action" in its menu.
+  const actionItems = useActionItemsHere();
   // Card reactions (Labs): the row of reactions to pick from, under the card's React button.
   const [reactAt, setReactAt] = useState<MenuAt | null>(null);
   const reactPick = (k: ReactionKind) => () => { setReactAt(null); act.react(view, k); };
@@ -686,6 +690,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
               {open ? "Show less" : "Show more"}
             </button>
           )}
+          <ActionStamp card={view.id} view={card} />
         </>
       ) : (
         <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={onEditKey}>
@@ -819,6 +824,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
+          {actionItems && !readonly && <MenuItem icon="flag" onClick={pick(() => actionItems.edit(view.id, textEl.current))}>{actionItems.of(view.id) ? "Who and when" : "Make it an action"}</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
           {act.canKudos(view) && <MenuItem icon="sun" onClick={pick(() => act.kudos(view))}>{`Give ${view.card.by?.name ?? ""} kudos`}</MenuItem>}
           <MenuSep />
@@ -1767,8 +1773,11 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
     setSaid({ ok, text: ok ? SAVED_FILE : SAVE_FAILED, copy: false });
   };
   const copied = !!said?.ok && said.copy;
+  // Action items (Labs): who leaves with what, under the themes.
+  const actionItems = useActionItemsHere();
   // Rows come in one after another: the top cards first, then each lane's.
   let row = 0;
+  const rows = (n: number) => { const from = row; row += n; return (i: number) => rowIn(from + i); };
   return (
     <section class={`recap${open ? " open" : ""}${arriving ? " arrive" : ""}`} aria-label="Recap"
       onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === "creative-recap-in") setArriving(false); }}>
@@ -1821,6 +1830,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
                     ))}
                   </ul>
                 </>}
+                {actionItems && actionItems.actions.length > 0 && <ActionItemsRecap ai={actionItems} rowStyle={rows(actionItems.actions.length)} />}
               </div>
               <div class="recap-lanes-wrap">
                 <h3>By lane</h3>
@@ -2739,10 +2749,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const read = boardOf(entries, kind, me.id);
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
-    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "")
+    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "") + actionItemsText(actionsNow.current)
       + themesText(themesNow.current, veiled);
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
+  // Action items (Labs) add theirs after the awards: what, who, by when, and whether each is in Tasks.
+  const actionsNow = useRef<readonly ActionView[]>([]);
   const saveRecapNow = useRef<() => boolean>(() => false);
   saveRecapNow.current = () => room !== null && canCopy() && saveText(recapFileName(opening.title), summaryText());
   const onRecapSave = useCallback(() => saveRecapNow.current(), []);
@@ -3237,6 +3249,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (r) track(r.update(HELPER_ID, helperInvite(self, Date.now()))).catch(failed("The helper was not invited"));
   };
   const here = useMemo(() => peers.map((p) => p.id), [peers]);
+  // Action items (Labs, ActionStamps.tsx): any card can become one, with who does it and by when; they go to Tasks.
+  const actionsOn = useActionItemsLab();
+  const herePeople = useMemo(() => peers.flatMap((p) => (p.id && p.name ? [{ id: p.id, name: p.name }] : [])), [peers]);
+  const actionItems = useActionItems({ on: actionsOn && room !== null, room, entries: rs.entries, cards, me, here: herePeople, hues, title: opening.title, kind, readonly: rs.readOnly, ended });
+  actionsNow.current = actionItems?.actions ?? [];
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
@@ -3361,6 +3378,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     <AboutLab.Provider value={togetherOn}>
     <TactileOn.Provider value={tactile}>
     <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}${remixOn && dealing ? " remix-arrive" : ""}`} data-faces={faces ? "" : undefined}>
+      <ActionItemsContext.Provider value={actionItems}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
@@ -3543,6 +3561,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && catchUpShown && caught && (
         <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
       )}
+      {room && !loading && <ActionItemsLayer cardText={(id) => cards.get(id)?.card.text ?? ""} />}
       {/* Catch me up (Labs, catchMeUp.ts): the story so far for someone who walks in late or looks away. */}
       {room && !loading && (
         <CatchMeUp live={live} scope={room.scope.key} session={opening.session} ready={ready} entries={entries} board={board} me={me.id} veiled={veiled} round={round} peers={peers} hues={hues} lanesRef={lanesRef} narrow={narrow} showLane={showLane} />
@@ -3652,6 +3671,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       <VoiceLine text={slowLoad ? "Loading the board" : said} />
       {/* Hear live sessions calmly (Labs, voice.ts): one voice for everything said about the session, and Recently said. */}
       {voiceOn && <LiveVoice onGo={goToCard} cardHere={onTheBoard} open={recentOpen} onOpenChange={setRecentOpen} />}
+      </ActionItemsContext.Provider>
     </main>
     </AboutLab.Provider>
     </TactileOn.Provider>
