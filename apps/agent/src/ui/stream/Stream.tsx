@@ -352,6 +352,24 @@ function RoomChips({ room }: { room: RoomChoice }) {
 function Rail({ counts, total, current, onPick, extra, room }: { counts: TagCount[]; total: number; current: string | null; onPick: (t: string | null) => void; extra?: ComponentChildren; room?: RoomChoice }) {
   const items: { tag: string | null; label: string; count: number }[] = [{ tag: null, label: "All", count: total }, ...counts.map((c) => ({ tag: c.tag, label: `#${c.tag}`, count: c.count }))];
   const ul = useRef<HTMLUListElement>(null);
+  const focusVersion = useRef(0);
+  useLayoutEffect(() => {
+    const doc = ul.current?.ownerDocument;
+    const moved = () => { focusVersion.current++; };
+    doc?.addEventListener("focusin", moved, true);
+    return () => doc?.removeEventListener("focusin", moved, true);
+  }, []);
+  // A reload can retire the focused tag button. Hand focus only to the same rail's current tab stop.
+  const list = ul.current;
+  const active = list?.ownerDocument.activeElement;
+  const focusedTag = active?.matches("button.st-list") && list?.contains(active) ? active : undefined;
+  const version = focusVersion.current;
+  useLayoutEffect(() => {
+    if (!list?.isConnected || ul.current !== list || !focusedTag || focusedTag.isConnected || version !== focusVersion.current) return;
+    const doc = list.ownerDocument;
+    if (doc.activeElement !== doc.body) return;
+    list.querySelector<HTMLButtonElement>('button.st-list[aria-pressed="true"]')?.focus({ preventScroll: true });
+  });
   // Arrow keys move along the lists; Tab enters at the one shown and leaves the rail.
   const onKeyDown = (ev: KeyboardEvent) => {
     const buttons = [...(ul.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
