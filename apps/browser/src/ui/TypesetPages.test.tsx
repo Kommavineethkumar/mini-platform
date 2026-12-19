@@ -442,6 +442,56 @@ describe("the book spread", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("keeps the full reading place after End does not move the only cached Short page", async () => {
+    const displayArticle = { ...article, url: "https://typeset-pages.fixture.invalid/reading-place-after-end" };
+    const source = displayArticle.blocks.map(b => b.text).join("\n\n");
+    const shortText = "The pond lay still.";
+    const cached: CondenseResult = { text: shortText, level: "short", words: 4, sourceWords: displayArticle.words, unchanged: false };
+    const peek = vi.fn((text: string, level: CondenseRequest["level"], kind?: CondenseRequest["kind"]) =>
+      text === source && level === "short" && kind === "article" ? cached : undefined);
+    const generate = vi.fn(async (_request: CondenseRequest): Promise<CondenseResult> => {
+      throw new Error("This fixture only reads cached Short text.");
+    });
+    const { mini } = await import("../mini");
+    const send = vi.spyOn(mini.intents, "send").mockRejectedValue(new Error("No host send in this fixture."));
+    const open = vi.spyOn(mini.ui, "openView").mockImplementation(() => { throw new Error("No host open in this fixture."); });
+    const navigate = vi.fn(() => { throw new Error("No external navigation in this fixture."); });
+    await show({ article: displayArticle, page: undefined, onOpenPage: navigate, zoom: { condenser: { peek, text: generate }, private: false } }, 560);
+
+    await key("ArrowRight");
+    await key("ArrowRight");
+    const fullAt = shownAt();
+    expect(fullAt).toBe(2);
+    const fullTop = topOf(fullAt);
+    const fullLabel = label();
+    expect(peek).not.toHaveBeenCalled();
+    const localButton = (area: string, name: string) =>
+      must([...root.querySelectorAll<HTMLButtonElement>(area)].find(b => b.textContent?.trim() === name), name);
+    await act(() => { localButton(".ts-pager .ts-zoom button", "Short").click(); });
+    await settle();
+    expect(root.querySelector(".zoom-shrunk .zoom-text .zoom-sr")?.textContent).toBe(shortText);
+    expect(root.querySelector(".ts-in [data-b]")).toBeNull();
+
+    // End is a pager no-op: Short is already on its only page, and no original block is rendered.
+    const onlyShortPage = () => ({ at: Math.abs(shownAt()), label: label() });
+    expect(onlyShortPage()).toEqual({ at: 0, label: "Page 1 of 1" });
+    await act(() => { reader().focus(); });
+    expect(document.activeElement).toBe(reader());
+    await key("End");
+    expect(onlyShortPage()).toEqual({ at: 0, label: "Page 1 of 1" });
+    await act(() => { localButton(".ts-in .zoom-meta button", "Show all").click(); });
+    await settle();
+    expect(root.querySelector(".zoom-shrunk")).toBeNull();
+    expect(root.querySelectorAll(".ts-in [data-b]")).toHaveLength(displayArticle.blocks.length);
+    expect(localButton(".ts-in .zoom-meta button", "Shorten again")).toBeTruthy();
+    expect(peek).toHaveBeenCalledExactlyOnceWith(source, "short", "article", []);
+    expect(generate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect({ at: shownAt(), top: topOf(shownAt()), label: label() }).toEqual({ at: fullAt, top: fullTop, label: fullLabel });
+  });
+
   it("keeps the place when the text size changes (the tab's zoom)", async () => {
     await show({}, 800);
     const target = pageOfBlock(30);

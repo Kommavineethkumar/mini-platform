@@ -300,10 +300,13 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     if (!g) return;
     revealJump.current = undefined;
     const next = viewStart(p, g.perView, countRef.current);
-    setTurning(move && next !== atRef.current && !reducedMotion());
+    const moved = next !== atRef.current;
+    setTurning(move && moved && !reducedMotion());
     setAt(next);
     atRef.current = next;
-    anchor.current = inEl.current ? anchorAt(fragments(inEl.current, g), next) : null;
+    const nextAnchor = inEl.current ? anchorAt(fragments(inEl.current, g), next) : null;
+    // A no-op page key in Short has no original fragments to replace the Full reading place.
+    if (moved || nextAnchor) anchor.current = nextAnchor;
   }, []);
   function goToEl(el: Element, move = true) {
     const g = geomRef.current;
