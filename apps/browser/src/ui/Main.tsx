@@ -205,7 +205,8 @@ const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: fals
 
 type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
 type HoleMenuSource = { tabId: string; url: string; retired: boolean };
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource; holeSource?: HoleMenuSource };
+type LensMenuSource = { tabId: string; openedAt: Tab["openedAt"]; retired: boolean };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource; holeSource?: HoleMenuSource; lensSource?: LensMenuSource };
 
 const currentReaderMenu = (source: ReaderMenuSource) =>
   !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
@@ -213,6 +214,11 @@ const currentReaderMenu = (source: ReaderMenuSource) =>
 function currentHoleMenu(source: HoleMenuSource) {
   const tab = activeTab.value;
   return !source.retired && tab?.id === source.tabId && tab.url === source.url && !!holeLink(tab);
+}
+
+function currentLensMenu(source: LensMenuSource) {
+  const tab = activeTab.value;
+  return !source.retired && lensOn.value && tab?.id === source.tabId && tab.openedAt === source.openedAt && isWebUrl(tab.url);
 }
 
 type HeldPersonalScope = { source: PageActionSource; profile?: string; reason: string };
@@ -431,9 +437,18 @@ export function Main() {
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
   // Labs, Engine as a lens: the colour ring on the address for a web page (browse.html#engine-lens).
   const lens = lensOn.value && web && tab ? lensView(tab) : undefined;
-  // The switch turned off (or the page stopped being a web page) while the lens is open: close it rather than leave it hanging, and
-  // never bring it back by itself when the switch comes on again.
-  useEffect(() => { if (!lens) setMenu((m) => (m?.kind === "lens" ? null : m)); }, [!lens]);
+  // The lens reviews the tab that opened it, not the next tab. Once it goes away, returning does not reopen the review.
+  const openedLensMenu = menu?.kind === "lens" ? menu.lensSource : undefined;
+  const closeLensMenu = (source: LensMenuSource) => setMenu((m) => m?.lensSource === source ? null : m);
+  useLayoutEffect(() => {
+    if (!openedLensMenu) return;
+    const off = effect(() => {
+      if (currentLensMenu(openedLensMenu)) return;
+      openedLensMenu.retired = true;
+      setMenu((m) => m?.lensSource === openedLensMenu ? null : m);
+    });
+    return () => { off(); openedLensMenu.retired = true; };
+  }, [openedLensMenu]);
   // The read belongs to the listing the person pressed, not whichever eligible listing comes to the front next.
   const holeAt = holeLink(tab);
   const hole = holeAt ? holeFor(tab) : undefined;
@@ -1139,6 +1154,12 @@ export function Main() {
   const open = (kind: NonNullable<Menu>["kind"], el: Element, width: number) => setMenu(menu?.kind === kind ? null : {
     kind, ...anchorBelow(el, width), ...(kind === "more" && tab ? { pageSource: capturePageActionSource(tab.id) } : {}),
   });
+  function openLensMenu(pos: { x: number; y: number }, toggle = false) {
+    if (!tab) return;
+    const lensSource = { tabId: tab.id, openedAt: tab.openedAt, retired: false };
+    if (!currentLensMenu(lensSource)) return;
+    setMenu((m) => toggle && m?.lensSource && currentLensMenu(m.lensSource) ? null : { kind: "lens", ...pos, lensSource });
+  }
   function openHoleMenu(pos: { x: number; y: number }, toggle = false) {
     if (!tab || !holeAt) return;
     const holeSource = { tabId: tab.id, url: tab.url, retired: false };
@@ -1288,7 +1309,10 @@ export function Main() {
         case "zoom:out": changePageZoom("out"); break;
         case "zoom:in": changePageZoom("in"); break;
         case "downloads": pop("downloads", 340); break;
-        case "engine": pop(lens ? "lens" : "engine", lens ? 320 : 280); break;
+        case "engine":
+          if (lens) openLensMenu(popupAt(anchor, 320, innerWidth));
+          else pop("engine", 280);
+          break;
         case EXT_HOLE_ITEM: openHoleMenu(popupAt(anchor, 320, innerWidth)); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
         case LOGIN_SAVE_ITEM: if (saving) pop("loginSave", 320); break;
@@ -1455,7 +1479,7 @@ export function Main() {
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         {showIdentityChip && <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />}
-        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} />
+        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => openLensMenu(anchorBelow(el, 320), true)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} />
         <LookAgainChip tab={tab} />
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => openHoleMenu(anchorBelow(el, 320), true)} />}
@@ -1728,9 +1752,12 @@ export function Main() {
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
         </Popup>
       )}
-      {menu?.kind === "lens" && tab && (
-        <Popup label="Engine lens" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
-          <LensPanel tab={tab} onDone={() => setMenu(null)} onMore={() => setMenu({ ...menu, kind: "engine" })} />
+      {menu?.kind === "lens" && tab && openedLensMenu && currentLensMenu(openedLensMenu) && (
+        <Popup label="Engine lens" x={menu.x} y={menu.y} width={320} onClose={() => closeLensMenu(openedLensMenu)}>
+          <LensPanel tab={tab} onDone={() => closeLensMenu(openedLensMenu)} onMore={() => {
+            if (!currentLensMenu(openedLensMenu)) return;
+            setMenu((m) => m?.lensSource === openedLensMenu ? { kind: "engine", x: menu.x, y: menu.y } : m);
+          }} />
         </Popup>
       )}
       {menu?.kind === "exthole" && tab && openedHoleMenu && currentHoleMenu(openedHoleMenu) && (
