@@ -24,6 +24,7 @@ import { agreePlaceProblem, agreeProblem, type Agree, type Call, type Sealed } f
 import { calmPlace, calmProblem, isCalmKind, type CalmItem } from "./calm";
 import { decideIdProblem, decideProblem, isDecideKind, type DecideItem } from "./decide";
 import { ANON_NAME, anonCardProblem, NAMES_ID, namesProblem, type NamesEntry } from "./namesOff";
+import { buildProblem, gameEntryProblem, gameProblem, pickProblem, type Build, type Game, type Pick as GamePick } from "./games";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -274,7 +275,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -353,6 +354,10 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "lead") return leadProblem(x);
   // Give the floor (Labs; floor.ts): who has the floor, and whether the room is quiet.
   if (x.t === "floor") return floorProblem(x);
+  // Game modes (Labs; games.ts): the game, a pick in one of its matches, and a build on the card in the hot seat.
+  if (x.t === "game") return gameProblem(x);
+  if (x.t === "pick") return pickProblem(x);
+  if (x.t === "build") return buildProblem(x);
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
   if (x.t === "helper") return helperProblem(x);
   if (x.t === "helpnote") return noteProblem(x);
@@ -483,6 +488,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (((value as { t?: unknown }).t === "lead") !== (id === LEAD_ID)) return id === LEAD_ID ? "This place holds the host's lead." : "The host's lead has its own place in a session.";
   // The floor lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "floor") !== (id === FLOOR_ID)) return id === FLOOR_ID ? "This place holds the floor." : "The floor has its own place in a session.";
+  // Game modes (Labs): the game, its picks and its builds each live under ids of their own.
+  const game = gameEntryProblem(id, value);
+  if (game !== null) return game;
   // The helper lives under its own id, and its notes under theirs.
   if (((value as { t?: unknown }).t === "helper") !== (id === HELPER_ID)) return id === HELPER_ID ? "This place holds the session helper." : "The session helper has its own place in a session.";
   if (((value as { t?: unknown }).t === "helpnote") !== id.startsWith(NOTE_PREFIX)) return id.startsWith(NOTE_PREFIX) ? "This place holds a note from the session helper." : "A note from the session helper has its own place in a session.";

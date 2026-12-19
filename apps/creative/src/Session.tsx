@@ -83,6 +83,8 @@ import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
 import { anonCard, anonPlaceholder, NAMES_ID, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
 import { AddMask, CardWriter, NamesPill, useMineAnon, useNamesLab } from "./NamesMask";
+import { GameStage, useGamesLab } from "./GameStage";
+import { gameOf } from "./games";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { ActionItemsContext, ActionItemsLayer, ActionItemsRecap, ActionStamp, useActionItems, useActionItemsHere, useActionItemsLab } from "./ActionStamps";
 import { actionItemsText, type ActionView } from "./actionItems";
@@ -2221,6 +2223,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [launchOpen, setLaunchOpen] = useState(false);
   const inkOn = useInkLab();
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
+  // Game modes (Labs; games.ts): the game being played, and the sheet that starts one.
+  const gamesOn = useGamesLab();
+  const game = useMemo(() => (gamesOn ? gameOf(rs.entries) : null), [gamesOn, rs.entries]);
+  const [gameSheet, setGameSheet] = useState(false);
   const roundLive = useRoundLive(round);
   // Names off (Labs, namesOff.ts): whoever runs the session can turn names off, and new cards then go in with no name at
   // all. A session whose names are off is honoured whatever this person's own Labs setting; the setting only offers the
@@ -4016,6 +4022,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {canRun && (namesLabOn || namesOff) && (
             <MenuItem icon={namesOff ? "user" : "eyeoff"} onClick={() => { setMenu(null); setNames(!namesOff); }}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem>
           )}
+          {canRun && gamesOn && <MenuItem icon="zap" onClick={() => { setMenu(null); setGameSheet(true); }}>Play a game</MenuItem>}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           {templatesOn && <MenuItem icon="layers" onClick={() => { setMenu(null); setSaveOpen(true); }}>{SAVE_TITLE}</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
@@ -4153,6 +4160,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && decideOn && (
         <DecideSpace room={room} entries={rs.entries} me={me} runs={canRun} readonly={rs.readOnly} ask={decideAsk} hues={hues}
           cards={decideCards.cards} shortlist={decideCards.shortlist} />
+      )}
+      {room && !loading && gamesOn && (
+        <GameStage room={room} game={game} entries={rs.entries} board={board} me={me} peers={peers} here={hereIds} canRun={canRun}
+          readOnly={rs.readOnly} veiled={veiled} chooser={gameSheet} onChooser={setGameSheet} track={track} failed={failed} said={setSaid} />
       )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} coins={coinsOn} />
