@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -33,6 +33,10 @@
     {
       "id": "shell.views",
       "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, and open the board or app a new session came from"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the sessions on now at the top of Mini while Creative is out of sight, with Join, when Live sessions at the top of Mini is on in Labs"
     },
     {
       "id": "actions.invoke",
@@ -77,6 +81,13 @@
       "type": "boolean",
       "title": "Labs: Session looks",
       "description": "Session looks for a Creative session: whoever runs it can give the session a look for everyone in it, from the session's More menu. Night studio dims the room with soft glows, Newspaper is ink on ruled paper with headlines, Sticker board has thick outlines and bright tilted cards, Bubbles is frosted glass on a pastel sky, and Aurora has glowing edges over a slow field of letters made from the session. A new look sweeps across the board from where it was picked and says its name for a moment; with less motion it just changes. Every look is made of Mini's own colours, so it works in light and dark, and More contrast keeps the plain look. Anyone with this off sees the plain look. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveDoor",
+      "type": "boolean",
+      "title": "Labs: Live sessions at the top of Mini",
+      "description": "While Creative is open but out of sight, the sessions on now wait as one calm entry at the top of Mini with Join, or Back to a session you stepped out of. Sessions that start together arrive together, one that ends says so for a moment, and nobody else sees it. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
