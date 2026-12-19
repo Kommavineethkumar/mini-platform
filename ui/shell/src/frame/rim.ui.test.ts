@@ -12,7 +12,7 @@ import { Panes } from "./Panes";
 import { BandRim } from "./Rim";
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS, rimCommandName } from "./rimCommands";
 import { columns, weights, type ShellLayout } from "../state/layout";
-import { apps, focusedId, islands, layout, pendingRequests, winH, winW } from "../state/store";
+import { apps, focusedId, islands, layout, pendingRequests, soloPane, winH, winW } from "../state/store";
 import { labGlance, labRim, resetLabsForTest } from "../state/labs";
 import { presenting } from "../state/audience";
 import { receiveScreenShared, resetGlanceForTest, setGlanceAudience } from "../state/glanceSafeStore";
@@ -23,6 +23,8 @@ import { RIM_PREFS_KEY } from "../state/rim";
 import { rimPanes, rimPrefs, rimStrength } from "../state/rimStore";
 import { resetTalkPointForTests, voiceLive } from "../state/talkPointLive";
 
+// Nothing asks for an icon image: the real Panes/headers and both rim components are otherwise unchanged.
+vi.mock("@mini/kit", async (load) => ({ ...(await load<typeof import("@mini/kit")>()), AppIcon: () => null }));
 vi.mock("./CorePage", () => ({ CorePage: () => null }));
 vi.mock("./layer/FrameLayer", () => ({ FrameSlot: () => null, syncFrameLayerNow: () => {} }));
 vi.mock("../api/client", async (importOriginal) => {
@@ -164,6 +166,45 @@ describe("with the switch on", () => {
     expect(root.querySelector(".band-rim-glyph")?.textContent).toContain("Working");
     act(() => { islands.value = {}; });
     expect(root.querySelector(".band-rim")).toBeNull();
+  });
+
+  it("draws Ambient rim in only the band for a classic solo view and in its pane when split", () => {
+    vi.mocked(fetch).mockImplementation(() => { throw new Error("no host or route for this display check"); });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(ROW);
+    const notes = { id: "n", appId: N, viewId: "main", slot: "pane" } as const;
+    const solo = { mode: 1, items: [notes] } satisfies ShellLayout;
+    const split = { mode: 2, items: [notes, { id: "b", appId: B, viewId: "main", slot: "pane" }] } satisfies ShellLayout;
+    function ClassicRims() {
+      const owner = soloPane.value;
+      // The real TopBand condition, mounted without the rest of TopBand (its unrelated host hooks).
+      return h("div", {}, owner ? h("header", { class: "topband" }, h(BandRim, { id: owner.id })) : null, h(Panes, {}));
+    }
+    const pane = () => root.querySelector('[data-pane="n"]');
+    const band = () => root.querySelector<HTMLElement>(".topband .band-rim");
+    focusedId.value = notes.id;
+    layout.value = solo;
+    islands.value = { [N]: { appId: N, kind: "working", text: "", at: 1 } };
+    act(() => render(h(ClassicRims, {}), root));
+
+    expect(soloPane.value?.id).toBe(notes.id);
+    expect(pane()?.hasAttribute("data-bare")).toBe(true);
+    expect(pane()?.querySelector(".phead")).toBeNull();
+    expect(pane()?.getAttribute("aria-label")).toBe("Notes, Working");
+    expect(band()?.dataset.rim).toBe("working");
+    expect(root.querySelector(".topband .band-rim-glyph")?.textContent).toBe("Working");
+    const soloPaneRim = rimOn(notes.id);
+
+    act(() => { layout.value = split; });
+    expect(soloPane.value).toBeNull();
+    expect(pane()?.hasAttribute("data-bare")).toBe(false);
+    expect(pane()?.querySelector(".phead")).not.toBeNull();
+    expect(pane()?.getAttribute("aria-label")).toBe("Notes, Working");
+    expect(band()).toBeNull();
+    expect(kinds()).toEqual(["n:working"]);
+    expect(rimOn(notes.id)?.hasAttribute("data-here")).toBe(true);
+    expect(root.querySelector("iframe, img[src]")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(soloPaneRim).toBeNull();
   });
 
   it("lights the Agent pane Voice speaks to while it listens, and nothing once it stops", () => {
