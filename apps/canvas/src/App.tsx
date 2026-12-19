@@ -446,7 +446,7 @@ export function App() {
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say((last) => last === text ? `${text}\u00a0` : text),
     flowSpeechQuiet: () => nav.presenting || past.open || canvasRef.current?.hidden === true,
-    lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot,
+    lanternRef, portsRef, loopsRef, talliesRef, sproutOn: () => sproutRef.current && toolRef.current === "select", sproutHot, turnRef, turnHot, borrowRef, borrowHot,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
@@ -464,7 +464,12 @@ export function App() {
     roomRef.current?.setPresence({ selection: ids });
     invalidate();
   };
-  const setTool = (t: Tool) => { toolRef.current = t; setToolState(t); };
+  const setTool = (t: Tool) => {
+    const sproutChanged = sproutRef.current && (toolRef.current === "select") !== (t === "select");
+    toolRef.current = t;
+    setToolState(t);
+    if (sproutChanged) { refreshHover(); invalidate(); }
+  };
 
   // Every change goes through `commit` (useEditHistory.ts), so it is undoable and is written as the room ops of its diff.
   const [incomplete, setIncomplete] = useState<import("./edits").IncompleteEdit | null>(null);

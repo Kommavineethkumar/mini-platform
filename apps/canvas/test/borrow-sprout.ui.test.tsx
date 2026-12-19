@@ -187,6 +187,35 @@ describe("Borrow a look beside Sprout controls", () => {
     expect(await stored()).toEqual(before);
   });
 
+  it("shows Sprout controls only while the current tool can use them", async () => {
+    await mount();
+    const before = await stored();
+    const drawingTool = () => el.querySelector(".canvas-app")?.getAttribute("data-tool");
+    const plus = () => lastPaint.calls.some(({ op, args }) => op === "arc" && args[0] === overlap[0] &&
+      args[1] === overlap[1] && (args[2] === 9 || args[2] === 11));
+    const affordance = () => ({ plus: plus(), ghost: sproutGhost(), cursor: canvas().style.cursor });
+    await click(50, 50); // Select only; no click in the Sprout or Connector mode.
+    expect(label()).toBe("Canvas with 2 shapes, 1 selected");
+    await move(...overlap);
+    expect(drawingTool()).toBe("select");
+    expect(affordance()).toEqual({ plus: true, ghost: true, cursor: "pointer" });
+
+    await key("l");
+    expect(drawingTool()).toBe("connector");
+    expect(label()).toBe("Canvas with 2 shapes, 1 selected");
+    const withoutPointerMovement = affordance();
+    await move(overlap[0] + 1, overlap[1]);
+    const afterFreshMove = affordance();
+
+    await key("v");
+    expect(drawingTool()).toBe("select");
+    await move(...overlap);
+    expect(affordance()).toEqual({ plus: true, ghost: true, cursor: "pointer" });
+    expect(await stored()).toEqual(before);
+    expect(afterFreshMove).toEqual({ plus: false, ghost: false, cursor: "" });
+    expect(withoutPointerMovement).toEqual({ plus: false, ghost: false, cursor: "" });
+  });
+
   it("an ordinary click in the same spot adds one connected shape, not the donor's look", async () => {
     await mount();
     const before = await stored();

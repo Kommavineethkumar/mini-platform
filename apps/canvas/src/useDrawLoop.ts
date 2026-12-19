@@ -79,7 +79,7 @@ export interface DrawLoopHost {
   /** Frame tallies (Labs, `labsTallies`): each frame's name carries a count of what it holds (tallies.ts). */
   talliesRef?: { current: boolean };
   /** Sprout (Labs, `labsSprout`): "+" buttons round the one selected shape, and the one under the pointer (sprout.ts). */
-  sproutRef?: { current: boolean };
+  sproutOn?: () => boolean;
   sproutHot?: { current: Dir | null };
   /** Turn (Labs, `labsTurn`): the corner of the selected shape whose turning zone the pointer is in (turn.ts). */
   turnRef?: { current: boolean };
@@ -700,7 +700,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // Borrow a look (Labs): a dashed ring round the shape lending its look.
     const lender = !flat && host.borrowRef?.current && m.kind === "idle" ? host.borrowHot?.current ?? null : null;
     const lendBox = lender && layout.doc.has(lender) ? layout.bounds(lender) : undefined;
-    const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
+    const sprouting = flat || !host.sproutOn?.() || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
     const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
