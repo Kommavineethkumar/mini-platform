@@ -117,12 +117,14 @@ function handOff(launch: AgentLaunch, done: string, onError: (msg: string) => vo
   return true;
 }
 
-export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, picture, vp, stageWidth, pinsRef, placePins, onError }: {
+export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerEscapeFocus, describe, picture, vp, stageWidth, pinsRef, placePins, onError }: {
   /** Where this person's queue for this board is kept; without it the queue lives only as long as the view. */
   storage?: AnnotateStorage;
   /** The shape the composer is open for, or null. */
   composeFor: ShapeId | null;
   onComposeClose: () => void;
+  /** Give the board focus when the composer itself owns an ordinary Escape. */
+  onComposerEscapeFocus?: (field: HTMLTextAreaElement) => void;
   /** The shape as it is now (label, kind, canvas bounds), or null once it is gone. */
   describe: (id: ShapeId) => Target | null;
   /** A picture of the board around these shapes, each marked with its number, or null when none can be drawn. */
@@ -500,7 +502,14 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
             onCompositionEnd={(e) => { composing.current = false; composerRevision.current++; setAppendMessage(undefined); setDraft(e.currentTarget.value); }}
             onKeyDown={(e) => {
               if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
-              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onComposeClose(); return; }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                const source = e.currentTarget;
+                if (source === field.current && source.isConnected && source.ownerDocument.activeElement === source) onComposerEscapeFocus?.(source);
+                onComposeClose();
+                return;
+              }
               const action = keyAction(e);
               if (action) { e.preventDefault(); if (!e.repeat) run(action); }
             }} />

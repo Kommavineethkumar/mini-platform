@@ -769,7 +769,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </div>
           {canAnnotate && annotateKey && (
             <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey, ...(annotateSentKey ? { sent: annotateSentKey } : {}) } : undefined}
-              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
+              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} onComposerEscapeFocus={(source) => {
+                const board = canvasRef.current, doc = source.ownerDocument;
+                if (board?.isConnected && !board.hidden && board.ownerDocument === doc && doc.hasFocus() && !frameHidden(doc)) {
+                  board.focus({ preventScroll: true });
+                }
+              }} describe={describeShape} picture={pictureOf} vp={vp}
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
           {editing && editShape && (

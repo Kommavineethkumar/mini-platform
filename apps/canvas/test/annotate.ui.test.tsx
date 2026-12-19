@@ -1029,6 +1029,74 @@ describe("Comments to the Agent, switched on", () => {
     expect(host.querySelector(".annot-sent")).toBeNull();
   });
 
+  it("returns the keyboard to Canvas when Escape closes an empty annotation", async () => {
+    await mount(true);
+    const c = must(collab, "the personal fixture room");
+    const board = await c.room<Shape, never>("canvas", { validate: validShape });
+    const savedShapes = copy(board.entries());
+    const savedQueue = copy([...kv.store]);
+    const set = vi.spyOn(kv, "set");
+    const del = vi.spyOn(kv, "delete");
+    const rejectHostAccess = vi.fn(() => { throw new Error("Host access was not expected during a local focus test"); });
+    mocks.call = rejectHostAccess;
+    mocks.cap = rejectHostAccess;
+    const stage = canvas();
+    const openWithC = async () => {
+      expect(stage.getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+      stage.focus();
+      await act(async () => { stage.dispatchEvent(new KeyboardEvent("keydown", { key: "c", code: "KeyC", bubbles: true, cancelable: true })); });
+      await tick();
+      const edit = must(composer(), "empty annotation composer");
+      expect(edit.value).toBe("");
+      expect(document.activeElement).toBe(edit);
+      return edit;
+    };
+
+    try {
+      // In comment-picking mode, an empty-space pointer press still retires the composer.
+      await enterComments();
+      await clickAt(450, 150);
+      const pointed = must(composer(), "pointer-opened empty annotation");
+      expect(pointed.value).toBe("");
+      expect(document.activeElement).toBe(pointed);
+      await clickAt(700, 500);
+      expect(pointed.isConnected).toBe(false);
+      expect(document.activeElement).toBe(stage);
+      await click(button("Comment for the Agent"));
+
+      await clickAt(450, 150); // Select the existing rectangle without editing it.
+      const first = await openWithC();
+      const more = must(button("More"), "the toolbar's More control");
+      more.focus();
+      expect(document.activeElement).toBe(more);
+      await act(async () => { more.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+      await tick();
+      expect(first.isConnected).toBe(false);
+      expect(document.activeElement).toBe(more);
+
+      const owned = await openWithC();
+      await press({ key: "Escape", isComposing: true });
+      expect(composer()).toBe(owned);
+      expect(document.activeElement).toBe(owned);
+      await press({ key: "Escape" });
+      expect(composer()).toBeNull();
+      expect(owned.isConnected).toBe(false);
+      expect(stage.isConnected).toBe(true);
+      expect(stage.getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+      expect(mocks.openView).not.toHaveBeenCalled();
+      expect(rejectHostAccess).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+      expect([...kv.store]).toEqual(savedQueue);
+      expect(board.entries()).toEqual(savedShapes);
+      expect(document.activeElement).toBe(stage);
+    } finally {
+      board.close();
+      set.mockRestore();
+      del.mockRestore();
+    }
+  });
+
   it("C opens the composer for the one selected shape", async () => {
     await mount(true);
     await clickAt(450, 150);
