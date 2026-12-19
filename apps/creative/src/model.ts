@@ -8,6 +8,7 @@ import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type
 import { isCardMedia, type CardMedia } from "./media";
 import { breakoutPlaceProblem, breakoutProblem, joinProblem, type Breakout, type BreakoutJoin } from "./breakout";
 import { LOOK_ID, lookProblem, type SessionLook } from "./looks";
+import { inkIdProblem, inkProblem, type Ink } from "./ink";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
 import { PLAN_ID, planProblem, type Plan } from "./hostPlan";
@@ -253,7 +254,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -343,6 +344,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "call" || x.t === "agree" || x.t === "sealed") return agreeProblem(x);
   // Session looks (Labs; looks.ts): which look, who picked it and when.
   if (x.t === "look") return lookProblem(x);
+  // Draw together (Labs; ink.ts): one person's strokes on one card.
+  if (x.t === "ink") return inkProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -472,6 +475,10 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (agreePlace !== null) return agreePlace;
   // A session look lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "look") !== (id === LOOK_ID)) return id === LOOK_ID ? "This place holds the session's look." : "The session's look has its own place in a session.";
+  // A person's drawing on a card lives under its own id (ink:<card>:<who>), and that id holds nothing else.
+  const ink = (value as { t?: unknown }).t === "ink";
+  if (ink !== id.startsWith("ink:")) return ink ? "A drawing has its own place on its card." : "This place holds a drawing on a card.";
+  if (ink) return inkIdProblem(id, value as Ink);
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -588,13 +595,13 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** What goes with each card when it is deleted: its votes, its reactions, its place in a stack and its stack's name, by entry id. */
+/** What goes with each card when it is deleted: its votes, its reactions, its place in a stack, its stack's name and its drawings, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
@@ -808,7 +815,7 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 
