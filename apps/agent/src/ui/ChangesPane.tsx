@@ -466,6 +466,24 @@ function WorktreeSetup({ c, convId, setup }: {
   const [stopping, setStopping] = useState(false);
   const stopInFlight = useRef(false);
   const statusLine = useRef<HTMLSpanElement>(null);
+  const setupActions = useRef<HTMLDivElement>(null);
+  const focusVersion = useRef(0);
+  const retiringStop = useRef<{ button: HTMLButtonElement; target: HTMLSpanElement; version: number }>();
+  useLayoutEffect(() => {
+    const doc = statusLine.current?.ownerDocument;
+    const moved = () => { focusVersion.current++; };
+    doc?.addEventListener("focusin", moved);
+    return () => { doc?.removeEventListener("focusin", moved); retiringStop.current = undefined; };
+  }, []);
+  useLayoutEffect(() => {
+    if (!status || status.state === "running") return;
+    const retired = retiringStop.current;
+    retiringStop.current = undefined;
+    if (!retired || retired.version !== focusVersion.current || retired.button.isConnected) return;
+    const { target } = retired;
+    const doc = target.ownerDocument;
+    if (statusLine.current === target && target.isConnected && doc.activeElement === doc.body) target.focus({ preventScroll: true });
+  }, [status]);
   const [stopFailed, setStopFailed] = useState(false);
   const active = useRef(true);
   const poll = useRef<(fresh?: boolean) => Promise<void>>(async () => {});
@@ -483,11 +501,17 @@ function WorktreeSetup({ c, convId, setup }: {
         if (!here) return;
       }
       clearTimeout(timer);
+      // Capture actual focus before the passive read can disable and then retire Stop.
+      const button = !fresh && setupActions.current?.querySelector<HTMLButtonElement>(".ag-wt-setup-stop");
+      const target = statusLine.current;
+      const owned = button && target && button.ownerDocument.activeElement === button
+        ? { button, target, version: focusVersion.current } : undefined;
       setCheckingStatus(true);
       try {
         checking = c.worktreeSetupStatus(convId);
         const next = await checking;
         if (!here) return;
+        retiringStop.current = next.state === "running" ? undefined : owned;
         setStatus(next);
         setStatusFailed(false);
         if (next.state === "running") timer = setTimeout(() => void check(), SETUP_POLL_MS);
@@ -526,13 +550,13 @@ function WorktreeSetup({ c, convId, setup }: {
   };
   return (
     <div class="ag-wt-setup">
-      <div class="ag-commit-acts">
+      <div ref={setupActions} class="ag-commit-acts">
         <span ref={statusLine} role="status" tabIndex={-1}>{statusFailed && !checkingStatus ? "Could not check setup status." : status && !statusFailed ? setupLine(status) : "Checking setup status…"}</span>
         {statusFailed && <>
           {status && <span class="muted">Last confirmed: {setupLine(status)}</span>}
           <Button size="sm" disabled={checkingStatus} onClick={() => void poll.current()}>Retry setup status</Button>
         </>}
-        {status?.state === "running" && <Button size="sm" disabled={stopping || statusFailed || checkingStatus} onClick={(event) => {
+        {status?.state === "running" && <Button size="sm" class="ag-wt-setup-stop" disabled={stopping || statusFailed || checkingStatus} onClick={(event) => {
           if (stopInFlight.current) return;
           const check = poll.current;
           const current = () => active.current && poll.current === check;
