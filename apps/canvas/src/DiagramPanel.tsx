@@ -97,7 +97,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
         </>;
 
   return (
-    <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} class="canvas-diagram" footer={footer}>
+    <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} preserveNewerFocus class="canvas-diagram" footer={footer}>
       {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{pausedReason}</p>}
       {mode !== "children" && (
         <div onCompositionStartCapture={() => p.onComposition(true)}
