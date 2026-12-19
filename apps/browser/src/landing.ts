@@ -27,6 +27,8 @@ export const shelfOpen = signal(false);
 export const shelfHistory = signal<"loading" | "ready" | "unavailable">("loading");
 /** Downloads the person took off the shelf (ids only). */
 export const shelfHidden = signal<string[]>([]);
+/** The first saved-removals read succeeded; cached Downloads rows can now be shown on the shelf. */
+export const shelfRemovalsKnown = signal(false);
 
 /** The landed downloads, newest first, without rows removed from the list meanwhile. */
 export const landed = computed(() => {
@@ -57,6 +59,7 @@ let hiddenWrites = Promise.resolve();
 function loadHidden(): Promise<boolean> {
   hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => {
     shelfHidden.value = [...new Set([...shelfHidden.peek(), ...readHidden(raw)])];
+    shelfRemovalsKnown.value = true;
     return true;
   }, () => { hiddenLoaded = null; return false; });
   return hiddenLoaded;
@@ -106,4 +109,7 @@ export function takeOffShelf(id: string): void {
 effect(() => { if (!downloadsLandOn.value) { setWithoutArrival([]); shelfOpen.value = false; } });
 
 /** Test hook. */
-export function resetLandingForTest(): void { setWithoutArrival([]); shelfOpen.value = false; shelfHidden.value = []; hiddenLoaded = null; shelfRead = null; shelfHistory.value = "loading"; }
+export function resetLandingForTest(): void {
+  setWithoutArrival([]); shelfOpen.value = false; shelfHidden.value = []; shelfRemovalsKnown.value = false;
+  hiddenLoaded = null; shelfRead = null; shelfHistory.value = "loading";
+}

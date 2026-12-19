@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, type Download } from "../core/downloads";
 import { MAX_LANDED, SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
-import { closeStrip, downloadsLandOn, landed, landingRetirementEpoch, openShelf, settle, shelf, shelfHistory, shelfOpen, takeOffShelf } from "../landing";
+import { closeStrip, downloadsLandOn, landed, landingRetirementEpoch, openShelf, settle, shelf, shelfHistory, shelfOpen, shelfRemovalsKnown, takeOffShelf } from "../landing";
 import { openDownloadInReader, openingDownloads, reviewedDownload } from "../live";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
@@ -85,7 +85,7 @@ export function DownloadLanding() {
     void openShelf();
   };
   if (!drawn) return null;
-  const rest = open ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
+  const rest = open && shelfRemovalsKnown.value ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
   const count = onShelf.length;
   return (
     <section ref={strip} class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
