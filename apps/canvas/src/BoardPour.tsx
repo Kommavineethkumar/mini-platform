@@ -3,9 +3,9 @@
 // selection onto the pill keeps a copy in the pocket (the shapes stay on the board); from the pocket it pours back out.
 // The pocket lives while the board is open; nothing of it is stored or sent.
 import type { ComponentChild, JSX, RefObject } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { PourMenu, pourLab, usePourPocket, type CollabPeerLike, type PourHandle, type PourTile, type RectLike } from "@mini/kit";
+import { PourMenu, frameHidden, pourLab, usePourPocket, type CollabPeerLike, type PourHandle, type PourTile, type RectLike } from "@mini/kit";
 import { boundsOfAll } from "./fit";
 import { DEFAULT_SIZE, KINDS, type BoxKind } from "./kinds";
 import { topLevel, type DocOp, type Rect, type ShapeId } from "./model";
@@ -58,6 +58,23 @@ export interface BoardPourArgs {
 export function useBoardPour(a: BoardPourArgs): JSX.Element | null {
   const [on, setOn] = useState(() => { try { return pourLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => mini.on("settings", (s) => setOn(pourLab(s))), []);
+  const previous = useRef<{ on: boolean; room: BoardPourArgs["room"]; generation: number; stage: HTMLDivElement | null } | null>(null);
+  const stage = a.stageRef.current;
+  const was = previous.current;
+  // Turning the Lab off removes the dock too, so the ordinary dismissal's Add pill is no longer a destination.
+  const owner = !on && was?.on && !a.readOnly && was.room === a.room && was.generation === a.generation && stage === was.stage
+    ? stage?.ownerDocument.activeElement : null;
+  const dock = owner?.closest(".pour-dock");
+  const canvas = dock && dock.parentElement === stage ? stage?.querySelector("canvas") : null;
+  const target = canvas && owner?.isConnected ? a.target() : null;
+  useLayoutEffect(() => {
+    previous.current = { on, room: a.room, generation: a.generation, stage: a.stageRef.current };
+    if (!owner || owner.isConnected || !canvas?.isConnected || canvas.parentElement !== stage || !target?.()) return;
+    const doc = canvas.ownerDocument;
+    if (owner.ownerDocument !== doc || doc.activeElement !== doc.body || !doc.hasFocus() ||
+      frameHidden(doc) || canvas.closest("[hidden], [inert]")) return;
+    canvas.focus({ preventScroll: true });
+  });
   const visit = useRef({ room: a.room, generation: a.generation, key: 0 });
   if (visit.current.room !== a.room || visit.current.generation !== a.generation) {
     visit.current = { room: a.room, generation: a.generation, key: visit.current.key + 1 };

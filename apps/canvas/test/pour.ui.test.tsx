@@ -9,6 +9,7 @@ import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown>, settings: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
 const commands = vi.hoisted(() => new Set<(c: { name: string; args: unknown }) => void>());
+const settingsListeners = vi.hoisted(() => new Set<(s: Record<string, unknown>) => void>());
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -17,7 +18,14 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return mocks.settings; },
-      view: { get params() { return mocks.params; } }, on: (event: string, cb: (c: { name: string; args: unknown }) => void) => { if (event !== "command") return () => {}; commands.add(cb); return () => { commands.delete(cb); }; }, handle, duplicate: real.makeDuplicate(handle),
+      view: { get params() { return mocks.params; } },
+      on(event: string, cb: (value: Record<string, unknown>) => void) {
+        if (event === "settings") { settingsListeners.add(cb); return () => { settingsListeners.delete(cb); }; }
+        if (event !== "command") return () => {};
+        commands.add(cb);
+        return () => { commands.delete(cb); };
+      },
+      handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -78,7 +86,7 @@ beforeEach(async () => {
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); commands.clear(); });
+afterEach(() => { render(null, el); handlers.clear(); commands.clear(); settingsListeners.clear(); });
 
 describe("Pour in Canvas", () => {
   it("returns from the focused Add sheet when Alt+A closes it", async () => {
@@ -132,6 +140,55 @@ describe("Pour in Canvas", () => {
       del.mockRestore();
       exchange.mockRestore();
     }
+  });
+
+  describe("Pour live Lab retirement", () => {
+    it.each([false, true])("hands focus back only when the Add sheet owned it (outside=%s)", async (outsideOwnsFocus) => {
+      mocks.settings = { labsPour: true };
+      await mount();
+      const stage = must(el.querySelector("canvas"));
+      expect(canvasLabel()).toBe("Canvas with 1 shape");
+      const originalPill = must(pill());
+      const sheet = () => el.querySelector<HTMLElement>('.pour-sheet[aria-label="Add to this board"]');
+      const before = copy([...kv.store]);
+      const writes = [vi.spyOn(kv, "set"), vi.spyOn(kv, "delete"), vi.spyOn(kv, "compareExchange")];
+      try {
+        stage.focus();
+        // The shortcut opens only the local sheet, not any tile or pocket action.
+        await act(async () => { stage.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", altKey: true, bubbles: true, cancelable: true })); });
+        const row = await vi.waitFor(() => {
+          const first = must(sheet()?.querySelector<HTMLButtonElement>('button[role="menuitem"]'));
+          expect(document.activeElement).toBe(first);
+          return first;
+        }, { timeout: 4000 });
+        const outside = must(el.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]'));
+        if (outsideOwnsFocus) outside.focus();
+        expect(document.activeElement).toBe(outsideOwnsFocus ? outside : row);
+        const setOn = (on: boolean) => act(async () => {
+          mocks.settings = { labsPour: on };
+          expect(settingsListeners.size).toBeGreaterThan(0);
+          for (const listener of settingsListeners) listener(mocks.settings);
+        });
+        await setOn(false);
+        expect(sheet()).toBeNull();
+        expect(pill()).toBeNull();
+        expect(originalPill.isConnected).toBe(false);
+        expect(row.isConnected).toBe(false);
+        expect(stage.isConnected).toBe(true);
+        const activeAfterOff = document.activeElement;
+
+        await setOn(true);
+        expect(pill()?.isConnected).toBe(true);
+        expect(sheet()).toBeNull();
+        expect(canvasLabel()).toBe("Canvas with 1 shape");
+        expect([...kv.store]).toEqual(before);
+        for (const write of writes) expect(write).not.toHaveBeenCalled();
+        expect(activeAfterOff).toBe(outsideOwnsFocus ? outside : stage);
+        expect(document.activeElement).toBe(outsideOwnsFocus ? outside : stage);
+      } finally {
+        for (const write of writes) write.mockRestore();
+      }
+    });
   });
 
   it("shows nothing while the Canvas's switch is off", async () => {
