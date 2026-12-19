@@ -102,7 +102,7 @@ import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { LensPanel } from "./EngineLens";
 import { lensLabel, lensOn, lensView } from "../lens";
-import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
+import { HolePanel, HolePiece, holePresentation } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PageActions } from "./PageActions";
 import { openKeptAbout } from "../keptAbout";
@@ -1230,7 +1230,7 @@ export function Main() {
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
     lens: lens ? { kind: lens.kind, name: lens.name, label: lensLabel(lens), site: !!lens.remembered } : undefined,
-    extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
+    extHole: holeAt ? holePresentation(hole) : undefined,
     loginOffer: offer ? { host: offer.host } : undefined,
     loginSave: saving ? { host: saving.host, update: saving.kind === "update" } : undefined,
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
