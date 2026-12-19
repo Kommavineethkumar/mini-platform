@@ -52,9 +52,9 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
   const loadedNow = highlightsLoaded.value;
   const waiting = gather ? jumpFor(article.url) : null;
   useEffect(() => {
-    if (!waiting || !loadedNow) return;
+    if (!waiting || !loadedNow || pendingJump.peek() !== waiting) return;
     pendingJump.value = null;
-    if (!jumpTo(inEl.current, waiting)) quietToast("That passage isn't on the page any more.");
+    if (!jumpTo(inEl.current, waiting.id)) quietToast("That passage isn't on the page any more.");
   }, [waiting, loadedNow]);
   const scroller = useCallback(() => scrollEl.current, []);
   const [bar, closeBar] = useHighlightBar(scroller, article.blocks, colors, !!gather);

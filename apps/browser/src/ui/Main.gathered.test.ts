@@ -4,11 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
-import { ready as init } from "../mini";
+import { mini, ready as init } from "../mini";
+import * as clipboard from "../clipboard";
 import { activeTab, boot, dispatch, settings, tabs } from "../state";
 import { ensurePage, fetchArticle, pages } from "../pages";
 import { KV } from "../core/types";
-import { resetHighlightsForTests } from "../highlights";
+import { readerJump, resetHighlightsForTests } from "../highlights";
 
 vi.mock("../pages", async (orig) => ({ ...await orig<typeof import("../pages")>(), fetchArticle: vi.fn() }));
 
@@ -148,6 +149,60 @@ it("does not open Reader on a page the person left before it loaded", async () =
   await loaded(opened);
   await new Promise((r) => setTimeout(r, 20));
   expect(fetchArticle).toHaveBeenCalledTimes(1);
+});
+
+it("does not replay a gathered passage after the Lab is turned off and back on while its tab loads", async () => {
+  const write = vi.spyOn(m, "set").mockImplementation(() => { throw new Error("No highlight writes in this fixture"); });
+  const send = vi.spyOn(mini.intents, "send").mockRejectedValue(new Error("No outbound intents in this fixture"));
+  const ui = mini.ui;
+  const standaloneOpenView = Object.getOwnPropertyDescriptor(ui, "openView");
+  const openView = vi.fn(() => { throw new Error("No cross-app opens in this fixture"); });
+  Object.defineProperty(ui, "openView", { configurable: true, value: openView });
+  const copy = vi.spyOn(clipboard, "copyText").mockResolvedValue(false);
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  try {
+    const destination = `${tabId}-held-b`;
+    await act(async () => { await dispatch({ type: "open", id: destination, url: B, private: false, agent: false, activate: false, now: Date.now() }); });
+    await press(button(`Open “${kept}” in Durable queues`), "The kept passage");
+    await vi.waitFor(() => expect(activeTab.peek()?.url).toBe(B));
+    expect(activeTab.peek()?.id).toBe(destination);
+    // The tab selection is optimistic; wait until its real rail click also finishes arming the held follow-up.
+    await vi.waitFor(() => expect(readerJump.peek()).toMatchObject({ tabId: destination, url: B, started: false }));
+    await vi.waitFor(() => expect(pages.peek()[destination]?.loading).toBe(true));
+    expect(fetchArticle).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".reader")).toBeNull();
+
+    await act(() => { settings.value = { ...settings.peek(), labsGathered: false }; });
+    expect(settings.peek().labsGathered).toBe(false);
+    vi.mocked(fetchArticle).mockResolvedValueOnce(article(B, "Durable queues", ["Queues hold work.", kept]));
+    await act(async () => {
+      pages.value = { ...pages.peek(), [destination]: { ...pages.peek()[destination], loading: false, loadStart: 10 } };
+    });
+    expect(pages.peek()[destination]?.loading).toBe(false);
+    expect(activeTab.peek()?.id).toBe(destination);
+    expect(fetchArticle).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".reader")).toBeNull();
+
+    await act(() => { settings.value = { ...settings.peek(), labsGathered: true }; });
+    expect(settings.peek().labsGathered).toBe(true);
+    expect(fetchArticle).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".reader")).toBeNull();
+
+    await startReader();
+    const mark = await vi.waitFor(() => must(root.querySelector<HTMLElement>('mark[data-hl="k1"]'), "The kept mark in Reader"));
+    expect(mark.textContent).toBe(kept);
+    expect(mark.classList.contains("hl-flash")).toBe(false);
+    expect(scroll.mock.contexts).not.toContain(mark);
+    expect(fetchArticle).toHaveBeenCalledTimes(2);
+    expect(fetchArticle).toHaveBeenLastCalledWith(destination);
+  } finally {
+    if (standaloneOpenView) Object.defineProperty(ui, "openView", standaloneOpenView);
+    else Reflect.deleteProperty(ui, "openView");
+    expect(write).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(openView).not.toHaveBeenCalled();
+    expect(copy).not.toHaveBeenCalled();
+  }
 });
 
 // Where a gathered page came from: the tab's Kin opener is kept with the page's highlights and shown in the rail.

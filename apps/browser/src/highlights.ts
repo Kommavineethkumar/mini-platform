@@ -1,7 +1,7 @@
 // Gathered highlights (Labs): the Browser's highlights over `storage.kv`, and the Labs switch that shows them. The rules are in
 // core/highlights.ts and the view in ui/Highlights.tsx. With the switches (`labsGathered`, and `labsTypeset` for margin notes) off nothing is drawn or added; what was
 // kept stays, so turning the switch on again brings it back. A private tab never keeps a highlight.
-import { computed, signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import {
   addHighlight, clearPage, colorForKey, highlightId, pageKey, readStore, recolor, removeHighlight, setNote,
   type Highlight, type HighlightColor, type HighlightPart, type HighlightStore, type PageSource,
@@ -173,9 +173,9 @@ export function requestJump(url: string, id: string, now = Date.now()): boolean 
 }
 
 /** The highlight waiting to be shown on the page at `url`, if one is and it has not waited too long. */
-export function jumpFor(url: string, now = Date.now()): string | null {
+export function jumpFor(url: string, now = Date.now()) {
   const j = pendingJump.value;
-  return j && j.key === pageKey(url) && now - j.at <= JUMP_WAIT_MS ? j.id : null;
+  return j && j.key === pageKey(url) && now - j.at <= JUMP_WAIT_MS ? j : null;
 }
 
 /**
@@ -186,10 +186,32 @@ export function jumpFor(url: string, now = Date.now()): string | null {
 export const readerJump = signal<{ tabId: string; url: string; started: boolean; at: number } | null>(null);
 export const READER_JUMP_MS = 120_000;
 
+let gatheredJumpVisit = {};
+let watchingGatheredJump = false;
+
+/** An observed Off retires navigation follow-ups, not saved highlights or Reader itself. */
+export function captureGatheredJumpVisit(): object | null {
+  if (!watchingGatheredJump) {
+    watchingGatheredJump = true;
+    effect(() => {
+      if (gatheredOn.value) return;
+      gatheredJumpVisit = {};
+      pendingJump.value = null;
+      readerJump.value = null;
+    });
+  }
+  return gatheredOn.peek() ? gatheredJumpVisit : null;
+}
+
+export function isGatheredJumpVisit(visit: object | null): boolean {
+  return gatheredOn.peek() && visit === gatheredJumpVisit;
+}
+
 /** Tests: start again, optionally over another kv. */
 export function resetHighlightsForTests(next?: HighlightKv): void {
   kvOverride = next ?? null;
   latestHighlightRead++;
+  gatheredJumpVisit = {};
   latestReadBeforeSavedWrite = latestHighlightRead;
   loaded = null;
   unwatch?.();

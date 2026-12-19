@@ -238,9 +238,9 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const loadedNow = highlightsLoaded.value;
   const waiting = marking ? jumpFor(article.url) : null;
   useEffect(() => {
-    if (!waiting || !loadedNow) return;
+    if (!waiting || !loadedNow || pendingJump.peek() !== waiting) return;
     pendingJump.value = null;
-    if (!jumpTo(inEl.current, waiting)) quietToast("That passage isn't on the page any more.");
+    if (!jumpTo(inEl.current, waiting.id)) quietToast("That passage isn't on the page any more.");
   }, [waiting, loadedNow]);
 
   // A margin note being written for a highlight that has since gone (removed in another view) stops being written.

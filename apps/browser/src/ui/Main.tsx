@@ -18,7 +18,7 @@ import { agentSiteOf } from "../core/agentStorageRows";
 import { openAction } from "../agent";
 import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
-import { READER_JUMP_MS, readerJump } from "../highlights";
+import { captureGatheredJumpVisit, gatheredOn, isGatheredJumpVisit, READER_JUMP_MS, readerJump, requestJump } from "../highlights";
 import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible, owners } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, currentEngine, engineById, engines as engineList, engineBusy } from "../engines/registry";
@@ -134,7 +134,7 @@ import { signedInThrough } from "../signIns";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 
 type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadCompletion?: number };
-type ReaderState = { source: ReaderSource } & ({ state: "loading" } | { state: "ready"; article: Article & { url: string }; position: { top: number } });
+type ReaderState = { source: ReaderSource } & ({ state: "loading"; gathered?: true } | { state: "ready"; article: Article & { url: string }; position: { top: number } });
 const readers = signal<Record<string, ReaderState>>({});
 const setReader = (id: string, r: ReaderState | null) => {
   const { [id]: _o, ...rest } = readers.value;
@@ -514,7 +514,10 @@ export function Main() {
     stops.push(effect(() => {
       // Invalidate on the first observed move, including background tabs and pending extractions.
       // Returning to the same URL does not bring the old request or article back.
-      for (const id of Object.keys(readers.value)) if (!readerFor(id)) untracked(() => setReader(id, null));
+      const gathered = gatheredOn.value;
+      for (const [id, reader] of Object.entries(readers.value)) {
+        if (!readerFor(id) || (!gathered && reader.state === "loading" && reader.gathered)) untracked(() => setReader(id, null));
+      }
     }));
     let typesetSeen = settings.peek().labsTypeset === true;
     stops.push(effect(() => {
@@ -534,7 +537,7 @@ export function Main() {
     }));
     stops.push(effect(() => {
       const j = readerJump.value;
-      if (!j) return;
+      if (!gatheredOn.value || !j) return;
       const t = activeTab.value;
       const p = pages.value[j.tabId];
       void readers.value;
@@ -545,7 +548,7 @@ export function Main() {
           if (!p || p.loading || p.failed || p.elsewhere || p.starting || p.askEngine || !sameDoc(t.url, j.url)) return;
           if (r) { readerJump.value = null; return; } // Reader is already open there: it shows the passage itself
           readerJump.value = { ...j, started: true };
-          commandRef.current("browser.reader");
+          void toggleReader(true);
         } else if (!r || r.state === "ready") readerJump.value = null; // open (it jumps), or it could not open (its note says why)
       });
     }));
@@ -921,13 +924,16 @@ export function Main() {
     mini.ui.toast(bookmarkedToast(choice.title, folder));
   }
 
-  async function toggleReader() {
+  async function toggleReader(gathered = false) {
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
-    if (readerFor(t.id)) { setReader(t.id, null); closeRewrite(t.id); return; }
+    if (readerFor(t.id)) {
+      if (!gathered) { setReader(t.id, null); closeRewrite(t.id); }
+      return;
+    }
     const p = pages.value[t.id];
     if (p?.loading) { setNote("Wait for the page to load before opening Reader."); return; }
-    const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
+    const request: ReaderState = { state: "loading", ...(gathered ? { gathered: true } : {}), source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
     setReader(t.id, request);
     try {
       // Typeset Reader (Labs): the article is read for typesetting (notes moved out, figures kept). Still only on this device.
@@ -1791,14 +1797,18 @@ export function Main() {
     if (!isWebUrl(url)) return;
     const from = activeTab.peek();
     const profile = from?.profile ?? null;
-    if (id) (await import("../highlights")).requestJump(url, id);
+    const visit = id ? captureGatheredJumpVisit() : null;
+    if (id && !visit) return;
     // The same address in another profile may show a different copy of the page.
     const existing = tabs.peek().tabs.find((x) => !x.private && !x.agent && !x.snoozedUntil &&
       (x.profile ?? null) === profile && sameDoc(x.url, url));
     let tabId: string;
     if (existing) { tabId = existing.id; await activate(existing.id); }
     else tabId = await openTab(url, { after: from?.id, profile });
-    if (id) readerJump.value = { tabId, url, started: false, at: Date.now() };
+    const target = activeTab.peek();
+    if (id && target?.id === tabId && sameDoc(target.url, url) && isGatheredJumpVisit(visit) && requestJump(url, id)) {
+      readerJump.value = { tabId, url, started: false, at: Date.now() };
+    }
   }
 
   async function openInternal(page: "history" | "bookmarks") {

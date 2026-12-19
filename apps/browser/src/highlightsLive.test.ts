@@ -5,9 +5,13 @@ import type { signal } from "@preact/signals";
 
 const h = vi.hoisted(() => ({ marks: [] as [string, unknown][], loads: 0, failSend: false, take: null as string | null, delayedTake: undefined as Promise<string | null> | undefined, jumps: [] as [string, string][] }));
 vi.mock("./highlights", async () => {
-  const { signal, computed } = await import("@preact/signals");
+  const { signal, computed, effect } = await import("@preact/signals");
   const gathered = signal(false);
+  let visit = {};
+  effect(() => { if (!gathered.value) visit = {}; });
   return {
+    captureGatheredJumpVisit: () => gathered.peek() ? visit : null,
+    isGatheredJumpVisit: (before: object | null) => gathered.peek() && before === visit,
     gatheredOn: computed(() => gathered.value), __gathered: gathered, highlightStore: signal({}), loadHighlights: async () => { h.loads++; },
     readerJump: signal(null), requestJump: (url: string, id: string) => { h.jumps.push([url, id]); return true; },
   };
@@ -108,7 +112,7 @@ describe("Gathered highlights on the live page", () => {
     expect(hl.readerJump.value).toBeNull();
   });
 
-  it.each(["disabled","reloaded"])("ignores a delayed mark press after the original page changes (%s)", async (change) => {
+  it.each(["disabled","re-enabled","reloaded"])("ignores a delayed mark press after the original page changes (%s)", async (change) => {
     const url = "https://a.test/p";
     hl.highlightStore.value = { [url]: { url, title:"A", items:[item("h1","Read this")], updatedAt:1 } };
     tabs.value = { tabs:[tab("t1",url)], activeId:"t1" };
@@ -120,8 +124,11 @@ describe("Gathered highlights on the live page", () => {
     h.delayedTake = new Promise<string>(resolve => { finish=resolve; });
     try {
       const open = onMarkPressed("wv1","t1");
-      if (change === "disabled") hl.__gathered.value = false;
-      else pages.value = { t1:{ wvId:"wv1", loading:false, loadCompletion:5 } };
+      if (change === "reloaded") pages.value = { t1:{ wvId:"wv1", loading:false, loadCompletion:5 } };
+      else {
+        hl.__gathered.value = false;
+        if (change === "re-enabled") hl.__gathered.value = true;
+      }
       finish("h1:0");
       await open;
       expect(h.jumps).toEqual([]);
