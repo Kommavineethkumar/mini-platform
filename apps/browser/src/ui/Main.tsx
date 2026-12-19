@@ -1551,7 +1551,7 @@ export function Main() {
           {pageStill.value && pageStill.value.tabId === tab?.id && !covered && <img class="page-still" src={pageStill.value.src} alt="" aria-hidden="true" draggable={false} />}
           <OffscreenPages interactive={!agentDriving} onContextMenu={handlePageContextMenu} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
           {/* Visible hands (Labs): only over a page the Browser paints itself; a native page would cover it. Empty with the switch off. */}
-          {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
+          {tab?.agent && offscreenTab && info?.wvId && !covered && !info.loading && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
           {internal === "newtab" && <StartPage key={JSON.stringify([startEpoch, tab?.id, tab?.openedAt, tab?.profile, tab?.private, tab?.agent])}
             privateTab={!!tab?.private} viewer={tab} searchDraft={savedStart?.draft} onSearchDraftChange={keepStartDraft}
             onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)}
