@@ -85,6 +85,8 @@ import { AgreeBar, SealMark, useAgreeLab } from "./AgreeBar";
 import { addVoteLabel, canAddVote, coinsSaid, mineOn, voteLabel, yourVotesText } from "./coins";
 import { CoinStack, useCoinsLab } from "./CoinStack";
 import { ParkLot, useParkLab } from "./ParkLot";
+import { LookField, LookPicker, LookShift, lookIdOf, useLooksLab, useSessionLook, type Origin } from "./SessionLook";
+import { DARK_LOOKS, LOOK_ID, LOOK_NAME, lookOf, newLook, type LookId } from "./looks";
 
 import { KudosLayer, useKudosSwitch, type KudosOpener } from "./KudosLayer";
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
@@ -147,6 +149,7 @@ const ROUND_FAILED = "The writing round was not changed";
 const PLAN_FAILED = "The session plan was not changed";
 const LEAD_FAILED = "The lead was not changed";
 const FLOOR_FAILED = "The floor was not changed";
+const LOOK_FAILED = "The session's look was not changed";
 /** Writing round (Labs): no card turning over. */
 const NO_TURN: ReadonlyMap<string, number> = new Map();
 const NO_TICKS: readonly number[] = [];
@@ -2119,6 +2122,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const boardMapOn = useBoardMapLab();
   // Huddle (Labs, HuddleLayer.tsx): who is talking while people work, and which card they mean.
   const huddleOn = useHuddleLab();
+  // Session looks (Labs, looks.ts): the look the session was given, or plain with the lab off.
+  const looksOn = useLooksLab();
+  const lookEntry = useMemo(() => (looksOn ? lookOf(rs.entries) : null), [looksOn, rs.entries]);
+  const lookWant = lookIdOf(looksOn, lookEntry);
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -2499,6 +2506,21 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // A vote pressed with V is read out once the board shows it: the card keeps focus, so its button's label is not.
   const sayVote = useRef<{ id: string; mine: boolean } | null>(null);
   const [said, setSaid] = useState("");
+  // A new look is said once, then swept across the board from the tile that was pressed, or from More for everyone else.
+  // Turning the lab on or off is this screen's own setting, so the board just takes the look, with nothing said.
+  const lookFrom = useRef<Origin | null>(null);
+  const [lookOpen, setLookOpen] = useState(false);
+  const sayLook = useCallback((text: string) => { setSaid(""); setTimeout(() => setSaid(text), 0); }, []);
+  const lookOrigin = useCallback((): Origin | null => {
+    const picked = lookFrom.current;
+    lookFrom.current = null;
+    if (picked) return picked;
+    const r = screen.current?.querySelector('.bar button[aria-label="More"]')?.getBoundingClientRect();
+    return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  }, []);
+  const { shown: lookShown, shift: lookShift, settle: settleLook } = useSessionLook({
+    want: lookWant, by: lookEntry?.by ?? null, ready: ready && looksOn, me: me.id, say: sayLook, origin: lookOrigin,
+  });
   useEffect(() => {
     const w = sayVote.current;
     if (!w) return;
@@ -3387,6 +3409,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r) return;
     track(r.update(FLOOR_ID, next)).then(() => retried(FLOOR_ID, FLOOR_FAILED), failed(FLOOR_FAILED, FLOOR_ID));
   }, [failed, retried, track]);
+  const setLook = useCallback((look: LookId) => {
+    const { room: r } = ctxRef.current;
+    if (!r) return;
+    track(r.update(LOOK_ID, newLook(look, ctxRef.current.me, Date.now()))).then(() => retried(LOOK_ID, LOOK_FAILED), failed(LOOK_FAILED, LOOK_ID));
+  }, [failed, retried, track]);
   const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, Date.now()));
   // Breakout groups (Labs): the breakout is one entry written whole by whoever runs the session; a person moving to a
   // table writes their own entry.
@@ -3601,7 +3628,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
     <AboutLab.Provider value={togetherOn}>
     <TactileOn.Provider value={tactile}>
-    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}${remixOn && dealing ? " remix-arrive" : ""}${rewinding ? " rewinding" : ""}`} data-faces={faces ? "" : undefined}>
+    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}${remixOn && dealing ? " remix-arrive" : ""}${rewinding ? " rewinding" : ""}${DARK_LOOKS.has(lookShown) ? " dark" : ""}`} data-faces={faces ? "" : undefined} data-session-look={lookShown === "plain" ? undefined : lookShown}>
       <ActionItemsContext.Provider value={actionItems}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
@@ -3691,6 +3718,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {history.on && <MenuItem icon="history" sub={history.shelf.length > 0 ? `${history.shelf.length} removed` : undefined} onClick={() => { setMenu(null); setHistoryOpen(true); }}>{HISTORY_TITLE}</MenuItem>}
           {findOn && board.cards > 0 && <MenuItem icon="search" shortcut={findKeys()} onClick={() => { setMenu(null); setTimeout(openFind, 0); }}>{FIND_LABEL}</MenuItem>}
           {rewindLabOn && span && !rewinding && <MenuItem icon="history" onClick={() => { setMenu(null); openRewind(); }}>Rewind the session</MenuItem>}
+          {canRun && looksOn && <MenuItem icon="sunmoon" sub={LOOK_NAME[lookWant]} onClick={() => { setMenu(null); setLookOpen(true); }}>Session look</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {voiceOn && <MenuItem icon="history" shortcut={RECENT_KEYS} onClick={() => { setMenu(null); setTimeout(() => setRecentOpen(true), 0); }}>{RECENT_TITLE}</MenuItem>}
           {sortable && <MenuSep />}
@@ -3707,6 +3735,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         door={live ? { closed: !!door.mine, onChange: door.setClosed } : undefined} onClose={() => setInviting(false)} />}
       <DoorKnocks door={door} onSaid={setSaid} />
       <DoorScreen door={door} guest={!!room && isGuest(room.scope)} onBack={onBack} />
+      {lookOpen && canRun && looksOn && (
+        <LookPicker current={lookWant} kind={kind} onClose={() => setLookOpen(false)}
+          onPick={(look, from) => { setLookOpen(false); if (look === lookWant) return; lookFrom.current = from; setLook(look); }} />
+      )}
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
       {history.on && historyOpen && (
         <HistoryPanel changes={history.changes} shelf={history.shelf} undone={history.undone} steps={history.steps}
@@ -3806,6 +3838,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
+          {/* The Aurora look's field of glyphs, behind the lanes (Labs, SessionLook.tsx). */}
+          {room && !loading && lookShown === "aurora" && <LookField seed={opening.session} cards={board.cards} />}
           {room && <ReconnectingM reconnecting={reconnecting} />}
           {pourOn && room && !loading && !rs.readOnly && !rewinding && (
             <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
@@ -3909,6 +3943,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {/* Hear live sessions calmly (Labs, voice.ts): one voice for everything said about the session, and Recently said. */}
       {voiceOn && <LiveVoice onGo={goToCard} cardHere={onTheBoard} open={recentOpen} onOpenChange={setRecentOpen} />}
       </ActionItemsContext.Provider>
+      {lookShift && <LookShift shift={lookShift} me={me.id} kind={kind} onSettle={settleLook} />}
     </main>
     </AboutLab.Provider>
     </TactileOn.Provider>

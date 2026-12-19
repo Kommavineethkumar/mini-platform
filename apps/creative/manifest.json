@@ -73,6 +73,13 @@
       "default": false
     },
     {
+      "key": "labsLooks",
+      "type": "boolean",
+      "title": "Labs: Session looks",
+      "description": "Session looks for a Creative session: whoever runs it can give the session a look for everyone in it, from the session's More menu. Night studio dims the room with soft glows, Newspaper is ink on ruled paper with headlines, Sticker board has thick outlines and bright tilted cards, Bubbles is frosted glass on a pastel sky, and Aurora has glowing edges over a slow field of letters made from the session. A new look sweeps across the board from where it was picked and says its name for a moment; with less motion it just changes. Every look is made of Mini's own colours, so it works in light and dark, and More contrast keeps the plain look. Anyone with this off sees the plain look. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsLightUp",
       "type": "boolean",
       "title": "Labs: Cards light up with votes",
