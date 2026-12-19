@@ -354,11 +354,17 @@ export function PourMenu<T = unknown>({ tiles, label, pill = "Add", peers = [], 
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyA" || e.defaultPrevented || e.isComposing) return;
       if (typingIn(e.target)) return;
       e.preventDefault();
+      // Closing an owned sheet is like Escape; a shortcut from elsewhere leaves focus there.
+      const pill = pillRef.current, doc = pill?.ownerDocument;
+      const sheet = doc?.getElementById(sheetId), active = doc?.activeElement;
+      if (pill?.isConnected && sheet && dock.current?.contains(sheet) && active && sheet.contains(active)) {
+        pill.focus({ preventScroll: true });
+      }
       setOpen((was) => !was);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [shortcut]);
+  }, [shortcut, sheetId]);
 
   // A press anywhere else closes the sheet, and leaves the keyboard where the press put it.
   useEffect(() => {

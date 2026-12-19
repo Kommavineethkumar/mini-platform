@@ -81,6 +81,59 @@ beforeEach(async () => {
 afterEach(() => { render(null, el); handlers.clear(); commands.clear(); });
 
 describe("Pour in Canvas", () => {
+  it("returns from the focused Add sheet when Alt+A closes it", async () => {
+    mocks.settings = { labsPour: true };
+    await mount();
+    const before = copy([...kv.store]);
+    const set = vi.spyOn(kv, "set");
+    const del = vi.spyOn(kv, "delete");
+    const exchange = vi.spyOn(kv, "compareExchange");
+    const stage = must(el.querySelector("canvas")), add = must(pill());
+    const sheet = () => el.querySelector<HTMLElement>('.pour-sheet[aria-label="Add to this board"]');
+    const key = (target: Element, init: KeyboardEventInit) => act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    });
+    const toggle = (target: Element) => key(target, { key: "a", code: "KeyA", altKey: true });
+    const openFrom = async (target: HTMLElement) => {
+      target.focus();
+      await toggle(target);
+      return vi.waitFor(() => {
+        const row = must(sheet()?.querySelector<HTMLButtonElement>('button[role="menuitem"]'));
+        expect(document.activeElement).toBe(row);
+        return row;
+      }, { timeout: 4000 });
+    };
+
+    try {
+      const esc = await openFrom(stage);
+      await key(esc, { key: "Escape", code: "Escape" });
+      expect(sheet()).toBeNull();
+      expect(document.activeElement).toBe(add);
+
+      await openFrom(stage);
+      stage.focus();
+      expect(document.activeElement).toBe(stage);
+      await toggle(stage);
+      expect(sheet()).toBeNull();
+      expect(document.activeElement).toBe(stage);
+
+      const owned = await openFrom(stage);
+      await toggle(owned);
+      expect(sheet()).toBeNull();
+      expect(owned.isConnected).toBe(false);
+      expect(add.isConnected).toBe(true);
+      expect(set).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+      expect(exchange).not.toHaveBeenCalled();
+      expect([...kv.store]).toEqual(before);
+      expect(document.activeElement).toBe(add);
+    } finally {
+      set.mockRestore();
+      del.mockRestore();
+      exchange.mockRestore();
+    }
+  });
+
   it("shows nothing while the Canvas's switch is off", async () => {
     await mount();
     expect(canvasLabel()).toBe("Canvas with 1 shape");
