@@ -795,6 +795,11 @@ impl Store {
     pub fn app_revision(&self) -> u64 {
         self.app_revision.load(Ordering::SeqCst)
     }
+
+    /// Invalidate runtime app lookups after a temporary development patch.
+    pub fn invalidate_app_cache(&self) {
+        self.app_revision.fetch_add(1, Ordering::SeqCst);
+    }
     pub fn settings_revision(&self) -> u64 {
         self.settings_revision.load(Ordering::SeqCst)
     }

@@ -166,6 +166,8 @@ export interface Manifest {
   topbar?: TopbarBlock;
   /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
   intro?: IntroBlock;
+  /** Public Ed25519 keys allowed to patch this install, or ["*"] for everyone. */
+  devKeys?: string[];
   /** Engine packs, the older way: the engine block at the top level (CONTRACT § 3.6). New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
   engine?: EngineBlock;
 }

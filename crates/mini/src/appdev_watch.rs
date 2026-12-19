@@ -28,6 +28,8 @@ type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 /// What the watcher reports, in order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    /// A source project is waiting for its first output.
+    Waiting,
     /// The folder passed the install check and the host linked it. `first` is true for the link made at start.
     Linked {
         id: String,
@@ -50,6 +52,7 @@ pub enum Event {
 impl Event {
     pub fn to_json(&self) -> Value {
         match self {
+            Event::Waiting => json!({"event": "waiting"}),
             Event::Linked {
                 id,
                 version,
@@ -68,6 +71,9 @@ impl Event {
 
     pub fn text(&self) -> String {
         match self {
+            Event::Waiting => {
+                "Waiting for dist/manifest.json. Use --build to run a build watcher.".into()
+            }
             Event::Linked {
                 id,
                 version,
@@ -82,7 +88,7 @@ impl Event {
                 version,
                 first: false,
                 ..
-            } => format!("Linked {id} {version} again. Reopen its view to see the change."),
+            } => format!("Linked {id} {version} again. Open views reload automatically."),
             Event::Changed { files } => {
                 let named = files
                     .iter()
@@ -165,6 +171,9 @@ fn sync<L>(folder: &Path, first: bool, link: &mut L) -> Event
 where
     L: FnMut(&Path) -> Result<()>,
 {
+    if folder.join("package.json").is_file() && !folder.join("dist/manifest.json").is_file() {
+        return Event::Waiting;
+    }
     let report = match appdev::check(folder) {
         Ok(report) => report,
         Err(e) => {
@@ -211,18 +220,27 @@ where
     E: FnMut(&Event) -> bool,
     S: FnMut() -> bool,
 {
-    let mut seen = snapshot(&appdev::package_root(folder));
+    // Watch only generated files while a fresh checkout installs dependencies and builds.
+    let watch_root = || {
+        if folder.join("package.json").is_file() {
+            folder.join("dist")
+        } else {
+            appdev::package_root(folder)
+        }
+    };
+    let mut seen = snapshot(&watch_root());
     let first = sync(folder, true, &mut link);
     if let Event::Refused { message } = &first {
         bail!("{message}");
     }
+    let mut linked = matches!(first, Event::Linked { .. });
     if !emit(&first) {
         return Ok(());
     }
     while !stop() {
         std::thread::sleep(interval);
         // `dist/` can appear after the watch starts, so the root is looked up on every poll.
-        let root = appdev::package_root(folder);
+        let root = watch_root();
         let mut now = snapshot(&root);
         if now == seen {
             continue;
@@ -241,7 +259,17 @@ where
         if files.is_empty() {
             continue;
         }
-        if !emit(&Event::Changed { files }) || !emit(&sync(folder, false, &mut link)) {
+        if !emit(&Event::Changed { files }) {
+            break;
+        }
+        let event = sync(folder, !linked, &mut link);
+        if !linked {
+            if let Event::Refused { message } = &event {
+                bail!("{message}");
+            }
+            linked = matches!(event, Event::Linked { .. });
+        }
+        if !emit(&event) {
             break;
         }
     }
@@ -481,6 +509,35 @@ mod tests {
         assert!(events
             .iter()
             .any(|e| matches!(e, Event::Changed { files } if files == &["index.html"])));
+    }
+
+    #[test]
+    fn a_fresh_checkout_waits_for_a_real_build() {
+        let dir = app_folder("1.0.0");
+        std::fs::write(dir.path().join("package.json"), "{}").unwrap();
+        let dist = dir.path().join("dist");
+        let (result, events) = run(
+            dir.path(),
+            |path| {
+                assert_eq!(path, dist);
+                Ok(())
+            },
+            |poll| {
+                if poll == 2 {
+                    std::fs::create_dir(&dist).unwrap();
+                    for name in ["manifest.json", "index.html"] {
+                        std::fs::copy(dir.path().join(name), dist.join(name)).unwrap();
+                    }
+                }
+                poll > 4
+            },
+        );
+        result.unwrap();
+        assert_eq!(events[0], Event::Waiting);
+        assert!(matches!(
+            events.last(),
+            Some(Event::Linked { first: true, .. })
+        ));
     }
 
     #[test]

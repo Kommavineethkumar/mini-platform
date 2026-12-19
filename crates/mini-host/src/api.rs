@@ -111,6 +111,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
+        .route("/dev/patch", post(dev_patch))
         .route("/dev/shell-token", get(dev_shell_token))
         .route("/layout", get(get_layout).put(put_layout))
         .route("/layout/versioned", get(get_versioned_layout).put(put_versioned_layout))
@@ -1020,7 +1021,7 @@ async fn install(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<InstallBod
                 return Err(err(ErrorCode::InvalidInput, "Package is larger than 50 MB."));
             }
             let bytes = tokio::fs::read(p).await.map_err(|e| err(ErrorCode::InvalidInput, format!("Cannot read package: {e}")))?;
-            (bytes, "file".to_string(), None)
+            (bytes, "file".to_string(), src["sha256"].as_str().map(String::from))
         }
         Some("bytes") => {
             use base64::Engine;
@@ -1678,6 +1679,14 @@ async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
         return Err(err(ErrorCode::InvalidInput, "scope.id is required for this scope"));
     }
     ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str()).await?)
+}
+
+async fn dev_patch(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    if !s.dev {
+        return Err(forbidden("Start the host with --dev to patch an app."));
+    }
+    ok(blocking(move || apps::dev_patch::activate(&s, &b)).await?)
 }
 
 async fn dev_link(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
