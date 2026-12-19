@@ -38,8 +38,11 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const prevStatus = useRef(st?.status);
   const composingGoal = useSignal(false);
   useLayoutEffect(() => { composingGoal.value = false; }, [tabId, article]);
-  const [lit, setLit] = useState<{ key: string; ids: number[] } | null>(null);
   const rw = st?.rewrite;
+  // Source IDs and rendered keys start over in each result. A new view must not inherit an old hover or focus.
+  const sourceVisit = useMemo(() => Symbol(), [tabId, article, rw, st?.run, st?.status, st?.front, isPrivate]);
+  const [sourceLit, setLit] = useState<{ visit: symbol; key: string; ids: number[] } | null>(null);
+  const lit = sourceLit?.visit === sourceVisit ? sourceLit : null;
   const dropFocus = useRef<{ id: string; from: HTMLButtonElement; rewrite: typeof rw }>();
   const noText = !!rw && !rw.sentences.length;
   const emptyPlainer = rw?.engine === "local" && rw.ask.mode === "plainer" && !rw.paragraphs.length;
@@ -95,8 +98,8 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     if (current?.status !== "asking" || (current.ask.mode === "goal" && (composingGoal.peek() || !current.ask.goal?.trim()))) return;
     void runRewrite(tabId, article.blocks, condenser, isPrivate);
   };
-  const light = (key: string, ids: number[]) => setLit({ key, ids });
-  const unlight = (key: string) => setLit((l) => (l?.key === key ? null : l));
+  const light = (key: string, ids: number[]) => setLit({ visit: sourceVisit, key, ids });
+  const unlight = (key?: string) => setLit((l) => (l?.visit === sourceVisit && (key === undefined || l.key === key) ? null : l));
   // Hovering a sentence lights its source: the article listens once and finds the sentence by its data attributes. The keyboard
   // way is each sentence's mark, which lights the same passage on focus.
   const hover = (e: MouseEvent) => {
@@ -197,7 +200,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
       {st.status === "ready" && rw && (
         <>
           <div class="rw-cols">
-            <article class="rw-out" style={{ fontSize: prefs.size }} aria-label={`${article.title}, rewritten`} onMouseMove={hover} onMouseLeave={() => setLit(null)}>
+            <article class="rw-out" style={{ fontSize: prefs.size }} aria-label={`${article.title}, rewritten`} onMouseMove={hover} onMouseLeave={() => unlight()}>
               <h1 class="rt" ref={headEl} tabIndex={-1}>{article.title}</h1>
               <div class="rm">
                 <span>{MODES.find((m) => m.value === rw.ask.mode)?.label}{rw.ask.mode === "goal" && rw.ask.goal ? `: ${clip(rw.ask.goal, 60)}` : ""}</span>

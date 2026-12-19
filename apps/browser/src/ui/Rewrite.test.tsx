@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import type { CondenseRequest, CondenseResult } from "@mini/types";
 import type { Article } from "../core/reader";
 import { settings } from "../state";
-import { askAgain, closeRewrite, modelMissing, openRewrite, resetRewritesForTest, rewriteFor, runRewrite, setAsk } from "../rewrite";
+import { askAgain, closeRewrite, modelMissing, openRewrite, resetRewritesForTest, rewriteFor, rewrites, runRewrite, setAsk, type RewriteState } from "../rewrite";
 import { makeRewrite } from "../core/rewrite";
 import { RewriteView } from "./Rewrite";
 import { DEFAULT_READER } from "./Reader";
@@ -128,6 +128,57 @@ it("lights the source passage in the original when a sentence's mark is focused 
   const second = root.querySelectorAll<HTMLElement>(".rw-out .rw-s")[1];
   await act(async () => { second.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
   expect(lit()[0]).toContain("Boil the spaghetti");
+});
+
+it("does not carry a hovered source highlight into another already-ready rewrite", async () => {
+  const ready = (title: string, text: string, run: number) => {
+    const item = { ...article, url: `https://rewrite-fixture.invalid/${run}`, title,
+      blocks: [{ t: "p" as const, text }] };
+    const ask = { mode: "shorter", local: true } as const;
+    const words = text.split(/\s+/).length;
+    return { article: item, front: true, ask, status: "ready", restored: [], run, rewrite: {
+      ask, engine: "local",
+      sentences: [{ id: 0, block: 0, para: 1, start: 0, end: text.length, text, kind: "p" }],
+      paragraphs: [{ sentences: [{ text, sources: [0] }] }],
+      unchecked: [], dropped: [], sourceWords: words, words,
+    } } satisfies RewriteState;
+  };
+  const firstText = "The archive opens at noon.";
+  const secondText = "The garden opens at dawn.";
+  const first = ready("Archive notes", firstText, 101);
+  const second = ready("Garden notes", secondText, 102);
+  const preparing = vi.mocked(makeRewrite);
+  preparing.mockClear();
+  rewrites.value = { t1: first, t2: second };
+  const present = (tabId: string, current: typeof first) => act(() => {
+    render(h(RewriteView, { tabId, article: current.article, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root);
+  });
+  const lit = () => [...root.querySelectorAll(".rw-src .lit")].map(el => el.textContent?.trim());
+  const hover = () => act(() => {
+    must(root.querySelector(".rw-out .rw-s"), "rendered rewrite sentence").dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+  });
+
+  await present("t1", first);
+  expect(lit()).toEqual([]);
+  await hover();
+  expect(lit()).toEqual([firstText]);
+  expect(root.querySelector(".rw-out .rw-s.lit")).not.toBeNull();
+
+  // Main presents another ready rewrite in the same position when the selected tab changes without a pointer move.
+  await present("t2", second);
+  expect(root.querySelector(".rw-out h1")?.textContent).toBe(second.article.title);
+  const arrivedLit = lit();
+  const arrivedOutputLit = root.querySelector(".rw-out .rw-s.lit") !== null;
+  await present("t1", first);
+  const returnedLit = lit();
+  await present("t2", second);
+  await hover();
+  expect(lit()).toEqual([secondText]);
+  expect(preparing).not.toHaveBeenCalled();
+  expect(rewrites.peek()).toEqual({ t1: first, t2: second });
+  expect(arrivedLit).toEqual([]);
+  expect(arrivedOutputLit).toBe(false);
+  expect(returnedLit).toEqual([]);
 });
 
 it("lists what it dropped, restores a passage where it stood and drops it again", async () => {
