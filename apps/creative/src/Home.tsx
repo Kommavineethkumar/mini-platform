@@ -24,6 +24,7 @@ import { ProfileButton, ProfileSheet, useProfileLab } from "./ProfileSheet";
 import { useRemixLab } from "./RemixLine";
 import { Asks, useAsksLab } from "./OpenAsks";
 import { FollowBell } from "./LiveNotify";
+import { hasTeam, TeamButton, TeamSpace, useTeamSpaceLab } from "./TeamSpace";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -249,6 +250,13 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const remix = useRemixLab();
   // Open asks (Labs, asks.ts): people post what they need help with; others hop in, and the asker starts a session with them.
   const asks = useAsksLab();
+  // Team space (Labs): the team's own page, opened from the header in a workspace shared with others.
+  const teamLab = useTeamSpaceLab();
+  const teamable = teamLab && !!room && hasTeam(room.scope);
+  const [teamOpen, setTeamOpen] = useState(false);
+  const teamButton = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (!teamable) setTeamOpen(false); }, [teamable, room]);
+  const closeTeam = () => { setTeamOpen(false); requestAnimationFrame(() => teamButton.current?.focus()); };
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -567,7 +575,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const here = useMemo(() => (welcome ? rs.peers.filter((p) => p.id !== selfId && p.id !== ME.id) : []), [welcome, rs.peers, selfId]);
 
   return (
-    <main ref={screen} class="creative-app home">
+    <>
+    <main ref={screen} class="creative-app home" inert={teamOpen || undefined}>
       <header class="bar">
         <div class="heading">
           <h1>Creative</h1>
@@ -575,6 +584,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         </div>
         <span class="grow" />
         {room && kudosOn && <KudosWallButton me={room.scope.self ?? ME} sessions={everySession} now={now} onOpen={onOpen} />}
+        {teamable && <TeamButton going={all.now.length > 0} onClick={(e) => { teamButton.current = e.currentTarget as HTMLElement; setTeamOpen(true); }} />}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
         {profileOn && room && <ProfileButton me={room.scope.self ?? ME} onClick={() => setProfileOpen(true)} />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
@@ -686,5 +696,10 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         />
       )}
     </main>
+    {teamOpen && teamable && room && (
+      <TeamSpace room={room} state={rs} now={now} busy={busy} onClose={closeTeam} onOpen={(o) => onOpen(o)}
+        onStart={(k) => { closeTeam(); void start(defaultTitle(k, Date.now()), k, false, teamButton.current as HTMLButtonElement | null); }} />
+    )}
+    </>
   );
 }
