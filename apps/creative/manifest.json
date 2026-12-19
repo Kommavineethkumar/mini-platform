@@ -468,6 +468,13 @@
       "title": "Labs: Open asks",
       "description": "Open asks on Creative's home: say what you need help with and what kind (ideas, a co-builder, a second look or a quick talk), and others press to hop in. A small meter fills as people join, and once enough have, the asker starts a session of the right kind with the ask as its first question card; everyone who hopped in sees it go live and can join with one press. The asker can mark an ask sorted or take it down, with undo. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsTips",
+      "type": "boolean",
+      "title": "Labs: Tips while you learn",
+      "description": "Short tips for someone new to Creative, one at a time and only when it fits: the first time you can add a card, move one, vote, react in a live session, put a card on everyone's screen or pile similar cards. Each tip sits beside the real control with a small moving picture of the move, goes as soon as you do it, and is shown once. Don't show tips turns them all off, and More › Show tips again brings them back. Remembered on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

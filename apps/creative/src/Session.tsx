@@ -149,6 +149,8 @@ import { LiveVoice, RECENT_KEYS, RECENT_TITLE, useBoardVoice, useVoiceLab, Voice
 import { FIND_LABEL } from "./find";
 import { findKeys, openFind, SessionFind, useFindLab } from "./SessionFind";
 import "./find.css";
+import { SessionTips, showTipsAgain, useTipMemory, useTipsLab } from "./SessionTips";
+import { TIPS_AGAIN_LABEL } from "./tips";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -2321,6 +2323,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [inviting, setInviting] = useState(false);
   const doorShut = !!door.mine;
   useEffect(() => { onDoor?.(doorShut); return () => onDoor?.(false); }, [doorShut, onDoor]);
+  // Tips while you learn (Labs, SessionTips.tsx): Creative's own `labsTips` setting, and whether this device turned tips off.
+  const tipsOn = useTipsLab();
+  const tipMemory = useTipMemory();
   const loaded = rs.status !== "loading";
   // Remix (Labs, RemixLine.tsx): the credit under the title and the invitation, and a just-made remix dealing its cards in.
   const remixOn = useRemixLab() && !!remix;
@@ -3983,6 +3988,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {calm.canCalm && live && <MenuItem icon="shield" onClick={() => { setMenu(null); setCalmOpen(true); }}>Keep the room calm</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {voiceOn && <MenuItem icon="history" shortcut={RECENT_KEYS} onClick={() => { setMenu(null); setTimeout(() => setRecentOpen(true), 0); }}>{RECENT_TITLE}</MenuItem>}
+          {/* Tips while you learn (Labs, SessionTips.tsx): only once they were turned off. */}
+          {tipsOn && tipMemory.off && <MenuItem icon="info" onClick={() => { setMenu(null); showTipsAgain(); }}>{TIPS_AGAIN_LABEL}</MenuItem>}
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
             <MenuItem key={o.value} check={order === o.value} onClick={() => { setMenu(null); setOrder(o.value); }}>{o.label}</MenuItem>
@@ -4225,6 +4232,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && (playOn || occasionsOn) && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room}
         base={playOn} extra={occasionMoments} />}
       {signalRoom && live && huddleOn && <HuddleDock live={live} room={signalRoom} me={me} host={lanesRef} cardLabel={focusLabel} session={opening.session} />}
+      {/* Tips while you learn (Labs, SessionTips.tsx): one short tip at a time, beside the control it is about. */}
+      {tipsOn && room && (
+        <SessionTips root={screen} ready={!loading && rs.room === room} readonly={rs.readOnly} board={board} entries={entries} me={me.id} live={live}
+          running={running} host={canShow} onScreen={stageId !== null} stacksOn={stacksOn} votesLeft={rules.votes > 0 ? left : null}
+          busy={menu !== null || keysOpen || fullOpen || stageId !== null || roundLive || catchUpShown} onSaid={setSaid} />
+      )}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <VoiceLine text={slowLoad ? "Loading the board" : said} />
       {/* Hear live sessions calmly (Labs, voice.ts): one voice for everything said about the session, and Recently said. */}
