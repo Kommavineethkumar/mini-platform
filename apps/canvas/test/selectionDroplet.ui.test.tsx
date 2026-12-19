@@ -192,6 +192,72 @@ describe("the bar over a selection", () => {
     }
   });
 
+  it("returns only owned Colour focus when a different quick command retires the open sheet", async () => {
+    const rejectRun = vi.fn(() => { throw new Error("Only command metadata withdrawal is expected"); });
+    const removeOutside = commands.register(cmd("order.front", { label: "Fixture front", enabled: needsSelection, run: rejectRun }));
+    const removeOwned = commands.register(cmd("diagram.children", { label: "Fixture children", enabled: needsSelection, run: rejectRun }));
+    off.push(removeOutside, removeOwned);
+    const { stage, props } = mount();
+    const before = JSON.stringify([...props.doc]);
+    const selected = [...props.selection];
+    const outside = document.createElement("button");
+    outside.textContent = "Elsewhere";
+    el.append(outside);
+    const need = <T,>(node: T | null): T => {
+      if (node === null) throw new Error("Expected a mounted Colour control");
+      return node;
+    };
+    const trigger = () => stage.querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label^="Colour: "]');
+    const sheet = () => stage.querySelector<HTMLElement>('[role="menu"][aria-label="Colour"]');
+    const front = () => stage.querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label="Fixture front"]');
+    const children = () => stage.querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label="Fixture children"]');
+    const colour = need(trigger());
+    const open = async () => {
+      await act(async () => { colour.focus(); colour.click(); });
+      const swatch = need(need(sheet()).querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]'));
+      expect(document.activeElement).toBe(swatch);
+      return swatch;
+    };
+
+    try {
+      expect(need(front()).isConnected).toBe(true);
+      expect(need(children()).isConnected).toBe(true);
+      const ordinary = await open();
+      await act(async () => { ordinary.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+      expect(sheet()).toBeNull();
+      expect(document.activeElement).toBe(colour);
+
+      const outsideVisit = await open();
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      await act(async () => removeOutside());
+      expect(front()).toBeNull();
+      expect(need(children()).isConnected).toBe(true);
+      expect(sheet()).toBeNull();
+      expect(outsideVisit.isConnected).toBe(false);
+      expect(trigger()).toBe(colour);
+      expect(colour.isConnected).toBe(true);
+      expect(document.activeElement).toBe(outside);
+
+      const owned = await open();
+      await act(async () => removeOwned());
+      expect(children()).toBeNull();
+      expect(sheet()).toBeNull();
+      expect(owned.isConnected).toBe(false);
+      expect(trigger()).toBe(colour);
+      expect(colour.isConnected).toBe(true);
+      expect(rejectRun).not.toHaveBeenCalled();
+      expect(props.run).not.toHaveBeenCalled();
+      expect(props.commit).not.toHaveBeenCalled();
+      expect(props.clear).not.toHaveBeenCalled();
+      expect(props.selection).toEqual(selected);
+      expect(JSON.stringify([...props.doc])).toBe(before);
+      expect(document.activeElement).toBe(colour);
+    } finally {
+      outside.remove();
+    }
+  });
+
   it("offers no colour to people who can only read, and nothing while off", () => {
     const { stage } = mount({ readOnly: true });
     expect(names(stage)[0]).not.toMatch(/^Colour/);

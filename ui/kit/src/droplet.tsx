@@ -208,9 +208,21 @@ export function Droplet(props: DropletProps) {
 
   // A new set of drops: pinch back in, then split again.
   const setKey = dropSetKey(items);
+  const retiringSheet = open ? sheetRef.current : null;
+  const priorOpener = retiringSheet && drops.current.find((drop) => drop?.getAttribute("aria-controls") === retiringSheet.id);
   useLayoutEffect(() => {
     if (first.current) return;
-    if (live.current.menuFor) closeMenu();
+    const { menuFor: id } = live.current;
+    if (id) {
+      const opener = drops.current[items.findIndex((item) => item.id === id)];
+      const doc = retiringSheet?.ownerDocument;
+      // Restore only this sheet's still-owned focus to its surviving opener.
+      const restore = !props.gathered && retiringSheet?.isConnected && retiringSheet === sheetRef.current
+        && opener?.isConnected && opener === priorOpener && !opener.disabled
+        && opener.getAttribute("aria-controls") === retiringSheet.id
+        && !opener.closest("[inert], [hidden]") && !!doc?.hasFocus() && retiringSheet.contains(doc.activeElement);
+      closeMenu(!!restore);
+    }
     if (props.gathered) return;
     anim.split.jump([Math.min(anim.split.values[0] ?? 1, 0.45)]);
     anim.split.to([1]);
