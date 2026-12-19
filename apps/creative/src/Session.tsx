@@ -39,7 +39,7 @@ import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackCh
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
-import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
+import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf, TO_BUILD } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
 import { ChangedMark } from "./ChangedMark";
 import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
@@ -2037,7 +2037,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => { off?.(); copyRequest.current++; };
   }, [room]);
 
-  const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text" | "label">>, failure: string) => {
+  const patchCard = useCallback((c: Pick<CardView, "id" | "card">, change: Partial<Pick<Card, "lane" | "text" | "label">>, failure: string) => {
     const r = ctxRef.current.room;
     if (!r) return Promise.resolve(false);
     return track(r.patch(c.id, change, c.card)).then(() => { retried(c.id, failure); return true; }, (e: unknown) => { failed(failure, c.id)(e); return false; }).finally(() => {
@@ -2064,18 +2064,29 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // change the board). Builder not installed, or the person cancelling the chooser, leaves the board as it was and says why.
   const fanOutToBuilder = async () => {
     const sending = toBuild;
-    if (sending.length === 0) return;
+    const { room: owner, session, me: author } = ctxRef.current;
+    if (sending.length === 0 || !owner) return;
+    const epoch = roomWriteEpoch.current, scope = owner.scope.key;
+    const current = () => roomWriteEpoch.current === epoch && ctxRef.current.room === owner &&
+      ctxRef.current.session === session && ctxRef.current.me.id === author.id && mini.collab.scope().key === scope;
     setSaid("");
     let r: { ok: boolean; status?: string } | null = null;
     try { r = await mini.intents.send({ intent: FAN_OUT_INTENT, data: handOffOf(sending, opening.title) }); } catch { r = null; }
+    if (!current()) return;
     if (!r?.ok) {
       if (r?.status !== "cancelled") setNotice({ text: r?.status === "none" ? "Builder isn't installed, so the cards stayed in To build." : "Builder didn't take the cards, so they stayed in To build.", tone: "error" });
       return;
     }
-    const writable = ctxRef.current.room !== null && !ctxRef.current.room.readOnly;
-    const moving = writable ? sending.map((l) => cards.get(l.id)).filter((c): c is CardView => c !== undefined && c.card.lane !== BUILDING) : [];
-    const moved = moving.length > 0 && (await Promise.all(moving.map((c) => patchCard(c, { lane: BUILDING }, "The card was not moved")))).every(Boolean);
-    setSaid(sentText(sending.length, moved));
+    // The receipt is about the cards sent then; only move those still waiting to build now.
+    const moving = sending.flatMap(({ id }) => {
+      if (!current() || owner.readOnly || !owner.capabilities.canRead ||
+        (owner.status !== "live" && owner.status !== "offline")) return [];
+      const card = owner.get(id)?.value;
+      if (card?.t !== "card" || card.lane !== TO_BUILD) return [];
+      return [patchCard({ id, card }, { lane: BUILDING }, "The card was not moved")];
+    });
+    const moved = (await Promise.all(moving)).every(Boolean) && moving.length === sending.length;
+    if (current()) setSaid(sentText(sending.length, moved));
   };
 
   const laneTitles = useRef(laneOptions);
@@ -2268,12 +2279,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // Keep failed adds apart from both the next draft and ordinary notices. The room can
   // regain access, or be replaced in place, before an earlier write settles.
-  const addEpoch = useRef(0);
+  const roomWriteEpoch = useRef(0);
   const [pourGeneration, setPourGeneration] = useState(0);
   const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
   useLayoutEffect(() => {
     const retire = () => {
-      setPourGeneration(++addEpoch.current);
+      setPourGeneration(++roomWriteEpoch.current);
       setDrafts([]);
       edits.current.clear();
     };
@@ -2288,10 +2299,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const add = useCallback((lane: string, text: string) => {
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return;
-    const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
+    const epoch = roomWriteEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
     const card: Card = { t: "card", text, lane, by: self, at: Date.now() };
     void track(r.update(id, card)).catch((e: unknown) => {
-      if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
+      if (roomWriteEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
         (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return;
       if ((e instanceof MiniApiError && [403, 404, 410].includes(e.status)) ||
@@ -2895,7 +2906,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           {room && <ReconnectingM reconnecting={reconnecting} />}
           {pour.on && room && !loading && !rs.readOnly && (
-            <SessionPour key={`${pourGeneration}:${pour.generation}`} isCurrent={() => pour.isCurrent() && addEpoch.current === pourGeneration} lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
+            <SessionPour key={`${pourGeneration}:${pour.generation}`} isCurrent={() => pour.isCurrent() && roomWriteEpoch.current === pourGeneration} lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
           )}
           {narrow && !loading && (
