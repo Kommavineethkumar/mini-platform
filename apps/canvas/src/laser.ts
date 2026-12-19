@@ -43,9 +43,15 @@ export function liveLaser(peer: Pick<CollabPeer, "live">): LiveLaser | null {
 /** One point of a trail as this machine saw it: where, in which stroke, and when it arrived here. */
 export interface TrailPt { x: number; y: number; s: number; t: number }
 /** A trail and its rings, per person, kept on this machine only. */
-export interface Trail { pts: TrailPt[]; last: { s: number; n: number }; rings: { s: number; ids: string[]; t: number }[] }
+export interface Trail {
+  pts: TrailPt[];
+  last: { s: number; n: number };
+  /** Last accepted ring from this session, even after its glow fades. */
+  lastRing: number | null;
+  rings: { s: number; ids: string[]; t: number }[];
+}
 
-export const emptyTrail = (): Trail => ({ pts: [], last: { s: -1, n: -1 }, rings: [] });
+export const emptyTrail = (): Trail => ({ pts: [], last: { s: -1, n: -1 }, lastRing: null, rings: [] });
 
 /** Takes in what a person's presence says now: new points are stamped `now`, points already seen are skipped, and a
  * ring is taken once per stroke. Returns whether anything new arrived. */
@@ -60,7 +66,8 @@ export function ingest(trail: Trail, l: LiveLaser, now: number): boolean {
     trail.last = { s: l.s, n };
     fresh = true;
   });
-  if (l.ring?.length && !trail.rings.some((r) => r.s === l.s)) {
+  if (l.ring?.length && l.s >= trail.last.s && (trail.lastRing === null || l.s > trail.lastRing)) {
+    trail.lastRing = l.s;
     trail.rings.push({ s: l.s, ids: l.ring, t: now });
     fresh = true;
   }

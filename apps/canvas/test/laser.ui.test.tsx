@@ -82,6 +82,13 @@ describe("a trail on this machine", () => {
     expect(t.rings).toHaveLength(1);
     expect(prune(t, RING_MS - 1)).toBe(true);
     expect(prune(t, RING_MS)).toBe(false);
+    expect(ingest(t, { s: 1, from: 0, pts: [], ring: ["a"] }, RING_MS)).toBe(false);
+
+    expect(ingest(t, { s: 2, from: 0, pts: [[10, 10], [20, 10]] }, RING_MS)).toBe(true);
+    // The first ring can arrive with points already accepted; an older stroke may not reopen.
+    expect(ingest(t, { s: 1, from: 0, pts: [], ring: ["a"] }, RING_MS + 1)).toBe(false);
+    expect(ingest(t, { s: 2, from: 0, pts: [[10, 10], [20, 10]], ring: ["b"] }, RING_MS + 1)).toBe(true);
+    expect(t.rings.map((ring) => ring.ids)).toEqual([["b"]]);
   });
 });
 
@@ -140,6 +147,34 @@ describe("the laser layer", () => {
     flush();
     expect(host.querySelector("svg")).toBeNull();
     expect(frames).toHaveLength(0); // no frame loop once nothing shows
+  });
+
+  it("does not replay a faded ring from a held snapshot, but shows a fresh stroke", () => {
+    const handle: { current: LaserHandle | null } = { current: null };
+    const peer = { id: "p1", hue: 11, live: { laser: { s: 1, from: 0, pts: [[10, 10], [20, 10]], ring: ["a"] } } };
+    const at = (id: string) => ({ x: id === "a" ? 10 : 40, y: 10, w: 10, h: 10 });
+    const show = (p: typeof peer) => act(() => {
+      render(<LaserLayer peers={[p]} selfHue={0} vp={{ x: 0, y: 0, zoom: 1 }} boundsOf={at} handle={handle} now={() => clock} />, host);
+    });
+    const rings = () => [...host.querySelectorAll("rect.laser-ring")].map((arm) => arm.getAttribute("x"));
+    show(peer);
+    flush();
+    expect(rings()).toEqual(["4"]);
+    expect(host.querySelectorAll("line.laser-line")).toHaveLength(1);
+    clock = RING_MS - 1;
+    flush();
+    expect(rings()).toEqual(["4"]);
+    expect(host.querySelectorAll("line.laser-line")).toHaveLength(0);
+
+    // No new presence receipt; the real animation callback is the only thing that rerenders the layer.
+    clock = RING_MS;
+    flush();
+    const faded = rings();
+
+    show({ ...peer, live: { laser: { ...peer.live.laser, s: 2, ring: ["b"] } } });
+    expect(rings()).toContain("34");
+    expect(host.querySelectorAll("line.laser-line")).toHaveLength(1);
+    expect(faded).toEqual([]);
   });
 
   it("shows my own trail and my rings from what I send", () => {
