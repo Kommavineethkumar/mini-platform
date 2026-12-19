@@ -188,7 +188,8 @@ function CrewStrip({ crew }: { crew: CrewLine }) {
  */
 function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { current: string | undefined } }) {
   const runId = latestRunId(s.conv?.items);
-  const run = runId ? s.runs[runId] : undefined;
+  // A session can start before its run is known; don't announce the previous turn as this run's outcome.
+  const run = runId && (!s.session.running || s.session.runId === runId) ? s.runs[runId] : undefined;
   const end = endLine(run);
   const [fresh, setFresh] = useState<string | undefined>(undefined);
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
