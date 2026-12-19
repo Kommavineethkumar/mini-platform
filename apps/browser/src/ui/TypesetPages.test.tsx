@@ -217,6 +217,51 @@ describe("pages", () => {
     expect(label()).toBe(`Page 1 of ${n}`);
   });
 
+  it("leaves horizontal arrow scrolling to an overflowing code block with focus", async () => {
+    await show({
+      article: { ...article, blocks: [
+        { t: "code", text: "long_word_".repeat(40) },
+        { t: "code", text: "Short code" },
+        ...article.blocks,
+      ] },
+      page: undefined,
+    });
+    const n = pageCountNow();
+    expect(n).toBeGreaterThan(2);
+    const code = must(root.querySelector<HTMLElement>('pre[data-b="0"][aria-label="Code"]'), "overflowing Code block");
+    const short = must(root.querySelector<HTMLElement>('pre[data-b="1"][aria-label="Code"]'), "non-overflowing Code block");
+    Object.defineProperties(code, { clientWidth: { value: 320 }, scrollWidth: { value: 960 } });
+    Object.defineProperties(short, { clientWidth: { value: 320 }, scrollWidth: { value: 320 } });
+    await act(() => { code.focus(); });
+    expect(document.activeElement).toBe(code);
+    expect(label()).toBe(`Page 1 of ${n}`);
+
+    const arrow = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    await act(() => { code.dispatchEvent(arrow); });
+    await settle();
+    const whileInCode = { prevented: arrow.defaultPrevented, label: label(), at: shownAt(), focus: document.activeElement };
+
+    await act(() => { reader().focus(); });
+    await key("Home");
+    await key("ArrowRight");
+    expect(document.activeElement).toBe(reader());
+    expect(label()).toBe(`Page 2 of ${n}`);
+    expect(shownAt()).toBe(1);
+
+    await key("Home");
+    await act(() => { short.focus(); });
+    expect(document.activeElement).toBe(short);
+    expect(label()).toBe(`Page 1 of ${n}`);
+    await key("ArrowRight", false, short);
+    expect(label()).toBe(`Page 2 of ${n}`);
+    expect(shownAt()).toBe(1);
+
+    expect(whileInCode.prevented).toBe(false);
+    expect(whileInCode.label).toBe(`Page 1 of ${n}`);
+    expect(Math.abs(whileInCode.at)).toBe(0);
+    expect(whileInCode.focus).toBe(code);
+  });
+
   it("leaves the page in place while its jump field is composing a number", async () => {
     await show();
     const n = pageCountNow();

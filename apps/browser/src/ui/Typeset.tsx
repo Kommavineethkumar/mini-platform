@@ -376,6 +376,9 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     if (!geomRef.current || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target as Element | null;
     if (t?.closest?.(OWN_KEYS)) return;
+    // A focused article code scroller keeps its horizontal arrows, even at an edge of the block.
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && t instanceof HTMLElement &&
+        t.matches("pre[tabindex]") && inEl.current?.contains(t) && t.scrollWidth > t.clientWidth) return;
     if ((e.key === " " || e.key === "Spacebar") && t?.closest?.("button,a,summary")) return;
     const next = keyTurn(e.key, e.shiftKey, atRef.current, countRef.current, geomRef.current.perView);
     if (next === null) return;
