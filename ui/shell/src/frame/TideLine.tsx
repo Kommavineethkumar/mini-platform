@@ -329,12 +329,21 @@ export function TideLine() {
   const focusApp = focusItem ? l.items.find((i) => i.id === focusItem)?.appId ?? null : null;
   const groups = tideGroups(items, now, focusApp);
   const kept = groups.some((g) => g.kept);
-  /** After a row went: focus the row that took its place, else the tray. */
-  const after = (index: number) => {
+  /** After a row went: focus the row that took its place, else the tray if its last row owned focus. */
+  const after = (index: number, lastOwner?: Element) => {
+    const originalTray = tray.current;
     requestAnimationFrame(() => {
-      const rows = tray.current?.querySelectorAll<HTMLElement>(".tide-item");
-      if (!rows?.length) return;
-      (rows[Math.min(index, rows.length - 1)] ?? tray.current)?.focus();
+      const panel = tray.current;
+      if (!panel) return;
+      if (lastOwner) {
+        const doc = panel.ownerDocument;
+        const active = doc.activeElement;
+        if (panel !== originalTray || !panel.isConnected || lastOwner.isConnected ||
+            (active && active !== doc.body && active.isConnected)) return;
+      }
+      const rows = panel.querySelectorAll<HTMLElement>(".tide-item");
+      if (rows.length) rows[Math.min(index, rows.length - 1)]?.focus();
+      else if (lastOwner && panel.querySelector(".tide-back button")) panel.focus();
     });
   };
   const run = (g: TideGroup, index: number) => {
@@ -343,10 +352,14 @@ export function TideLine() {
     after(index);
   };
   const done = (g: TideGroup, index: number) => {
+    const panel = tray.current;
+    const active = panel?.ownerDocument.activeElement;
+    const lastOwner = g.ids.length === items.length && active && panel?.contains(active) &&
+      active.closest(".tide-item")?.getAttribute("data-key") === String(g.key) ? active : undefined;
     const ids = new Set(g.ids);
     setLastDone(items.filter((t) => ids.has(t.id)));
     dropTideItems(g.ids);
-    after(index);
+    after(index, lastOwner);
   };
   const bringBack = () => {
     if (!lastDone) return;
