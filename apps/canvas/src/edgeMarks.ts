@@ -36,12 +36,48 @@ export function edgeSpot(p: Pt, w: number, h: number, inset = EDGE_INSET): { x: 
 export function spread<T extends { x: number; y: number }>(spots: T[], w: number, h: number, gap = EDGE_GAP): T[] {
   const placed: T[] = [];
   for (const s of spots) {
-    let { x, y } = s;
-    const onSide = x <= EDGE_INSET + 1 || x >= w - EDGE_INSET - 1;
-    for (let tries = 0; tries < 8 && placed.some((o) => Math.hypot(o.x - x, o.y - y) < gap); tries++) {
-      if (onSide) y = Math.min(h - EDGE_INSET, y + gap); else x = Math.min(w - EDGE_INSET, x + gap);
+    // edgeSpot puts the chosen edge exactly on its inset; a near-corner top/bottom tab still slides horizontally.
+    const onSide = s.x === EDGE_INSET || s.x === w - EDGE_INSET;
+    const start = onSide ? s.y : s.x, min = EDGE_INSET, max = (onSide ? h : w) - EDGE_INSET;
+    // Check the CSS pixel centers that EdgeTab actually renders.
+    const fixed = Math.round(onSide ? s.x : s.y);
+    const others = placed.map((o) => ({
+      along: Math.round(onSide ? o.y : o.x),
+      across: Math.abs(Math.round(onSide ? o.x : o.y) - fixed),
+    }));
+    const spaceAt = (v: number) => others.reduce((space, o) => Math.min(space, Math.hypot(Math.round(v) - o.along, o.across)), Infinity);
+    let at = start;
+    // Keep the usual increasing-axis placement when it can fit.
+    for (let tries = 0; tries < 8 && at < max && spaceAt(at) < gap; tries++) at = Math.min(max, at + gap);
+    if (spaceAt(at) < gap) {
+      // Merge blocked screen-pixel intervals rather than checking every candidate against every neighbor.
+      const end = Math.floor(max), target = Math.round(start);
+      const blocked: [number, number][] = [];
+      for (const o of others) {
+        if (o.across >= gap) continue;
+        const radius = Math.sqrt(gap * gap - o.across * o.across);
+        // Only distances strictly below gap are blocked; tangency is a legal center.
+        const low = Math.max(min, Math.floor(o.along - radius) + 1);
+        const high = Math.min(end, Math.ceil(o.along + radius) - 1);
+        if (low <= high) blocked.push([low, high]);
+      }
+      blocked.sort((a, b) => a[0] - b[0]);
+      let free = min, best: number | null = null;
+      const consider = (low: number, high: number) => {
+        if (low > high) return;
+        const next = Math.max(low, Math.min(target, high));
+        if (best === null || Math.abs(next - start) < Math.abs(best - start)) best = next;
+      };
+      for (const [low, high] of blocked) {
+        consider(free, low - 1);
+        free = Math.max(free, high + 1);
+        if (free > end) break;
+      }
+      consider(free, end);
+      // An overcrowded edge cannot fit a full gap: keep every mark at its deterministic bounded fallback.
+      if (best !== null) at = best;
     }
-    placed.push({ ...s, x, y });
+    placed.push({ ...s, x: onSide ? s.x : at, y: onSide ? at : s.y });
   }
   return placed;
 }
