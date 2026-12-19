@@ -375,6 +375,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const hintId = useId();
   const store = highlightStore.value;
   const here = pageKey(page.url);
+  const lostOnPage = new Set(items.filter((item) => item.found === false).map((item) => item.id));
   const workspace = mini.context?.workspace;
   useLayoutEffect(() => () => { activeClear.current = undefined; }, [here, page.private, workspace]);
   const clear = (review: readonly string[]) => {
@@ -618,18 +619,23 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
             </div>
             {p.from && <Source from={p.from} onOpen={openFrom} />}
             <ol class="hl-list">
-              {p.items.map((h) => (
-                <li key={h.id} class={`hl-card hl-small hl-${h.color}`}>
-                  <button type="button" class="hl-quote" disabled={p.key !== here && !onOpen}
-                    title={p.key === here ? "Jump to it in the article" : "Open it where you marked it"}
-                    aria-label={p.key === here ? `Jump to “${short(quoteOf(h))}”` : `Open “${short(quoteOf(h))}” in ${p.title || hostOf(p.url)}`}
-                    aria-describedby={hintId} aria-keyshortcuts="1 2 3 4 C Shift+C" onKeyDown={recolorKey(p, h)}
-                    onClick={() => open(p.url, h.id)}>
-                    {quoteOf(h)}
-                  </button>
-                  {h.note && <p class="hl-note">{h.note}</p>}
-                </li>
-              ))}
+              {p.items.map((h) => {
+                const lostHere = p.key === here && lostOnPage.has(h.id);
+                return (
+                  <li key={h.id} class={`hl-card hl-small hl-${h.color}${lostHere ? " lost" : ""}`}>
+                    <button type="button" class="hl-quote" disabled={lostHere || (p.key !== here && !onOpen)}
+                      title={lostHere ? undefined : p.key === here ? "Jump to it in the article" : "Open it where you marked it"}
+                      aria-label={lostHere ? undefined : p.key === here ? `Jump to “${short(quoteOf(h))}”` : `Open “${short(quoteOf(h))}” in ${p.title || hostOf(p.url)}`}
+                      aria-describedby={lostHere ? undefined : hintId} aria-keyshortcuts={lostHere ? undefined : "1 2 3 4 C Shift+C"}
+                      onKeyDown={lostHere ? undefined : recolorKey(p, h)}
+                      onClick={lostHere ? undefined : () => open(p.url, h.id)}>
+                      {quoteOf(h)}
+                    </button>
+                    {lostHere && <div class="hl-lost">No longer on this page</div>}
+                    {h.note && <p class="hl-note">{h.note}</p>}
+                  </li>
+                );
+              })}
             </ol>
           </section>
         ))}

@@ -808,6 +808,62 @@ describe("gathered across your reading", () => {
     expect(openedPages).toEqual([]);
   });
 
+  it("keeps a lost quote readable without offering a dead jump from All reading", async () => {
+    const local = { ...article, url: "https://gathered.fixture.invalid/current", title: "Current fixture reading" };
+    const remote = "https://gathered.fixture.invalid/elsewhere";
+    const lostQuote = "These words are no longer in the original.";
+    const lostThought = "Keep this thought with the original quote.";
+    const liveQuote = "I went to the woods";
+    const remoteQuote = "An unread fixture page's saved quote";
+    const snapshot = {
+      [local.url]: kept(local.url, local.title, [
+        { id: "live", text: liveQuote }, { id: "lost", text: lostQuote, note: lostThought },
+      ], 60),
+      [remote]: kept(remote, "Elsewhere fixture", [{ id: "elsewhere", text: remoteQuote }], 50),
+    };
+    kv.m.set(KV.highlights, snapshot);
+    const read = vi.spyOn(kv, "get");
+    const write = vi.spyOn(kv, "set").mockImplementation(async () => { throw new Error("No highlight writes in this fixture."); });
+    const postedBefore = posted.length;
+    const row = (quote: string) => must([...root.querySelectorAll<HTMLElement>(".hl-card")]
+      .find(item => item.querySelector(".hl-quote")?.textContent === quote), quote);
+    try {
+      await show({ url: local.url, title: local.title }, local);
+      // The real Reader has anchored one saved item and failed to anchor the other against the original article.
+      expect(root.querySelector('mark[data-hl="live"]')?.textContent).toBe(liveQuote);
+      expect(root.querySelector('mark[data-hl="lost"]')).toBeNull();
+      const lostHere = row(lostQuote);
+      expect(lostHere.querySelector<HTMLButtonElement>("button.hl-quote")?.disabled).toBe(true);
+      expect(lostHere.querySelector(".hl-lost")?.textContent).toBe("No longer on this page");
+      expect(lostHere.querySelector(".hl-note")?.textContent).toBe(lostThought);
+
+      const all = must(tab("All reading"), "All reading");
+      await act(() => { all.click(); });
+      await settle();
+      expect(all.getAttribute("aria-selected")).toBe("true");
+      const lostThere = row(lostQuote);
+      expect(lostThere.querySelector(".hl-quote")?.textContent).toBe(lostQuote);
+      expect(lostThere.querySelector(".hl-note")?.textContent).toBe(lostThought);
+      const liveJump = must(byLabel("Jump to “I went to the woods”"), "live jump");
+      const remoteOpen = must(byLabel("Open “An unread fixture page's saved quote” in Elsewhere fixture"), "other page link");
+      expect(liveJump.isConnected && !liveJump.disabled).toBe(true);
+      expect(remoteOpen.isConnected && !remoteOpen.disabled).toBe(true);
+
+      expect(read).toHaveBeenCalledWith(KV.highlights);
+      expect(kv.m.get(KV.highlights)).toBe(snapshot);
+      expect(write).not.toHaveBeenCalled();
+      expect([openedPages.length, sent.length, opened.length, copied.length, toasts.length, posted.length - postedBefore]).toEqual([0, 0, 0, 0, 0, 0]);
+      const lostJump = lostThere.querySelector<HTMLButtonElement>("button.hl-quote");
+      expect({
+        enabled: !!lostJump && !lostJump.disabled && lostJump.getAttribute("aria-disabled") !== "true",
+        promisesJump: [lostJump?.getAttribute("aria-label"), lostJump?.title].some(label => /^Jump to\b/i.test(label ?? "")),
+      }).toEqual({ enabled: false, promisesJump: false });
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   it("sends what the search found to Notes as one note that keeps each source, and to the Agent", async () => {
     await show({ url: article.url, title: article.title });
     await act(async () => { tab("All reading")?.click(); }); await settle();
