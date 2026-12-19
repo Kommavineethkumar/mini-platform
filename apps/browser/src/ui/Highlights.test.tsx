@@ -1220,6 +1220,71 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
   });
 });
 
+it("keeps an unsaved thought recoverable when an accepted refresh removes its highlight", async () => {
+  const page = { url: article.url, title: article.title };
+  const originalQuote = "I went to the woods";
+  const siblingQuote = "Our life is frittered";
+  const siblingNote = "Existing sibling thought";
+  const draft = "Keep these exact unsaved words.";
+  const original = kept(page.url, page.title, [
+    { id: "retired-fixture", text: originalQuote },
+    { id: "sibling-fixture", text: siblingQuote, note: siblingNote },
+  ], 1);
+  const newer = { ...original, updatedAt: 2, items: original.items.filter(item => item.id !== "retired-fixture") };
+  const read = vi.spyOn(kv, "get").mockResolvedValueOnce({ [page.url]: original }).mockResolvedValueOnce({ [page.url]: newer });
+  const write = vi.spyOn(kv, "set");
+  const postedBefore = posted.length;
+  const outside = document.body.appendChild(document.createElement("button"));
+  const rowFor = (quote: string) => [...root.querySelectorAll(".hl-card")].find(node =>
+    node.querySelector(".hl-quote")?.textContent === quote);
+  const hasDraft = (el: Element) => el.textContent?.includes(draft) === true ||
+    [...el.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input:not([type="hidden"])')].some(field => field.value === draft);
+  try {
+    await show(page);
+    expect(root.querySelector('mark[data-hl="retired-fixture"]')).not.toBeNull();
+    const owner = must(rowFor(originalQuote), "The original highlight");
+    const add = must(owner.querySelector<HTMLButtonElement>('button[aria-label="Add a thought"]'), "The original thought editor opener");
+    await act(() => { add.click(); });
+    await settle();
+    const input = must(owner.querySelector("textarea"), "The original thought editor");
+    await typeInto(input, draft);
+    expect(input.value).toBe(draft);
+    expect(hasDraft(must(rowFor(siblingQuote), "The other highlight"))).toBe(false);
+
+    outside.focus();
+    const notify = must(listeners.get("storage.changed"), "The in-memory storage listener");
+    await act(() => { notify({ appId: "dev.mini.browser", workspace: "w1", key: KV.highlights }); });
+    await settle();
+
+    expect(S.highlightStore.peek()[page.url]?.items.map(item => item.id)).toEqual(["sibling-fixture"]);
+    expect(root.querySelector('mark[data-hl="retired-fixture"]')).toBeNull();
+    const sibling = must(rowFor(siblingQuote), "The accepted surviving highlight");
+    expect(sibling.textContent).toContain(siblingNote);
+    expect(hasDraft(sibling)).toBe(false);
+    expect(document.activeElement).toBe(outside);
+    expect(read.mock.calls).toEqual([[KV.highlights], [KV.highlights]]);
+    expect(write).not.toHaveBeenCalled();
+    expect([copied.length, sent.length, opened.length, openedPages.length, posted.length - postedBefore]).toEqual([0, 0, 0, 0, 0]);
+    expect(hasDraft(root), "keep the original unsaved text recoverable without moving it to the other highlight").toBe(true);
+    const recovery = must(root.querySelector('section[aria-label="Unsaved thought from a removed highlight"]'), "The local draft recovery");
+    expect(recovery.textContent).toContain(originalQuote);
+    expect(recovery.textContent).toContain(draft);
+    expect([...recovery.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Discard draft"]);
+
+    const another = { ...article, url: "https://other.fixture.invalid/local-reader", title: "Another fixture" };
+    await show({ url: another.url, title: another.title }, another, { id: "another-fixture" });
+    expect(hasDraft(root)).toBe(false);
+    await show(page);
+    expect(hasDraft(root)).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect([copied.length, sent.length, opened.length, openedPages.length, posted.length - postedBefore]).toEqual([0, 0, 0, 0, 0]);
+  } finally {
+    outside.remove();
+    read.mockRestore();
+    write.mockRestore();
+  }
+});
+
 describe("reopening a conflicted highlight note", () => {
   it.each(["changed", "removed", "changed with a failed refresh"] as const)("refreshes storage after cancelling an editor for a %s highlight", async (remote) => {
     await show({ url: article.url, title: article.title });
@@ -1245,6 +1310,7 @@ describe("reopening a conflicted highlight note", () => {
     expect(root.querySelector("textarea")).toBeNull();
     if (remote === "removed") {
       expect(card()).toBeUndefined();
+      expect(root.querySelector('section[aria-label="Unsaved thought from a removed highlight"]')).toBeNull();
     } else {
       const edit = must(card()?.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]'), "Edit refreshed thought");
       await act(() => edit.click());
