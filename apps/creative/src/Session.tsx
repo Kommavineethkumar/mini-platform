@@ -79,6 +79,8 @@ import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "
 import { BREAKOUT_ID, bringBack, withoutOtherTables } from "./breakout";
 import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
+import { anonCard, anonPlaceholder, NAMES_ID, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
+import { AddMask, CardWriter, NamesPill, useMineAnon, useNamesLab } from "./NamesMask";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { ActionItemsContext, ActionItemsLayer, ActionItemsRecap, ActionStamp, useActionItems, useActionItemsHere, useActionItemsLab } from "./ActionStamps";
 import { actionItemsText, type ActionView } from "./actionItems";
@@ -164,6 +166,8 @@ const PLAN_FAILED = "The session plan was not changed";
 const LEAD_FAILED = "The lead was not changed";
 const FLOOR_FAILED = "The floor was not changed";
 const LOOK_FAILED = "The session's look was not changed";
+const NAMES_FAILED = "Names were not turned on or off";
+const SIGN_FAILED = "Your name was not put on the card";
 /** Writing round (Labs): no card turning over. */
 const NO_TURN: ReadonlyMap<string, number> = new Map();
 const NO_TICKS: readonly number[] = [];
@@ -280,6 +284,8 @@ interface CardActions {
   look(id: string): void;
   /** Keep the room calm (Labs): the host takes a card off everyone's board, with a way to bring it back. Absent otherwise. */
   hide?(c: CardView): void;
+  /** Names off (Labs): puts this person's name on an anonymous card they wrote on this device. */
+  sign(c: CardView): void;
   /** A card's open edit, kept by the session so it outlives the card's place on screen: a card moved to another lane
    *  while it is being edited opens there with the same draft, and one deleted meanwhile leaves its draft to copy. */
   kept(id: string): CardDraft | null;
@@ -458,6 +464,9 @@ interface CardProps {
   turn?: number;
   /** Agree together (Labs): the card was decided, and who agreed. */
   sealed?: Sealed;
+  /** Names off (Labs): an anonymous card this person wrote on this device. Only they see that it is theirs, and only they
+   *  can put their name on it. */
+  ownAnon?: boolean;
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
 const NO_REACTS: readonly ReactionView[] = [];
@@ -469,7 +478,7 @@ const stackClaims = new WeakSet<Event>();
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, coins = false, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed, fixed = false }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, coins = false, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed, fixed = false, ownAnon = false }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -791,11 +800,12 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {/* Keeping the session in step (Trail, Labs): Builder's own card names its app the way a Trail chip does. */}
         {card.fromApp
           ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{appCardSource(card)}</span></span>
+          : card.anon ? <CardWriter card={card} mine={ownAnon} />
           : <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
           : tagLeaving && <span class="on-screen leaving" aria-hidden="true"><Icon name="eye" size={12} />On screen</span>}
-        {arrived && <span class="new-mark" title={`Just added by ${writerOf(card)}`}><span class="new-dot" aria-hidden="true" />New</span>}
+        {arrived && <span class="new-mark" title={card.anon && !card.by ? "Just added, without a name" : `Just added by ${writerOf(card)}`}><span class="new-dot" aria-hidden="true" />New</span>}
         {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
         {top && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
         {sealed && <SealMark sealed={sealed} />}
@@ -895,6 +905,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {actionItems && !readonly && <MenuItem icon="flag" onClick={pick(() => actionItems.edit(view.id, textEl.current))}>{actionItems.of(view.id) ? "Who and when" : "Make it an action"}</MenuItem>}
           {act.connect && !readonly && <MenuItem icon="link" onClick={pick(() => act.connect?.(view))}>{CONNECT_TO}</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
+          {ownAnon && !view.card.by && <MenuItem icon="user" onClick={pick(() => act.sign(view))}>{SIGN}</MenuItem>}
           {act.canKudos(view) && <MenuItem icon="sun" onClick={pick(() => act.kudos(view))}>{`Give ${view.card.by?.name ?? ""} kudos`}</MenuItem>}
           {act.canCall() && !sealed && <MenuItem icon="flag" onClick={pick(() => act.call(view))}>Put on the table</MenuItem>}
           {act.canPark() && <MenuItem icon="box" onClick={pick(() => act.park(view))}>{stackMore > 0 ? "Park the stack for later" : "Park for later"}</MenuItem>}
@@ -974,6 +985,9 @@ interface LaneProps {
   pulse?: { id: string; n: number } | null;
   /** What's happening (Labs): the people writing in this lane's Add box right now. */
   writing?: readonly Writer[];
+  /** Names off (Labs): new cards here go in without a name; the anonymous cards this person wrote on this device. */
+  namesOff?: boolean;
+  mineAnon?: ReadonlySet<string>;
 }
 const NO_AWAY: ReadonlyMap<string, string> = new Map();
 
@@ -986,7 +1000,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewOnly, lock, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, writing, called = false }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewOnly, lock, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, writing, called = false, namesOff = false, mineAnon }: LaneProps) {
   // Keep the room calm (Labs): a lane the host locked takes no new cards and no changes from anyone else, but its cards
   // can still be voted on and reacted to. The host's own board stays open.
   const shut = lock !== undefined && !lock.free;
@@ -1214,7 +1228,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewO
               reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
               {...(stacks ? stackProps(c, stacks, views, openStacks, dragTop, readonly) : null)} stackName={stackNames?.get(c.id)}
               stackChoices={stacks && !readonly ? choicesOf : undefined} onStackToggle={onStackToggle} onStackDrop={onStackDrop}
-              turn={turning?.get(c.id)} sealed={sealed?.get(c.id)}
+              turn={turning?.get(c.id)} sealed={sealed?.get(c.id)} ownAnon={mineAnon?.has(c.id) ?? false}
             />
           ))}
           {lineY !== null && <li class="drop-line" aria-hidden="true" style={{ transform: `translateY(${lineY}px)` }} />}
@@ -1226,9 +1240,11 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly: viewO
       {writing && writing.length > 0 && <WritingLine writers={writing} />}
       {!readonly && about && <AboutDraftChip about={about.about} onRemove={() => { onAboutClear?.(); field()?.focus(); }} />}
       {!readonly && (
-        <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
+        <form ref={form} class={`lane-add${namesOff ? " names-off" : ""}`} onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
+          {namesOff && <AddMask />}
           <CardField
-            ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : lane.add} placeholder={lane.add} value={text} onInput={onType} onEnter={add} onPaste={onPaste}
+            ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : namesOff ? anonPlaceholder(lane.add) : lane.add}
+            placeholder={namesOff ? anonPlaceholder(lane.add) : lane.add} value={text} onInput={onType} onEnter={add} onPaste={onPaste}
             offer={offer && <Button size="sm" onClick={addAll}>{`Add ${offer.length} cards`}</Button>}
             trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
           />
@@ -2181,7 +2197,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const inkOn = useInkLab();
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
-  const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
+  // Names off (Labs, namesOff.ts): whoever runs the session can turn names off, and new cards then go in with no name at
+  // all. A session whose names are off is honoured whatever this person's own Labs setting; the setting only offers the
+  // switch. Which anonymous cards are this person's is known on this device only.
+  const namesLabOn = useNamesLab();
+  const namesOff = useMemo(() => namesOffIn(rs.entries), [rs.entries]);
+  const { mine: mineAnon, remember: rememberAnon } = useMineAnon(opening.session);
+  const mineAnonRef = useRef(mineAnon);
+  mineAnonRef.current = mineAnon;
+  const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now(), mineAnon) : NO_DOWN), [roundLive, rs.entries, round, me.id, mineAnon]);
   // Breakout groups (Labs, breakout.ts): while the tables are on, the cards other tables write are left out of a seated
   // person's board, so each table works on its own patch of the shared board until everyone comes back.
   const bo = useBreakout(rs.entries, me.id);
@@ -2474,7 +2498,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!before) { seenCards.current = ids; appCardsSeen.current = appCardTimes(board.lanes.flatMap((l) => l.cards)); return; }
     // Every card seen on this screen stays seen: one that comes back (Undo, or a delete that did not go through) is not new.
     // A card Builder's update wrote again (sessionInStep.ts) arrives again.
-    const added = [...newCards(before, board, me.id), ...refreshedAppCards(appCardsSeen.current, board.lanes.flatMap((l) => l.cards))];
+    const added = [...newCards(before, board, me.id, mineAnonRef.current), ...refreshedAppCards(appCardsSeen.current, board.lanes.flatMap((l) => l.cards))];
     for (const id of ids) before.add(id);
     if (added.length === 0) return;
     setArrived((prev) => new Set([...prev, ...added]));
@@ -2843,8 +2867,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     ...(linksOn ? { connect(c: CardView) { linkPick.current?.(c.id); } } : {}),
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
+      // Names off: which card someone is looking at would say who just wrote it, so it is not shared at all.
+      if (namesOffIn(ctxRef.current.entries)) return;
       // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
       ctxRef.current.live?.lookAt(id);
+    },
+    sign(c) {
+      const { room: r, me: self } = ctxRef.current;
+      if (!r || r.readOnly || c.card.by || !c.card.anon) return;
+      setSaid("");
+      track(r.patch(c.id, signPatch(self, Date.now()), c.card))
+        .then(() => { retried(c.id, SIGN_FAILED); setSaid(`Your name is on ${oneLine(c.card.text, 40)}`); }, failed(SIGN_FAILED, c.id));
     },
     kept: (id) => edits.current.get(id) ?? null,
     keep(id, d) {
@@ -2958,7 +2991,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // A card about a part keeps it only while a lab that offers it is on (the chip that offered it is gone otherwise): Trail's,
     // or in a build session Build an app together's, whose stage points at parts too.
     const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
-    const card: Card = { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}), ...(media ? { media } : {}) };
+    // Names off (Labs): the card goes in with no name, and only this device remembers it is this person's.
+    const off = namesOffIn(ctxRef.current.entries);
+    const card: Card = off ? anonCard(text, lane, Date.now(), keep ? { about } : undefined) : { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}), ...(media ? { media } : {}) };
+    if (off) rememberAnon(id);
     void track(r.update(id, card)).catch((e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
@@ -2973,7 +3009,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         : "Could not confirm this card was added. Check the board before adding it again.";
       setDrafts(previous => [...previous, { id, text, reason }]);
     });
-  }, [track]);
+  }, [track, rememberAnon]);
   // A card deleted by someone else while it was being edited here: what was written is kept to copy, as a failed add is.
   useEffect(() => {
     if (!ready || rs.room !== room) return;
@@ -3288,7 +3324,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!catchUpOn || !ready || !room || seenRead.current) return;
     seenRead.current = true;
     const since = lastSeen(room.scope.key, opening.session);
-    if (since !== null) setCaught(catchUpOf(entries, board, me.id, since, veiled));
+    if (since !== null) setCaught(catchUpOf(entries, board, me.id, since, veiled, mineAnonRef.current));
     markSeen(room.scope.key, opening.session);
   }, [catchUpOn, ready, room]);
   useEffect(() => {
@@ -3524,6 +3560,23 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r) return;
     track(r.update(id, value)).then(() => retried(id, failure), failed(failure, id));
   }, [failed, retried, track]);
+  // Names off (Labs): one entry of the room, written whole by whoever runs the session. Turning names off first stops
+  // sharing which card this person is looking at; everyone else's Creative does the same as soon as it sees the change.
+  const setNames = useCallback((off: boolean) => {
+    const { room: r, me: self, live: lv } = ctxRef.current;
+    if (!r || r.readOnly) return;
+    if (off) lv?.lookAt(null);
+    track(r.update(NAMES_ID, { t: "names", off, by: self, at: Date.now() })).then(() => retried(NAMES_ID, NAMES_FAILED), failed(NAMES_FAILED, NAMES_ID));
+  }, [failed, retried, track]);
+  // Whenever names go off or come back on, whoever made the change, everyone here hears it once; opening a session whose
+  // names are already off says nothing (the pill shows it).
+  const namesSeen = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!ready) { namesSeen.current = null; return; }
+    if (namesOff) live?.lookAt(null);
+    if (namesSeen.current !== null && namesSeen.current !== namesOff) setSaid(namesOff ? NAMES_OFF_SAID : NAMES_ON_SAID);
+    namesSeen.current = namesOff;
+  }, [namesOff, ready, live]);
   // Session helper (Labs, helper.ts): invited from More, it then keeps its own line above the board.
   const helperOn = useHelperLab();
   const helper = useMemo(() => (helperOn ? helperOf(rs.entries) : null), [helperOn, rs.entries]);
@@ -3848,6 +3901,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} onPart={aboutOpen ? startAbout : undefined} />
         </div>
         <span class="grow" />
+        {room && namesOff && <NamesPill canRun={canRun} people={hereIds.length} onTurnOn={() => setNames(false)} />}
         {room && activityOn && <ActivityLine activity={activity} hues={hues} onShowCard={showCard} hasCard={hasCard} />}
         {room && kudosOn && <KudosLayer room={room} entries={rs.entries} me={me} peers={peers} session={opening.session} title={opening.title} readonly={rs.readOnly} opener={kudosOpen} />}
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} faces={faces} info={faces ? faceInfo : undefined} />)}
@@ -3909,6 +3963,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             ? <MenuItem icon="users" onClick={() => { setMenu(null); if (bo.b) writeBreakout(BREAKOUT_ID, bringBack(bo.b, ctxRef.current.me, Date.now()), BREAKOUT_FAILED); }}>Bring everyone back</MenuItem>
             : <MenuItem icon="users" onClick={() => { setMenu(null); setBoSetup(true); }}>Breakout groups</MenuItem>)}
           {decideOn && !rs.readOnly && board.cards >= 2 && <MenuItem icon="columns" onClick={() => { setMenu(null); setDecideAsk((n) => n + 1); }}>Weigh up a choice</MenuItem>}
+          {canRun && (namesLabOn || namesOff) && (
+            <MenuItem icon={namesOff ? "user" : "eyeoff"} onClick={() => { setMenu(null); setNames(!namesOff); }}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem>
+          )}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
           {sortOn && board.cards > 1 && (
@@ -4096,6 +4153,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 veiled={veiled} spent={spent} coins={coinsOn} revealing={revealing}
                 pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} writing={writers.lanes.get(l.lane.id)} called={running && l.lane.id === calledId}
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
+                namesOff={namesOff} mineAnon={mineAnon}
               />
             ))}
             {live && leadLabOn && <LeadMark live={live} lead={lead} host={lanesRef} />}
