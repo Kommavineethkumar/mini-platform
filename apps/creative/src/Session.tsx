@@ -119,6 +119,8 @@ import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, m
 import { CatchMeUp } from "./CatchMeUpPanel";
 import { WRAP_UP_BUTTON, WrapUp } from "./WrapUpDialog";
 import { wrapUpLab, wrapUpShownKey } from "./wrapUp";
+import { openOverDays, SessionOverDays, useOverDaysLab } from "./OverDaysStrip";
+import type { VoteGate } from "./overDays";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
@@ -2244,6 +2246,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Weigh up a choice (Labs, DecideSpace.tsx): pros and cons, an impact and effort square, and a decided moment with a record.
   const decideOn = useDecideLab();
   const [decideAsk, setDecideAsk] = useState(0);
+  const overDaysOn = useOverDaysLab();
+  // Sessions over days (Labs): before the Vote part nobody votes yet, and the counts stay hidden until wrapping up starts.
+  const [daysGate, setDaysGate] = useState<VoteGate | null>(null);
   // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
   const playOn = usePlayLab();
   // Play sounds (playSound.ts): off unless turned on in More, kept on this device.
@@ -2372,7 +2377,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Cards and lanes that did not change keep their objects, so a vote or a new card re-renders only what it touched.
   // How the session votes (a limit each, counts hidden until shown), set by whoever runs it.
   const rules = useMemo(() => rulesOf(rs.entries), [rs.entries]);
-  const veiled = rules.hidden;
+  const veiled = rules.hidden || daysGate?.veil === true;
   // While the votes are hidden, the cards keep the order they were written in: an order by votes would give the counts away.
   const byVotes = order === "votes" && !veiled;
   // Occasions (Labs, OccasionLights.tsx): today's occasion on this device, and the group moments it adds to the moment line.
@@ -2515,7 +2520,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   callNow.current = agreeLabOn && !rewinding && canRun;
   const left = rs.readOnly ? null : votesLeft(board, rules);
   const used = votesUsed(board);
-  const spent = left === 0 ? spentText(rules.votes) : undefined;
+  const spent = daysGate?.hold ?? (left === 0 ? spentText(rules.votes) : undefined);
   // Several votes on a card (Labs): only with a vote limit, where a vote spent on one card is one fewer for another.
   const coinsOn = coinsLabOn && rules.votes > 0;
   // Light up: the brightest card sets the scale, and faces take the colour their person has in the header. While the
@@ -2697,8 +2702,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const togetherOn = useTogetherLab() && kind === "build";
   const togetherHere = useRef(togetherOn);
   togetherHere.current = togetherOn;
-  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, coins: coinsOn });
-  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, coins: coinsOn };
+  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, coins: coinsOn, hold: daysGate?.hold });
+  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, coins: coinsOn, hold: daysGate?.hold };
   const copyRequest = useRef(0);
   useLayoutEffect(() => {
     // A room can lose and regain access without being replaced. An old copy must stay retired.
@@ -2797,8 +2802,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     canKudos(c) { const by = c.card.by; return kudosOpen.current !== null && !!by && by.id !== ctxRef.current.me.id; },
     kudos(c) { const by = c.card.by; if (by) kudosOpen.current?.({ card: c.id, text: c.card.text, to: by }); },
     vote(c, say) {
-      const { room: r, entries, me: self, left: before, rules: now } = ctxRef.current;
+      const { room: r, entries, me: self, left: before, rules: now, hold } = ctxRef.current;
       if (!r) return;
+      if (!c.mine && hold) {
+        setSaid("");
+        setTimeout(() => setSaid(hold), 0);
+        return;
+      }
       if (!c.mine && before === 0) {
         setNudge((n) => n + 1);
         setSaid("");
@@ -3958,6 +3968,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!rules.hidden && motionLevel() === "full") setRevealing(true);
     return () => clearTimeout(t);
   }, [rules, ready]);
+  // Sessions over days: when wrapping up starts and the plan lets the counts go, they come in the same way.
+  const daysVeiled = useRef(false);
+  useEffect(() => {
+    const was = daysVeiled.current;
+    daysVeiled.current = daysGate?.veil === true;
+    if (was && !daysVeiled.current && !rules.hidden && motionLevel() === "full") setRevealing(true);
+  }, [daysGate, rules.hidden]);
   useEffect(() => {
     if (!revealing) return;
     const t = setTimeout(() => setRevealing(false), REVEAL_MS);
@@ -4216,7 +4233,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {linksOn && board.cards > 1 && <MenuItem icon="map" check={mapOpen} onClick={() => { setMenu(null); setMapOpen(!mapOpen); }}>{SHOW_MAP}</MenuItem>}
           {copyable && <MenuItem icon="note" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
-          {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
+          {canRun && rules.hidden && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
           {live && playOn && peers.some((p) => p.id !== me.id) && (
             <MenuItem icon="hand" onClick={() => { setMenu(null); sendWave(live, null); }}>Wave at everyone</MenuItem>
@@ -4246,6 +4263,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
           {canRun && gamesOn && <MenuItem icon="zap" onClick={() => { setMenu(null); setGameSheet(true); }}>Play a game</MenuItem>}
           {presentOn && canShow && board.cards > 0 && !show?.on && <MenuItem icon="play" onClick={() => { setMenu(null); setPathOpen(true); }}>{PRESENT_LABEL}</MenuItem>}
+          {canRun && overDaysOn && <MenuItem icon="sunmoon" onClick={() => { setMenu(null); setTimeout(openOverDays, 0); }}>Run over days</MenuItem>}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           {templatesOn && <MenuItem icon="layers" onClick={() => { setMenu(null); setSaveOpen(true); }}>{SAVE_TITLE}</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
@@ -4369,6 +4387,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         />
       )}
       {room && !loading && <CalmBand state={calm} me={me.id} />}
+      {/* Sessions over days (Labs, overDays.ts): the parts on a clock, everyone's hour of the day, notes for whoever's next. */}
+      {room && !loading && (
+        <SessionOverDays session={opening.session} me={me} peers={peers} canRun={canRun} readonly={rs.readOnly} onGate={setDaysGate} />
+      )}
       {room && !loading && roundLive && round && (
         <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
       )}

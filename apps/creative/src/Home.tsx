@@ -30,6 +30,7 @@ import { useLaunchCardLab } from "./LaunchSheet";
 import { useTemplatesLab } from "./TemplateGallery";
 import { MadeGallery } from "./MadeGallery";
 import { startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
+import { SessionDaysLine } from "./OverDaysStrip";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -203,6 +204,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remix, gone, 
           {on && row.ends !== undefined && timeLeft(row.ends, now)
             ? <span class="when" title={whenText(row, now)}>{timeLeft(row.ends, now)}</span>
             : <span class="when">{whenText(row, now)}</span>}
+          {/* Sessions over days (Labs): the part that is on and what comes next, as this device last saw it. */}
+          <SessionDaysLine session={session} now={now} />
         </span>
       </button>
       {/* Tell me when it's live (Labs): the session's bell; nothing while the lab is off. */}
