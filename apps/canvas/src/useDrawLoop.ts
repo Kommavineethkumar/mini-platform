@@ -52,6 +52,8 @@ export interface DrawLoopHost {
   shownRef?: { current: Viewport };
   selRef: { current: ShapeId[] };
   snapper: ReturnType<typeof createSnapper>;
+  /** Even gaps (Labs): show the equal-gap guides without changing the held gesture's snap geometry. */
+  gapsRef?: { current: boolean };
   canvasRef: { current: HTMLCanvasElement | null };
   stageRef: { current: HTMLDivElement | null };
   /** Comments to the Agent pins (Labs): placed with the comment markers. */
@@ -272,8 +274,15 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const lastGuides = useRef<{ guides: readonly Guide[]; since: number | null; sel: readonly ShapeId[] | null }>(NONE);
   const guidesNow = (t: number, idle: boolean): { guides: readonly Guide[]; alpha?: number } => {
     const live = snapper.guides(), last = lastGuides.current, sel = selRef.current;
-    if (live.length) { lastGuides.current = { guides: live, since: null, sel }; return { guides: live }; }
-    if (!last.guides.length) return { guides: live };
+    const visible = (guides: readonly Guide[]) => host.gapsRef?.current === false ? guides.filter((guide) => guide.gap === undefined) : guides;
+    if (live.length) {
+      const guides = visible(live);
+      lastGuides.current = { guides, since: null, sel };
+      return { guides };
+    }
+    // Retire hidden labels from the fade cache too, so the next paint cannot bring an old gap back.
+    last.guides = visible(last.guides);
+    if (!last.guides.length) { lastGuides.current = NONE; return { guides: live }; }
     if (last.since === null) last.since = t;
     const alpha = !idle || last.sel !== sel || reduced() ? null : guideFade(t - last.since);
     if (alpha === null) { lastGuides.current = NONE; return { guides: live }; }

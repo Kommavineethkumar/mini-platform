@@ -161,6 +161,67 @@ describe("snapping a drag on the canvas", () => {
     }
   });
 
+  it("stops displaying Even gaps guides once the setting is off during a held drag", async () => {
+    const before = await saved();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    const set = vi.spyOn(host.kv, "set");
+    const del = vi.spyOn(host.kv, "delete");
+    const exchange = vi.spyOn(host.kv as CollabHost["kv"] & Pick<ReturnType<typeof fakeKv>, "compareExchange">, "compareExchange");
+    const html = document.documentElement, priorMotion = html.getAttribute("data-motion");
+    html.setAttribute("data-motion", "reduced");
+    const gaps = (on: boolean) => act(async () => { for (const receive of mocks.settings) receive({ labsGaps: on }); });
+    const labels = () => new Set(drawn.filter(([op, text]) => op === "fillText" && text === "103").map(([, , x]) => x));
+    const moveToGap = async () => {
+      await pointer("pointerdown", 525, 325);
+      drawn.length = 0;
+      await pointer("pointermove", 434, 62);
+      await tick();
+    };
+    let held = false;
+    try {
+      await gaps(true);
+      held = true;
+      await moveToGap();
+      expect(labels()).toEqual(new Set([151.5, 354.5]));
+
+      drawn.length = 0;
+      await gaps(false);
+      await tick();
+      const stationaryPaint = drawn.some(([op]) => op === "clearRect");
+      const stationaryLabelsAfterOff = labels();
+      drawn.length = 0;
+      await pointer("pointermove", 435, 62); // Same held gesture, fresh paint, still in the same gap's range.
+      await tick();
+      expect(drawn.some(([op]) => op === "clearRect")).toBe(true);
+      const labelsAfterOff = labels();
+
+      await pointer("pointercancel", 435, 62);
+      held = false;
+      await gaps(true);
+      held = true;
+      await moveToGap();
+      expect(labels()).toEqual(new Set([151.5, 354.5]));
+      await pointer("pointercancel", 434, 62);
+      held = false;
+
+      // The reducer's clock never advances to a drag checkpoint; no pointerup can commit.
+      expect(set).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+      expect(exchange).not.toHaveBeenCalled();
+      expect(await saved()).toEqual(before);
+      expect(labelsAfterOff).toEqual(new Set());
+      expect(stationaryPaint).toBe(true);
+      expect(stationaryLabelsAfterOff).toEqual(new Set());
+    } finally {
+      if (held) await pointer("pointercancel", 435, 62);
+      set.mockRestore();
+      del.mockRestore();
+      exchange.mockRestore();
+      clock.mockRestore();
+      if (priorMotion === null) html.removeAttribute("data-motion"); else html.setAttribute("data-motion", priorMotion);
+    }
+  });
+
   it("with Cmd/Ctrl held snaps to the grid only, with no guide", async () => {
     await pointer("pointerdown", 50, 50, { ctrlKey: true });
     drawn.length = 0;
