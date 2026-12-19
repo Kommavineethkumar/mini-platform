@@ -874,6 +874,51 @@ describe("iframe fallback", () => {
     expect(P.pages.value.a?.loading).toBe(false);
   });
 
+  it("does not count the temporary preview reload placeholder as the destination's completion", () => {
+    const id = "synthetic-preview-reload";
+    const destination = "https://preview-fixture.invalid/reading";
+    const previousCompletion = 7;
+    const current = () => {
+      const page = P.pages.peek()[id];
+      if (!page) throw new Error("Missing synthetic preview metadata");
+      return page;
+    };
+    const original = { mode: P.mode.peek(), pages: P.pages.peek(), sources: P.iframeSrc.peek() };
+    try {
+      // Supply metadata only: no registered tab, iframe element, reload or host operation.
+      expect(S.tabs.peek().tabs.some(tab => tab.id === id)).toBe(false);
+      P.mode.value = "iframe";
+      P.pages.value = { ...original.pages, [id]: { loading: true, loadStart: Date.now(), loadCompletion: previousCompletion } };
+      P.iframeSrc.value = { ...original.sources, [id]: "about:blank" };
+      P.onFrameLoad(id);
+      const placeholder = current();
+
+      // The existing preview fallback restores the same requested destination independently of the load signal.
+      P.iframeSrc.value = { ...original.sources, [id]: destination };
+      const waiting = current();
+      const eligibleBeforeDestination = !waiting.loading && !!waiting.loadCompletion;
+      P.onFrameLoad(id);
+      const completed = current();
+
+      expect(completed.loading).toBe(false);
+      expect(completed.loadCompletion).toBeGreaterThan(waiting.loadCompletion ?? 0);
+      expect(wv.create).not.toHaveBeenCalled();
+      expect(wv.reload).not.toHaveBeenCalled();
+      expect(wv.navigate).not.toHaveBeenCalled();
+      expect(wv.eval).not.toHaveBeenCalled();
+      expect(wv.capture).not.toHaveBeenCalled();
+      expect(eligibleBeforeDestination).toBe(false);
+      expect(placeholder.loading).toBe(true);
+      expect(placeholder.loadCompletion).toBe(previousCompletion);
+      expect(waiting.loading).toBe(true);
+      expect(completed.loadCompletion).toBe(previousCompletion + 1);
+    } finally {
+      P.mode.value = original.mode;
+      P.iframeSrc.value = original.sources;
+      P.pages.value = original.pages;
+    }
+  });
+
   it("does not create a frame when another view owns the page", async () => {
     P.mode.value = "iframe";
     store.set("browser.owners", { a: { instance: "other", at: Date.now(), wvId: "live" } });

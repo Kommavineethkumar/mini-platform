@@ -2956,6 +2956,11 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
 /** iframe load (preview mode) */
 export function onFrameLoad(tabId: string) {
   if (pendingCommits.get(tabId)?.kind === "switch") return;
+  // The local preview reload uses a blank placeholder; it is not the destination's load receipt.
+  if (iframeSrc.peek()[tabId] === "about:blank") {
+    noteFrameLoad(tabId, "about:blank", null);
+    return;
+  }
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   fire(tabId);
   completeDocumentLoad(tabId);
