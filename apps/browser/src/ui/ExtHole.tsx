@@ -119,7 +119,9 @@ export function HolePanel({ tab, run, isCurrent, onMenu, onBookmarks, onDone }: 
   return (
     <div class="xh-panel" data-testid="ext-hole-panel">
       <div class="sec-title">{listing.name} · {listing.fromPage ? `read from its ${storeName(listing.store)} listing` : storeName(listing.store)}</div>
-      <p class="xh-p" data-testid="ext-hole-one">{oneSentence(listing, match)}</p>
+      <p class="xh-p" data-testid="ext-hole-one">{!listing.fromPage && match.kind
+        ? `Mini couldn't read this listing. From its name, Mini guesses it ${match.kind.does}.`
+        : oneSentence(listing, match)}</p>
       {offers.length > 0 ? offers.map((o, i) => {
         const off = o.target.kind === "lab" && !labIsOn(o.target.lab, s);
         const filled = visibleFill === o.name;
@@ -143,7 +145,9 @@ export function HolePanel({ tab, run, isCurrent, onMenu, onBookmarks, onDone }: 
           <span class="xh-alt-s">{noneSentence(match)}</span>
         </div>
       )}
-      <p class="xh-p xh-foot">Mini runs no extensions, so nothing on this page installs here. It read only this page, and keeps nothing.</p>
+      <p class="xh-p xh-foot">Mini runs no extensions, so nothing on this page installs here. {listing.fromPage
+        ? "It read only this page, and keeps nothing."
+        : "Mini doesn’t keep the listing."}</p>
     </div>
   );
 }

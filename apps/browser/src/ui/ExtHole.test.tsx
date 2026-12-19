@@ -80,6 +80,56 @@ describe("the panel", () => {
     expect(text()).toContain("nothing on this page installs here");
   });
 
+  it("distinguishes a name-only extension match from a listing it actually read", async () => {
+    const title = "Fixture Tab Manager";
+    const listingUrl = "https://chromewebstore.google.com/detail/inert-tab-manager-fixture/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const localTab = { ...tab, id: "fixture-provenance", url: listingUrl, title: `${title} - Chrome Web Store` };
+    const { readListing } = await import("../core/extHole");
+    const link = must(listingOf(listingUrl));
+    const guess = readListing(null, link, localTab.title);
+    const verified = readListing({ url: listingUrl, ogTitle: title, ogDescription: "Keeps several open tabs tidy.", categories: [] }, link);
+    expect(guess).toMatchObject({ name: title, description: "", fromPage: false });
+    expect(verified).toMatchObject({ name: title, fromPage: true });
+    expect(matchListing(guess).kind?.id).toBe("tabs");
+    expect(matchListing(verified).kind?.id).toBe("tabs");
+
+    const run = vi.fn(async (_script: string): Promise<unknown> => { throw new Error("No listing evaluation in this fixture."); });
+    const action = vi.fn((): never => { throw new Error("No extension-hole action in this fixture."); });
+    // This is only a projection of ready fixture data; the effect does not start any read.
+    const isCurrent = () => false;
+    const present = async (listing: typeof guess, seq: number) => {
+      const ready = { link, state: "ready" as const, listing, match: matchListing(listing), seq };
+      await act(() => {
+        tabs.value = { tabs: [localTab] };
+        holes.value = { [localTab.id]: ready };
+        render(h(HolePanel, { tab: localTab, run, isCurrent, onMenu: action, onBookmarks: action, onDone: action }), root);
+      });
+      expect(holes.peek()[localTab.id]).toBe(ready);
+      expect(root.querySelector("[data-testid=ext-hole-one]")).not.toBeNull();
+      const offers = [...root.querySelectorAll<HTMLElement>("[data-testid=ext-hole-offer]")].map(row => ({
+        title: row.querySelector(".xh-alt-t")?.textContent,
+        controls: [...row.querySelectorAll("button")].map(button => button.textContent?.trim()),
+      }));
+      return { copy: must(root.querySelector("[data-testid=ext-hole-panel]")).textContent ?? "", offers };
+    };
+
+    const fallback = await present(guess, 101);
+    const accepted = await present(verified, 102);
+    expect(accepted.copy).toContain("read from its Chrome Web Store listing");
+    expect(accepted.copy).toContain("Fixture Tab Manager groups, saves or puts to sleep the tabs you have open.");
+    expect(accepted.offers).toEqual([{ title: "Mini already does this: Snooze", controls: ["Use this"] }]);
+    expect(fallback.offers).toEqual(accepted.offers);
+    expect(run).not.toHaveBeenCalled();
+    expect(action).not.toHaveBeenCalled();
+    expect(openView).not.toHaveBeenCalled();
+    expect(saveSettings).not.toHaveBeenCalled();
+    expect(quietToast).not.toHaveBeenCalled();
+    expect({
+      tellsYouTheListingWasNotRead: /could(?:n[’']t| not) (?:be )?read|unable to read|listing (?:(?:was |has been )?not|wasn[’']t) read|listing (?:is|was) unreadable/i.test(fallback.copy),
+      claimsItReadThePage: /read from its|it read only this page/i.test(fallback.copy),
+    }).toEqual({ tellsYouTheListingWasNotRead: true, claimsItReadThePage: false });
+  });
+
   it("Use this opens the app that does the job, and the piece wears its name", async () => {
     await panel(answer("Bitwarden Password Manager", "Secures all your passwords."));
     await press("Use this");
