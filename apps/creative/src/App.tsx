@@ -30,6 +30,7 @@ import { writeRemixCards } from "./remix";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
 import type { TemplateSeed } from "./welcome";
+import { LiveNotify } from "./LiveNotify";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
@@ -388,7 +389,10 @@ export function App() {
 
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
-  if (open && opening && !offer) return <>{startingNow}<SessionScope.Provider value={open.scope}>
+  // Tell me when it's live (Labs, LiveNotify.tsx): the same element on every screen, so it keeps listening as the person moves.
+  const liveNotify = <LiveNotify here={open && !offer ? open.opening.session : null} listed={(s) => index.room?.get(s)?.value}
+    onHop={(o) => { const scope = index.room?.scope.key; setOffer(null); if (scope && scope === mini.collab.scope().key) setOpen({ opening: o, scope, from: "home", listVisit }); }} />;
+  if (open && opening && !offer) return <>{startingNow}<>{liveNotify}<SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
@@ -410,9 +414,10 @@ export function App() {
         setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
         setOpen(null);
       }} />
-  </SessionScope.Provider><TrailArrive arrival={trailOn ? arrived : null} target={sessionScreen} edge /></>;
+  </SessionScope.Provider><TrailArrive arrival={trailOn ? arrived : null} target={sessionScreen} edge /></></>;
   return (
     <>
+    {liveNotify}
     {offerSheet}
     {startingNow}
     <Home ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}

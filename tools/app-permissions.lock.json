@@ -121,6 +121,7 @@
           "schedule.live.upcoming.v1"
         ]
       },
+      "notify": {},
       "shell.views": {},
       "storage.kv": {}
     }
