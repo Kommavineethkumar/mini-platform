@@ -241,4 +241,3 @@ export function useBoardBack(o: UseBoardBack): JSX.Element | null {
     </div>
   );
 }
-

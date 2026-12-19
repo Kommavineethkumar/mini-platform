@@ -311,7 +311,6 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     tabs.current?.querySelector<HTMLElement>('button[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
   }, [retiringFocus]);
   const pickedIn = useRef<number>();
-  const pickTab = (next: Tab) => { pickedIn.current = m.focusVisit; setTab(next); };
   const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
   const [note, setNote] = useState("");
   const noteText = useRef("");
@@ -467,6 +466,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       if (m.importBusy) return;
       c.closeMemoryImport();
     }
+    pickedIn.current = m.focusVisit;
     setTab(t);
   };
   const formRef = useRef<HTMLDivElement>(null);

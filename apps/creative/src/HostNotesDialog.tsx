@@ -162,4 +162,3 @@ export function HostNotesDialog({ title, kind, notes, hues, onClose }: { title: 
     </Dialog>
   );
 }
-

@@ -596,14 +596,14 @@ describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
     expect(await workFeedbackSource(none.link).question("p1", Q, "agent" as never)).toEqual({ state: "absent" });
     expect(none.opened).toEqual([]);
   });
-  it("Canvas's manifest and the catalog announce 1.11.0 with answered, update, ask, screen, made, boards, talk-key and talk-board", async () => {
+  it("Canvas's manifest and the catalog announce 1.11.0 with answered, update, ask, screen, made, boards, talk-key, talk-board and board", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
     const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
     const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
     for (const m of [manifest, entry]) {
       const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.11.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board"] });
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.11.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] });
     }
   });
 });

@@ -68,7 +68,7 @@ describe("a profile", () => {
   });
 
   it("finds remixes the person made and remixes others made of their work", () => {
-    const from = (id: string, makers: unknown[]) => ({ from: { id, title: `Original ${id}`, kind: "brainstorm", makers, cards: 3 } });
+    const from = (id: string, makers: unknown[]) => ({ from: { session: id, people: makers.length, title: `Original ${id}`, kind: "brainstorm", makers, cards: 3 } });
     const list = [
       session("a", "Mine"),
       session("b", "Remix of mine", ana, NOW - DAY, from("a", [rico])),

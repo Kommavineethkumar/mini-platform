@@ -90,7 +90,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-seg.ready .kind-thumb { transition: transform var(--dur-enter) var(--ease, ease-out); }
 /* Every kind's hint in one grid cell: the line is as tall as the longest, so it never jumps, and a new choice cross-fades. */
 .creative-app .kind-pick-hint { display: grid; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
-.creative-app .kind-pick-hint > span { grid-area: 1 / 1; opacity: 0; text-wrap: pretty; transition: opacity var(--dur-base) var(--ease); }
+.creative-app .kind-pick-hint > span { grid-area: 1 / 1; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.creative-app .kind-pick-hint > span { text-wrap: pretty; }
 .creative-app .kind-pick-hint > span.on { opacity: 1; }
 /* Open session: "Starting…" and a spinner while it starts. Both words share one grid cell (the unseen one is ::after),
    so the button keeps its width when they swap. */

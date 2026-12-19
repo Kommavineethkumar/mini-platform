@@ -62,7 +62,7 @@ export function sideEdge(x: number, width: number): "left" | "right" | null {
 export function spread<T extends { x: number; y: number }>(spots: T[], w: number, h: number, gap = EDGE_GAP): T[] {
   const placed: T[] = [];
   for (const s of spots) {
-    const onSide = sideEdge(s.x, w) !== null;
+    const onSide = "edge" in s ? s.edge === "left" || s.edge === "right" : s.x === EDGE_INSET || s.x === w - EDGE_INSET;
     const at = onSide ? s.y : s.x;
     const blocked: [number, number][] = [];
     for (const p of placed) {
@@ -72,7 +72,7 @@ export function spread<T extends { x: number; y: number }>(spots: T[], w: number
       blocked.push([along - radius, along + radius]);
     }
     const next = nearestSlot(at, EDGE_INSET, (onSide ? h : w) - EDGE_INSET, blocked);
-    placed.push(onSide ? { ...s, y: next } : { ...s, x: onSide ? s.x : at: y: onSide ? at : s.next });
+    placed.push(onSide ? { ...s, y: next } : { ...s, x: next });
   }
   return placed;
 }

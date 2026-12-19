@@ -47,7 +47,7 @@
    into it. Each card leaves a beat after the one before, so the group reads as swept together, not teleported. */
 .creative-app .gather-flight {
   position: absolute; box-sizing: border-box; padding: var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-xl));
-  background: var(--c-card-c, var(--raised)); box-shadow: var(--pop-shadow); overflow: hidden; transform-origin: 0 0;
+  background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--pop-shadow)); overflow: hidden; transform-origin: 0 0;
   animation: creative-gather var(--fdur) var(--ease-pop) var(--fd) both;
 }
 .creative-app .gather-flight-words { color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

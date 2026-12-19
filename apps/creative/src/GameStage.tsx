@@ -526,4 +526,3 @@ function GameChooser({ board, veiled, onClose, onStart }: { board: Board; veiled
     </Dialog>
   );
 }
-

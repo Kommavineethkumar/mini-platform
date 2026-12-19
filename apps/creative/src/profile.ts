@@ -69,9 +69,11 @@ const personOf = (x: unknown): Person | null =>
  */
 export function remixFrom(info: unknown): RemixFrom | null {
   const f = isRecord(info) ? info.from : undefined;
-  if (!isRecord(f) || typeof f.id !== "string" || f.id === "" || typeof f.title !== "string") return null;
+  if (!isRecord(f) || typeof f.title !== "string") return null;
+  const id = f.session ?? f.id;
+  if (typeof id !== "string" || !id) return null;
   const makers = Array.isArray(f.makers) ? f.makers.map(personOf).filter((p): p is Person => p !== null) : [];
-  return { id: f.id, title: f.title, makers };
+  return { id, title: f.title, makers };
 }
 
 /** What one person did in one room's entries: counts, the times they did it at, and who else did something there. */

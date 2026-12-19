@@ -59,7 +59,7 @@
 .creative-app .lanes[data-finding] .card { transition: opacity var(--dur-base, var(--dur-fast)) var(--ease), filter var(--dur-base, var(--dur-fast)) var(--ease), transform var(--dur-base, var(--dur-fast)) var(--ease), box-shadow var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .creative-app .lanes[data-finding] .card:not([data-find]) { opacity: 0.32; filter: saturate(0.35); transform: scale(0.985); }
 .creative-app .lanes[data-finding] .card[data-find] { border-color: color-mix(in oklab, var(--k) 45%, var(--hair)); }
-.creative-app .lanes[data-finding] .card[data-find="here"] { position: relative; border-color: var(--k); box-shadow: var(--c-card-sh, none), 0 0 0 2px color-mix(in oklab, var(--k) 35%, transparent), var(--raised2, var(--raised)); transform: translateY(-2px); } /* style-ok: a ring in the session colour around the card you are on, not an elevation */
+.creative-app .lanes[data-finding] .card[data-find="here"] { position: relative; border-color: var(--k); outline: 2px solid color-mix(in oklab, var(--k) 35%, transparent); transform: translateY(-2px); } /* style-ok: a ring in the session colour around the card you are on, not an elevation */
 .creative-app .lanes[data-finding] .card[data-find="new"] { animation: creative-find-new var(--dur-loop, 1.6s) var(--ease) both; }
 .creative-app .card[data-find-ping] { position: relative; }
 .creative-app .card[data-find-ping]::after {

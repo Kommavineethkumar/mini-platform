@@ -49,10 +49,7 @@ function fakeRoom(list: { id: string; value: unknown }[]) {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
-    subscribe(event: string, cb: (type: string, fn: void) {
-      if (event === "change") listeners.add(cb);
-      return () => void) => { if (type === "change") listeners.add(fn); return () => listeners.delete(fn);  listeners.delete(cb); };
-    },
+    subscribe(event: string, cb: () => void) { if (event === "change") listeners.add(cb); return () => listeners.delete(cb); },
     get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
     remove(id: string) {
       const at = list.findIndex((row) => row.id === id);
@@ -75,7 +72,7 @@ afterEach(async () => {
   localStorage.clear();
 });
 
-async function open(settings: Record<string, unknown>, extra: { id: string; value: unknown }[] = [], initial = entries()) {
+async function open(settings: Record<string, unknown>, extra: { id: string; value: unknown }[] = [], initial: { id: string; value: unknown }[] = entries()) {
   fx.settings = settings;
   const room = fakeRoom([...initial, ...extra]);
   fx.room = room;

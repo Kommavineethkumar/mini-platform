@@ -125,7 +125,7 @@ export function useSessionSound({ kind, meId, peers, board, arrived, hidden, rou
   }, [roundLive, ready]);
 
   // The live session: start, end, reactions and hands.
-  const snap = useLiveSession(live);
+  const snap = useLiveSession(on ? live : null);
   const heard = useRef<{ live: LiveSessionLike; phase: string; bursts: Set<string>; hands: Set<string> } | null>(null);
   useEffect(() => {
     if (!live || !snap || !ready) { heard.current = null; return; }

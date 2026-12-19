@@ -95,7 +95,10 @@ describe("a trail on this machine", () => {
     expect(ingest(t, { s: 2, from: 0, pts: [[0, 0]], ring: ["b"] }, 120)).toBe(true);
     expect(t.rings.map((r) => r.ids)).toEqual([["b"]]);
     expect(ingest(t, { s: 1, from: 0, pts: [], ring: ["a"] }, RING_MS)).toBe(false);
+  });
 
+  it("accepts the first ring after the points have already arrived", () => {
+    const t = emptyTrail();
     expect(ingest(t, { s: 2, from: 0, pts: [[10, 10], [20, 10]] }, RING_MS)).toBe(true);
     // The first ring can arrive with points already accepted; an older stroke may not reopen.
     expect(ingest(t, { s: 1, from: 0, pts: [], ring: ["a"] }, RING_MS + 1)).toBe(false);

@@ -56,7 +56,7 @@
   border-radius: var(--r-round); box-sizing: border-box; background: var(--ground); border: 4px solid var(--raised);
   overflow: hidden;
 }
-.door-window .door-face { animation: door-bob var(--dur-loop-slow) var(--ease-in-out) infinite alternate; animation-delay: calc(var(--dur-slow) * var(--i, 0)); }
+.creative-app .door-window .door-face { animation: door-bob var(--dur-loop-slow) var(--ease-in-out) infinite alternate; animation-delay: calc(var(--dur-slow) * var(--i, 0)); }
 .door-knob { position: absolute; right: var(--sp-4); top: 58%; width: 12px; height: 12px; border-radius: var(--r-round); background: var(--accent); }
 
 /* A knock: the door jolts three times and a ring goes out with each jolt. */

@@ -524,13 +524,9 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     doc.addEventListener("focusin", moved, true);
     return attempt;
   };
-  const undoFocus = useRef<{ from: Element | null; fallback?: HTMLElement } | null>(null);
   const undoForget = () => {
     const back = undoOffer?.items[0]?.id, list = lists.current, scope = room?.scope;
     const focus = watchUndoFocus(screen.current?.querySelector<HTMLButtonElement>(".creative-undo .mini-banner-actions button"));
-    const at = document.activeElement;
-    const attempt = back ? { from: at?.closest(".creative-undo") ? at : null } : null;
-    undoFocus.current = attempt;
     undo().then((ok) => {
       if (!ok || !back || !focus || undoFocus.current !== focus) { focus?.release(); return; }
       // The restored row gets focus only while the same visible list still owns the Undo's keyboard.
@@ -548,8 +544,6 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       }, 0);
     }, (e: unknown) => {
       focus?.release();
-      {
-      if (undoFocus.current === attempt) undoFocus.current = null;
       setNotice(`The session could not be put back on the list: ${explain(e)}`);
     });
   };

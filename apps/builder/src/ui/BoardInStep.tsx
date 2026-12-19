@@ -128,13 +128,13 @@ export function useBoardInStep(
     return () => clearTimeout(timer);
   }, [said]);
 
-  const keep = (to: InStepTo, projectId: string, outline: WorkOutline) => {
+  const keep = (to: InStepTo, projectId: string, outline: WorkOutline, parts: readonly WorkScreenPart[] | null | undefined, at: number, record = keepSent) => {
     const storage = store(to);
     if (!storage) return;
-    setBooks((prev) => ({ ...prev, [to]: keepSent(prev[to], projectId, outline) }));
+    setBooks((prev) => ({ ...prev, [to]: record(prev[to], projectId, outline, parts, at) }));
     follow(to, tails.current[to].then(async (prev) => {
       if (!prev) return null; // An unreadable book is not empty: preserve existing storage.
-      const next = keepSent(prev, projectId, outline);
+      const next = record(prev, projectId, outline, parts, at);
       await storage.set(storedBoards(next)).catch(() => {});
       return next;
     }));
@@ -164,18 +164,18 @@ export function useBoardInStep(
       const source = host.source();
       const requested = visit.current;
       // Keep an in-flight update busy if you leave and return to this project; other projects can proceed.
-      const targets = new Set(behindIn);
+      const targets = new Set(asked);
       active.current.set(project, targets);
       setPending(new Set(active.current.keys()));
       const results: InStepResults = {};
       try {
-        await Promise.all(behindIn.map(async (to) => {
+        await Promise.all(asked.map(async (to) => {
           let out: WorkBoardUpdate = { state: "absent" };
           try { if (source?.update) out = await (screen?.length ? source.update(project, now, to, screen) : source.update(project, now, to)); } catch { /* said below */ }
           if (currentSession !== session.current || !targets.has(to)) return;
           results[to] = out;
           // Only the place's own "updated" is kept, with its time; no answer or a refusal changes nothing here.
-          if (out.state === "updated") keep(to, keepUpdated(booksRef.current[to], project, now, screen, Date.now()));
+          if (out.state === "updated") keep(to, project, now, screen, Date.now(), keepUpdated);
         }));
       } finally {
         source?.rest();
@@ -185,7 +185,7 @@ export function useBoardInStep(
       setPending(new Set(active.current.keys()));
       if (requested === visit.current && targets.size) {
         // The place may have received a new handoff while the other destination was still answering.
-        for (const to of behindIn) if (!targets.has(to)) delete results[to];
+        for (const to of asked) if (!targets.has(to)) delete results[to];
         setSaid({ ...inStepSaid(results), at: Date.now() });
       }
       return results;

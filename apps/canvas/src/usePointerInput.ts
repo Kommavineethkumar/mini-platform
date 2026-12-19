@@ -721,12 +721,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     hoverAt.current = { at, wide, alt: e.altKey };
     pointerHints(at, wide, e.altKey);
   };
-  setMeasureHot(at, e.altKey);
-    const showCursor = (cursor: string) => {
+  const showCursor = (cursor: string) => {
     const el = hostRef.current.canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
   };
   const pointerHints = (at: Pt, wide: boolean, alt: boolean) => {
+    setMeasureHot(at, alt);
     const now = hostRef.current.mode.current;
     // Laser takes the press before any selection edit. Do not preview an action it will not take.
     if (now.kind === "idle" && hostRef.current.laserRef?.current && !hostRef.current.spaceDown.current) {
@@ -800,6 +800,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       if (e.key !== "Alt" || !point) return;
       point.alt = e.type === "keydown";
       refreshHover();
+      setMeasureHot(point.at, point.alt, true);
     };
     const off = () => {
       stopLaser();
@@ -808,9 +809,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
       if (hostRef.current.mode.current.kind === "idle") {
         setSproutHot(null); setTurnHot(null); showCursor(""); hover(null);
       }
-      setMeasureHot(at, e.type === "keydown", true);
+      setMeasureHot(null, false);
     };
-    const off = () => { setBorrowHot(null); setMeasureHot(null, false); };
     window.addEventListener("keydown", onAlt);
     window.addEventListener("keyup", onAlt);
     window.addEventListener("blur", off);

@@ -9540,13 +9540,6 @@
           "default": false
         },
         {
-          "key": "labsTactile",
-          "type": "boolean",
-          "title": "Labs: Cards you can pick up",
-          "description": "Cards on a session's board rest at a slight tilt, like stickers. Picking one up lifts it off the board with a soft shadow under it, and it swings a little with your hand as you carry it; letting go flies it to where it lands, presses it down and lets it settle. A card dropped on another is taken into the pile, and new cards stick on with a little bounce, a bigger one when someone else added them. Only how cards look and move changes; with reduced motion they lie flat and still. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
@@ -10462,7 +10455,7 @@
             "made",
             "boards",
             "talk-key",
-            "talk-board"
+            "talk-board",
             "board"
           ]
         }
@@ -12062,6 +12055,9 @@
           "type": "boolean",
           "title": "Labs: Move cards by holding them",
           "description": "Move cards by holding them in a Creative session on a touch screen, where cards could not be dragged before: rest a finger on a card for a moment and it lifts into a copy that follows the finger, leaning as it moves, while the lanes it can go to light up. Let go over another lane to move it there, or in its own lane to put it back. With one lane shown at a time, hold the card over another lane's name or at the side of the screen and that lane opens; near the top or bottom the board scrolls. Over the middle of another card it joins that card's stack when Card stacks is on. A finger that moves first scrolls as before, and a screen reader hears what was picked up and where it went. Under reduced motion the card moves without flying. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsWelcome",
           "type": "boolean",
           "title": "Labs: Welcome home",
@@ -12115,6 +12111,13 @@
           "type": "boolean",
           "title": "Labs: Kudos",
           "description": "Kudos in a Creative session: thank someone for a bright idea, a brave question, making something clearer or saving the day, with a line of your own, from their card's menu or the kudos chip in the header. It lands for everyone in the room with a small warm moment and the card glows; the person thanked can keep it. Each thank-you is also kept on a kudos wall for your workspace, so it lasts after the session ends. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTactile",
+          "type": "boolean",
+          "title": "Labs: Cards you can pick up",
+          "description": "Cards on a session's board rest at a slight tilt, like stickers. Picking one up lifts it off the board with a soft shadow under it, and it swings a little with your hand as you carry it; letting go flies it to where it lands, presses it down and lets it settle. A card dropped on another is taken into the pile, and new cards stick on with a little bounce, a bigger one when someone else added them. Only how cards look and move changes; with reduced motion they lie flat and still. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

@@ -109,8 +109,6 @@ describe("what the checker leaves alone", () => {
     vi.advanceTimersByTime(300);
     const last = sent.at(-1);
     if (!last) throw new Error("the page sent no report");
-    const last = sent.at(-1);
-    if (!last) throw new Error("Missing fit result");
     return JSON.parse(last.payload);
   }
 
@@ -178,7 +176,6 @@ describe("the stage's All", () => {
     await act(async () => { button("All")?.click(); });
     const frames = [...root.querySelectorAll<HTMLIFrameElement>(".bd-size iframe")];
     expect(frames).toHaveLength(3);
-    if (!phone || !tablet || !wide) throw new Error("Missing size copies");
     await act(async () => {
       for (const [i, f] of frames.entries()) fitFrom(f, i === 0 ? { over: 84, small: 0, part: "the table" } : { over: 0, small: 0 });
     });

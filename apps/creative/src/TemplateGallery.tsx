@@ -259,4 +259,3 @@ export function TemplateGallery({ templates, made = NO_MADE, meId = "", removed 
     </Dialog>
   );
 }
-

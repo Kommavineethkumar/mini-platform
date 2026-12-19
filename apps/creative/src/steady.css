@@ -61,7 +61,7 @@
 .creative-app .steady-clash-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .creative-app .steady-clash-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
 /* The two versions come in from either side and meet in the middle. */
-.creative-app .steady-version { margin: 0; display: grid; gap: var(--sp-1); align-content: start; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-sm)); background: var(--c-card-c, var(--ground)); transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease); }
+.creative-app .steady-version { margin: 0; display: grid; gap: var(--sp-1); align-content: start; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-sm)); background: var(--ground); transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease); }
 .creative-app .steady-version.theirs { animation: steady-from-start var(--dur-enter) var(--ease) both; }
 .creative-app .steady-version.mine { border-color: color-mix(in oklab, var(--k), transparent 45%); animation: steady-from-end var(--dur-enter) var(--ease) both; }
 @keyframes steady-from-start { from { opacity: 0; transform: translateX(-14px) rotate(-1.5deg); } to { opacity: 1; transform: none; } }

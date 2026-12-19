@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", async (original) => {
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const rico = { id: "usr_rico", name: "Rico" }, ana = { id: "usr_ana", name: "Ana" };
-const card = (text: string, lane: string, by: { id: string; name: string }) => ({ t: "card", text, lane, by, at: 1 });
+const card = (text: string, lane: string, by: { id: string; name: string }) => ({ t: "card" as const, text, lane, by, at: 1 });
 
 function scopeFor(self: { id: string; name: string }): CollabScope {
   const ids = { account: "acc_1", orgId: "org_1", workspaceId: "ws_1" };
@@ -112,7 +112,7 @@ function kv() {
   };
 }
 
-type Room = CollabRoom<any, any>;
+type Room = CollabRoom<ReturnType<typeof card>, unknown>;
 function roomFor(net: ReturnType<typeof flakyPortal>, self: { id: string; name: string }): Promise<Room> {
   const scope = scopeFor(self);
   const host: CollabHost = { kv: kv() as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => "ws_1", appId: () => "dev.mini.creative" };
@@ -122,14 +122,14 @@ function roomFor(net: ReturnType<typeof flakyPortal>, self: { id: string; name: 
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 const value = (room: Room, id: string) => room.entries().find((e) => e.id === id);
 
-let net: ReturnType<typeof flakyPortal>, mine: Room, theirs: Room, conflicts: { id: string; mine: any }[];
+let net: ReturnType<typeof flakyPortal>, mine: Room, theirs: Room, conflicts: { id: string; mine: unknown }[];
 beforeEach(async () => {
   vi.useFakeTimers();
   net = flakyPortal();
   mine = await roomFor(net, rico);
   theirs = await roomFor(net, ana);
   conflicts = [];
-  mine.subscribe("conflict", (e: { id: string; mine: unknown }) => { conflicts.push(e as { id: string; mine: any }); });
+  mine.subscribe("conflict", (e: { id: string; mine: unknown }) => { conflicts.push(e); });
   await theirs.update("c1", card("Ship it Monday", "ideas", ana));
   await flush();
 });

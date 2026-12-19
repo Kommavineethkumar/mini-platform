@@ -78,8 +78,8 @@
 @keyframes along-lift { 0% { opacity: 0; transform: scale(.94); } 70% { opacity: 1; transform: scale(1.015); } 100% { transform: scale(1); } }
 @keyframes along-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
-:root[data-motion="reduced"] .creative-app .along, :root[data-motion="reduced"] .creative-app .along * { animation: none !important; transition: none !important; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .along, :root:not([data-motion="full"]) .creative-app .along * { animation: none !important; transition: none !important; } }
+:root[data-motion="reduced"] .creative-app.session .along, :root[data-motion="reduced"] .creative-app.session .along * { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app.session .along, :root:not([data-motion="full"]) .creative-app.session .along * { animation: none; transition: none; } }
 @media (forced-colors: active) {
   .creative-app .along { border: 1px solid CanvasText; }
   .creative-app .along-line-fill, .creative-app .along-stone.past .along-stone-mark { background: Highlight; }

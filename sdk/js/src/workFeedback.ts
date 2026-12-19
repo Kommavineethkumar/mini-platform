@@ -1300,8 +1300,8 @@ export function serveWorkFeedback(
   const features = [
     ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
     ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep || follow ? [WORK_FEEDBACK_MADE_FEATURE] : []), ...(tell ? [WORK_FEEDBACK_TALK_FEATURE] : []),
-    ...(shown ? [WORK_FEEDBACK_BOARDS_FEATURE] : []), ...(backs ? [WORK_FEEDBACK_TALK_BACK_FEATURE] : []), ...(keyOf ? [WORK_FEEDBACK_TALK_KEY_FEATURE] : []), ...(sticky ? [WORK_FEEDBACK_BOARD_FEATURE] : []),
-    ...(boardOf ? [WORK_FEEDBACK_TALK_BOARD_FEATURE] : []), ...(liveOf ? [WORK_FEEDBACK_TALK_LIVE_FEATURE] : []),
+    ...(shown ? [WORK_FEEDBACK_BOARDS_FEATURE] : []), ...(backs ? [WORK_FEEDBACK_TALK_BACK_FEATURE] : []), ...(keyOf ? [WORK_FEEDBACK_TALK_KEY_FEATURE] : []),
+    ...(boardOf ? [WORK_FEEDBACK_TALK_BOARD_FEATURE] : []), ...(sticky ? [WORK_FEEDBACK_BOARD_FEATURE] : []), ...(liveOf ? [WORK_FEEDBACK_TALK_LIVE_FEATURE] : []),
     ...(reviewOf ? [WORK_FEEDBACK_REVIEW_LIVE_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {

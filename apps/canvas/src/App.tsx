@@ -2081,9 +2081,7 @@ export function App() {
     const sent = await sendTo(to, made, {
       request: (m, path) => mini.request(m, path),
       // Both the local Trail read and the catalogue can finish after a different board opens.
-     
       openView: o => { if (current()) mini.ui.openView({ ...o, params: trailRef.current ? withTrail(made, trail) : made } as Parameters<typeof mini.ui.openView>[0]); },
-   ,
     });
     if (!sent.ok) leaving?.cancel();
     if (current() && !sent.ok) setToast(sent.message);

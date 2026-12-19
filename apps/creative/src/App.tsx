@@ -419,7 +419,7 @@ export function App() {
   if (open && opening && !offer && away?.session === open.opening.session) {
     return <CalmAway why={away.why} title={opening.title} onBack={() => { setAway(null); leave(); }} onRetry={() => setAway(null)} />;
   }
-  if (open && opening && !offer) return <>{startingNow}<>{liveNotify}<SessionScope.Provider value={open.scope}>
+  if (open && opening && !offer) return <>{startingNow}{liveNotify}<SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} onAway={(why) => setAway({ session: open.opening.session, why })} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
@@ -437,7 +437,7 @@ export function App() {
         slideOut(document.querySelector("main.creative-app.session"));
         leave();
       }} />
-  </SessionScope.Provider><TrailArrive arrival={trailOn ? arrived : null} target={sessionScreen} edge /></></>;
+  </SessionScope.Provider><TrailArrive arrival={trailOn ? arrived : null} target={sessionScreen} edge /></>;
   return (
     <>
     {liveNotify}

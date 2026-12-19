@@ -228,13 +228,9 @@ export async function tellRoom(
   const t = telling(now, kind, room as never, clock(), () => crypto.randomUUID(), screen);
   if (!t) return { added: 0, gone: 0 };
   if (clock() > until) return null;
-  const confirmed = new Map<string, number>();
   let confirmed: Map<string, number> | null;
   try {
-    confirmed = await confirmedBatch(room, t.ops, { onApplied: (i, seq) => {
-      const op = t.ops[i];
-      if (op?.op === "set") confirmed.set(op.id, seq);
-    } });
+    confirmed = await confirmedBatch(room, t.ops);
   } catch { return null; }
   if (!confirmed) return null;
   if (heard && t.said && t.ops.every((op) => op.op === "del" || confirmed.has(op.id))) {
@@ -249,11 +245,12 @@ export async function tellRoom(
       const card = t.ops.find((o) => o.id !== appOutlineId(IN_STEP_APP))?.id;
       if (card && takenUp(room.entries(), card)) return false;
       if (room.readOnly || room.status === "closed" || room.status === "access-removed") return false;
-      await room.batch([...t.before].map(([id, v]): Op => {
-        const ifSeq = confirmed.get(id) ?? 0;
+      const ops = [...t.before].map(([id, v]): Op => {
+        // Collab compares an absent entry at zero, even when the delete itself was acknowledged.
+        const ifSeq = wrote.get(id) === undefined ? 0 : (confirmed.get(id) ?? 0);
         return v === undefined ? { op: "del", id, ifSeq } : { op: "set", id, value: v, ifSeq };
-      }));
-      return true;
+      });
+      return (await confirmedBatch(room, ops)) !== null;
     };
     sayTold({ session, room, said: t.said, undo });
   }
@@ -283,7 +280,10 @@ export async function updateSession(
 ): Promise<WorkUpdateCounts | null> {
   const { collab, kv } = pane;
   if (!collab || !kv) return null;
+  const scope = collab.scope().key;
+  const current = () => pane.canApply?.() !== false && collab.scope().key === scope;
   const session = newestSessionFrom(await readLinkedBook(kv), u.project, pane.listed);
+  if (!current()) return null;
   const info = session ? pane.listed(session) : undefined;
   if (!session || !info) return null;
   const open = pane.openRoom?.(session);

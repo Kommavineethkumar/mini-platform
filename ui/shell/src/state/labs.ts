@@ -988,6 +988,15 @@ export const LABS: readonly Lab[] = [
     where: "Creative, in a session's More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsRound" },
   },
+  // Open asks: a person posts what they need help with on Creative's home, others hop in, and the asker turns the ask into
+  // a live session of the right kind with the people who answered.
+  {
+    id: "asks",
+    name: "Open asks",
+    sentence: "Say what you need help with on Creative's home, and others press to hop in. Once enough people are in, start a session of the right kind with the ask as its first question, and everyone who hopped in can join with one press.",
+    where: "Creative, above the sessions on its home",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsAsks" },
+  },
   // Vinny's own "Apps made together" prototype (a warm greeting, who is building now, live rooms to hop into), taken into
   // Creative's Home: a greeting that follows the hour, the sessions on now as tiles, and templates whose cards fan out.
   {
@@ -2368,15 +2377,6 @@ export const LABS: readonly Lab[] = [
     sentence: "An app made from a board or a session shows the whole path the work took, under its name, each stop opening it there again, and Send to… carries the path on. The path is kept with the app on this device.",
     where: "Builder, under the name of an app made from another app",
     switch: { kind: "app", app: BUILDER_APP, key: "labsTrail" },
-  },
-  // Open asks: a person posts what they need help with on Creative's home, others hop in, and the asker turns the ask into
-  // a live session of the right kind with the people who answered.
-  {
-    id: "asks",
-    name: "Open asks",
-    sentence: "Say what you need help with on Creative's home, and others press to hop in. Once enough people are in, start a session of the right kind with the ask as its first question, and everyone who hopped in can join with one press.",
-    where: "Creative, above the sessions on its home",
-    switch: { kind: "app", app: CREATIVE_APP, key: "labsAsks" },
   },
 ];
 
