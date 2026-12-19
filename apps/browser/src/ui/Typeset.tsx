@@ -388,13 +388,18 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   // A wheel or a trackpad swipe turns one view at a time (a pinch, with Ctrl, is the length switch's).
   const wheel = useRef({ sum: 0, until: 0 });
   const onWheel = (e: WheelEvent) => {
-    if (e.ctrlKey || e.defaultPrevented || (e.target as Element | null)?.closest?.(OWN_KEYS)) return;
+    const target = e.target as Element | null;
+    if (e.ctrlKey || e.defaultPrevented || target?.closest?.(OWN_KEYS)) return;
     if (!paged) { revealJump.current = undefined; return; }
     if (!geomRef.current) return;
     // Compare distances in the same units: some wheel devices report lines or pages, not pixels.
     const unit = e.deltaMode;
+    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    const code = horizontal ? target?.closest?.<HTMLElement>("pre[tabindex]") : null;
+    // Leave the code's horizontal gesture alone even at its edge; momentum must not turn the article.
+    if (code && inEl.current?.contains(code) && code.scrollWidth > code.clientWidth) return;
     const scale = unit === WheelEvent.DOM_DELTA_LINE ? 40 : unit === WheelEvent.DOM_DELTA_PAGE ? 800 : 1;
-    const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * scale;
+    const d = (horizontal ? e.deltaX : e.deltaY) * scale;
     const w = wheel.current;
     const now = Date.now();
     if (now < w.until) { w.sum = 0; return; }

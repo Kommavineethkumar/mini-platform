@@ -157,7 +157,16 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
           }
         }} />}
         {fresh
-          ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => { if (currentCard()) settle(d.id); }} />
+          ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={(e) => {
+            if (!currentCard()) return;
+            const control = e.currentTarget;
+            // The focused action will disappear, but with another fresh card the closed Shelf control survives.
+            if (control instanceof HTMLButtonElement && control.ownerDocument.activeElement === control &&
+                !shelfOpen.peek() && landed.peek().some(row => row.id !== d.id)) {
+              control.closest(".dl-land")?.querySelector<HTMLButtonElement>(".dll-shelf-toggle")?.focus({ preventScroll: true });
+            }
+            settle(d.id);
+          }} />
           : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => { if (currentCard()) takeOffShelf(d.id); }} />}
       </div>
     </div>

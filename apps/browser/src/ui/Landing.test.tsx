@@ -236,6 +236,56 @@ describe("Downloads land", () => {
     expect(document.activeElement).toBe(must(strip()?.querySelector(".dll-shelf-toggle")));
   });
 
+  it.each(["the action owns focus", "a newer outside control owns focus"] as const)(
+    "preserves keyboard position after explicitly putting a fresh card on the closed shelf (%s)", async (focusOwner) => {
+      vi.useFakeTimers();
+      on(true);
+      const now = Date.now();
+      const row = (id: string, age: number) => ({
+        id, name: `Display ${id.toUpperCase()}`, url: "", state: "completed" as const,
+        startedAt: now - age - 1, endedAt: now - age,
+      });
+      const a = row("a", 2), b = row("b", 1);
+      // Project two metadata-only rows, without a download event, file, URL, or host work.
+      live.downloads.value = [b, a];
+      L.landedIds.value = ["b", "a"];
+      const rows = live.downloads.peek();
+      const history = L.shelfHistory.peek();
+      await show();
+      const area = must(strip());
+      const shelfToggle = must(area.querySelector<HTMLButtonElement>(".dll-shelf-toggle"));
+      const staying = must(cards().find(card => card.dataset.download === b.id));
+      const down = must(btn("Put Display A on the shelf"));
+      expect(staying.classList.contains("fresh")).toBe(true);
+      expect(shelfToggle.getAttribute("aria-expanded")).toBe("false");
+      const outside = document.createElement("button");
+      outside.textContent = "Unrelated local control";
+      root.append(outside);
+      await act(() => { down.focus(); });
+      expect(document.activeElement).toBe(down);
+
+      await act(() => {
+        down.click(); // Activate the already-focused button; Happy DOM need not synthesize keyboard activation.
+        if (focusOwner === "a newer outside control owns focus") outside.focus();
+      });
+      expect(down.isConnected).toBe(false);
+      expect(strip()).toBe(area);
+      expect(cards()).toEqual([staying]);
+      expect(staying.classList.contains("fresh")).toBe(true);
+      expect(area.querySelector(".dll-shelf-toggle")).toBe(shelfToggle);
+      expect(shelfToggle.getAttribute("aria-expanded")).toBe("false");
+      expect(L.landedIds.peek()).toEqual(["b"]);
+      expect(L.shelf.peek().map(item => item.id)).toEqual(["b", "a"]);
+      expect(L.shelfHistory.peek()).toBe(history);
+      expect(live.downloads.peek()).toBe(rows);
+      expect(mini.intents.send).not.toHaveBeenCalled();
+      expect(mini.cap).not.toHaveBeenCalled();
+      expect(copyText).not.toHaveBeenCalled();
+      expect(storage.size).toBe(0);
+      expect(document.activeElement).toBe(focusOwner === "the action owns focus" ? shelfToggle : outside);
+    },
+  );
+
   it("takes a download off the shelf without touching the Downloads list, and remembers only its id", async () => {
     on(true); await show();
     await finish("a", "a.pdf");

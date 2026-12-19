@@ -610,6 +610,67 @@ describe("Reader settings", () => {
   });
 });
 
+it("keeps horizontal wheel over overflowing Typeset code out of Pages and its cooldown", async () => {
+  const fixtureArticle: typeof article = { ...article, blocks: [
+    { t: "code", text: "long_word_".repeat(40) },
+    { t: "code", text: "Short code" },
+    ...article.blocks,
+  ] };
+  const fresh = async () => {
+    await act(() => { render(null, root); });
+    await show({ article: fixtureArticle, page: undefined });
+    const n = pageCountNow();
+    expect(n).toBeGreaterThan(2);
+    expect(label()).toBe(`Page 1 of ${n}`);
+    const code = must(root.querySelector<HTMLElement>('pre[data-b="0"]'), "overflowing Code block");
+    const short = must(root.querySelector<HTMLElement>('pre[data-b="1"]'), "non-overflowing Code block");
+    const passage = must(root.querySelector<HTMLElement>('p[data-b="2"]'), "article passage");
+    Object.defineProperties(code, {
+      clientWidth: { value: 320 }, scrollWidth: { value: 960 }, scrollLeft: { value: 300, writable: true },
+    });
+    Object.defineProperties(short, { clientWidth: { value: 320 }, scrollWidth: { value: 320 } });
+    return { n, code, short, passage };
+  };
+  let now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  const wheelAt = async (target: Element, init: WheelEventInit) => {
+    const event = new WheelEvent("wheel", { ...init, bubbles: true, cancelable: true });
+    // Happy DOM models WheelEvent on UIEvent and does not retain MouseEvent modifiers.
+    Object.defineProperty(event, "ctrlKey", { value: init.ctrlKey ?? false });
+    await act(() => { target.dispatchEvent(event); });
+    return { page: label(), prevented: event.defaultPrevented };
+  };
+
+  const first = await fresh();
+  const nested = document.createElement("span");
+  first.code.append(nested);
+  const inside = await wheelAt(nested, { deltaX: 100, deltaY: 20 });
+  nested.remove();
+
+  now += 450;
+  const second = await fresh();
+  second.code.scrollLeft = 640;
+  const edge = await wheelAt(second.code, { deltaX: 100, deltaY: 20 });
+  const afterEdge = shownAt();
+  // An independent vertical wheel at the same clock time must not be blocked by an outer page cooldown.
+  await wheelAt(second.code, { deltaX: 20, deltaY: 100 });
+  const verticalAdvance = shownAt() - afterEdge;
+
+  now += 450;
+  const controls = await fresh();
+  expect(await wheelAt(controls.passage, { deltaX: 100, ctrlKey: true })).toEqual({ page: `Page 1 of ${controls.n}`, prevented: false });
+  expect((await wheelAt(controls.short, { deltaX: 100 })).page).toBe(`Page 2 of ${controls.n}`);
+  now += 450;
+  const background = await fresh();
+  expect((await wheelAt(background.passage, { deltaX: 100 })).page).toBe(`Page 2 of ${background.n}`);
+
+  expect({ inside, edge, verticalAdvance }).toEqual({
+    inside: { page: `Page 1 of ${first.n}`, prevented: false },
+    edge: { page: `Page 1 of ${second.n}`, prevented: false },
+    verticalAdvance: 1,
+  });
+});
+
 it("scrolling the Highlights rail does not turn the underlying article page", async () => {
   await show({ gathered: true });
   await act(async () => { button("Show highlights").click(); });
