@@ -36,7 +36,13 @@ export function useLater(kv: KvStore, on: boolean, clock: () => number, tick: un
     // Do not repaint from a snapshot taken before a newer poll or while a reminder change is settling.
     if (writing.current) return;
     const read = ++readEpoch.current;
-    const v = await kv.get<unknown>(LATER_KEY).catch(() => undefined);
+    let v: unknown;
+    try {
+      v = await kv.get<unknown>(LATER_KEY);
+    } catch {
+      // An unreadable list is not an empty list. Leave the current projection until a read succeeds.
+      return;
+    }
     if (alive.current && readEpoch.current === read) setList(readLater(v));
   }, [kv]);
   useEffect(() => { if (on) void refresh(); }, [on, refresh, tick]);
