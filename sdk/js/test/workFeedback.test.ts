@@ -18,6 +18,7 @@ import {
   WORK_FEEDBACK_TALK_KEY_FEATURE, parseWorkFeedbackTalkBoard, parseWorkFeedbackTalkBoardAsk, WORK_FEEDBACK_TALK_BOARD_CALL, WORK_FEEDBACK_TALK_BOARD_FEATURE,
   parseWorkFeedbackTalkLive, parseWorkFeedbackTalkLiveAsk, workTalkLiveCount, workTalkLiveHere, WORK_FEEDBACK_TALK_LIVE_CALL, WORK_FEEDBACK_TALK_LIVE_FEATURE,
   WORK_TALK_LIVE_LIMITS, parseWorkFeedbackReviewLiveAsk, WORK_FEEDBACK_REVIEW_LIVE_CALL, WORK_FEEDBACK_REVIEW_LIVE_FEATURE,
+  parseWorkFeedbackBoardAsk, parseWorkFeedbackBoardNotes, WORK_BOARD_NOTES_LIMITS, WORK_FEEDBACK_BOARD_CALL, WORK_FEEDBACK_BOARD_FEATURE,
 } from "../src/workFeedback";
 
 const PLACE = { title: "Launch tracker", back: { go: "a:1,a:2" } };
@@ -871,7 +872,7 @@ describe("1.7 on Canvas, the board knows the session: the `boards` call", () => 
   const TWO = { name: "Copy of the board", back: { go: "f:9", board: "canvas.copy.abc" } };
 
   it("is 1.7 or later, a minor version a 1.0 consumer still takes", () => {
-    expect(satisfies(WORK_FEEDBACK_VERSION, "^1.7.0")).toBe(true);
+    expect(satisfies(WORK_FEEDBACK_VERSION, "^1.8.0")).toBe(true);
     expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
     expect([WORK_FEEDBACK_BOARDS_CALL, WORK_FEEDBACK_BOARDS_FEATURE]).toEqual(["boards", "boards"]);
   });
@@ -1386,5 +1387,78 @@ describe("1.11, live in the review too: `review-live` on Creative", () => {
     const down = fakeConsume({ status: "down", peer: CREATIVE, answer: () => ({ ok: true, here: 2 }) });
     expect(await workFeedbackSource(down.link).reviewLive(SKETCH)).toEqual({ state: "absent" });
     expect(await workFeedbackSource(null).reviewLive(SKETCH)).toEqual({ state: "absent" });
+  });
+});
+
+describe("1.8 on Canvas, the board comes back: the `board` call", () => {
+  const BOARD = { appId: "dev.mini.canvas", version: "1.8.0", features: ["answered", "update", "ask", "screen", "made", "boards", "board"] };
+  const A = { id: "n0123456789abcdef", text: "Free trial for teams", lane: "Ideas", at: 2000 };
+  const B = { id: "n00000000ffffffff", text: "Pricing page", lane: "Shortlist", at: 1000 };
+
+  it("names the call and the feature, and reads its args as `boards` does", () => {
+    expect([WORK_FEEDBACK_BOARD_CALL, WORK_FEEDBACK_BOARD_FEATURE]).toEqual(["board", "board"]);
+    expect(parseWorkFeedbackBoardAsk({ session: "s1" })).toBe("s1");
+    for (const b of [null, {}, { session: "../s1" }, { session: "s1", lane: "Ideas" }]) expect(parseWorkFeedbackBoardAsk(b)).toBeNull();
+  });
+  it("a consumer reads the notes exactly: an id, one line of words, a frame's name and a time; anything else is no answer", () => {
+    expect(parseWorkFeedbackBoardNotes({ ok: true, notes: [A, B] })).toEqual({ state: "known", notes: [A, B] });
+    expect(parseWorkFeedbackBoardNotes({ ok: true, notes: [] })).toEqual({ state: "known", notes: [] });
+    const many = Array.from({ length: WORK_BOARD_NOTES_LIMITS.notes + 1 }, () => B);
+    const bad: unknown[] = [
+      null, [], {}, { ok: false }, { ok: true }, { ok: true, notes: {} }, { ok: true, notes: many }, { ok: true, notes: [A], session: "s1" },
+      { ok: true, notes: [{ ...A, author: "Asha" }] }, { ok: true, notes: [{ ...A, votes: 2 }] }, { ok: true, notes: [{ ...A, id: "f:1/x" }] },
+      { ok: true, notes: [{ ...A, text: "" }] }, { ok: true, notes: [{ ...A, text: "Two\nlines" }] }, { ok: true, notes: [{ ...A, lane: " Ideas" }] },
+      { ok: true, notes: [{ ...A, text: "x".repeat(WORK_BOARD_NOTES_LIMITS.text + 1) }] }, { ok: true, notes: [{ ...A, at: -1 }] },
+      { ok: true, notes: [{ ...A, at: "now" }] }, { ok: true, notes: [{ id: A.id, text: A.text, lane: A.lane }] }, { ok: true, notes: [A, null] },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackBoardNotes(b)).toEqual({ state: "absent" });
+    expect(parseWorkFeedbackBoardNotes({ ok: true, get notes() { throw new Error("x"); } })).toEqual({ state: "absent" });
+  });
+  it("a provider with a board handler says `board`, cuts each note to one line, puts the newest first and keeps only what fits", async () => {
+    const { link, served } = fakeProvide();
+    const seen: string[] = [];
+    serveWorkFeedback(link, "canvas", {
+      notes: () => null,
+      board: (session) => {
+        seen.push(session);
+        return session === "s1"
+          ? [{ ...B, author: "Asha" } as never, { ...A, text: "  Free trial\nfor teams " }, { ...A, id: "bad id" }, { ...A, text: "" }]
+          : [];
+      },
+    });
+    expect(served[0]?.opts.features).toEqual([WORK_FEEDBACK_BOARD_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_BOARD_CALL, args, { appId: "dev.mini.creative" });
+    expect(await call({ session: "s1" })).toEqual({ ok: true, notes: [A, B] });
+    expect(await call({ session: "s2" })).toEqual({ ok: true, notes: [] });
+    expect(await call({ session: "s1", extra: 1 })).toEqual({ ok: false });
+    expect(seen).toEqual(["s1", "s2"]);
+    const big = fakeProvide();
+    serveWorkFeedback(big.link, "canvas", { notes: () => null, board: () => Array.from({ length: 200 }, (_, i) => ({ id: `n${i}`, text: "w".repeat(400), lane: "Ideas", at: i })) });
+    const out = await big.served[0]?.opts.onCall?.(WORK_FEEDBACK_BOARD_CALL, { session: "s1" }, { appId: "a" }) as { notes: { at: number }[] };
+    expect(out.notes.length).toBeGreaterThan(5);
+    expect(JSON.stringify(out).length).toBeLessThanOrEqual(8192);
+    expect(out.notes[0]?.at).toBe(199);
+    expect(parseWorkFeedbackBoardNotes(out).state).toBe("known");
+    for (const h of [() => null, () => { throw new Error("x"); }]) {
+      const p = fakeProvide();
+      serveWorkFeedback(p.link, "canvas", { notes: () => null, board: h });
+      expect(await p.served[0]?.opts.onCall?.(WORK_FEEDBACK_BOARD_CALL, { session: "s1" }, { appId: "a" })).toEqual({ ok: false });
+    }
+    const older = fakeProvide();
+    serveWorkFeedback(older.link, "canvas", { notes: () => null, boards: () => [] });
+    expect(await older.served[0]?.opts.onCall?.(WORK_FEEDBACK_BOARD_CALL, { session: "s1" }, { appId: "a" })).toBeNull();
+  });
+  it("the consumer asks only a Canvas that lists `board`, with the session id alone; anything else is no answer", async () => {
+    const f = fakeConsume({ peer: BOARD, answer: () => ({ ok: true, notes: [A] }) });
+    expect(await workFeedbackSource(f.link).boardNotes("s1")).toEqual({ state: "known", notes: [A] });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.canvas} board`, { session: "s1" }]]);
+    const old = fakeConsume({ peer: { ...BOARD, version: "1.7.0", features: ["boards"] }, answer: () => ({ ok: true, notes: [A] }) });
+    expect(await workFeedbackSource(old.link).boardNotes("s1")).toEqual({ state: "absent" });
+    expect(old.calls).toEqual([]);
+    const bad = fakeConsume({ peer: BOARD });
+    expect(await workFeedbackSource(bad.link).boardNotes("../s1")).toEqual({ state: "absent" });
+    expect(bad.opened).toEqual([]);
+    expect(await workFeedbackSource(fakeConsume({ peer: BOARD, answer: () => { throw new Error("x"); } }).link).boardNotes("s1")).toEqual({ state: "absent" });
+    expect(await workFeedbackSource(null).boardNotes("s1")).toEqual({ state: "absent" });
   });
 });
