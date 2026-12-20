@@ -226,6 +226,53 @@ describe("Inspect", () => {
     expect(writes).toEqual([[{ op: "update", id: R, patch: { w: 275 } }]]);
   });
 
+  it("associates a numeric draft with the waiting and unconfirmed Inspect status", async () => {
+    let refuse!: (value: "unconfirmed") => void;
+    const receipt = new Promise<"unconfirmed">((resolve) => { refuse = resolve; });
+    const onWriteConfirmed = vi.fn(() => receipt);
+    const { el, props, room, writes } = mount({ onWriteConfirmed });
+    const width = input(el, "Width in pixels");
+    const status = (text: string) => must([...el.querySelectorAll<HTMLElement>('[role="status"].review-hint')]
+      .find((notice) => notice.textContent === text));
+    const described = (notice: HTMLElement) => {
+      const link = width.getAttribute("aria-describedby");
+      return !!link && width.ownerDocument.getElementById(link) === notice;
+    };
+    expect(width.value).toBe("100");
+    expect(width.hasAttribute("aria-describedby")).toBe(false);
+    width.focus();
+    await typeIn(width, "245");
+    await key(width, "Enter");
+    const waiting = status("Waiting to confirm width…");
+    const waitingLinked = described(waiting);
+    expect(input(el, "Width in pixels")).toBe(width);
+    expect(document.activeElement).toBe(width);
+    expect(width.value).toBe("245");
+    expect(onWriteConfirmed).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: R, patch: { w: 245 } }]);
+    expect(writes).toEqual([]);
+
+    await act(async () => { refuse("unconfirmed"); });
+    const kept = await vi.waitFor(() => status("Mini could not confirm this edit. Your edit was kept."), { timeout: 750 });
+    const unconfirmedLinked = described(kept);
+    expect(waiting.isConnected).toBe(false);
+    expect(input(el, "Width in pixels")).toBe(width);
+    expect(document.activeElement).toBe(width);
+    expect(width.value).toBe("245");
+
+    const next = new Map(props.doc);
+    next.set(R, shape({ w: 160 }));
+    await act(() => { render(<ReviewPanel {...props} doc={next} />, el); });
+    const conflict = status("Width changed on the board to 160px. Your edit was kept.");
+    expect(described(conflict)).toBe(true);
+    expect(input(el, "Width in pixels")).toBe(width);
+    expect(width.value).toBe("245");
+    expect(onWriteConfirmed).toHaveBeenCalledTimes(1);
+    expect(writes).toEqual([]);
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.get).not.toHaveBeenCalled();
+    expect({ waitingLinked, unconfirmedLinked }).toEqual({ waitingLinked: true, unconfirmedLinked: true });
+  });
+
   it("does not apply a cancelled or composing geometry edit", async () => {
     const { el, writes } = mount();
     const w = input(el, "Width in pixels");

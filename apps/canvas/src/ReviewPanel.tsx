@@ -234,7 +234,7 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
   const [draft, paintDraft] = useState<Draft | null>(null);
   const draftNow = useRef<Draft | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  const conflictId = useId();
+  const statusId = useId();
   const live = useRef(true);
   const boardNow = useRef(p.value);
   boardNow.current = p.value;
@@ -297,7 +297,7 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
       <label class="review-field">
         <span>{p.label}</span>
         <input ref={field} type="text" inputMode="decimal" aria-label={`${p.label} in ${p.unit === "°" ? "degrees" : "pixels"}`}
-          aria-describedby={conflict ? conflictId : undefined} value={draft?.text ?? board} disabled={p.disabled} data-field={p.field}
+          aria-describedby={waiting || unconfirmed || conflict ? statusId : undefined} value={draft?.text ?? board} disabled={p.disabled} data-field={p.field}
           onInput={(e) => update(e.currentTarget.value)}
           onCompositionStart={(e) => { composing.current = true; update(e.currentTarget.value); }}
           onCompositionEnd={(e) => { composing.current = false; update(e.currentTarget.value); }}
@@ -316,10 +316,10 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
           }} />
         <span class="review-unit" aria-hidden="true">{p.unit}</span>
       </label>
-      {waiting && <p class="review-hint" role="status">Waiting to confirm {p.label.toLowerCase()}…</p>}
-      {!waiting && unconfirmed && !conflict && <p class="review-hint" role="status">Mini could not confirm this edit. Your edit was kept.</p>}
+      {waiting && <p class="review-hint" id={statusId} role="status">Waiting to confirm {p.label.toLowerCase()}…</p>}
+      {!waiting && unconfirmed && !conflict && <p class="review-hint" id={statusId} role="status">Mini could not confirm this edit. Your edit was kept.</p>}
       {!waiting && conflict && <div>
-        <p class="review-hint" id={conflictId} role="status">{p.label} changed on the board to {p.value}{p.unit}. Your edit was kept.</p>
+        <p class="review-hint" id={statusId} role="status">{p.label} changed on the board to {p.value}{p.unit}. Your edit was kept.</p>
         <Button size="sm" kind="ghost" onClick={() => {
           if (live.current && boardNow.current === p.value && draft === draftNow.current) { reset(); p.onCancel(); }
         }}>Use board {p.label.toLowerCase()}</Button>
