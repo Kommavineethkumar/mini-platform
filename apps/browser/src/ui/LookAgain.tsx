@@ -379,12 +379,17 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const open = !!note && !!tab && changePanel.value === tab.id;
   const ref = useRef<HTMLElement>(null);
   const [problem, setProblem] = useState(false);
+  const preferenceVisit = useRef(0);
   // The changes already seen when this panel opened (on an earlier look): their rows say "Seen".
   const [earlier, setEarlier] = useState<ReadonlySet<string> | null>(null);
   const tabId = tab?.id;
   const at = note?.at;
   useEffect(() => { if (open) ref.current?.focus(); }, [open]);
-  useEffect(() => { if (!open) setProblem(false); }, [open]);
+  // Save feedback belongs to the open panel visit, not a replacement panel.
+  useLayoutEffect(() => {
+    setProblem(false);
+    return () => { preferenceVisit.current += 1; };
+  }, [open, tabId, tab?.url, at, note?.profile]);
   useEffect(() => { setEarlier(open ? new Set(note?.seenIds ?? []) : null); }, [open, tabId, at]);
   /** The rows on screen now count as seen. */
   const scrollRaf = useRef<{ id: number } | null>(null);
@@ -432,6 +437,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   };
   const site = siteOf(tab.url);
   const never = async () => {
+    const visit = preferenceVisit.current;
     const ownedFocus = ref.current?.contains(document.activeElement);
     try {
       const host = await neverKeepSite(tab.id, tab.url);
@@ -443,7 +449,9 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
             latest.tabs.find(t => t.id === tab.id)?.url !== tab.url) return;
         undoOf()?.focus({ preventScroll: true });
       }, 0);
-    } catch { setProblem(true); }
+    } catch {
+      if (preferenceVisit.current === visit) setProblem(true);
+    }
   };
   const shown = note.entries.slice(0, MAX_SHOWN);
   const more = note.entries.length - shown.length;
