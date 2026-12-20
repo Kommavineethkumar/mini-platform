@@ -6856,23 +6856,25 @@ export class Controller {
 
   /** Make another branch of the open chat the active one. */
   async switchChatBranch(branchId: string): Promise<boolean> {
+    const id = this.state.conv?.id, nav = this.navSeq;
+    const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === id;
     let ok = false;
     try {
       await this.editConv((c) => {
         ok = switchBranch(c, branchId);
         if (!ok) return false;
-      });
+      }, id);
     } catch (e) {
-      this.set({ error: errMessage(e) });
+      if (current()) this.set({ error: errMessage(e) });
       return false;
     }
+    // The already-issued edit belongs to its chat, but must not reopen it over a newer navigation.
+    if (!current()) return false;
     if (!ok) {
       this.set({ error: "Could not switch to that branch." });
       return false;
     }
-    const id = this.state.conv?.id;
-    if (id) await this.open(id);
-    return true;
+    return id ? this.open(id) : false;
   }
 
   /** Step to the branch before (-1) or after (1) the open one, in the order they were made. */
