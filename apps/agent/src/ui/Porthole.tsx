@@ -15,7 +15,7 @@ import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { imageFromOutput } from "./images";
 import { elapsed } from "./shadesModel";
-import { PEEK_GAP_MS, PHASE_DOT, currentStep, isLive, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, wakeOf, type Phase } from "./portholeModel";
+import { PEEK_GAP_MS, PHASE_DOT, currentStep, isLive, phaseOf, picturesOf, placeOf, planLines, portholeOn, progressOf, shouldPeek, statusLine, wakeOf, type Phase, type PlanLine } from "./portholeModel";
 
 type MiniLike = {
   settings?: Record<string, unknown>;
@@ -234,7 +234,7 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
               {plan.hidden > 0 && <li class="ph-more">{plan.hidden} earlier {plan.hidden === 1 ? "step" : "steps"}</li>}
               {plan.lines.map((l) => (
                 <li key={l.key} class={l.state} data-state={l.state}>
-                  <span class="ph-mark" aria-hidden="true">{l.state === "done" ? <Icon name="check" size={10} /> : l.state === "blocked" ? <Icon name="warn" size={10} /> : l.state === "now" ? <Icon name="agent" size={11} /> : null}</span>
+                  <span class="ph-mark" aria-hidden="true">{l.state === "done" ? <Icon name="check" size={10} /> : l.state === "blocked" ? <Icon name="warn" size={10} /> : l.state === "now" ? <Icon name="agent" size={11} /> : l.state === "stopped" ? <Icon name="stop" size={10} /> : null}</span>
                   <span class="ph-t">{l.text}{l.note && <span class="ph-note">{l.note}</span>}</span>
                   <span class="visually-hidden">{PLAN_SPOKEN[l.state]}</span>
                 </li>
@@ -259,7 +259,7 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
 
 const stepIndex = (run: Run, id: string) => (run.steps ?? []).findIndex((st) => st.id === id);
 
-const PLAN_SPOKEN: Record<string, string> = { done: "done", now: "in progress", next: "to do", blocked: "blocked" };
+const PLAN_SPOKEN: Record<PlanLine["state"], string> = { done: "done", now: "in progress", next: "to do", blocked: "blocked", stopped: "stopped" };
 
 /** A stand-in for hooks while there is no run (hooks run in the same order every render). */
 const EMPTY_RUN = { id: "", conversationId: "", title: "", prompt: "", status: "done", startedAt: 0, mode: "ask", research: false, maxSteps: 0, steps: [], segments: [], tokens: {}, grantsUsed: [], sources: [], origin: "ui" } as unknown as Run;

@@ -37,9 +37,20 @@ export const PHASE_DOT: Record<Phase, { label: string; tone: "live" | "wait" | "
 };
 
 /** One line of the checklist the card shows. */
-export interface PlanLine { key: string; text: string; state: "done" | "now" | "next" | "blocked"; note?: string }
+export interface PlanLine { key: string; text: string; state: "done" | "now" | "next" | "blocked" | "stopped"; note?: string }
 
 const TODO_STATE: Record<TodoItem["status"], PlanLine["state"]> = { done: "done", in_progress: "now", pending: "next", blocked: "blocked" };
+
+function fallbackStepState(status: Step["status"], live: boolean): PlanLine["state"] {
+  switch (status) {
+    case "running":
+    case "waiting": return live ? "now" : "next";
+    case "denied":
+    case "error": return "blocked";
+    case "stopped": return "stopped";
+    default: return "done";
+  }
+}
 
 /**
  * The plan as the card lists it: the checklist the model keeps when it keeps one; otherwise the steps it has taken, the
@@ -60,7 +71,7 @@ export function planLines(run: Run, max = 6): { lines: PlanLine[]; fromSteps: bo
   const lines = shown.map((s): PlanLine => ({
     key: s.id,
     text: stepName(s),
-    state: s.status === "running" || s.status === "waiting" ? (live ? "now" : "next") : s.status === "denied" || s.status === "error" ? "blocked" : "done",
+    state: fallbackStepState(s.status, live),
     ...(s.status === "denied" ? { note: "Not allowed" } : s.status === "error" && s.error ? { note: s.error.slice(0, 120) } : {}),
   }));
   return { lines, fromSteps: true, hidden: steps.length - shown.length };
