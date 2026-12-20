@@ -409,6 +409,56 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.textContent).not.toContain("Thoughts @Review full");
   });
 
+  it("exposes the keyboard-highlighted bot without moving focus or inserting a tag", async () => {
+    const room = fakeRoom([]);
+    const suggestions = view({ bots: [
+      { ...reviewer, title: "Review brief" },
+      { key: "k2", botId: "bot_full", title: "Review full", added: 2 },
+    ] });
+    const el = mount(suggestions, [], room);
+    const area = must(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment on Frame 1"]'));
+    const list = () => el.querySelector<HTMLElement>(".fb-taglist");
+    const visual = () => must(list()).querySelector('[aria-current="true"], [aria-selected="true"]');
+    const announcement = () => el.querySelector<HTMLElement>(".fb-tag-announcement[role='status'][aria-atomic='true']");
+    const press = async (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await act(async () => { area.dispatchEvent(event); });
+      return event;
+    };
+
+    area.focus();
+    const stable = announcement();
+    const beforeText = stable?.textContent ?? null;
+    expect(list()).toBeNull();
+
+    await type(area, "Thoughts @Rev");
+    expect(visual()?.textContent?.trim()).toBe("@Review brief");
+    const initial = announcement()?.textContent ?? null;
+    const initialRegion = announcement();
+
+    expect((await press("ArrowDown")).defaultPrevented).toBe(true);
+    expect(visual()?.textContent?.trim()).toBe("@Review full");
+    expect(document.activeElement).toBe(area);
+    const next = announcement()?.textContent ?? null;
+    const nextRegion = announcement();
+
+    expect((await press("Escape")).defaultPrevented).toBe(true);
+    expect(list()).toBeNull();
+    const retired = announcement()?.textContent ?? null;
+    expect(document.activeElement).toBe(area);
+    expect(area.value).toBe("Thoughts @Rev");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(suggestions.listMine).not.toHaveBeenCalled();
+    expect(suggestions.add).not.toHaveBeenCalled();
+    expect(suggestions.remove).not.toHaveBeenCalled();
+    expect({ beforeText, initial, next, retired }).toEqual({
+      beforeText: "", initial: "Suggestion: Review brief", next: "Suggestion: Review full", retired: "",
+    });
+    expect(initialRegion).toBe(stable);
+    expect(nextRegion).toBe(stable);
+    expect(announcement()).toBe(stable);
+  });
+
   it("ignores an old Canvas bot suggestion immediately after Escape", async () => {
     const room = fakeRoom([]);
     const el = mount(view(), [], room);

@@ -17,7 +17,7 @@ import { leavingProps } from "./useLeaving";
 import { BoardBotsBar, TagList, tagChoices } from "./BoardBotsBar";
 import "./feedback.css";
 import { ChangedMark } from "./ChangedMark";
-import { insertTag, isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
+import { botLabel, insertTag, isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
 export { useFeedbackRoom, type FeedbackRoom };
 
@@ -805,6 +805,7 @@ function Composer(p: {
 }) {
   const [busy, setBusy] = useState(false);
   const [caret, setCaret] = useState(0);
+  const [focused, setFocused] = useState(false);
   const [active, renderActive] = useState<{ key: string; draft: string; caret: number } | null>(null);
   const selection = useRef(active);
   const setActive = (next: typeof active) => { selection.current = next; renderActive(next); };
@@ -827,6 +828,7 @@ function Composer(p: {
   const selected = (value: typeof active) => value?.draft === p.draft && value.caret === caret ? value : null;
   const highlight = selected(active);
   const highlightedIndex = highlight ? listed?.bots.findIndex(b => b.key === highlight.key) ?? -1 : 0;
+  const announcedBot = focused ? listed?.bots[highlightedIndex] : undefined;
   const at = (e: Event) => {
     const position = (e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0;
     if (selection.current && selection.current.caret !== position) setActive(null);
@@ -854,9 +856,10 @@ function Composer(p: {
     <form class="chat-compose" aria-label={p.label} onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <div class="chat-input">
         {listed && <TagList bots={listed.bots} active={highlightedIndex} onPick={pickTag} />}
+        <span class="sr-only fb-tag-announcement" role="status" aria-atomic="true">{announcedBot ? `Suggestion: ${botLabel(announcedBot)}` : ""}</span>
         <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
           onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(null); }}
-          onKeyUp={at} onClick={at}
+          onKeyUp={at} onClick={at} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
           onCompositionStart={e => { composing.current = true; p.onComposition?.(e.currentTarget, true); }}
           onCompositionEnd={e => { composing.current = false; p.onComposition?.(e.currentTarget, false); }}
           onKeyDown={(e) => {
