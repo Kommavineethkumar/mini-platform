@@ -6828,23 +6828,26 @@ export class Controller {
    * item. False, with the reason in `error`, when it cannot.
    */
   async branchChatFromItem(itemId: string, opts: { edit?: boolean; label?: string } = {}): Promise<boolean> {
+    const id = this.state.conv?.id, nav = this.navSeq;
+    const current = (seq: number) => !this.disposed && this.navSeq === seq && this.state.conv?.id === id;
     let res: ReturnType<typeof branchFromItem> | undefined;
     try {
       await this.editConv((c) => {
         res = branchFromItem(c, itemId, { ...(opts.label ? { label: opts.label } : {}), includeItem: !opts.edit });
         if (!res.ok) return false;
-      });
+      }, id);
     } catch (e) {
-      this.set({ error: errMessage(e) });
+      if (current(nav)) this.set({ error: errMessage(e) });
       return false;
     }
+    if (!current(nav)) return false;
     const r = res as ReturnType<typeof branchFromItem> | undefined;
     if (!r?.ok) {
       this.set({ error: BRANCH_REASONS[r?.reason ?? ""] ?? "Could not start a branch there." });
       return false;
     }
-    const id = this.state.conv?.id;
-    if (id) await this.open(id);
+    // The edit is already saved to its original chat. Its draft only belongs to the branch this view opened.
+    if (!id || !(await this.open(id)) || !current(nav + 1) || this.state.conv?.activeBranchId !== r.branch.id) return false;
     const add = (r.prefillAttachments ?? []).filter((a) => a.kind !== "image" || !!a.data);
     this.set({
       error: undefined,
