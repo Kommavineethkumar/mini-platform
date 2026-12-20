@@ -882,8 +882,10 @@ function Composer(p: {
                 return;
               }
               if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
-                e.preventDefault();
                 const bot = listed.bots[index];
+                // A retired explicit suggestion must not complete. Leave Tab traversal to the browser, but keep Enter from posting the draft.
+                if (!bot && e.key === "Tab") return;
+                e.preventDefault();
                 if (bot && !e.repeat) pickTag(bot);
                 return;
               }

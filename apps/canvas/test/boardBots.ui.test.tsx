@@ -821,17 +821,27 @@ it.each(["Enter", "Tab"])("does not substitute a different comment Bot on %s aft
   });
   await paint([a, b, c]);
   const area = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
-  const key = (name: string, options: KeyboardEventInit = {}) => act(() => {
-    area.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options }));
-  });
+  const key = async (name: string, options: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
+    await act(() => { area.dispatchEvent(event); });
+    return event;
+  };
   const active = () => el.querySelector('[aria-label="Bots to tag"] [aria-current=true]')?.textContent;
+  area.focus();
+  const status = must(el.querySelector(".fb-tag-announcement"));
   await type(area, "Thoughts @");
   await key("ArrowDown");
   expect(active()).toBe("@Bravo");
+  expect(status.textContent).toBe("Suggestion: Bravo");
   await paint([a, c]);
-  await key(activate);
+  const list = must(el.querySelector('[aria-label="Bots to tag"]'));
+  expect(list.textContent).toContain("@Alpha");
+  expect(list.textContent).toContain("@Charlie");
+  const retired = await key(activate);
   expect(area.value).toBe("Thoughts @");
   expect(active()).toBeUndefined();
+  expect(status.textContent).toBe("");
+  expect(room.update).not.toHaveBeenCalled();
   await paint([]);
   await key(activate);
   expect(room.update).not.toHaveBeenCalled();
@@ -840,9 +850,14 @@ it.each(["Enter", "Tab"])("does not substitute a different comment Bot on %s aft
   expect(active()).toBe("@Alpha");
   await key(activate, { isComposing: true });
   expect(area.value).toBe("Thoughts @");
-  await key(activate);
+  const repeat = await key(activate, { repeat: true });
+  expect(repeat.defaultPrevented).toBe(true);
+  expect(area.value).toBe("Thoughts @");
+  const completion = await key(activate);
+  expect(completion.defaultPrevented).toBe(true);
   expect(area.value).toBe("Thoughts @Alpha ");
   expect(room.update).not.toHaveBeenCalled();
+  expect(retired.defaultPrevented).toBe(activate === "Enter");
 });
 
 it("does not attach a different personal bot when an explicitly selected bot disappears", async () => {
