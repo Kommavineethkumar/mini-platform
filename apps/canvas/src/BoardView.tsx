@@ -458,6 +458,35 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });
 
+  // Disabling Inspect moves shape comments back to their original frame. Only the focused marker that actually
+  // disappears can hand off focus; keep the same frame marker if it already existed, otherwise return to Canvas.
+  const lastPinScope = useRef({ reviewOn, room, ws });
+  const pinScope = lastPinScope.current;
+  const oldPins = pinsRef.current;
+  const pinOwner = oldPins?.ownerDocument.activeElement;
+  const sourcePin = !reviewOn && pinScope.reviewOn && room && pinScope.room === room && pinScope.ws === ws &&
+    pinOwner instanceof HTMLButtonElement && pinOwner.isConnected && pinOwner.matches(".fb-pin") && oldPins?.contains(pinOwner)
+    ? pinOwner : null;
+  const retiredPinId = sourcePin?.dataset.frame as ShapeId | undefined;
+  const retiredPin = retiredPinId && !pins.has(retiredPinId) ? sourcePin : null;
+  const parentFrames = retiredPin ? new Set(views.filter(v => !v.orphan && v.value.shape === retiredPinId).map(v => v.value.frame)) : null;
+  const parentFrame = parentFrames?.size === 1 ? parentFrames.values().next().value : undefined;
+  const framePin = parentFrame && pins.has(parentFrame) ? markerOf(oldPins, parentFrame) : null;
+  const pinBoard = canvasRef.current;
+  useLayoutEffect(() => {
+    lastPinScope.current = { reviewOn, room, ws };
+    if (!retiredPin || retiredPin.isConnected || !pinBoard?.isConnected || pinBoard !== canvasRef.current || unavailable) return;
+    const doc = pinBoard.ownerDocument;
+    if (!doc.hasFocus() || frameHidden(doc) || pinBoard.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== retiredPin) return;
+    if (framePin?.isConnected && pinsRef.current?.contains(framePin) && !framePin.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      doc.defaultView?.getComputedStyle(framePin).visibility !== "hidden") {
+      framePin.focus({ preventScroll: true });
+      if (doc.activeElement === framePin) return;
+    }
+    pinBoard.focus({ preventScroll: true });
+  });
+
   // A notice, the liquid selection bar, Inspect, Comments or Chat can go while it has keyboard focus: Done, a dismiss
   // button, a time-out, Escape, the "Close without keeping…" dialog inside it. Remember the focused element before the DOM
   // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (More for
