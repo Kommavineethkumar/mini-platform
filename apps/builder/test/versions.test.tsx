@@ -130,4 +130,40 @@ describe("the row of pictures", () => {
     expect(buttons().map((b) => b.tabIndex)).toEqual([0, -1, -1]);
     expect(root.querySelector(".bd-versions-name")?.textContent).toBe("First version: A tally Press to show it.");
   });
+
+  it("keeps the focused version by identity when the capped row advances", async () => {
+    const went: number[] = [];
+    const onGoTo = (i: number) => { went.push(i); };
+    const turns = Array.from({ length: 13 }, (_, i) => turn(i, `s${i}`, `Local change ${i + 1}`));
+    // Only the version metadata is needed: never render a picture or preview frame.
+    const next: AppDraft = { ...a, html: "", snapshots: {}, turns, head: 12 };
+    const before: AppDraft = { ...next, turns: turns.slice(0, -1), head: 11 };
+    const label = "Version 4: Local change 4";
+    const namedAndTabbable = () => ({
+      caption: root.querySelector(".bd-versions-name")?.textContent,
+      stops: buttons().filter((button) => button.tabIndex === 0).map((button) => button.getAttribute("aria-label")),
+    });
+    const expected = { caption: label, stops: [label] };
+
+    await show(onGoTo, true, before);
+    expect(buttons()).toHaveLength(12);
+    expect(buttons()[0].getAttribute("aria-label")).toBe("First version: Local change 1");
+    expect(root.querySelector("iframe")).toBeNull();
+    const focused = buttons()[3];
+    expect(focused.getAttribute("aria-label")).toBe(label);
+    await act(() => { focused.focus(); });
+    expect(document.activeElement).toBe(focused);
+    expect(namedAndTabbable()).toEqual(expected);
+
+    await show(onGoTo, true, next);
+    expect(buttons()).toHaveLength(12);
+    expect(buttons()[0].getAttribute("aria-label")).toBe("Version 2: Local change 2");
+    expect(buttons().filter((button) => button.getAttribute("aria-current") === "true").map((button) => button.getAttribute("aria-label")))
+      .toEqual(["Version 13 (on show): Local change 13"]);
+    expect(root.querySelector("iframe")).toBeNull();
+    expect(buttons()[2]).toBe(focused);
+    expect(document.activeElement).toBe(focused);
+    expect(went).toEqual([]);
+    expect(namedAndTabbable()).toEqual(expected);
+  });
 });

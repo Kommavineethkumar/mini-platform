@@ -23,6 +23,8 @@ export const MAX_VERSIONS = 12;
 
 /** One distinct version of the app: a run of turns in a row that left the same html. */
 export interface Version {
+  /** The first turn's identity, stable as the last turn and visible row position change. */
+  turnId: string;
   /** The turn to go back to: the last turn of the run. */
   index: number;
   /** 1 for the first version, counting every version, shown or not. */
@@ -61,7 +63,7 @@ export function versionsOf(app: AppDraft | undefined, max = MAX_VERSIONS): Versi
     if (turn.status === "failed" && prev) return;
     const html = app.snapshots[turn.sha];
     all.push({
-      index: i, number: all.length + 1, ask: splitPointed(turn.ask).said, turns: 1,
+      turnId: turn.id, index: i, number: all.length + 1, ask: splitPointed(turn.ask).said, turns: 1,
       current: i === app.head, undone: i > app.head,
       ...(typeof html === "string" ? { html } : {}),
     });
