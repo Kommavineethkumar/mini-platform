@@ -8,14 +8,17 @@ import { finishUpdateReview, updateReview } from "../state/updates";
 
 export function UpdateReview() {
   const cur = updateReview.value;
+  // A replacement review starts with its own choices, even if the outer overlay stays open.
+  return cur ? <CurrentUpdateReview key={cur.review.reviewId} cur={cur} /> : null;
+}
+
+function CurrentUpdateReview({ cur }: { cur: NonNullable<typeof updateReview.value> }) {
   const [lines, setLines] = useState<ReviewLine[] | undefined>();
   const confirmation = useReviewConfirmation(cur?.review.reviewId, true, (app) => {
-    if (!cur) return;
     setLines(undefined);
     finishUpdateReview(cur.review.reviewId, app.version);
   });
-  const close = () => { if (cur) { setLines(undefined); finishUpdateReview(cur.review.reviewId); } };
-  if (!cur) return null;
+  const close = () => { setLines(undefined); finishUpdateReview(cur.review.reviewId); };
   const { review } = cur;
   const shown = lines ?? reviewLines(review);
   // "Keep current" (LIB-09): the offer came from Updates and stays there, so say what was left as it was.
