@@ -136,3 +136,51 @@ it("does not flash for a vote received while Light up was off", async () => {
   expect(room.update).not.toHaveBeenCalled();
   expect(room.batch).not.toHaveBeenCalled();
 });
+
+it.each(["menu-owned", "outside"] as const)("does not reopen the card reactions menu after %s focus", async (owner) => {
+  const room = await open({ labsReactions: true });
+  const target = card("Hack week");
+  const trigger = () => target.querySelector<HTMLButtonElement>('button[aria-label^="React to "]');
+  const menu = () => document.querySelector('[role="menu"][aria-label^="React to "]');
+  const setReactions = (on: boolean) => act(() => {
+    fx.settings = { labsReactions: on };
+    for (const listener of fx.settingsListeners) listener(fx.settings);
+  });
+  const first = trigger();
+  if (!first) throw new Error("Missing React control");
+  const outside = root.appendChild(document.createElement("button"));
+  try {
+    first.focus();
+    await act(() => first.click());
+    expect(menu()).not.toBeNull();
+    expect(first.getAttribute("aria-expanded")).toBe("true");
+    const option = menu()?.querySelector<HTMLButtonElement>("button");
+    if (!option) throw new Error("Missing reaction option");
+    const focused = owner === "menu-owned" ? option : outside;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+    expect(menu()).not.toBeNull();
+
+    await setReactions(false);
+    expect(first.isConnected).toBe(false);
+    expect(menu()).toBeNull();
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+
+    await setReactions(true);
+    expect(card("Hack week")).toBe(target);
+    expect(menu()).toBeNull();
+    const next = trigger();
+    if (!next) throw new Error("Missing re-enabled React control");
+    expect(next.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(outside);
+    await act(() => next.click());
+    expect(menu()).not.toBeNull();
+    expect(next.getAttribute("aria-expanded")).toBe("true");
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+  } finally {
+    outside.remove();
+  }
+});

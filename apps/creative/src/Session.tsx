@@ -423,6 +423,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   // Card reactions (Labs): the row of reactions to pick from, under the card's React button.
   const [reactAt, setReactAt] = useState<MenuAt | null>(null);
+  const reactionsEnabled = reactions !== undefined;
+  useLayoutEffect(() => {
+    // Retire the menu's anchor when the Lab is off, even if the focused menu unmounts without onClose.
+    if (!reactionsEnabled) setReactAt(null);
+  }, [reactionsEnabled]);
   const reactPick = (k: ReactionKind) => () => { setReactAt(null); act.react(view, k); };
   // The menu's label choices open in place of its rows ("Label"), and "Back" returns; the keyboard goes to the first row.
   const [menuView, setMenuView] = useState<"main" | "label" | "stack">("main");
