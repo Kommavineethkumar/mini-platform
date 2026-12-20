@@ -95,12 +95,15 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   const [wholeDay, setWholeDay] = useState(false);
   const closingLayoutControl = useRef<Element | null>(null);
   const rememberLayoutFocus = useCallback((width: number) => {
-    const losing = width <= NARROW_PX ? ".river-direction" : ".river-compact > button";
-    const control = view.current?.querySelector(losing);
-    const doc = control?.ownerDocument;
+    const losing = width <= NARROW_PX
+      ? (wholeDay ? ".river-direction" : ".river-side, .river-scroll")
+      : ".river-compact > button";
+    const root = view.current;
+    const doc = root?.ownerDocument;
     const active = doc?.activeElement;
-    closingLayoutControl.current = doc?.hasFocus() && active && control?.contains(active) ? active : null;
-  }, []);
+    const retiring = active?.closest(losing);
+    closingLayoutControl.current = doc?.hasFocus() && active && retiring && root?.contains(retiring) ? active : null;
+  }, [wholeDay]);
   const width = useFrameWidth(rememberLayoutFocus);
   const narrow = width <= NARROW_PX;
   useLayoutEffect(() => {
@@ -108,7 +111,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
     closingLayoutControl.current = null;
     if (!previous || previous.isConnected) return;
     const doc = previous.ownerDocument;
-    // Resizing swaps the layout controls. Move only focus lost by that removal.
+    // Resizing can also hide the full River. Move only focus lost by a removal.
     if (doc.hasFocus() && (doc.activeElement === doc.body || doc.activeElement === doc.documentElement || doc.activeElement === previous)) {
       const replacement = narrow ? ".river-compact > button" : '.river-direction button[aria-selected="true"]';
       view.current?.querySelector<HTMLButtonElement>(replacement)?.focus();
