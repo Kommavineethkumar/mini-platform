@@ -65,19 +65,43 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
 
 export function parseDelimited(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false, rowStart = 0;
-  for (let i = 0; i < text.length && rows.length <= MAX_TABLE_PREVIEW_ROWS; i++) {
-    const c = text[i]!;
-    if (quoted && c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-    else if (c === '"') quoted = !quoted;
-    else if (c === delimiter && !quoted) { row.push(cell); cell = ""; }
-    else if ((c === "\n" || c === "\r") && !quoted) {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell); rows.push(row); row = []; cell = ""; rowStart = i + 1;
-    } else cell += c;
+  const len = text.length;
+  const delimCode = delimiter.charCodeAt(0);
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  let rowStart = 0;
+  let segStart = 0;
+  for (let i = 0; i < len && rows.length <= MAX_TABLE_PREVIEW_ROWS; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 34 /* " */) {
+      if (i > segStart) cell += text.slice(segStart, i);
+      if (quoted && i + 1 < len && text.charCodeAt(i + 1) === 34) {
+        cell += '"';
+        i++;
+      } else {
+        quoted = !quoted;
+      }
+      segStart = i + 1;
+    } else if (!quoted && code === delimCode) {
+      row.push(cell.length === 0 ? text.slice(segStart, i) : cell + text.slice(segStart, i));
+      cell = "";
+      segStart = i + 1;
+    } else if (!quoted && (code === 10 /* \n */ || code === 13 /* \r */)) {
+      row.push(cell.length === 0 ? text.slice(segStart, i) : cell + text.slice(segStart, i));
+      rows.push(row);
+      row = [];
+      cell = "";
+      if (code === 13 && i + 1 < len && text.charCodeAt(i + 1) === 10) i++;
+      rowStart = i + 1;
+      segStart = rowStart;
+    }
   }
   // A final quoted empty cell still occupies a record even though its decoded text is empty.
-  if (rowStart < text.length && rows.length <= MAX_TABLE_PREVIEW_ROWS) { row.push(cell); rows.push(row); }
+  if (rowStart < len && rows.length <= MAX_TABLE_PREVIEW_ROWS) {
+    row.push(cell.length === 0 ? text.slice(segStart, len) : cell + text.slice(segStart, len));
+    rows.push(row);
+  }
   return rows;
 }
 
@@ -94,14 +118,50 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
   if (before.length + after.length > 200_000) return "Diff too large to display safely.";
   const a = before.split("\n", maxLines + 1), b = after.split("\n", maxLines + 1);
   if (a.length > maxLines || b.length > maxLines || a.length * b.length >= 360_000) return "Diff too large to display safely.";
-  const table = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) table[i]![j] = a[i] === b[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
+  // Trim identical leading and trailing lines before running LCS DP so small edits in large files are O(N) instead of O(N^2).
+  let prefix = 0;
+  const minLen = Math.min(a.length, b.length);
+  while (prefix < minLen && a[prefix] === b[prefix]) prefix++;
+  let aEnd = a.length;
+  let bEnd = b.length;
+  while (aEnd > prefix && bEnd > prefix && a[aEnd - 1] === b[bEnd - 1]) { aEnd--; bEnd--; }
+
   const out = ["--- checkpoint", "+++ current"];
-  let i = 0, j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) { out.push(` ${a[i]}`); i++; j++; }
-    else if (j < b.length && (i === a.length || table[i]![j + 1]! >= table[i + 1]![j]!)) out.push(`+${b[j++]}`);
-    else out.push(`-${a[i++]}`);
+  for (let k = 0; k < prefix; k++) {
+    out.push(` ${a[k]}`);
+    if (out.length > 1200) return `${out.slice(0, 1200).join("\n")}\n… diff truncated`;
+  }
+
+  const m = aEnd - prefix;
+  const n = bEnd - prefix;
+  if (m > 0 || n > 0) {
+    const stride = n + 1;
+    const table = new Uint16Array((m + 1) * stride);
+    for (let i = m - 1; i >= 0; i--) {
+      const ai = a[prefix + i];
+      const rowOff = i * stride;
+      const nextOff = (i + 1) * stride;
+      for (let j = n - 1; j >= 0; j--) {
+        if (ai === b[prefix + j]) {
+          table[rowOff + j] = table[nextOff + j + 1]! + 1;
+        } else {
+          const down = table[nextOff + j]!;
+          const right = table[rowOff + j + 1]!;
+          table[rowOff + j] = down >= right ? down : right;
+        }
+      }
+    }
+    let i = 0, j = 0;
+    while (i < m || j < n) {
+      if (i < m && j < n && a[prefix + i] === b[prefix + j]) { out.push(` ${a[prefix + i]}`); i++; j++; }
+      else if (j < n && (i === m || table[i * stride + j + 1]! >= table[(i + 1) * stride + j]!)) out.push(`+${b[prefix + j++]}`);
+      else out.push(`-${a[prefix + i++]}`);
+      if (out.length > 1200) return `${out.slice(0, 1200).join("\n")}\n… diff truncated`;
+    }
+  }
+
+  for (let k = aEnd; k < a.length; k++) {
+    out.push(` ${a[k]}`);
     if (out.length > 1200) return `${out.slice(0, 1200).join("\n")}\n… diff truncated`;
   }
   return out.join("\n");
@@ -150,17 +210,27 @@ export async function handOffPdf(send: (req: { intent: string; data: Record<stri
  * file's extension. A number the name already ends in stays, unless the name without it is taken too (a copy of a copy). Names that differ only by case count as taken (the default macOS and Windows disks treat them as one).
  */
 export function nextFreeName(name: string, taken: Iterable<string>, kind = "file"): string {
-  const used = new Set([...taken].map((n) => n.toLowerCase()));
+  const used = new Set<string>();
+  for (const t of taken) used.add(t.toLowerCase());
   if (!used.has(name.toLowerCase())) return name;
   const dot = kind === "dir" ? -1 : name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : "";
   // "report 2" beside a taken "report" is a copy, so count on from it. "Budget 2024" with no "Budget" keeps its number.
   const counted = stem.replace(/ \d{1,6}$/, "");
   const base = counted && counted !== stem && used.has(`${counted}${extension}`.toLowerCase()) ? counted : stem;
+  const baseLower = base.toLowerCase();
+  const extLower = extension.toLowerCase();
+  let baseChars: string[] | null = null;
   for (let n = 2; ; n++) {
     const suffix = ` ${n}${extension}`;
-    const next = `${[...base].slice(0, Math.max(1, 255 - suffix.length)).join("")}${suffix}`;
-    if (!used.has(next.toLowerCase())) return next;
+    const maxBase = Math.max(1, 255 - suffix.length);
+    if (base.length <= maxBase) {
+      if (!used.has(`${baseLower} ${n}${extLower}`)) return `${base}${suffix}`;
+    } else {
+      if (!baseChars) baseChars = [...base];
+      const next = `${baseChars.slice(0, maxBase).join("")}${suffix}`;
+      if (!used.has(next.toLowerCase())) return next;
+    }
   }
 }
 

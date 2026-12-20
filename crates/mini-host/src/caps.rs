@@ -24,13 +24,17 @@ pub(crate) struct ViewAuthority {
 }
 
 impl ViewAuthority {
-    pub(crate) fn app(&self, state: &crate::state::HostState, app_id: &str) -> MiniResult<InstalledApp> {
+    pub(crate) fn app_arc(&self, state: &crate::state::HostState, app_id: &str) -> MiniResult<Arc<InstalledApp>> {
         if dispatch::known_context(state, &self.context)?.as_ref() != Some(&self.context) {
             return Err(MiniError::forbidden("This view's workspace or project is no longer available."));
         }
-        apps::visible_app(state, &self.context, app_id)?
+        apps::visible_app_arc(state, &self.context, app_id)?
             .filter(|app| app.enabled && app.scope == self.scope && app.sha256 == self.sha256 && app.installed_at == self.installed_at)
             .ok_or_else(|| MiniError::forbidden("This view's installation changed. Reopen the view to continue."))
+    }
+
+    pub(crate) fn app(&self, state: &crate::state::HostState, app_id: &str) -> MiniResult<InstalledApp> {
+        self.app_arc(state, app_id).map(|app| (*app).clone())
     }
 }
 
@@ -108,7 +112,7 @@ pub(crate) async fn call_in(
         if ctx != view.context {
             return Err(MiniError::forbidden("This view cannot use that workspace or project."));
         }
-        Arc::new(view.app(state, &app_id)?)
+        view.app_arc(state, &app_id)?
     } else {
         match apps::visible_app_arc(state, &ctx, &app_id)? {
             Some(a) => a,

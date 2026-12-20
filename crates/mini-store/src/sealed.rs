@@ -354,6 +354,7 @@ impl Store {
             ));
             drop(conn);
             // `execute_batch` runs its statements one by one: clear even when a later one failed.
+            self.kv_cache.clear_all();
             self.docs_clear_prefix("");
             self.protection.history_index().invalidate();
             erased.map_err(db_err)?;

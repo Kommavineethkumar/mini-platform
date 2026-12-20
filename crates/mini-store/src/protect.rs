@@ -271,6 +271,11 @@ impl Protection {
     pub fn lock(&self) {
         self.set_locked("locked");
     }
+    /// Monotonic lifecycle epoch bumped on every lock, unlock, key install, or key rotation.
+    #[inline]
+    pub(crate) fn lifecycle_epoch(&self) -> u64 {
+        self.docs.epoch()
+    }
     /// Take the data keys of an unlocked keyring (also after a data-key rotation).
     pub fn install(&self, u: &Unlocked) -> MiniResult<()> {
         let mut sealers = ReadySealers::default();

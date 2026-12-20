@@ -10,7 +10,6 @@ use axum::extract::{Extension, Path, RawQuery, State};
 use axum::response::Response;
 use mini_contract::{Actor, ErrorCode, Event};
 use mini_store::TokenKind;
-use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::broadcast::Receiver;
@@ -121,16 +120,114 @@ fn remote_events_ctl(text: &str) -> Option<bool> {
     v.get("active")?.as_bool()
 }
 
+/// Maps known platform event types to a single bit in a `u64` mask for O(1) sub-nanosecond topic filtering.
+#[inline]
+fn event_kind_bit(kind: &str) -> Option<u64> {
+    let idx: u32 = match kind {
+        "hello" => 0,
+        "events.lagged" => 1,
+        "storage.changed" => 2,
+        "context.changed" => 3,
+        "apps.changed" => 4,
+        "agents.changed" => 5,
+        "engine.changed" => 6,
+        "engine.progress" => 7,
+        "memoryPressure" => 8,
+        "models.changed" => 9,
+        "request.created" => 10,
+        "request.decided" => 11,
+        "webview.event" => 12,
+        "webview.frame" => 13,
+        "activity.logged" => 14,
+        "trust.changed" => 15,
+        "remote.state" => 16,
+        "relay.status" => 17,
+        "relay.sessions" => 18,
+        "relay.sessions.changed" => 19,
+        "notification.shown" => 20,
+        "portal.collab.presence" => 21,
+        "view.open.here" => 22,
+        "channels.changed" => 23,
+        "sidebar.changed" => 24,
+        "layout.changed" => 25,
+        "widgets.changed" => 26,
+        "settings.changed" => 27,
+        "grants.changed" => 28,
+        "rules.changed" => 29,
+        "sessions.changed" => 30,
+        "skills.changed" => 31,
+        "surfaces.changed" => 32,
+        "updates.changed" => 33,
+        "proactive.changed" => 34,
+        "bgwork.changed" => 35,
+        "vault.changed" => 36,
+        "portal.changed" => 37,
+        "policy.changed" => 38,
+        "workspaces.changed" => 39,
+        "accounts.changed" => 40,
+        "history.changed" => 41,
+        "pty.exit" => 42,
+        _ => return None,
+    };
+    Some(1u64 << idx)
+}
+
+/// Compact topic set: 1 `u64` bitmask for all known platform event types + sorted boxed slice for custom kinds.
+/// 24 bytes per connection when only known event types are used (vs ~600+ bytes for `HashSet<String>`).
+#[derive(Debug, Default, PartialEq, Eq)]
+struct TopicSet {
+    bits: u64,
+    extra: Option<Box<[Box<str>]>>,
+}
+
+impl TopicSet {
+    fn from_iter<'a>(iter: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut bits = 0u64;
+        let mut extra: Vec<Box<str>> = Vec::new();
+        for kind in iter {
+            if let Some(bit) = event_kind_bit(kind) {
+                bits |= bit;
+            } else {
+                extra.push(kind.into());
+            }
+        }
+        let extra = if extra.is_empty() {
+            None
+        } else {
+            extra.sort_unstable();
+            extra.dedup();
+            Some(extra.into_boxed_slice())
+        };
+        Self { bits, extra }
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.bits == 0 && self.extra.is_none()
+    }
+
+    #[inline]
+    fn contains(&self, kind: &str) -> bool {
+        if let Some(bit) = event_kind_bit(kind) {
+            return (self.bits & bit) != 0;
+        }
+        match &self.extra {
+            Some(list) => list.binary_search_by(|s| s.as_ref().cmp(kind)).is_ok(),
+            None => false,
+        }
+    }
+}
+
 /// The event types a socket asked for.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 enum Topics {
     /// Every type: the default, and what `"*"` asks for.
     #[default]
     All,
     /// Only these types.
-    Only(HashSet<String>),
+    Only(TopicSet),
     /// Every type but these (`"*"` with `except`).
-    Except(HashSet<String>),
+    Except(TopicSet),
 }
 
 /// A socket's `{"type":"events.sub","types":[...]}`: from then on it is sent only events of those types (plus `hello`
@@ -156,13 +253,14 @@ fn events_sub(text: &str) -> Option<Topics> {
         return None;
     }
     let types = names(Some(v.get("types")?))?;
-    let except: HashSet<String> = names(v.get("except"))?.into_iter().map(str::to_owned).collect();
+    let except = TopicSet::from_iter(names(v.get("except"))?);
     if types.contains(&"*") {
         return Some(if except.is_empty() { Topics::All } else { Topics::Except(except) });
     }
-    Some(Topics::Only(types.into_iter().filter(|t| !except.contains(*t)).map(str::to_owned).collect()))
+    Some(Topics::Only(TopicSet::from_iter(types.into_iter().filter(|t| !except.contains(t)))))
 }
 
+#[inline]
 fn wants(topics: &Topics, kind: &str) -> bool {
     match topics {
         Topics::All => true,
@@ -471,14 +569,22 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
         biased;
         _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
         _ = async {
-            let mut rx = s.wire.subscribe();
+            let frame_app = match &caller.actor { Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()), _ => None };
+            // App/agent sockets subscribe to their own per-app channel + cross-app shared channel,
+            // eliminating O(N_conns) wakeups on other apps' events. User/external sockets subscribe globally.
+            let (mut rx, mut shared_rx) = match frame_app {
+                Some(app_id) if !caller.is_user() => {
+                    let (app_rx, s_rx) = s.wire.subscribe_app(app_id);
+                    (app_rx, Some(s_rx))
+                }
+                _ => (s.wire.subscribe(), None),
+            };
             // What this socket asked for (`events_sub`): every type until it says otherwise.
             let mut topics = Topics::All;
             // Counted (after subscribing) while this stream may read `remote.state`; see `remote_events_ctl`.
             let mut remote_reader = reads_remote_state(&caller).then(|| s.remote.state_reader());
             let mut explicit_remote_interest = None;
             // Frames go only to their owning app's tokens: the shell and external agents never subscribe.
-            let frame_app = match &caller.actor { Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()), _ => None };
             let mut frames = frame_app.map(|_| s.frames.subscribe());
             // Optional per-view page filter (`frames.pages`): None = legacy app-wide delivery.
             let mut frame_pages: Option<Vec<String>> = None;
@@ -669,7 +775,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                         }
                         Err(RecvError::Closed) => break,
                     },
-                    ev = rx.recv() => match ev {
+                    ev = next_wire(&mut rx, &mut shared_rx) => match ev {
                         Ok(wire) => {
                             let mut batch: Vec<Message> = Vec::new();
                             let mut lagged_n: Option<u64> = None;
@@ -689,7 +795,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                                     Err(RecvError::Closed) => { closed = true; break; }
                                 }
                                 if batch.len() >= 32 { break; }
-                                match rx.try_recv() {
+                                match try_recv_wire(&mut rx, &mut shared_rx) {
                                     Ok(next) => cur = Ok(next),
                                     Err(tokio::sync::broadcast::error::TryRecvError::Empty) => break,
                                     Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => { lagged_n = Some(n); break; }
@@ -728,6 +834,35 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
         } => {},
     }
     let _ = tokio::time::timeout(std::time::Duration::from_secs(1), socket.send(Message::Close(None))).await;
+}
+
+async fn next_wire(
+    rx: &mut Receiver<Arc<crate::state::WireEvent>>,
+    shared: &mut Option<Receiver<Arc<crate::state::WireEvent>>>,
+) -> Result<Arc<crate::state::WireEvent>, RecvError> {
+    match shared {
+        Some(s_rx) => {
+            tokio::select! {
+                v = rx.recv() => v,
+                v = s_rx.recv() => v,
+            }
+        }
+        None => rx.recv().await,
+    }
+}
+
+#[inline]
+fn try_recv_wire(
+    rx: &mut Receiver<Arc<crate::state::WireEvent>>,
+    shared: &mut Option<Receiver<Arc<crate::state::WireEvent>>>,
+) -> Result<Arc<crate::state::WireEvent>, tokio::sync::broadcast::error::TryRecvError> {
+    match rx.try_recv() {
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty) => match shared {
+            Some(s_rx) => s_rx.try_recv(),
+            None => Err(tokio::sync::broadcast::error::TryRecvError::Empty),
+        },
+        other => other,
+    }
 }
 
 /// The next frame for a socket that takes frames; never, for one that does not.
@@ -1437,7 +1572,7 @@ mod frame_tests {
 
     #[test]
     fn the_events_sub_message_is_recognised_and_bounded() {
-        let set = |v: &[&str]| v.iter().map(|t| t.to_string()).collect::<HashSet<_>>();
+        let set = |v: &[&str]| TopicSet::from_iter(v.iter().copied());
         assert_eq!(events_sub(r#"{"type":"events.sub","types":["a","b"]}"#), Some(Topics::Only(set(&["a", "b"]))));
         assert_eq!(events_sub(r#"{"type":"events.sub","types":[]}"#), Some(Topics::Only(set(&[]))), "an empty list asks for nothing");
         assert_eq!(events_sub(r#"{"type":"events.sub","types":["a","*"]}"#), Some(Topics::All), "* asks for everything");
@@ -1462,9 +1597,14 @@ mod frame_tests {
             assert_eq!(events_sub(&bad), None, "{bad}");
         }
         assert!(wants(&Topics::All, "anything"));
-        assert!(!wants(&Topics::Only(HashSet::new()), "anything"));
+        assert!(!wants(&Topics::Only(TopicSet::default()), "anything"));
         assert!(wants(&Topics::Except(set(&["b"])), "a"));
         assert!(!wants(&Topics::Except(set(&["b"])), "b"));
+        // Verify bitmask fast path for known event kinds.
+        let known = Topics::Only(set(&["storage.changed", "context.changed"]));
+        assert!(wants(&known, "storage.changed"));
+        assert!(wants(&known, "context.changed"));
+        assert!(!wants(&known, "webview.event"));
     }
 
     #[test]

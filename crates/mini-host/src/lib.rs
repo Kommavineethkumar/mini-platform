@@ -13,6 +13,10 @@ pub use mini_seal as seal;
 
 mod api;
 mod blob;
+mod rule_index;
+mod token_cache;
+#[cfg(test)]
+mod perf_bench_tests;
 pub mod app_update; // Mini's own update check: a notice and a link
 pub mod app_update_install; // "Install and restart": the held download checked again, swapped in, on probation
 pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready

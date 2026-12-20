@@ -1,7 +1,9 @@
 //! Token authentication and actor resolution.
 
 use crate::error::{forbidden, unauthenticated, ApiError};
-use crate::state::{hash_token, S};
+#[cfg(test)]
+use crate::state::hash_token;
+use crate::state::S;
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
 use mini_contract::{Actor, MiniError};
@@ -162,59 +164,27 @@ fn maybe_touch_agent(state: &S, agent_id: &str) {
     }
 }
 
-pub fn resolve(state: &S, token: &str) -> Result<Caller, ApiError> {
-    let hash = hash_token(token);
+/// Resolve a bearer token to its `Arc<Caller>` using the 64-shard `[u8; 32]` token cache (zero hex encoding and
+/// zero `Caller` cloning on hot hits).
+pub fn resolve_arc(state: &S, token: &str) -> Result<std::sync::Arc<Caller>, ApiError> {
+    let digest = crate::state::hash_token_bytes(token);
     let stamp = (state.store.token_revision(), state.relay.session_epoch());
-    if let Ok(cache) = state.caches.tokens.read() {
-        if cache.0 == stamp.0 && cache.1 == stamp.1 {
-            if let Some((caller, expires_at, cached_at)) = cache.2.get(&hash) {
-                if cached_at.elapsed() < TOKEN_CACHE_TTL && expires_at.is_none_or(|e| mini_contract::now_ms() < e) {
-                    if let Actor::External { agent_id, .. } = &caller.actor {
-                        maybe_touch_agent(state, agent_id);
-                    }
-                    return Ok(caller.clone());
-                }
-            }
+    if let Some(caller) = state.caches.tokens.get(&digest, stamp.0, stamp.1, TOKEN_CACHE_TTL) {
+        if let Actor::External { agent_id, .. } = &caller.actor {
+            maybe_touch_agent(state, agent_id);
         }
+        return Ok(caller);
     }
+    let hash = hex::encode(digest);
     let row = live_token(state, &hash)?;
-    let expires_at = row.expires_at;
-    let actor = match row.kind {
-        TokenKind::Shell | TokenKind::Cli => Actor::User,
-        TokenKind::App => Actor::App { app_id: row.app_id.clone().ok_or_else(unauthenticated)? },
-        TokenKind::AgentRun => Actor::Agent {
-            run_id: row.meta.get("runId").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-            app_id: row.app_id.clone().ok_or_else(unauthenticated)?,
-        },
-        TokenKind::External => {
-            let agent_id = row.agent_id.clone().ok_or_else(unauthenticated)?;
-            let agent = state.store.agent_get(&agent_id).map_err(ApiError)?.ok_or_else(unauthenticated)?;
-            if agent.status != "active" {
-                return Err(unauthenticated());
-            }
-            maybe_touch_agent(state, &agent_id);
-            Actor::External { agent_id, name: agent.name }
-        }
-    };
-    let surface = row.meta.get("surface").and_then(|v| v.as_str()).map(String::from);
-    let read_only = restricted(&row);
-    let relay_session = row.meta.get("relaySession").and_then(|v| v.as_str()).map(String::from);
-    // Only app tokens are minted for a view; a claim that is not a valid instance (an older token minted before the
-    // claim was validated) binds nothing, so view-scoped ops refuse it instead of running under a mangled identity.
-    let instance = (row.kind == TokenKind::App)
-        .then(|| row.meta.get("instance").and_then(|v| v.as_str()).filter(|v| valid_instance(v)).map(String::from))
-        .flatten();
-    let view_authority = instance.as_ref().and_then(|_| serde_json::from_value(row.meta["viewAuthority"].clone()).ok());
-    let caller = Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash.clone(), surface, read_only, relay_session, instance, view_authority };
-    if let Ok(mut cache) = state.caches.tokens.write() {
-        if cache.0 != stamp.0 || cache.1 != stamp.1 || cache.2.len() > 512 {
-            cache.0 = stamp.0;
-            cache.1 = stamp.1;
-            cache.2.clear();
-        }
-        cache.2.insert(hash, (caller.clone(), expires_at, std::time::Instant::now()));
-    }
+    let (caller, expires_at) = caller_from_row(state, &hash, row)?;
+    let caller = std::sync::Arc::new(caller);
+    state.caches.tokens.insert(digest, stamp.0, stamp.1, caller.clone(), expires_at, TOKEN_CACHE_TTL);
     Ok(caller)
+}
+
+pub fn resolve(state: &S, token: &str) -> Result<Caller, ApiError> {
+    resolve_arc(state, token).map(|c| (*c).clone())
 }
 
 fn restricted(row: &mini_store::TokenRow) -> bool {
@@ -247,33 +217,22 @@ pub(crate) fn live_token(state: &S, hash: &str) -> Result<mini_store::TokenRow, 
 }
 
 /// Fast liveness check for a known token hash (e.g. a Relay session checking every asset request):
-/// checks the revision- and epoch-stamped in-RAM token cache before falling back to SQLite `live_token`.
+/// checks the revision- and epoch-stamped 64-shard in-RAM token cache before falling back to SQLite `live_token`.
 /// On a cache miss, populates the in-RAM token cache so parallel asset loads do not serialize on SQLite.
 /// Any token deletion bumps `token_revision` and any Relay reset bumps `session_epoch`, so revocation is immediate.
 pub(crate) fn is_token_live_fast(state: &S, hash: &str) -> bool {
     let stamp = (state.store.token_revision(), state.relay.session_epoch());
-    if let Ok(cache) = state.caches.tokens.read() {
-        if cache.0 == stamp.0 && cache.1 == stamp.1 {
-            if let Some((_, expires_at, cached_at)) = cache.2.get(hash) {
-                if cached_at.elapsed() < TOKEN_CACHE_TTL
-                    && expires_at.is_none_or(|e| mini_contract::now_ms() < e)
-                {
-                    return true;
-                }
-            }
-        }
+    let mut digest = [0u8; 32];
+    let has_digest = hash.len() == 64 && hex::decode_to_slice(hash, &mut digest).is_ok();
+    if has_digest && state.caches.tokens.is_live(&digest, stamp.0, stamp.1, TOKEN_CACHE_TTL) {
+        return true;
     }
     let Ok(row) = live_token(state, hash) else {
         return false;
     };
-    if let Ok((caller, expires_at)) = caller_from_row(state, hash, row) {
-        if let Ok(mut cache) = state.caches.tokens.write() {
-            if cache.0 != stamp.0 || cache.1 != stamp.1 || cache.2.len() > 512 {
-                cache.0 = stamp.0;
-                cache.1 = stamp.1;
-                cache.2.clear();
-            }
-            cache.2.insert(hash.to_owned(), (caller, expires_at, std::time::Instant::now()));
+    if has_digest {
+        if let Ok((caller, expires_at)) = caller_from_row(state, hash, row) {
+            state.caches.tokens.insert(digest, stamp.0, stamp.1, std::sync::Arc::new(caller), expires_at, TOKEN_CACHE_TTL);
         }
     }
     true

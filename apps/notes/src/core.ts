@@ -157,15 +157,51 @@ export function recentWidget(notes: Note[], limit = 5, now = Date.now(), total?:
   return { kind: "list", title: "Recent notes", updatedAt: now, items, footer: { text: rest > 0 ? `${rest} more` : "All notes", open: { app: APP_ID, view: "main" } } };
 }
 
+function isWs(c: number): boolean {
+  return c === 32 || c === 9 || c === 13 || c === 11 || c === 12 || c === 160 || c === 0xfeff;
+}
+
 /** First non-empty line, minus markdown heading/list markers. */
 export function titleOf(text: string): string {
+  const len = text.length;
   let start = 0;
-  for (;;) {
-    const end = text.indexOf("\n", start);
-    const raw = end < 0 ? text.slice(start) : text.slice(start, end);
-    const line = raw.replace(/^\s*(#{1,6}\s+|[-*+]\s+|>\s+|\d+\.\s+)/, "").trim();
-    if (line) return line.length > 80 ? `${line.slice(0, 79)}…` : line;
-    if (end < 0) break;
+  while (start <= len) {
+    let end = text.indexOf("\n", start);
+    if (end < 0) end = len;
+    let i = start;
+    while (i < end && isWs(text.charCodeAt(i))) i++;
+    if (i < end) {
+      const c = text.charCodeAt(i);
+      if (c === 35 /* # */) {
+        let j = i;
+        while (j < end && j - i < 6 && text.charCodeAt(j) === 35) j++;
+        if (j < end && isWs(text.charCodeAt(j))) {
+          while (j < end && isWs(text.charCodeAt(j))) j++;
+          i = j;
+        }
+      } else if (c === 45 /* - */ || c === 42 /* * */ || c === 43 /* + */ || c === 62 /* > */) {
+        if (i + 1 < end && isWs(text.charCodeAt(i + 1))) {
+          let j = i + 1;
+          while (j < end && isWs(text.charCodeAt(j))) j++;
+          i = j;
+        }
+      } else if (c >= 48 && c <= 57 /* 0-9 */) {
+        let j = i + 1;
+        while (j < end && text.charCodeAt(j) >= 48 && text.charCodeAt(j) <= 57) j++;
+        if (j + 1 < end && text.charCodeAt(j) === 46 /* . */ && isWs(text.charCodeAt(j + 1))) {
+          j++;
+          while (j < end && isWs(text.charCodeAt(j))) j++;
+          i = j;
+        }
+      }
+      let hi = end;
+      while (hi > i && isWs(text.charCodeAt(hi - 1))) hi--;
+      if (hi > i) {
+        const line = text.slice(i, hi);
+        return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+      }
+    }
+    if (end === len) break;
     start = end + 1;
   }
   return "Untitled";
@@ -262,18 +298,29 @@ export function stampWriter(cur: Note, next: Note, agent: boolean): Note {
   return agent ? { ...rest, editedBy: "agent" } : rest;
 }
 
+const titleCollator = typeof Intl !== "undefined" && Intl.Collator ? new Intl.Collator(undefined, { sensitivity: "base" }) : null;
+const compareTitle = (a: string, b: string): number => titleCollator ? titleCollator.compare(a, b) : a.localeCompare(b, undefined, { sensitivity: "base" });
+
 /**
  * The order of the list, as a comparison. `title` reads a row's title, so a caller that kept each note's title
  * and not its text (the worker, ranking a library it does not hold) orders by the same rule as `sortNotes`.
  */
 export const noteOrder = <T extends Pick<Note, "id" | "pinned" | "updatedAt">>(by: "recent" | "title", title: (n: T) => string) => (a: T, b: T): number => {
   if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-  if (by === "title") return title(a).localeCompare(title(b), undefined, { sensitivity: "base" }) || b.updatedAt - a.updatedAt;
+  if (by === "title") return compareTitle(title(a), title(b)) || b.updatedAt - a.updatedAt;
   return b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
 };
 
 /** Pinned first; then by `recent` (updatedAt desc) or `title` (A–Z). */
 export function sortNotes<T extends Note>(notes: T[], by: "recent" | "title" = "recent"): T[] {
+  if (by === "title") {
+    const keyed = notes.map((n) => ({ n, t: titleOf(n.text) }));
+    keyed.sort((a, b) => {
+      if (a.n.pinned !== b.n.pinned) return a.n.pinned ? -1 : 1;
+      return compareTitle(a.t, b.t) || b.n.updatedAt - a.n.updatedAt;
+    });
+    return keyed.map((x) => x.n);
+  }
   return [...notes].sort(noteOrder<T>(by, (n) => titleOf(n.text)));
 }
 
@@ -300,7 +347,8 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
 function scoreNote(note: Note, terms: readonly string[]): number | undefined {
   const body = note.text.toLowerCase();
   let score = note.pinned ? 2 : 0;
-  for (const term of terms) {
+  for (let i = 0; i < terms.length; i++) {
+    const term = terms[i]!;
     let from = 0;
     let count = 0;
     while (count < 5) {
@@ -313,7 +361,8 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
     score += count;
   }
   const title = titleOf(note.text).toLowerCase();
-  for (const term of terms) {
+  for (let i = 0; i < terms.length; i++) {
+    const term = terms[i]!;
     if (title.includes(term)) score += 10;
     if (title.startsWith(term)) score += 3;
   }
@@ -323,14 +372,28 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
 /** Notes containing every word of the query (title or text); title matches rank first, then pinned, then recency. */
 export function searchNotes(notes: readonly Note[], query: string, limit = 50): SearchHit[] {
   const ws = words(query);
-  if (!ws.length) return [];
-  const scored: { n: Note; score: number }[] = [];
-  for (const n of notes) {
+  if (!ws.length || limit <= 0) return [];
+  const top: { n: Note; score: number }[] = [];
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]!;
     const score = scoreNote(n, ws);
-    if (score !== undefined) scored.push({ n, score });
+    if (score === undefined) continue;
+    if (top.length === limit) {
+      const last = top[limit - 1]!;
+      if (score < last.score || (score === last.score && n.updatedAt <= last.n.updatedAt)) continue;
+    }
+    let at = top.length;
+    while (at > 0) {
+      const above = top[at - 1]!;
+      if (score < above.score || (score === above.score && n.updatedAt <= above.n.updatedAt)) break;
+      at--;
+    }
+    if (at < limit) {
+      top.splice(at, 0, { n, score });
+      if (top.length > limit) top.pop();
+    }
   }
-  scored.sort((a, b) => b.score - a.score || b.n.updatedAt - a.n.updatedAt);
-  return scored.slice(0, limit).map(({ n }) => searchHit(n, ws));
+  return top.map(({ n }) => searchHit(n, ws));
 }
 
 const searchHit = (n: Note, terms: string[]): SearchHit => ({ ...view(n), snippet: snippetFor(n.text, terms) });
@@ -453,16 +516,56 @@ export function forkLinks(note: Pick<Note, "id" | "forkedFrom">, among: readonly
  * (`forkLinks`: "Copied from Queue notes").
  */
 export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState = () => null, moreOf: (n: Note) => readonly MorePlaceRow[] = () => []): NoteEntry[] {
-  const shown = notes
-    .filter((n) => n.pinned && !isTrashed(n))
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, 50);
-  return shown.map((n) => {
+  // Single-pass top-50 pinned selection (newest first) avoids sorting all pinned notes when there are many.
+  const shown: Note[] = [];
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]!;
+    if (!n.pinned || isTrashed(n)) continue;
+    if (shown.length === 50 && n.updatedAt <= shown[49]!.updatedAt) continue;
+    let at = shown.length;
+    while (at > 0 && n.updatedAt > shown[at - 1]!.updatedAt) at--;
+    if (at < 50) {
+      shown.splice(at, 0, n);
+      if (shown.length > 50) shown.pop();
+    }
+  }
+  const shownIds = new Set<string>();
+  const byTitle = new Map<string, Note>();
+  const titles: string[] = new Array(shown.length);
+  for (let i = 0; i < shown.length; i++) {
+    const n = shown[i]!;
+    shownIds.add(n.id);
+    const title = titleOf(n.text);
+    titles[i] = title;
+    const key = title.trim().toLowerCase();
+    // `shown` is already ordered newest-first, so the first note with a given title has the highest updatedAt.
+    if (key && !byTitle.has(key)) byTitle.set(key, n);
+  }
+  return shown.map((n, idx) => {
     const place = placeOf(n);
     const preview = previewOf(n.text, 80);
     const sub = place === "moved" ? (preview ? `Your spot here moved · ${preview}` : "Your spot here moved") : preview;
-    const from = [...forkLinks(n, shown), ...madeLinks(n), ...sourceLinks(n), ...citesOf(n, shown)].slice(0, MAX_CITES);
-    return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
+    const from: { rel: "cites" | "made" | "forked"; id: string; appId?: string }[] = [];
+    const f = n.forkedFrom;
+    if (typeof f === "string" && f && f !== n.id && shownIds.has(f)) from.push({ rel: "forked", id: f });
+    if (from.length < MAX_CITES) {
+      for (const m of madeLinks(n)) { from.push(m); if (from.length >= MAX_CITES) break; }
+    }
+    if (from.length < MAX_CITES) {
+      for (const s of sourceLinks(n)) { from.push(s); if (from.length >= MAX_CITES) break; }
+    }
+    if (from.length < MAX_CITES && n.text.indexOf("[[") >= 0) {
+      const seenCite = new Set<string>();
+      for (const t of extractWikiLinks(n.text)) {
+        const to = byTitle.get(t.trim().toLowerCase());
+        if (to && to.id !== n.id && !seenCite.has(to.id)) {
+          seenCite.add(to.id);
+          from.push({ rel: "cites", id: to.id });
+          if (from.length >= MAX_CITES) break;
+        }
+      }
+    }
+    return { id: n.id, kind: "item" as const, title: titles[idx]!, ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
   });
 }
 
@@ -481,14 +584,27 @@ export const RECENT_WINDOW = RECENT_IN_SIDEBAR * 2;
  * notes the worker reads give the same rows as the whole library. Pure, tested.
  */
 export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window = RECENT_WINDOW): RecentNoteEntry[] {
-  return notes
-    .filter((n) => !isTrashed(n))
-    .map((n, at) => ({ n, at }))
-    .sort((a, b) => b.n.updatedAt - a.n.updatedAt || a.at - b.at)
-    .slice(0, Math.max(0, window))
-    .filter(({ n }) => !n.pinned)
-    .slice(0, Math.max(0, limit))
-    .map(({ n }) => ({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt }));
+  const cap = Math.max(0, window);
+  const maxOut = Math.max(0, limit);
+  if (cap === 0 || maxOut === 0) return [];
+  const top: Note[] = [];
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]!;
+    if (isTrashed(n)) continue;
+    if (top.length === cap && n.updatedAt <= top[cap - 1]!.updatedAt) continue;
+    let at = top.length;
+    while (at > 0 && n.updatedAt > top[at - 1]!.updatedAt) at--;
+    if (at < cap) {
+      top.splice(at, 0, n);
+      if (top.length > cap) top.pop();
+    }
+  }
+  const out: RecentNoteEntry[] = [];
+  for (let i = 0; i < top.length && out.length < maxOut; i++) {
+    const n = top[i]!;
+    if (!n.pinned) out.push({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt });
+  }
+  return out;
 }
 
 /**
@@ -649,19 +765,51 @@ const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
 
 /** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code blocks and code spans are skipped. */
 export function extractTags(markdown: string): string[] {
-  const seen = new Set<string>();
-  for (const l of scanLines(markdown)) {
-    if (l.code) continue;
-    for (const m of stripCodeSpans(l.text).matchAll(TAG)) seen.add(m[2]!.replace(/[/-]+$/, "").toLowerCase());
+  const firstHash = markdown.indexOf("#");
+  if (firstHash < 0) return [];
+  // Common case: note only has a Markdown heading (`# Title`) and no inline #tags.
+  if (firstHash + 1 < markdown.length && markdown.charCodeAt(firstHash + 1) === 32 && markdown.indexOf("#", firstHash + 2) < 0) {
+    return [];
   }
-  seen.delete("");
+  const hasFences = markdown.indexOf("```") >= 0 || markdown.indexOf("~~~") >= 0;
+  const hasBackticks = markdown.indexOf("`") >= 0;
+  const seen = new Set<string>();
+  let fence: string | null = null;
+  let start = 0;
+  const len = markdown.length;
+  while (start <= len) {
+    let end = markdown.indexOf("\n", start);
+    if (end < 0) end = len;
+    const lineEnd = end > start && markdown.charCodeAt(end - 1) === 13 ? end - 1 : end;
+    const line = markdown.slice(start, lineEnd);
+    start = end + 1;
+    if (hasFences) {
+      const marker = line.match(FENCE);
+      if (fence) {
+        if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+        continue;
+      }
+      if (marker) { fence = marker[1]!; continue; }
+    }
+    if (line.indexOf("#") < 0) continue;
+    const clean = hasBackticks && line.indexOf("`") >= 0 ? stripCodeSpans(line) : line;
+    TAG.lastIndex = 0;
+    for (let m = TAG.exec(clean); m; m = TAG.exec(clean)) {
+      const tag = m[2]!.replace(/[/-]+$/, "").toLowerCase();
+      if (tag) seen.add(tag);
+    }
+  }
   return [...seen];
 }
 
 /** Every tag across the notes with how many notes carry it: most used first, then A–Z. */
 export function tagCounts(notes: Pick<Note, "text">[]): { tag: string; count: number }[] {
   const counts = new Map<string, number>();
-  for (const n of notes) for (const t of extractTags(n.text)) counts.set(t, (counts.get(t) ?? 0) + 1);
+  for (let i = 0; i < notes.length; i++) {
+    const text = notes[i]!.text;
+    if (text.indexOf("#") < 0) continue;
+    for (const t of extractTags(text)) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
   return [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }
 
@@ -669,14 +817,41 @@ export const hasTag = (n: Pick<Note, "text">, tag: string): boolean => extractTa
 
 /** `[[Note Title]]` or `[[Note Title|shown text]]`. */
 export const WIKI_LINK = "\\[\\[([^\\[\\]|\\n]+?)(?:\\|([^\\[\\]\\n]+?))?\\]\\]";
+const WIKI_LINK_RE = new RegExp(WIKI_LINK, "g");
 
 /** The titles a note links to with `[[…]]`, trimmed, each once (case-insensitively), in order. Code is skipped. */
 export function extractWikiLinks(markdown: string): string[] {
+  if (markdown.indexOf("[[") < 0) return [];
+  const hasFences = markdown.indexOf("```") >= 0 || markdown.indexOf("~~~") >= 0;
+  const hasBackticks = markdown.indexOf("`") >= 0;
   const seen = new Map<string, string>();
-  const re = new RegExp(WIKI_LINK, "g");
-  for (const l of scanLines(markdown)) {
-    if (l.code) continue;
-    for (const m of stripCodeSpans(l.text).matchAll(re)) { const t = m[1]!.trim(); if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t); }
+  let fence: string | null = null;
+  let start = 0;
+  const len = markdown.length;
+  while (start <= len) {
+    let end = markdown.indexOf("\n", start);
+    if (end < 0) end = len;
+    const lineEnd = end > start && markdown.charCodeAt(end - 1) === 13 ? end - 1 : end;
+    const line = markdown.slice(start, lineEnd);
+    start = end + 1;
+    if (hasFences) {
+      const marker = line.match(FENCE);
+      if (fence) {
+        if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+        continue;
+      }
+      if (marker) { fence = marker[1]!; continue; }
+    }
+    if (line.indexOf("[[") < 0) continue;
+    const clean = hasBackticks && line.indexOf("`") >= 0 ? stripCodeSpans(line) : line;
+    WIKI_LINK_RE.lastIndex = 0;
+    for (let m = WIKI_LINK_RE.exec(clean); m; m = WIKI_LINK_RE.exec(clean)) {
+      const t = m[1]!.trim();
+      if (t) {
+        const key = t.toLowerCase();
+        if (!seen.has(key)) seen.set(key, t);
+      }
+    }
   }
   return [...seen.values()];
 }
@@ -685,15 +860,32 @@ const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
 
 /** The note a `[[Title]]` points at: the one whose title matches (case-insensitively); the most recently edited when several do. */
 export function findNoteByTitle<T extends Note>(notes: T[], title: string): T | undefined {
-  if (!title.trim()) return undefined;
-  return liveNotes(notes).filter((n) => sameTitle(titleOf(n.text), title)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const needle = title.trim().toLowerCase();
+  if (!needle) return undefined;
+  let best: T | undefined;
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]!;
+    if (isTrashed(n)) continue;
+    if (titleOf(n.text).trim().toLowerCase() === needle) {
+      if (!best || n.updatedAt > best.updatedAt) best = n;
+    }
+  }
+  return best;
 }
 
 /** "Linked from": the other notes that mention this note's title in a `[[…]]`, most recently edited first. */
 export function backlinksFor<T extends Note>(note: Pick<Note, "id" | "text">, notes: T[]): T[] {
   const title = titleOf(note.text);
   if (title === "Untitled") return [];
-  return liveNotes(notes).filter((n) => n.id !== note.id && extractWikiLinks(n.text).some((l) => sameTitle(l, title))).sort((a, b) => b.updatedAt - a.updatedAt);
+  const needle = title.trim().toLowerCase();
+  const out: T[] = [];
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]!;
+    if (n.id === note.id || isTrashed(n) || n.text.indexOf("[[") < 0) continue;
+    if (n.text.toLowerCase().indexOf(needle) < 0) continue;
+    if (extractWikiLinks(n.text).some((l) => l.trim().toLowerCase() === needle)) out.push(n);
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 // ---------------------------------------------------------------- links and capture provenance

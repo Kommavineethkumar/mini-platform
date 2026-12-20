@@ -225,25 +225,49 @@ export function groupByColumn(columns: Column[], tasks: Task[]): Record<string, 
  * `column`, renumber the two columns it touches. Used to show a drop at once, before the portal answers.
  */
 export function moveLocal(tasks: Task[], id: string, column: string, index?: number): Task[] {
-  const moving = tasks.find((t) => t.id === id);
+  let moving: Task | undefined;
+  for (let i = 0; i < tasks.length; i++) {
+    if (tasks[i]!.id === id) { moving = tasks[i]; break; }
+  }
   if (!moving) return tasks;
+  const srcCol = moving.column;
+  const sameCol = srcCol === column;
+  const dest: Task[] = [];
+  const src: Task[] = [];
+  for (let i = 0; i < tasks.length; i++) {
+    const t = tasks[i]!;
+    if (t.id === id) continue;
+    if (t.column === column) dest.push(t);
+    else if (!sameCol && t.column === srcCol) src.push(t);
+  }
   const bySort = (a: Task, b: Task) => a.order - b.order || a.createdAt - b.createdAt;
-  const dest = tasks.filter((t) => t.column === column && t.id !== id).sort(bySort);
+  dest.sort(bySort);
   const at = index === undefined ? dest.length : Math.max(0, Math.min(index, dest.length));
   dest.splice(at, 0, { ...moving, column });
   const renumbered = new Map<string, Task>();
-  dest.forEach((t, i) => renumbered.set(t.id, { ...t, order: i }));
-  if (moving.column !== column) {
-    tasks.filter((t) => t.column === moving.column && t.id !== id).sort(bySort).forEach((t, i) => renumbered.set(t.id, { ...t, order: i }));
+  for (let i = 0; i < dest.length; i++) {
+    const t = dest[i]!;
+    renumbered.set(t.id, t.order === i && t.id !== id ? t : { ...t, order: i });
+  }
+  if (!sameCol) {
+    src.sort(bySort);
+    for (let i = 0; i < src.length; i++) {
+      const t = src[i]!;
+      renumbered.set(t.id, t.order === i ? t : { ...t, order: i });
+    }
   }
   return tasks.map((t) => renumbered.get(t.id) ?? t);
 }
 
 /** Position for a drop at pointer height `y`, given the vertical midpoints of the column's other cards, top to bottom. */
 export function indexFromY(mids: number[], y: number): number {
-  let i = 0;
-  while (i < mids.length && y > mids[i]!) i++;
-  return i;
+  let lo = 0, hi = mids.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (y > mids[mid]!) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 // ---------------------------------------------------------------- people, assignees, labels

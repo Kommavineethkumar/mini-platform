@@ -2,7 +2,7 @@
 
 use crate::backends::{PtyApi, VaultApi};
 use mini_contract::{
-    new_id, now_ms, ActivityEvent, Actor, Capability, Context, Event, Grant, InstalledApp, MiniError, MiniResult, Rule, WorkerExecutor,
+    new_id, now_ms, ActivityEvent, Actor, Capability, Context, Event, Grant, InstalledApp, MiniError, MiniResult, WorkerExecutor,
 };
 use mini_store::{AccountRow, LocalWorkspace, Store, TokenKind, TokenRow};
 use rand::RngCore;
@@ -105,8 +105,8 @@ impl Drop for BinaryFrames {
 
 /// The settings cache: the store revision it was read at, and the settings.
 type CachedSettings = Option<(u64, Arc<serde_json::Map<String, Value>>)>;
-/// The rules cache: the store revision it was read at, the rules, and when the earliest one expires.
-type CachedRules = Option<(u64, Arc<Vec<Rule>>, Option<i64>)>;
+/// The rules cache: the store revision it was read at, the pre-indexed rules, and when the earliest one expires.
+type CachedRules = Option<(u64, Arc<crate::rule_index::RuleIndex>, Option<i64>)>;
 
 /// Cached immutable app asset file in RAM (`version~sha256` packages only).
 #[derive(Clone)]
@@ -302,8 +302,7 @@ pub struct HostCaches {
     pub rules: RwLock<CachedRules>,
     #[allow(clippy::type_complexity)]
     pub grants: RwLock<(u64, HashMap<(String, String), (Arc<Vec<Grant>>, Option<i64>)>)>,
-    #[allow(clippy::type_complexity)]
-    pub tokens: RwLock<(u64, u64, HashMap<String, (crate::auth::Caller, Option<i64>, Instant)>)>,
+    pub tokens: crate::token_cache::TokenCache,
     pub agent_touch: Mutex<HashMap<String, Instant>>,
     /// `(caller, idempotency key)` of every keyed call running in this host process (receipts.rs).
     pub invokes_in_flight: Mutex<HashSet<(String, String)>>,
@@ -453,8 +452,13 @@ pub fn random_token(prefix: &str) -> String {
     format!("{prefix}_{}", hex::encode(b))
 }
 
+#[inline]
+pub fn hash_token_bytes(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
 pub fn hash_token(token: &str) -> String {
-    hex::encode(Sha256::digest(token.as_bytes()))
+    hex::encode(hash_token_bytes(token))
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {

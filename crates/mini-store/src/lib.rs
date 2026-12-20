@@ -7,6 +7,7 @@ pub use mini_contract;
 
 mod docs_index;
 mod history_index;
+mod kv_cache;
 pub mod protect;
 mod restore;
 mod app_update;
@@ -27,7 +28,7 @@ use serde_json::Value;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 /// The destination and decision authority of a dispatched action.
 pub struct ActionApprovalScope<'a> {
@@ -68,7 +69,7 @@ pub fn path_within(folder: &str, path: &str) -> bool {
         return true;
     }
     let base = folder.trim_end_matches('/');
-    path.starts_with(&format!("{base}/"))
+    path.starts_with(base) && path.as_bytes().get(base.len()) == Some(&b'/')
 }
 
 fn db_err(e: rusqlite::Error) -> MiniError {
@@ -691,6 +692,7 @@ pub struct Store {
     kv_leash_flagged_revision: AtomicU64,
     kv_mcp_revision: AtomicU64,
     leash_revision: AtomicU64,
+    kv_cache: kv_cache::KvCache,
 }
 
 impl Store {
@@ -744,6 +746,7 @@ impl Store {
             kv_leash_flagged_revision: AtomicU64::new(0),
             kv_mcp_revision: AtomicU64::new(0),
             leash_revision: AtomicU64::new(0),
+            kv_cache: kv_cache::KvCache::default(),
         };
         store.migrate()?;
         let pool_max = std::thread::available_parallelism()
@@ -787,6 +790,7 @@ impl Store {
             kv_leash_flagged_revision: AtomicU64::new(0),
             kv_mcp_revision: AtomicU64::new(0),
             leash_revision: AtomicU64::new(0),
+            kv_cache: kv_cache::KvCache::default(),
         };
         store.migrate()?;
         Ok(store)
@@ -874,6 +878,7 @@ impl Store {
     }
 
     fn note_kv_prefix_mutation(&self, prefix: &str) {
+        self.kv_cache.invalidate_namespace_prefix(prefix);
         let overlaps = |target: &str| {
             prefix.is_empty() || target.starts_with(prefix) || prefix.starts_with(target)
         };
@@ -1396,6 +1401,9 @@ impl Store {
             tx.execute("DELETE FROM kv WHERE namespace=?1 AND key=?2", [namespace, key]).map_err(db_err)?;
         }
         tx.commit().map_err(db_err)?;
+        if let Some((namespace, key, _)) = probation {
+            self.kv_cache.invalidate_key(namespace, key);
+        }
         self.app_revision.fetch_add(1, Ordering::SeqCst);
         self.grants_revision.fetch_add(1, Ordering::SeqCst);
         Ok(true)
@@ -1472,6 +1480,7 @@ impl Store {
         tx.commit().map_err(db_err)?;
         drop(conn);
         if let Some((namespace, key, _)) = rollback {
+            self.kv_cache.invalidate_key(namespace, key);
             self.docs_touch(namespace, key, false);
         }
         self.app_revision.fetch_add(1, Ordering::SeqCst);
@@ -1566,6 +1575,7 @@ impl Store {
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         drop(conn);
+        self.kv_cache.invalidate_key(namespace, key);
         self.docs_touch(namespace, key, true);
         self.app_revision.fetch_add(1, Ordering::SeqCst);
         self.grants_revision.fetch_add(1, Ordering::SeqCst);
@@ -2925,7 +2935,14 @@ impl Store {
 
     // ------------------------------------------------------------ kv
 
-    pub fn kv_get(&self, namespace: &str, key: &str) -> MiniResult<Option<Value>> {
+    /// Zero-clone cached KV read: returns an `Arc<Value>` from the sharded in-memory read-through cache when warm,
+    /// falling back to SQLite (and populating the cache with a lock-free write-sequence guard) on miss.
+    pub fn kv_get_arc(&self, namespace: &str, key: &str) -> MiniResult<Option<Arc<Value>>> {
+        let prot_epoch = self.protection.lifecycle_epoch();
+        if let Some(hit) = self.kv_cache.get(prot_epoch, namespace, key) {
+            return Ok(hit);
+        }
+        let write_seq = self.kv_cache.write_seq();
         let s: Option<String> = {
             let conn = self.reader();
             let mut st = conn
@@ -2935,7 +2952,22 @@ impl Store {
                 .optional()
                 .map_err(db_err)?
         };
-        s.map(|s| self.kv_value(namespace, key, &s)).transpose()
+        let (val, raw_len) = match s {
+            Some(raw) => {
+                let len = raw.len();
+                (Some(Arc::new(self.kv_value(namespace, key, &raw)?)), len)
+            }
+            None => (None, 0),
+        };
+        if self.protection.lifecycle_epoch() == prot_epoch {
+            self.kv_cache
+                .put_if_unmodified(prot_epoch, write_seq, namespace, key, val.clone(), raw_len);
+        }
+        Ok(val)
+    }
+
+    pub fn kv_get(&self, namespace: &str, key: &str) -> MiniResult<Option<Value>> {
+        Ok(self.kv_get_arc(namespace, key)?.map(|v| (*v).clone()))
     }
 
     /// Fetch multiple keys from one namespace in a single SQLite pass. Missing keys are omitted from the returned map.
@@ -3071,6 +3103,7 @@ impl Store {
             st.execute(params![namespace, key, stored, now_ms()])
                 .map_err(db_err)?;
         }
+        self.kv_cache.invalidate_key(namespace, key);
         self.docs_touch(namespace, key, false);
         self.note_kv_mutation(namespace, true);
         Ok(())
@@ -3107,6 +3140,7 @@ impl Store {
             self.kv_commit(tx, epoch)?;
         }
         for (k, _) in entries {
+            self.kv_cache.invalidate_key(namespace, k);
             self.docs_touch(namespace, k, false);
         }
         self.note_kv_mutation(namespace, true);
@@ -3137,6 +3171,7 @@ impl Store {
         };
         if deleted > 0 {
             for k in keys {
+                self.kv_cache.invalidate_key(namespace, k);
                 self.docs_touch(namespace, k, true);
             }
             self.note_kv_mutation(namespace, false);
@@ -3221,6 +3256,7 @@ impl Store {
             self.kv_commit(tx, epoch)?;
             break;
         }
+        self.kv_cache.invalidate_key(namespace, key);
         self.docs_touch(namespace, key, value_json.is_none());
         self.note_kv_mutation(namespace, false);
         Ok(true)
@@ -3371,9 +3407,11 @@ impl Store {
             return Ok(true);
         }
         for (key, _) in entries {
+            self.kv_cache.invalidate_key(namespace, key);
             self.docs_touch(namespace, key, false);
         }
         for key in delete_keys {
+            self.kv_cache.invalidate_key(namespace, key);
             self.docs_touch(namespace, key, true);
         }
         self.note_kv_mutation(namespace, false);
@@ -3389,6 +3427,7 @@ impl Store {
             st.execute([namespace, key]).map_err(db_err)?
         };
         if n > 0 {
+            self.kv_cache.invalidate_key(namespace, key);
             self.docs_touch(namespace, key, true);
             self.note_kv_mutation(namespace, false);
         }

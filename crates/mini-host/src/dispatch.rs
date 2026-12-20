@@ -382,16 +382,14 @@ fn mode_rank(m: &str) -> u8 {
     }
 }
 
-/// The rules that apply now. A rule whose end (`expiresAt`) has passed is taken out here: it leaves a tombstone
-/// (kv `core:trust-ended/rule:<id>`, kept 30 days), an activity row `trust.expired` and a `trust.changed` event, never a
-/// silent delete. The list is cached until the rules change or the earliest end comes.
-pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
+/// Pre-indexed live rules cache. See [`live_rules`].
+pub(crate) fn live_rule_index(state: &HostState) -> MiniResult<Arc<crate::rule_index::RuleIndex>> {
     let rev = state.store.rules_revision();
     let now = now_ms();
     if let Ok(g) = state.caches.rules.read() {
-        if let Some((r, ref rules, exp)) = *g {
+        if let Some((r, ref idx, exp)) = *g {
             if r == rev && exp.is_none_or(|e| now < e) {
-                return Ok(rules.clone());
+                return Ok(idx.clone());
             }
         }
     }
@@ -416,11 +414,46 @@ pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
         state.emit(Event::new("trust.changed", json!({ "ended": dead.iter().map(|r| format!("rule:{}", r.id)).collect::<Vec<_>>() })));
     }
     let rev_after = state.store.rules_revision();
-    let arc = Arc::new(rules);
+    let idx = Arc::new(crate::rule_index::RuleIndex::build(rules));
     if let Ok(mut g) = state.caches.rules.write() {
-        *g = Some((rev_after, arc.clone(), earliest_exp));
+        *g = Some((rev_after, idx.clone(), earliest_exp));
     }
-    Ok(arc)
+    Ok(idx)
+}
+
+/// The rules that apply now. A rule whose end (`expiresAt`) has passed is taken out here: it leaves a tombstone
+/// (kv `core:trust-ended/rule:<id>`, kept 30 days), an activity row `trust.expired` and a `trust.changed` event, never a
+/// silent delete. The list is cached until the rules change or the earliest end comes.
+pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
+    Ok(live_rule_index(state)?.rules.clone())
+}
+
+/// Indexed equivalent of [`matching_rule_for`], breaking ties on `(rank, original_index)` identically to `max_by_key`.
+fn matching_rule_indexed<'a>(
+    index: &'a crate::rule_index::RuleIndex,
+    actor_kinds: &[&str],
+    id: &str,
+    target: Option<&str>,
+    recipients: &[String],
+    ctx: &Context,
+    keep: impl Fn(&Rule) -> bool,
+) -> Option<&'a Rule> {
+    let mut best: Option<(((u8, usize, u8), usize), &'a Rule)> = None;
+    index.for_each_matching(id, |i, r, rank| {
+        if !keep(r)
+            || !actor_kinds.contains(&r.actor_kind.as_str())
+            || !(where_matches(&r.r#where, target) || (target.is_none() && recipients_within(&r.r#where, recipients)))
+            || !allow_path_within(r, target)
+            || !rule_scope_applies(r, ctx)
+        {
+            return;
+        }
+        let key = (rank, i);
+        if best.is_none_or(|(b, _)| key > b) {
+            best = Some((key, r));
+        }
+    });
+    best.map(|(_, r)| r)
 }
 
 /// `grantedBy` of grants made by an `allow_always` decision on a request.
@@ -467,7 +500,7 @@ pub fn evaluate_call(
     mode_cap: Option<&str>,
     facts: &CallFacts,
 ) -> MiniResult<(Verdict, Option<String>)> {
-    let rules = live_rules(state)?;
+    let index = live_rule_index(state)?;
     let denied = |r: &Rule| {
         MiniError::new(
             ErrorCode::DeniedByRule,
@@ -481,23 +514,32 @@ pub fn evaluate_call(
     };
     match actor {
         Actor::User | Actor::System => {
+            // Fast path: when no live rule denies `user`, skip rule scanning completely.
+            if !index.has_user_deny {
+                return Ok((Verdict::Allow, None));
+            }
             // People are not asked for their own actions; explicit deny rules still apply.
-            match matching_rule(&rules, &["user"], id, target, ctx) {
+            match matching_rule_indexed(&index, &["user"], id, target, &[], ctx, |r| crate::guest::rule_agent(r).is_none()) {
                 Some(r) if r.decision == RuleDecision::Deny => Ok((Verdict::Deny(denied(r)), None)),
                 _ => Ok((Verdict::Allow, None)),
             }
         }
-        Actor::App { .. } => match matching_rule(&rules, &["any"], id, target, ctx) {
-            Some(r) => Ok((
-                match r.decision {
-                    RuleDecision::Allow => Verdict::Allow,
-                    RuleDecision::Ask => Verdict::Ask,
-                    RuleDecision::Deny => Verdict::Deny(denied(r)),
-                },
-                None,
-            )),
-            None => Ok((Verdict::Allow, None)),
-        },
+        Actor::App { .. } => {
+            if !index.has_app_rules {
+                return Ok((Verdict::Allow, None));
+            }
+            match matching_rule_indexed(&index, &["any"], id, target, &[], ctx, |r| crate::guest::rule_agent(r).is_none()) {
+                Some(r) => Ok((
+                    match r.decision {
+                        RuleDecision::Allow => Verdict::Allow,
+                        RuleDecision::Ask => Verdict::Ask,
+                        RuleDecision::Deny => Verdict::Deny(denied(r)),
+                    },
+                    None,
+                )),
+                None => Ok((Verdict::Allow, None)),
+            }
+        }
         Actor::Agent { .. } | Actor::External { .. } => {
             let kind = actor.kind_str();
             // A person's own "allow" rule cannot lift the organisation's ceiling: with Full switched off the action falls
@@ -505,15 +547,30 @@ pub fn evaluate_call(
             let capped = ctx.org.is_some()
                 && side != SideEffect::None
                 && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
-            // Guests (TRUST-HOST.md Part 5): a line for one external agent counts only for that agent, and a pane scope holds
-            // only for a call it may cover (never a destructive or higher-risk one, never send, pay, delete, share or install).
-            let fits = |r: &Rule| !set_aside_by_ceiling(capped, r) && crate::guest::agent_fits(r, actor);
-            let held = |r: &Rule| r.decision != RuleDecision::Allow || (constraints_hold(r, facts) && crate::guest::pane_covers(r, id, side));
-            let rule = matching_rule_for(&rules, &[kind, "any"], id, target, &facts.recipients, ctx, |r| fits(r) && held(r));
-            // A capped line that matched but does not hold (amount above the cap, another currency, no stated amount), or a pane
-            // scope that does not cover this call.
-            let cap_missed = matching_rule_for(&rules, &[kind, "any"], id, target, &facts.recipients, ctx, |r| fits(r) && !held(r)).is_some();
-            if let Some(r) = rule {
+            // Single-pass indexed evaluation: computes both the best held rule and whether any fitting rule missed its cap/pane.
+            let mut best_held: Option<(((u8, usize, u8), usize), &Rule)> = None;
+            let mut cap_missed = false;
+            index.for_each_matching(id, |i, r, rank| {
+                if (r.actor_kind != kind && r.actor_kind != "any")
+                    || set_aside_by_ceiling(capped, r)
+                    || !crate::guest::agent_fits(r, actor)
+                    || !(where_matches(&r.r#where, target) || (target.is_none() && recipients_within(&r.r#where, &facts.recipients)))
+                    || !allow_path_within(r, target)
+                    || !rule_scope_applies(r, ctx)
+                {
+                    return;
+                }
+                let held = r.decision != RuleDecision::Allow || (constraints_hold(r, facts) && crate::guest::pane_covers(r, id, side));
+                if held {
+                    let key = (rank, i);
+                    if best_held.is_none_or(|(b, _)| key > b) {
+                        best_held = Some((key, r));
+                    }
+                } else {
+                    cap_missed = true;
+                }
+            });
+            if let Some((_, r)) = best_held {
                 return Ok(match r.decision {
                     RuleDecision::Allow if cap_missed => (Verdict::Ask, None),
                     RuleDecision::Allow => (Verdict::Allow, Some(r.id.clone())),
@@ -552,10 +609,10 @@ pub(crate) fn asking_line(state: &HostState, actor: &Actor, id: &str, side: Side
     if !matches!(actor, Actor::Agent { .. } | Actor::External { .. }) {
         return None;
     }
-    let rules = live_rules(state).ok()?;
+    let index = live_rule_index(state).ok()?;
     let capped = ctx.org.is_some() && side != SideEffect::None && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
     let held = |r: &Rule| r.decision != RuleDecision::Allow || (constraints_hold(r, facts) && crate::guest::pane_covers(r, id, side));
-    let r = matching_rule_for(&rules, &[actor.kind_str(), "any"], id, target, &facts.recipients, ctx, |r| {
+    let r = matching_rule_indexed(&index, &[actor.kind_str(), "any"], id, target, &facts.recipients, ctx, |r| {
         !set_aside_by_ceiling(capped, r) && crate::guest::agent_fits(r, actor) && held(r)
     })?;
     (r.decision == RuleDecision::Ask && r.source == "local" && matches!(r.actor_kind.as_str(), "agent" | "external")).then(|| r.clone())
