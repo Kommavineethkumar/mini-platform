@@ -5,7 +5,7 @@
 //
 // The shortened text is display only: the item never changes what it was given, and copying, editing or sending still use the
 // source. An item that is `locked` (a private tab, say) asks before its text goes to a model.
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { createContext } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
@@ -99,7 +99,7 @@ const LEVEL_WORDS: Record<ZoomLevel, string> = { full: "Full text", short: "Shor
  * A region whose long items shorten together. Controlled: the app keeps `level` (so it can remember it) and gets `onLevel`.
  * With no `condenser` (the switch is off, or the app lacks `condense`) it draws its children as they are and hears nothing.
  */
-export function ZoomRegion({ level, onLevel, condenser, label, target, gestureOwner, children, class: cls, ...rest }: {
+export function ZoomRegion({ level, onLevel, condenser, label, target, gestureOwner, announceLevel = true, children, class: cls, ...rest }: {
   level: ZoomLevel;
   onLevel(level: ZoomLevel): void;
   condenser: Condenser | null;
@@ -109,6 +109,8 @@ export function ZoomRegion({ level, onLevel, condenser, label, target, gestureOw
   target?: () => HTMLElement | null;
   /** An optional identity for pending gestures on a scroller reused by different content. */
   gestureOwner?: string;
+  /** Disable the level announcement when one item reports its actual result. */
+  announceLevel?: boolean;
   children: ComponentChildren;
   class?: string;
   [attr: string]: unknown;
@@ -132,7 +134,7 @@ export function ZoomRegion({ level, onLevel, condenser, label, target, gestureOw
     <ZoomContext.Provider value={value}>
       <div ref={ref} tabIndex={condenser ? -1 : undefined} {...rest} class={`zoom-region${cls ? ` ${cls}` : ""}`} data-zoom={value.level}>
         {children}
-        {condenser && <span class="zoom-sr" role="status" aria-live="polite">{level === "full" ? "" : `${label ? `${label}: ` : ""}${LEVEL_WORDS[level].toLowerCase()}`}</span>}
+        {condenser && announceLevel && <span class="zoom-sr" role="status" aria-live="polite">{level === "full" ? "" : `${label ? `${label}: ` : ""}${LEVEL_WORDS[level].toLowerCase()}`}</span>}
       </div>
     </ZoomContext.Provider>
   );
@@ -173,7 +175,7 @@ const messageOf = (e: unknown) => (e && typeof e === "object" && "message" in e 
  * `children` is the item drawn in full. At `short` and `line` the item shows the shortened words, the ones kept from the source
  * in place and the new ones fading in, with how long the source is and a way back to all of it.
  */
-export function Condensed({ text, kind = "text", keep, children, locked, lockedNote = "This is private. Shorten it with your model anyway?", class: cls }: {
+export function Condensed({ text, kind = "text", keep, children, locked, lockedNote = "This is private. Shorten it with your model anyway?", outcomeLabel, class: cls }: {
   text: string;
   kind?: CondenseKind;
   /** Passages that survive `short` word for word (the reader's highlights, a code block); they show marked. */
@@ -182,6 +184,8 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
   /** Ask before this text goes to a model (a private tab). */
   locked?: boolean;
   lockedNote?: string;
+  /** Optional actual-result announcement for a region that contains one item. */
+  outcomeLabel?: string;
   class?: string;
 }) {
   const { level: regionLevel, condenser } = useContext(ZoomContext);
@@ -249,9 +253,13 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
       {level === "full" ? "Shorten again" : "Show all"}
     </button>
   );
-  if (!want) return showAll && regionLevel !== "full"
+  const original = <>{children}</>;
+  const announce = (body: JSX.Element, message = "") => outcomeLabel && condenser
+    ? <>{body}<span key="zoom-outcome-status" class="zoom-sr" role="status" aria-live="polite">{message ? `${outcomeLabel}: ${message}` : ""}</span></>
+    : body;
+  if (!want) return announce(showAll && regionLevel !== "full"
     ? <div class={`zoom-item${cls ? ` ${cls}` : ""}`}>{children}<div class="zoom-meta">{back}</div></div>
-    : <>{children}</>;
+    : original);
 
   const wrap = (body: ComponentChildren, meta: ComponentChildren, extra = "") => (
     <div class={`zoom-item${extra}${cls ? ` ${cls}` : ""}`} data-level={want}>
@@ -259,13 +267,13 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
       <div class="zoom-meta">{meta}</div>
     </div>
   );
-  if (blocked) return wrap(children, <><span>{lockedNote}</span><button type="button" class="zoom-link" onClick={() => setAllowed(review)}>Shorten</button></>);
+  if (blocked) return announce(wrap(children, <><span>{lockedNote}</span><button type="button" class="zoom-link" onClick={() => setAllowed(review)}>Shorten</button></>));
   const cur = state && state.key === key ? state : null;
-  if (!cur || cur.status === "loading") return wrap(children, <span class="zoom-busy">Shortening…</span>, " zoom-pending");
-  if (cur.status === "error") return wrap(children, <><span>Couldn't shorten this: {cur.message}</span><button type="button" class="zoom-link" onClick={() => setRetry((n) => n + 1)}>Try again</button></>);
+  if (!cur || cur.status === "loading") return announce(wrap(children, <span class="zoom-busy">Shortening…</span>, " zoom-pending"));
+  if (cur.status === "error") return announce(wrap(children, <><span>Couldn't shorten this: {cur.message}</span><button type="button" class="zoom-link" onClick={() => setRetry((n) => n + 1)}>Try again</button></>));
   const r = cur.result;
-  if (r.unchanged) return <>{children}</>;
-  return wrap(
+  if (r.unchanged) return announce(original, "full text unchanged");
+  return announce(wrap(
     <p class="zoom-text">
       <span class="zoom-sr">{r.text}</span>
       {marked(keptWords(clip.text, r.text), r.text, keepList).map((t, i) => (
@@ -275,5 +283,5 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
     </p>,
     <><span>{zoomCaption(want, r.sourceWords)}{clip.clipped ? " (the first part)" : ""}</span>{back}</>,
     " zoom-shrunk",
-  );
+  ), LEVEL_WORDS[want].toLowerCase());
 }

@@ -131,8 +131,8 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
         {zoom ? (
           <>
             <div class="reader-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>
-            <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
-              <Condensed key={article.url} text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
+            <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller} announceLevel={false}>
+              <Condensed key={article.url} text={plain} kind="article" outcomeLabel="Article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
             </ZoomRegion>
           </>
         ) : blocks}

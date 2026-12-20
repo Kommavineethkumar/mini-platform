@@ -581,8 +581,8 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
           </header>
           {lengthSwitch && !paged && <div class="ts-zoom">{lengthSwitch}</div>}
           {zoom ? (
-            <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
-              <Condensed key={article.url} text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{body}</Condensed>
+            <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller} announceLevel={false}>
+              <Condensed key={article.url} text={plain} kind="article" outcomeLabel="Article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{body}</Condensed>
             </ZoomRegion>
           ) : body}
         </div>
