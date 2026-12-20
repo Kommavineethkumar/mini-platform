@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton, ListRow, MenuItem, Popover, Segmented, Tabs } from "@mini/kit";
 import { readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
@@ -165,6 +165,18 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   const before = compare?.before ?? null;
   const canCompare = before !== null;
   const showCompare = comparing && canCompare;
+  const stage = useRef<HTMLElement>(null);
+  // Capture real ownership before a missing prerequisite removes the focused layer.
+  const at = comparing && !canCompare ? stage.current?.ownerDocument.activeElement : null;
+  const retiredFocus = at && stage.current?.querySelector(".bd-compare-box")?.contains(at) ? at : null;
+  useLayoutEffect(() => {
+    const stageElement = stage.current;
+    if (!retiredFocus || retiredFocus.isConnected || !stageElement?.isConnected || stageElement.closest("[hidden], [inert]")) return;
+    const doc = stageElement.ownerDocument;
+    const active = doc.activeElement;
+    if (active && active !== retiredFocus && active !== doc.body && active !== doc.documentElement) return;
+    stageElement.querySelector<HTMLButtonElement>('.bd-stage-bar button[aria-label="Reload the app"]:not(:disabled)')?.focus({ preventScroll: true });
+  }, [retiredFocus]);
   // Losing the lab or undoing to the first version ends the session. Restoring it must not refocus the slider.
   useEffect(() => { if (!canCompare) setComparing(false); }, [canCompare]);
   const editing = words?.on === true;
@@ -227,7 +239,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
     }
   };
   return (
-    <section class="bd-stage" aria-label="Your app" data-pointing={on ? "true" : undefined} data-editing={editing ? "true" : undefined}>
+    <section ref={stage} class="bd-stage" aria-label="Your app" data-pointing={on ? "true" : undefined} data-editing={editing ? "true" : undefined}>
       <div class="bd-stage-bar">
         {grouped ? (
           <Button size="sm" kind={mode ? "primary" : undefined} icon={mode === "point" ? "cursor" : "edit"} pressed={Boolean(mode)}
