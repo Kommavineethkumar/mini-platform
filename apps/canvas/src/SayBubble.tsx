@@ -75,9 +75,17 @@ export function SayComposer({ handle, canvasRef, hue, send, keep }: SayComposerP
   if (say.done) {
     return <span key="done" class="say-bubble" data-peer-hue={hue % 8} data-done="" aria-hidden="true" style={{ ...style, animationDelay: `${SAY_LINGER_MS}ms`, animationDuration: `${SAY_FADE_MS}ms` }}>{say.text}</span>;
   }
-  const letGo = () => {
+  const letGo = (input: HTMLInputElement) => {
     const text = say.text.trim();
-    if (!text) { close(); return; }
+    if (!text) {
+      const doc = input.ownerDocument;
+      const owned = input.isConnected && doc.activeElement === input;
+      close();
+      const canvas = canvasRef.current;
+      if (owned && doc.hasFocus() && doc.activeElement === input && canvas?.isConnected
+        && canvas.ownerDocument === doc && !canvas.closest("[hidden], [inert]")) canvas.focus();
+      return;
+    }
     typing.current = false;
     setSay({ text, done: true });
     sendRef.current({ text, done: true });
@@ -98,7 +106,7 @@ export function SayComposer({ handle, canvasRef, hue, send, keep }: SayComposerP
         e.preventDefault();
         const text = say.text.trim();
         if ((e.metaKey || e.ctrlKey) && text && keep(text, at)) { close(); canvasRef.current?.focus(); return; }
-        letGo();
+        letGo(e.currentTarget);
       }}
       onBlur={() => { if (typing.current) close(); }} />
   );

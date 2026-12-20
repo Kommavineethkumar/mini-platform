@@ -122,6 +122,50 @@ describe("Cursor chat: on the stage", () => {
     expect(host.querySelector(".say-bubble")).toBeNull();
   });
 
+  it("returns from an owned empty Enter without sending text or stealing newer focus", () => {
+    const { handle, send, keep } = mount();
+    const outside = document.createElement("button");
+    outside.textContent = "Elsewhere";
+    document.body.append(outside);
+    const open = () => {
+      canvas.focus();
+      act(() => { must(handle.current, "handle").open(); });
+      const input = must(field(), "empty composer");
+      expect(input.value).toBe("");
+      expect(document.activeElement).toBe(input);
+      return input;
+    };
+    try {
+      open();
+      key("Escape");
+      expect(field()).toBeNull();
+      expect(document.activeElement).toBe(canvas);
+      expect(send).toHaveBeenLastCalledWith(null);
+
+      open();
+      // Even a synchronous focus move triggered during cleanup supersedes the old composer.
+      send.mockImplementationOnce(() => { outside.focus(); });
+      expect(key("Enter").defaultPrevented).toBe(true);
+      expect(field()).toBeNull();
+      expect(document.activeElement).toBe(outside);
+
+      const owned = open();
+      expect(key("Enter", false, { isComposing: true }).defaultPrevented).toBe(false);
+      expect(field()).toBe(owned);
+      expect(document.activeElement).toBe(owned);
+      expect(send.mock.calls).toEqual([[null], [null]]);
+      expect(key("Enter").defaultPrevented).toBe(true);
+      expect(field()).toBeNull();
+      expect(owned.isConnected).toBe(false);
+      expect(canvas.isConnected).toBe(true);
+      expect(send.mock.calls).toEqual([[null], [null], [null]]);
+      expect(keep).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(canvas);
+    } finally {
+      outside.remove();
+    }
+  });
+
   it("Mod+Enter keeps the words as a sticky at the pointer; where the board cannot take it, Enter's linger instead", () => {
     const keep = vi.fn(() => true);
     const { handle, send } = mount(keep);
