@@ -891,7 +891,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {past.overlay}
       {diagram.overlay}
       {p.layoutPicker && !readOnly && <StarterDialog onPick={p.startLayout} onClose={() => p.setLayoutPicker(false)} />}
-      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate })} onClose={keysHelp.close} />}
+      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate, laser: !!laser })} onClose={keysHelp.close} />}
     </div>
   );
 }

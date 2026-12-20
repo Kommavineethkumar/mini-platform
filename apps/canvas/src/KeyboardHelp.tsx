@@ -23,7 +23,7 @@ export interface KeyRow { label: string; keys: readonly string[]; hold?: boolean
 export interface KeyGroup { title: "Tools" | "Edit" | "Selection" | "View"; rows: KeyRow[] }
 
 /** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key. */
-export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean }): KeyGroup[] {
+export function shortcutGroups({ tools, readOnly, comment, laser = false }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean; laser?: boolean }): KeyGroup[] {
   const groups: KeyGroup[] = [];
   if (!readOnly) {
     groups.push({ title: "Tools", rows: tools.filter((t) => t.key).map((t) => ({ label: t.label, keys: [t.key.toUpperCase()] })) });
@@ -56,6 +56,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
     { label: "Drag to move around the board", keys: ["Space"], hold: true },
   ];
+  if (laser) view.push({ label: "Laser pointer", keys: ["K"] });
   if (!readOnly) {
     view.push(
       { label: "While dragging, snap to the grid only", keys: ["Mod"], hold: true },
