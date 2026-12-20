@@ -193,6 +193,29 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
 
   // In a narrow pane the next two islands come first; the whole river (and planning) is a press away.
   const compact = narrow && !wholeDay;
+  const committedDay = useRef(day);
+  // A clock tick can remove a focused Plan here button without changing the picked task.
+  const river = view.current;
+  const doc = river?.ownerDocument;
+  const active = doc?.activeElement;
+  const retiringPlan = committedDay.current === day && !compact && canPlan && pickedTask
+    && doc?.hasFocus() && active?.classList.contains("river-plan-here") && river?.contains(active)
+    ? active : null;
+  useLayoutEffect(() => {
+    committedDay.current = day;
+    if (!retiringPlan || retiringPlan.isConnected || currentSelection.current !== selection) return;
+    const owner = retiringPlan.ownerDocument;
+    const focused = owner.activeElement;
+    if (!owner.hasFocus() || (focused !== owner.body && focused !== owner.documentElement && focused !== retiringPlan)) return;
+    const root = view.current;
+    if (!root?.isConnected) return;
+    const source = selection?.from;
+    const enabled = (b?: HTMLButtonElement | null) => b && root.contains(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true";
+    const fallback = root.querySelector<HTMLButtonElement>('.river-task-pick[aria-pressed="true"]');
+    const returnTo = enabled(source) ? source : enabled(fallback) ? fallback : null;
+    returnTo?.focus();
+  });
+
   useLayoutEffect(() => {
     // A held task was picked from a different river; its browser payload alone cannot place it here.
     setDragging(null);
