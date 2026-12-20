@@ -86,7 +86,13 @@ export function useUndo<T>(room: Room<T> | null) {
     }
   }, [offer, room, drop]);
 
-  return { offer: offer && offer.room === room ? offer.removed : null, offerUndo, undo, drop, hold: setHeld };
+  // Other async actions can remember whether Undo still belongs to the same moment.
+  const snapshot = useCallback(() => {
+    const n = seq.current;
+    return () => seq.current === n;
+  }, []);
+
+  return { offer: offer && offer.room === room ? offer.removed : null, offerUndo, undo, drop, hold: setHeld, snapshot };
 }
 
 /** The notice itself: the words, an Undo button and a way to put it away. */

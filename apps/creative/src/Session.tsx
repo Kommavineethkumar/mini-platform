@@ -2008,7 +2008,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The same change made again to the same card (for a vote, either way) puts away the line about its earlier failure.
   const retried = useCallback((of: string, ...what: string[]) => setNotice((n) => (n?.of === of && n.what !== undefined && what.includes(n.what) ? null : n)), []);
   // A deleted card can be put back for a few seconds, votes and all.
-  const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<Item>(room);
+  const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo, snapshot: snapshotUndo } = useUndo<Item>(room);
   // Keeping the session in step (Trail, Labs; sessionInStep.ts): what Builder just told this session, offered back as one step.
   useEffect(() => (room ? onSessionTold((t) => {
     if (t.session === opening.session && t.room === room) offerUndo(room, { text: t.said, items: [], restore: t.undo });
@@ -2357,9 +2357,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   saveRecapNow.current = () => room !== null && canCopy() && saveText(recapFileName(opening.title), summaryText());
   const onRecapSave = useCallback(() => saveRecapNow.current(), []);
   const copy = async () => {
+    const sameUndo = snapshotUndo();
     const ok = await copyRecap();
-    if (ok === null) return;
-    dropUndo();
+    // A late copy must not replace or cover a newer Undo, even when the clipboard refused it.
+    if (ok === null || !sameUndo()) return;
+    if (undoOffer) dropUndo();
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard. Open Recap below and select the text instead.", tone: "error" });
   };
   // Put on a board, Make an app from this (handoff.ts): the session's cards, or one card, open in Canvas or in Builder's prompt
