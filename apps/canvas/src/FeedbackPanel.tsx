@@ -3,7 +3,7 @@
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Dialog, EmptyState, ErrorNote, IconButton, Pill, Spinner, useFlip, type CollabRoomState } from "@mini/kit";
+import { Button, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useFlip, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -265,6 +265,20 @@ export function FeedbackPanel(p: FeedbackProps) {
     const doc = titleBefore.ownerDocument;
     if (doc.hasFocus() && doc.activeElement === doc.body) titleBefore.focus({ preventScroll: true });
   });
+  const shownBots = roomVisible && room && p.tagBots?.on ? { room, frame: focus, author: me.id } : null;
+  const lastShownBots = useRef<typeof shownBots>(null);
+  const previousBots = lastShownBots.current;
+  // Turning off Tag a bot removes its controls, not the Comments panel containing them.
+  const retiredBotControl = !p.tagBots?.on && roomVisible && !p.leaving && previousBots &&
+    previousBots.room === room && previousBots.frame === focus && previousBots.author === me.id &&
+    at?.closest(".fb-bots")?.closest(".feedback")?.querySelector(".chat-title") === titleBefore ? at : null;
+  useLayoutEffect(() => {
+    lastShownBots.current = shownBots;
+    if (!retiredBotControl || retiredBotControl.isConnected || closed.current ||
+        !titleBefore?.isConnected || heading.current !== titleBefore) return;
+    const doc = titleBefore.ownerDocument;
+    if (doc.hasFocus() && !frameHidden(doc) && doc.activeElement === doc.body) titleBefore.focus({ preventScroll: true });
+  });
   const navigation = useRef<{ frame: ShapeId | null; room: FeedbackRoom | null; source: EventTarget | null; composeRequest: number }>();
   const showComments = (frame: ShapeId | null, source: EventTarget | null) => {
     if (closed.current || liveRoom.current !== room || liveFocus.current !== focus || frame === focus) return;
@@ -402,7 +416,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       </Dialog>}
       <ErrorNote error={p.error ?? (accessEnded ? "Comments are no longer available here." : problem)} />
       {p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => { if (!closed.current) p.onRetryOpen?.(); }}>Retry opening comments</Button>}
-      {roomVisible && room && p.tagBots?.on && <BoardBotsBar key={JSON.stringify([room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
+      {shownBots && p.tagBots && <BoardBotsBar key={JSON.stringify([shownBots.room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
       {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening comments</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {roomVisible && (
