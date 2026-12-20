@@ -2,7 +2,7 @@
 // handoff card when the task waits on the person, and a compact composer to steer it. Its header switches between your
 // bots and recent chats without opening the full Agent.
 import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { agentsLaunchParams } from "../core/launch";
 import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -170,6 +170,28 @@ export function Panel({ c }: { c: Controller }) {
 
   // The thread follows what is new while the reader is at its end; one who scrolled up is offered the way back.
   const chat = s.conv?.id ?? `new-${s.newChatKey}`;
+  // A passive answer in another view can retire the focused Ask without a local click to hand focus back.
+  const askFocus = useRef<{ chat: string; card: Element; from: HTMLElement; input: HTMLTextAreaElement } | null>(null);
+  const rememberAskFocus = (e: FocusEvent) => {
+    const from = e.target;
+    const panel = e.currentTarget;
+    const input = panel instanceof HTMLElement ? panel.querySelector<HTMLTextAreaElement>("textarea#ag-input") : null;
+    const card = from instanceof HTMLElement ? from.closest('[data-handoff="ask"]') : null;
+    askFocus.current = from instanceof HTMLElement && input && card ? { chat, card, from, input } : null;
+  };
+  useLayoutEffect(() => {
+    const held = askFocus.current;
+    if (!held) return;
+    if (held.chat !== chat) { askFocus.current = null; return; }
+    if (held.card.isConnected) return;
+    askFocus.current = null;
+    const doc = held.input.ownerDocument;
+    // Do not replace newer focus or claim a composer from another panel/chat.
+    if (!held.from.isConnected && held.input.isConnected && !held.input.disabled &&
+      (doc.activeElement === doc.body || doc.activeElement === held.from)) {
+      held.input.focus({ preventScroll: true });
+    }
+  });
   // A sub-agent's request held on the person is new at the thread's foot too (its handoff card).
   const heldChild = childRequest(s, run);
   const tick = `${s.conv?.items.length ?? 0}:${Object.keys(s.runs).length}:${run ? `${run.id}:${run.status}:${run.steps.length}:${run.segments.length}` : ""}:${heldChild ? heldChild.step.id : ""}`;
@@ -186,7 +208,7 @@ export function Panel({ c }: { c: Controller }) {
   const openAgents = (focusId?: string) => (s.conv ? openView(c, { view: "main", slot: "full-page", params: agentsLaunchParams(s.conv.id, run?.id, focusId) }) : openFull());
 
   return (
-    <div class="ag-main ag-panel" style={{ height: "100%" }}>
+    <div class="ag-main ag-panel" style={{ height: "100%" }} onFocusCapture={rememberAskFocus}>
       {/* Merged, the row's empty part drags the pane, as the shell's header did (planeDrag.ts). */}
       <header class={`ag-head${hosted ? " hosted" : ""}${merged ? " merged" : ""}`} data-mini-region="header" data-mini-region-label="Header" onPointerDown={merged ? (e) => relayPlaneDrag(e, e.currentTarget as HTMLElement) : undefined}>
         {!hosted && (
