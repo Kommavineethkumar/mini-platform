@@ -27,20 +27,18 @@ fn json_byte_len(v: &Value) -> usize {
 
 pub struct KvCap;
 
-fn app_id(call: &CapCall) -> MiniResult<&str> {
-    match (&call.app_id, &call.actor) {
+fn app_id_of<'a>(app_id: &'a Option<String>, actor: &'a Actor) -> MiniResult<&'a str> {
+    match (app_id, actor) {
         (Some(a), _) => Ok(a),
         (None, Actor::App { app_id }) | (None, Actor::Agent { app_id, .. }) => Ok(app_id),
-        _ => {
-            Err(MiniError::invalid(
-                "storage.kv needs an app to store data for",
-            ))
-        }
+        _ => Err(MiniError::invalid(
+            "storage.kv needs an app to store data for",
+        )),
     }
 }
 
 pub(crate) fn namespace(call: &CapCall) -> MiniResult<String> {
-    Ok(format!("app:{}:{}", app_id(call)?, call.context.workspace))
+    Ok(format!("app:{}:{}", app_id_of(&call.app_id, &call.actor)?, call.context.workspace))
 }
 
 fn key_of(args: &Value) -> MiniResult<&str> {
@@ -176,11 +174,11 @@ impl Capability for KvCap {
             }
             let ns = namespace(&call)?;
             let env = &call.env;
-            let app = app_id(&call)?.to_owned();
-            let workspace = call.context.workspace.clone();
+            let app = app_id_of(&call.app_id, &call.actor)?;
+            let workspace = call.context.workspace.as_str();
             let changed = |key: &str| env.emit(Event::new("storage.changed", json!({
                 "workspace": workspace, "key": key,
-            })).for_app(app.as_str()));
+            })).for_app(app));
             match call.op.as_str() {
                 "get" | "getGuarded" => {
                     let v = env.kv_get(&ns, key_of(&call.args)?)?;

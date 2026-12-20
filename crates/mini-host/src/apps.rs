@@ -470,20 +470,26 @@ pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> M
 
 pub fn visible_app_arc(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<Arc<InstalledApp>>> {
     let rev = state.store.app_revision();
-    let key = (id.to_string(), ctx.workspace.clone(), ctx.project.clone(), ctx.org.clone());
     if let Ok(g) = state.caches.visible_apps.read() {
         if g.0 == rev {
-            if let Some(hit) = g.1.get(&key) {
+            let lookup = crate::state::VisibleAppLookup(id, &ctx.workspace, ctx.project.as_deref(), ctx.org.as_deref());
+            if let Some(hit) = g.1.get(&lookup as &dyn crate::state::VisibleAppKeyRef) {
                 return Ok(hit.clone());
             }
         }
     }
     let computed = visible_app_uncached(state, ctx, id)?.map(Arc::new);
     if let Ok(mut g) = state.caches.visible_apps.write() {
-        if g.0 != rev || g.1.len() > 256 {
+        if g.0 != rev || g.1.len() > 2048 {
             g.0 = rev;
             g.1.clear();
         }
+        let key = crate::state::VisibleAppKey {
+            id: id.into(),
+            workspace: ctx.workspace.as_str().into(),
+            project: ctx.project.as_deref().map(Into::into),
+            org: ctx.org.as_deref().map(Into::into),
+        };
         g.1.insert(key, computed.clone());
     }
     Ok(computed)

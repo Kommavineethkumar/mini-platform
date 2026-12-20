@@ -26,10 +26,19 @@ fn segment_ok(s: &str) -> bool {
 
 /// An action id's shape as patterns use it: dotted segments of `[A-Za-z0-9_-]`, at least three, the last a version (`v1`).
 fn id_ok(s: &str, min_segments: usize) -> bool {
-    let parts: Vec<&str> = s.split('.').collect();
-    parts.len() >= min_segments
-        && parts.iter().all(|p| segment_ok(p))
-        && parts.last().is_some_and(|v| v.len() >= 2 && v.starts_with('v') && v[1..].chars().all(|c| c.is_ascii_digit()))
+    let mut count = 0usize;
+    let mut last = "";
+    for part in s.split('.') {
+        if !segment_ok(part) {
+            return false;
+        }
+        count += 1;
+        last = part;
+    }
+    count >= min_segments
+        && last.len() >= 2
+        && last.as_bytes()[0] == b'v'
+        && last.as_bytes()[1..].iter().all(u8::is_ascii_digit)
 }
 
 /// An exact action id (`board.task.create.v1`) or `*.` and a tail of at least two segments ending in a version
@@ -45,6 +54,7 @@ pub fn pattern_ok(p: &str) -> bool {
 }
 
 /// Whether `pattern` (already checked) matches the action id `action`.
+#[inline]
 pub fn matches(pattern: &str, action: &str) -> bool {
     match pattern.strip_prefix('*') {
         // `*.kept.list.v1` matches `x.kept.list.v1`, never `.kept.list.v1` or `kept.list.v1` alone.
@@ -76,7 +86,8 @@ pub fn parse(constraints: &Map<String, Value>) -> MiniResult<Option<Vec<String>>
 pub fn allows(constraints: &Map<String, Value>, action: &str) -> bool {
     match constraints.get(KEY) {
         None => true,
-        Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).any(|p| pattern_ok(p) && matches(p, action)),
+        // Check `matches` before `pattern_ok` to skip segment validation on non-matching patterns.
+        Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).any(|p| matches(p, action) && pattern_ok(p)),
         Some(_) => false,
     }
 }
@@ -90,7 +101,7 @@ pub fn allows_call(constraints: &Map<String, Value>, action: &str, reads_only: b
         Some(Value::Array(list)) => list
             .iter()
             .filter_map(Value::as_str)
-            .any(|p| pattern_ok(p) && matches(p, action) && (reads_only || !p.starts_with('*'))),
+            .any(|p| (reads_only || !p.starts_with('*')) && matches(p, action) && pattern_ok(p)),
         Some(_) => false,
     }
 }
@@ -111,12 +122,14 @@ fn covers(wide: &str, narrow: &str) -> bool {
 /// `prev` reaches everything; an absent `next` is within only an absent `prev`; else every pattern of `next` must be
 /// covered by one of `prev`'s.
 pub fn within(prev: Option<&Value>, next: Option<&Value>) -> bool {
-    let list = |v: &Value| v.as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>());
     match (prev, next) {
         (None, _) => true,
         (Some(_), None) => false,
-        (Some(p), Some(n)) => match (list(p), list(n)) {
-            (Some(p), Some(n)) => n.iter().all(|x| p.iter().any(|w| covers(w, x))),
+        (Some(p), Some(n)) => match (p.as_array(), n.as_array()) {
+            (Some(p), Some(n)) => n
+                .iter()
+                .filter_map(Value::as_str)
+                .all(|x| p.iter().filter_map(Value::as_str).any(|w| covers(w, x))),
             _ => false,
         },
     }

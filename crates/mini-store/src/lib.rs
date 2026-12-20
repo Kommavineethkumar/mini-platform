@@ -3764,13 +3764,28 @@ impl Store {
     // ------------------------------------------------------------ tokens
 
     pub fn token_insert(&self, t: &TokenRow) -> MiniResult<()> {
-        self.conn()
-            .execute(
+        let conn = self.conn();
+        let mut st = conn
+            .prepare_cached(
                 "INSERT INTO tokens (hash, kind, app_id, agent_id, meta_json, created_at, expires_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![t.hash, t.kind.as_str(), t.app_id, t.agent_id, to_json(&t.meta)?, t.created_at, t.expires_at],
             )
             .map_err(db_err)?;
+        let meta_str = if t.meta.as_object().is_some_and(|m| m.is_empty()) {
+            std::borrow::Cow::Borrowed("{}")
+        } else {
+            std::borrow::Cow::Owned(to_json(&t.meta)?)
+        };
+        st.execute(params![
+            t.hash,
+            t.kind.as_str(),
+            t.app_id,
+            t.agent_id,
+            meta_str.as_ref(),
+            t.created_at,
+            t.expires_at
+        ])
+        .map_err(db_err)?;
         Ok(())
     }
 
@@ -3805,12 +3820,17 @@ impl Store {
         let Some(kind) = TokenKind::parse(&kind) else {
             return Ok(None);
         };
+        let meta_val = if meta == "{}" {
+            Value::Object(serde_json::Map::new())
+        } else {
+            from_json(&meta)?
+        };
         Ok(Some(TokenRow {
             hash,
             kind,
             app_id,
             agent_id,
-            meta: from_json(&meta)?,
+            meta: meta_val,
             created_at,
             expires_at,
         }))

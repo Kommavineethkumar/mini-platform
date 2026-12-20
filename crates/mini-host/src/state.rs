@@ -290,6 +290,107 @@ impl ActionIndex {
     }
 }
 
+/// Zero-allocation lookup key for two-string cache maps (`grants`).
+pub(crate) trait StrPairRef {
+    fn pair(&self) -> (&str, &str);
+}
+impl std::hash::Hash for dyn StrPairRef + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let (a, b) = self.pair();
+        a.hash(state);
+        0xffu8.hash(state);
+        b.hash(state);
+    }
+}
+impl PartialEq for dyn StrPairRef + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.pair() == other.pair()
+    }
+}
+impl Eq for dyn StrPairRef + '_ {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StrPairKey(pub(crate) Box<str>, pub(crate) Box<str>);
+impl StrPairRef for StrPairKey {
+    #[inline]
+    fn pair(&self) -> (&str, &str) {
+        (&self.0, &self.1)
+    }
+}
+impl std::hash::Hash for StrPairKey {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self as &dyn StrPairRef).hash(state);
+    }
+}
+impl<'a> std::borrow::Borrow<dyn StrPairRef + 'a> for StrPairKey {
+    #[inline]
+    fn borrow(&self) -> &(dyn StrPairRef + 'a) {
+        self
+    }
+}
+pub(crate) struct StrPairLookup<'a>(pub(crate) &'a str, pub(crate) &'a str);
+impl StrPairRef for StrPairLookup<'_> {
+    #[inline]
+    fn pair(&self) -> (&str, &str) {
+        (self.0, self.1)
+    }
+}
+
+/// Zero-allocation lookup key for `visible_apps` cache (`(app_id, workspace, project, org)`).
+pub(crate) trait VisibleAppKeyRef {
+    fn tuple(&self) -> (&str, &str, Option<&str>, Option<&str>);
+}
+impl std::hash::Hash for dyn VisibleAppKeyRef + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let (id, ws, proj, org) = self.tuple();
+        id.hash(state);
+        0xffu8.hash(state);
+        ws.hash(state);
+        0xffu8.hash(state);
+        proj.hash(state);
+        0xffu8.hash(state);
+        org.hash(state);
+    }
+}
+impl PartialEq for dyn VisibleAppKeyRef + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.tuple() == other.tuple()
+    }
+}
+impl Eq for dyn VisibleAppKeyRef + '_ {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VisibleAppKey {
+    pub(crate) id: Box<str>,
+    pub(crate) workspace: Box<str>,
+    pub(crate) project: Option<Box<str>>,
+    pub(crate) org: Option<Box<str>>,
+}
+impl VisibleAppKeyRef for VisibleAppKey {
+    #[inline]
+    fn tuple(&self) -> (&str, &str, Option<&str>, Option<&str>) {
+        (&self.id, &self.workspace, self.project.as_deref(), self.org.as_deref())
+    }
+}
+impl std::hash::Hash for VisibleAppKey {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self as &dyn VisibleAppKeyRef).hash(state);
+    }
+}
+impl<'a> std::borrow::Borrow<dyn VisibleAppKeyRef + 'a> for VisibleAppKey {
+    #[inline]
+    fn borrow(&self) -> &(dyn VisibleAppKeyRef + 'a) {
+        self
+    }
+}
+pub(crate) struct VisibleAppLookup<'a>(pub(crate) &'a str, pub(crate) &'a str, pub(crate) Option<&'a str>, pub(crate) Option<&'a str>);
+impl VisibleAppKeyRef for VisibleAppLookup<'_> {
+    #[inline]
+    fn tuple(&self) -> (&str, &str, Option<&str>, Option<&str>) {
+        (self.0, self.1, self.2, self.3)
+    }
+}
+
 /// Versioned in-memory read-through caches on `HostState`, automatically invalidated by `Store`'s atomic revision counters.
 #[derive(Default)]
 pub struct HostCaches {
@@ -301,7 +402,7 @@ pub struct HostCaches {
     pub active: RwLock<Option<(u64, Context)>>,
     pub rules: RwLock<CachedRules>,
     #[allow(clippy::type_complexity)]
-    pub grants: RwLock<(u64, HashMap<(String, String), (Arc<Vec<Grant>>, Option<i64>)>)>,
+    pub(crate) grants: RwLock<(u64, HashMap<StrPairKey, (Arc<Vec<Grant>>, Option<i64>)>)>,
     pub tokens: crate::token_cache::TokenCache,
     pub agent_touch: Mutex<HashMap<String, Instant>>,
     /// `(caller, idempotency key)` of every keyed call running in this host process (receipts.rs).
@@ -334,9 +435,9 @@ pub struct HostCaches {
     /// Pre-serialized and pre-gzipped `/api/v1/catalog` body (`?swr=1` / `?local=1`) keyed by mode + context + revisions.
     pub catalog_swr_body: RwLock<Option<CachedCatalogBody>>,
     /// `(app_revision, (app_id, workspace, project, org) -> visible Arc<InstalledApp>)` — eliminates
-    /// deep-cloning 80–135 KB manifests on every capability call.
+    /// deep-cloning 80–135 KB manifests and per-lookup key String allocations on every capability call.
     #[allow(clippy::type_complexity)]
-    pub visible_apps: RwLock<(u64, HashMap<(String, String, Option<String>, Option<String>), Option<Arc<InstalledApp>>>)>,
+    pub(crate) visible_apps: RwLock<(u64, HashMap<VisibleAppKey, Option<Arc<InstalledApp>>>)>,
     /// `(kv_leash_flagged_revision, task -> flagged)` — O(1) check in `leash::run_flagged`.
     pub leash_flagged: RwLock<(u64, HashMap<String, bool>)>,
     /// `(leash_revision, (line_id, task) -> flagged_when_counted)` — skips 500-row SQLite scan in `leash::note_use`.
@@ -835,7 +936,8 @@ impl HostState {
         let now = now_ms();
         if let Ok(g) = self.caches.grants.read() {
             if g.0 == rev {
-                if let Some((list, exp)) = g.1.get(&(app_id.to_string(), capability.to_string())) {
+                let lookup = StrPairLookup(app_id, capability);
+                if let Some((list, exp)) = g.1.get(&lookup as &dyn StrPairRef) {
                     if exp.is_none_or(|e| now < e) {
                         return Ok(list.clone());
                     }
@@ -846,11 +948,11 @@ impl HostState {
         let earliest_exp = list.iter().filter_map(|x| x.expires_at).min();
         let arc = Arc::new(list);
         if let Ok(mut g) = self.caches.grants.write() {
-            if g.0 != rev || g.1.len() > 512 {
+            if g.0 != rev || g.1.len() > 4096 {
                 g.0 = rev;
                 g.1.clear();
             }
-            g.1.insert((app_id.to_string(), capability.to_string()), (arc.clone(), earliest_exp));
+            g.1.insert(StrPairKey(app_id.into(), capability.into()), (arc.clone(), earliest_exp));
         }
         Ok(arc)
     }

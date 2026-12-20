@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 const SHARDS: usize = 16;
-const MAX_SHARD_ENTRIES: usize = 256;
+const MAX_SHARD_ENTRIES: usize = 512;
 const MAX_SHARD_BYTES: usize = 512 * 1024; // 16 * 512 KiB = 8 MiB total cap
 const MAX_VALUE_EST_BYTES: usize = 64 * 1024;
 

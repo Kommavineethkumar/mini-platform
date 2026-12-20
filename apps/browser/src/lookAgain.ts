@@ -768,7 +768,9 @@ export function nextRead(tabId: string, timeoutMs = 30_000, firstLoad = false): 
       if (list.length) waiters.set(tabId, list); else waiters.delete(tabId);
       finish({ url: normalisePageUrl(current(tabId)?.url ?? ""), kept: false });
     }, timeoutMs);
-    waiters.set(tabId, [...(waiters.get(tabId) ?? []), entry]);
+    let list = waiters.get(tabId);
+    if (!list) { list = []; waiters.set(tabId, list); }
+    list.push(entry);
   });
 }
 

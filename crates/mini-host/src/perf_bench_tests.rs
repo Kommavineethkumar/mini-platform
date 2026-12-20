@@ -127,6 +127,21 @@ fn perf_bench_platform_hot_paths() {
     bench("policy::effective_arc (hot)", 50_000, || {
         std::hint::black_box(crate::policy::effective_arc(&state, &ctx));
     });
+    let _ = state.cached_grants_for("dev.mini.notes", "storage.kv").unwrap();
+    bench("state::cached_grants_for (zero-alloc)", 50_000, || {
+        std::hint::black_box(state.cached_grants_for("dev.mini.notes", "storage.kv").unwrap());
+    });
+    let _ = crate::apps::visible_app_arc(&state, &ctx, "dev.mini.notes").unwrap();
+    bench("apps::visible_app_arc (zero-alloc)", 50_000, || {
+        std::hint::black_box(crate::apps::visible_app_arc(&state, &ctx, "dev.mini.notes").unwrap());
+    });
+    let scope_map = json!({"actions": ["*.kept.list.v1", "board.task.create.v1", "notes.save.v1"]})
+        .as_object()
+        .unwrap()
+        .clone();
+    bench("invoke_scope::allows_call (zero-alloc)", 50_000, || {
+        std::hint::black_box(mini_contract::invoke_scope::allows_call(&scope_map, "notes.save.v1", false));
+    });
 
     // KV hot reads (cached)
     let _ = store.kv_get("app:dev.mini.notes:local", "note:0").unwrap();

@@ -110,7 +110,7 @@ fn reads_remote_state(caller: &Caller) -> bool {
 /// A user stream's `{"type":"remote.events","active":bool}`: whether it still has a Remote view that reads
 /// `remote.state`. Legacy clients receive updates without sending a message.
 fn remote_events_ctl(text: &str) -> Option<bool> {
-    if text.len() > 256 {
+    if text.len() > 256 || !text.contains("\"remote.events\"") {
         return None;
     }
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
@@ -245,7 +245,7 @@ fn events_sub(text: &str) -> Option<Topics> {
         let list = v.as_array().filter(|l| l.len() <= MAX_TYPES)?;
         list.iter().map(|t| t.as_str().filter(|t| t.len() <= MAX_TYPE)).collect()
     }
-    if text.len() > MAX_TEXT {
+    if text.len() > MAX_TEXT || !text.contains("\"events.sub\"") {
         return None;
     }
     let v: serde_json::Value = serde_json::from_str(text).ok()?;

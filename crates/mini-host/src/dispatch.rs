@@ -43,9 +43,18 @@ pub fn risk_for(s: SideEffect) -> Risk {
 }
 
 /// Glob with `*` (any run of chars). `terminal.*` matches `terminal.run.v1`.
+#[inline]
 pub fn glob_match(pattern: &str, text: &str) -> bool {
     if pattern == "*" {
         return true;
+    }
+    if !pattern.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
+        return pattern == text;
+    }
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        if !prefix.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
+            return text.starts_with(prefix);
+        }
     }
     if pattern.is_ascii() && text.is_ascii() {
         let p = pattern.as_bytes();
@@ -214,8 +223,11 @@ fn where_matches(rule_where: &str, target: Option<&str>) -> bool {
 
 /// Every recipient is the place `w` itself or an address at exactly that domain (case-insensitive). No recipients: no.
 fn recipients_within(w: &str, recipients: &[String]) -> bool {
+    if recipients.is_empty() || w.is_empty() || w == "*" {
+        return false;
+    }
     let w = w.trim().to_ascii_lowercase();
-    if w.is_empty() || w == "*" || w.contains(['*', '?', '/']) || recipients.is_empty() {
+    if w.is_empty() || w == "*" || w.contains(['*', '?', '/']) {
         return false;
     }
     recipients.iter().all(|r| *r == w || r.rsplit_once('@').is_some_and(|(_, d)| d == w))
