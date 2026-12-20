@@ -101,3 +101,39 @@ it.each(["Plan here", "task list", "meeting", "outside", "background", "expanded
     expect(noPlan).not.toHaveBeenCalled();
   },
 );
+
+it.each(["owned B", "outside", "background", "retired A"] as const)("keeps keyboard focus on the same target as compact meetings advance: %s", async (owner) => {
+  width = 400;
+  const base = props.entries[0];
+  if (!base) throw new Error("Missing fixture meeting");
+  const rows: RiverProps["entries"] = ["A", "B", "C"].map((label, index) => ({
+    ...base, id: label, eventId: label,
+    value: { ...base.value, title: `Fixture ${label}`, start: at(11 + index), end: at(12 + index) },
+  }));
+  const onOpen = vi.fn(unexpected);
+  const draw = (now: number) => act(() => render(
+    <River {...props} now={now} entries={rows} today={rows} tasks={[]} onOpen={onOpen} />,
+    root,
+  ));
+  const islands = () => [...root.querySelectorAll<HTMLButtonElement>(".river-compact button.river-isle")];
+  const title = (row: HTMLButtonElement) => row.querySelector(".river-stone-title .t")?.textContent;
+  await draw(at(11, 59));
+  expect(islands().map(title)).toEqual(["Fixture A", "Fixture B"]);
+  const before = need(islands()[owner === "retired A" ? 0 : 1] ?? null);
+  before.focus();
+  expect(document.activeElement).toBe(before);
+  if (owner === "outside") {
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+  }
+
+  if (owner === "background") vi.mocked(document.hasFocus).mockReturnValue(false);
+  const focus = vi.spyOn(window.HTMLElement.prototype, "focus");
+  await draw(at(12));
+  const after = islands();
+  expect(after.map(title)).toEqual(["Fixture B", "Fixture C"]);
+  if (owner === "owned B") expect(document.activeElement === after[0]).toBe(true);
+  else if (owner === "outside") expect(document.activeElement).toBe(outside);
+  else expect(focus).not.toHaveBeenCalled();
+  expect(onOpen).not.toHaveBeenCalled();
+});

@@ -465,14 +465,23 @@ export function NextIslands({ today, now, hour12, onOpen }: { today: Occurrence[
   const ahead = nextIslands(today, now);
   const words = islandsWords(ahead, true);
   const [first, second] = ahead.islands;
+  const section = useRef<HTMLElement>(null);
+  // A surviving button can lose focus when its keyed DOM node moves between slots.
+  const active = typeof document === "undefined" ? null : document.activeElement;
+  const ownedId = active && active instanceof HTMLButtonElement && section.current?.contains(active) ? active.dataset.riverIsland : undefined;
+  useLayoutEffect(() => {
+    if (!ownedId || !document.hasFocus() || document.activeElement !== document.body) return;
+    const buttons = section.current?.querySelectorAll<HTMLButtonElement>("button[data-river-island]");
+    [...(buttons ?? [])].find(button => button.dataset.riverIsland === ownedId)?.focus({ preventScroll: true });
+  }, [ownedId, first?.id, second?.id, words.gap]);
   const isle = (o: Occurrence) => (
-    <button type="button" class={`river-isle ${o.value.kind} ${statusOf(o.value, now)}`} onClick={() => onOpen(o)}>
+    <button key={o.id} data-river-island={o.id} type="button" class={`river-isle ${o.value.kind} ${statusOf(o.value, now)}`} onClick={() => onOpen(o)}>
       <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[o.value.kind]} size={11} /><span class="t">{o.value.title}</span></span>
       <span class="river-stone-when">{rangeLabel(o.value.start, o.value.end, hour12)}</span>
     </button>
   );
   return (
-    <section class="river-islands" aria-label="Next two islands">
+    <section ref={section} class="river-islands" aria-label="Next two islands">
       <p class="river-islands-say"><span class="river-islands-now">Now · {clock(now, hour12)}</span> {words.now}</p>
       {first && isle(first)}
       {first && words.gap && <p class="river-islands-say river-islands-gap">{words.gap}</p>}
