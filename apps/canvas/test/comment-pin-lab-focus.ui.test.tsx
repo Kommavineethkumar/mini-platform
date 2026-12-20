@@ -47,7 +47,10 @@ const need = <T,>(v: T | null): T => {
   return v;
 };
 
-it("hands off only owned focus when an Inspect shape comment marker returns to its frame", async () => {
+it.each([
+  { name: "hands off only owned focus when an Inspect shape comment marker returns to its frame", preexisting: true },
+  { name: "returns focus to Canvas when Inspect is disabled without a pre-existing frame marker", preexisting: false },
+])("$name", async ({ preexisting }) => {
   const host = document.createElement("div"), outside = document.createElement("button");
   outside.textContent = "Elsewhere";
   document.body.append(host, outside);
@@ -65,7 +68,7 @@ it("hands off only owned focus when an Inspect shape comment marker returns to i
   net.entries.set(frameId, snapshot(rect({ kind: "frame", parent: { id: "root", pos: "V" }, x: 100, y: 100, w: 380, h: 280 }), 1));
   net.entries.set(shapeId, snapshot(rect({}), 2));
   net.arrangement.set("coords", snapshot({ relativeAfter: 0 }, 3));
-  notes.entries.set("t:aaaaaaaaaaaa", snapshot(newThread(frameId, author, "Frame comment", 1), 1));
+  if (preexisting) notes.entries.set("t:aaaaaaaaaaaa", snapshot(newThread(frameId, author, "Frame comment", 1), 1));
   notes.entries.set("t:bbbbbbbbbbbb", snapshot(newThread(frameId, author, "Shape comment", 2, shapeId), 2));
   const { collab, kv } = fakeCollab(teamScope("viewer"), net);
   fixture.collab = collab;
@@ -78,8 +81,11 @@ it("hands off only owned focus when an Inspect shape comment marker returns to i
   try {
     await act(async () => { render(<App />, host); });
     await vi.waitFor(() => expect(visible(shapeId)).not.toBeNull());
-    const frame = need(visible(frameId)), first = need(visible(shapeId));
-    expect(frame.getAttribute("aria-label")).toContain("1 open thread");
+    const frame = visible(frameId), first = need(visible(shapeId)), board = need(host.querySelector("canvas[tabindex]"));
+    const boardLabel = board.getAttribute("aria-label");
+    expect(boardLabel).toBeTruthy();
+    if (preexisting) expect(need(frame).getAttribute("aria-label")).toContain("1 open thread");
+    else expect(frame).toBeNull();
     expect(first.getAttribute("aria-label")).toContain("1 open thread");
     const before = state();
     const bodySet = vi.spyOn(kv, "set"), bodyDelete = vi.spyOn(kv, "delete"), bodyCompare = vi.spyOn(kv, "compareExchange");
@@ -92,8 +98,11 @@ it("hands off only owned focus when an Inspect shape comment marker returns to i
     expect(document.activeElement).toBe(outside);
     expect(visible(shapeId)).toBeNull();
     expect(first.isConnected).toBe(false);
-    expect(visible(frameId)).toBe(frame);
-    expect(frame.getAttribute("aria-label")).toContain("2 open threads");
+    const unownedReturn = need(visible(frameId));
+    if (preexisting) {
+      expect(unownedReturn).toBe(frame);
+      expect(unownedReturn.getAttribute("aria-label")).toContain("2 open threads");
+    } else expect(unownedReturn.getAttribute("aria-label")).toContain("1 open thread");
 
     await settings(true);
     const owned = need(visible(shapeId));
@@ -104,16 +113,27 @@ it("hands off only owned focus when an Inspect shape comment marker returns to i
     await settings(false);
     expect(visible(shapeId)).toBeNull();
     expect(owned.isConnected).toBe(false);
-    expect(visible(frameId)).toBe(frame);
-    expect(frame.isConnected).toBe(true);
-    expect(frame.getAttribute("aria-label")).toContain("2 open threads");
+    const returned = need(visible(frameId));
+    expect(returned.isConnected).toBe(true);
+    if (preexisting) {
+      expect(returned).toBe(frame);
+      expect(returned.getAttribute("aria-label")).toContain("2 open threads");
+    } else {
+      expect(unownedReturn.isConnected).toBe(false);
+      expect(returned).not.toBe(unownedReturn);
+      expect(returned.getAttribute("aria-label")).toContain("1 open thread");
+    }
+    expect(returned.getAttribute("aria-pressed")).toBe("false");
+    expect(host.querySelector('.chat.feedback, [data-mini-region="inspect"]')).toBeNull();
+    expect(host.querySelector("canvas[tabindex]")).toBe(board);
+    expect(board.getAttribute("aria-label")).toBe(boardLabel);
     expect(state()).toBe(before);
     expect(net.log).toHaveLength(writesBefore);
     expect(notes.log).toHaveLength(notesBefore);
     expect(bodySet).not.toHaveBeenCalled();
     expect(bodyDelete).not.toHaveBeenCalled();
     expect(bodyCompare).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(frame);
+    expect(document.activeElement).toBe(preexisting ? frame : board);
   } finally {
     await act(async () => { render(null, host); });
     host.remove(); outside.remove();

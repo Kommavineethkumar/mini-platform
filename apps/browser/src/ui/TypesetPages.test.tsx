@@ -613,6 +613,58 @@ describe("in pages, the rest keeps working", () => {
     expect(asked).toEqual(["short"]);
   });
 
+  it("announces the actual cached Short outcome once in Typeset Pages", async () => {
+    const { mini } = await import("../mini");
+    const send = vi.spyOn(mini.intents, "send").mockRejectedValue(new Error("No host send in this fixture."));
+    const open = vi.spyOn(mini.ui, "openView").mockImplementation(() => { throw new Error("No host open in this fixture."); });
+    const navigate = vi.fn(() => { throw new Error("No external navigation in this fixture."); });
+    const generate = vi.fn(async (_request: CondenseRequest): Promise<CondenseResult> => {
+      throw new Error("This fixture only reads cached Short text.");
+    });
+    const press = async (area: string, name: string) => {
+      const control = must([...root.querySelectorAll<HTMLButtonElement>(area)].find(b => b.textContent?.trim() === name), name);
+      await act(() => { control.click(); });
+      await settle();
+    };
+    const outcome = () => {
+      const nodes = root.querySelectorAll('.ts-in .zoom-region [role="status"]');
+      expect(nodes).toHaveLength(1);
+      return nodes[0];
+    };
+
+    for (const unchanged of [true, false]) {
+      const displayArticle = { ...article, url: `https://typeset-pages.fixture.invalid/outcome-${unchanged}` };
+      const source = displayArticle.blocks.map(b => b.text).join("\n\n");
+      const shortText = "The pond lay still.";
+      const cached: CondenseResult = { text: unchanged ? source : shortText, level: "short",
+        words: unchanged ? displayArticle.words : 4, sourceWords: displayArticle.words, unchanged };
+      const peek = vi.fn((text: string, level: CondenseRequest["level"], kind?: CondenseRequest["kind"]) =>
+        text === source && level === "short" && kind === "article" ? cached : undefined);
+      await show({ article: displayArticle, page: undefined, onOpenPage: navigate, zoom: { condenser: { peek, text: generate }, private: false } }, 560);
+      const live = outcome();
+      expect(live.textContent).toBe("");
+      expect(peek).not.toHaveBeenCalled();
+
+      await press(".ts-pager .ts-zoom button", "Short");
+      expect(outcome()).toBe(live);
+      expect(live.textContent).toBe(unchanged ? "Article: full text unchanged" : "Article: shortened");
+      expect(root.querySelector(".ts-in .zoom-shrunk .zoom-text .zoom-sr")?.textContent ?? null).toBe(unchanged ? null : shortText);
+      expect(root.querySelectorAll(".ts-in .zoom-region [data-b]")).toHaveLength(unchanged ? displayArticle.blocks.length : 0);
+      expect(peek).toHaveBeenCalledExactlyOnceWith(source, "short", "article", []);
+
+      if (!unchanged) {
+        await press(".ts-in .zoom-meta button", "Show all");
+        expect(outcome()).toBe(live);
+        expect(live.textContent).toBe("");
+        expect(root.querySelectorAll(".ts-in .zoom-region [data-b]")).toHaveLength(displayArticle.blocks.length);
+      }
+    }
+    expect(generate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("recounts Typeset Pages when cached Short text replaces the full columns", async () => {
     const displayArticle = { ...article, url: "https://typeset-pages.fixture.invalid/cached-length" };
     const source = displayArticle.blocks.map(b => b.text).join("\n\n");
