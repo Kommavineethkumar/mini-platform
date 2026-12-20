@@ -278,6 +278,7 @@ interface CardProps {
   reveal?: number;
   /** Light up (Labs): the most votes any card on the board has; left out while the lab is off. */
   most?: number;
+  lightUp: boolean;
   /** Light up: each person here by name, to draw a voter's face in the colour they have in the header. */
   hues?: ReadonlyMap<string, number>;
   /** Catch up (Labs): what came in on this card since this person was last here ("New", "2 new votes"). */
@@ -314,7 +315,7 @@ const stackClaims = new WeakSet<Event>();
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, lightUp, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -351,9 +352,13 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const tick = useRef<"up" | "down" | null>(null);
   // Light up: each vote that lands flicks the card once, like a bulb coming on (a new key each time, see .card-flick).
   const flick = useRef(0);
+  const wasLightUp = useRef(lightUp);
+  const mayFlick = lightUp && wasLightUp.current;
+  if (!mayFlick) flick.current = 0;
+  wasLightUp.current = lightUp;
   if (view.votes !== seenVotes.current) {
     tick.current = view.votes > seenVotes.current ? "up" : "down";
-    if (tick.current === "up") flick.current += 1;
+    if (mayFlick && tick.current === "up") flick.current += 1;
     seenVotes.current = view.votes;
   }
   const lit = most !== undefined;
@@ -746,6 +751,7 @@ interface LaneProps {
   revealing?: boolean;
   /** Light up (Labs): the most votes any card on the board has, and the colour of each person here by name. */
   most?: number;
+  lightUp: boolean;
   hues?: ReadonlyMap<string, number>;
   /** Catch up (Labs): each marked card's words, and the card the walk has just reached. */
   marks?: ReadonlyMap<string, string>;
@@ -774,7 +780,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, lightUp, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -979,7 +985,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
               key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
               top={top === c.id} landed={landed.has(c.id) && !away.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
               onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id} away={away.get(c.id)}
-              veiled={veiled} spent={spent} reveal={revealing ? i : undefined} most={most} hues={hues}
+              veiled={veiled} spent={spent} reveal={revealing ? i : undefined} most={most} lightUp={lightUp} hues={hues}
               mark={marks?.get(c.id)} pulse={pulse?.id === c.id ? pulse.n : undefined}
               reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
               {...(stacks ? stackProps(c, stacks, views, openStacks, dragTop, readonly) : null)} stackName={stackNames?.get(c.id)}
@@ -2933,7 +2939,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
-                panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
+                panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} lightUp={lightUp} hues={hues}
                 marks={marks} pulse={catchUpShown && pulse && steps.includes(pulse.id) ? pulse : null} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 stacks={stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
