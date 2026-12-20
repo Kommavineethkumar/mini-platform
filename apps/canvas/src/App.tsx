@@ -446,7 +446,7 @@ export function App() {
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say((last) => last === text ? `${text}\u00a0` : text),
     flowSpeechQuiet: () => nav.presenting || past.open || canvasRef.current?.hidden === true,
-    lanternRef, portsRef, loopsRef, talliesRef, gapsRef, sproutOn: () => sproutRef.current && toolRef.current === "select", sproutHot, turnRef, turnHot, borrowRef, borrowHot,
+    lanternRef, portsRef, loopsRef, talliesRef, talliesBoardEpoch: boardEpoch, gapsRef, sproutOn: () => sproutRef.current && toolRef.current === "select", sproutHot, turnRef, turnHot, borrowRef, borrowHot,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);

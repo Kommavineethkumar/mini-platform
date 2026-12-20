@@ -80,6 +80,8 @@ export interface DrawLoopHost {
   portsRef?: { current: boolean };
   /** Frame tallies (Labs, `labsTallies`): each frame's name carries a count of what it holds (tallies.ts). */
   talliesRef?: { current: boolean };
+  /** A room can load a replacement board without changing its object. */
+  talliesBoardEpoch?: { current: number };
   /** Sprout (Labs, `labsSprout`): "+" buttons round the one selected shape, and the one under the pointer (sprout.ts). */
   sproutOn?: () => boolean;
   sproutHot?: { current: Dir | null };
@@ -571,23 +573,26 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     return backs;
   };
   // Frame tallies (Labs): what each frame holds, counted once for each doc, and when each count last changed, so it pulses.
-  const talliesSeen = useRef<{ doc: Doc; tallies: Map<ShapeId, Tally> } | null>(null);
+  const talliesSeen = useRef<{ room: CanvasRoom; epoch: number; doc: Doc; tallies: Map<ShapeId, Tally> } | null>(null);
   const talliesChanged = useRef(new Map<ShapeId, number>());
   const talliesNow = (t: number, layout: Layout): { list: Map<ShapeId, ShownTally> | null; easing: boolean } => {
     const changed = talliesChanged.current;
     if (!host.talliesRef?.current) { talliesSeen.current = null; changed.clear(); return { list: null, easing: false }; }
     const still = reduced();
-    if (still) changed.clear();
-    const seen = talliesSeen.current;
+    const room = roomRef.current, epoch = host.talliesBoardEpoch?.current ?? 0;
+    const ready = room && (room.status === "live" || room.status === "offline") ? room : null;
+    const last = talliesSeen.current;
+    const seen = ready && last?.room === ready && last.epoch === epoch ? last : null;
+    if (!seen || still) changed.clear();
     let tallies = seen?.tallies;
     if (!seen || seen.doc !== layout.doc) {
       const next = talliesOf(layout.doc);
-      // A count that moved pulses; the first count after the switch is turned on does not (nothing changed yet).
+      // Compare only ready snapshots of this visit; opening an existing board is not an edit.
       if (seen && !still) {
         for (const id of changed.keys()) if (!next.has(id)) changed.delete(id);
         for (const [id, n] of next) if (seen.tallies.get(id)?.total !== n.total) changed.set(id, t);
       }
-      talliesSeen.current = { doc: layout.doc, tallies: next };
+      talliesSeen.current = ready ? { room: ready, epoch, doc: layout.doc, tallies: next } : null;
       tallies = next;
     }
     const list = new Map<ShapeId, ShownTally>();
