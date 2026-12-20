@@ -324,6 +324,7 @@ function NeverDone({ notice }: { notice: NonNullable<ReturnType<typeof neverNoti
       <span class="la-done-t">Mini won’t keep pages from {host}.</span>
       <Button size="sm" kind="ghost" disabled={busy} label={`Undo: keep pages from ${host} again`}
         onClick={() => void undo()}>Undo</Button>
+      {notice.cleanupUnconfirmed?.value && <span class="la-done-t" title="Mini couldn’t confirm removal of pages it already kept.">Removal unconfirmed<span class="sr-only"> for pages Mini already kept.</span></span>}
       {problem && <span role="alert">Browser couldn’t undo this preference. Try again.</span>}
     </span>
   );

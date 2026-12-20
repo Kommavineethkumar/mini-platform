@@ -24,7 +24,7 @@
 // On the way back to a place (fifth step, src/lookAgainPlace.ts): `placeReturn` is what going back to a pinned tab's place found
 // in the reading after it ("Changed since you were here: 2 passages", or nothing changed). It goes with the next load, the switch
 // and forgetting, like `lookingAgain`.
-import { computed, effect, signal } from "@preact/signals";
+import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import {
   MAX_NEVER_HOSTS, MIN_WORDS, NEVER_KV_KEY, createSnapshotStore, looksSignedIn, mayKeep, normalisePageUrl, pendingChanges, readNeverList, siteOf, snapshotKey,
   type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
@@ -192,12 +192,13 @@ function touchSignedInFor(tab: Tab): void {
 }
 
 /** What "Never keep this site" did, shown where the chip was until the tab's page changes. */
-export interface NeverNotice { tabId: string; host: string }
+export interface NeverNotice { tabId: string; host: string; cleanupUnconfirmed?: ReadonlySignal<boolean> }
 export const neverNotice = signal<NeverNotice | null>(null);
 
 /**
  * "Never keep this site": the site of the tab's page goes on the never-store list, everything kept from it is forgotten and its
- * change chips go. Answers the host, or null for a page with no site.
+ * change chips go. Answers the host once the preference is saved, or null for a page with no site. A cleanup failure is
+ * shown in the notice separately from a preference save failure.
  */
 export async function neverKeepSite(tabId: string, url: string): Promise<string | null> {
   const host = siteOf(url);
@@ -209,8 +210,11 @@ export async function neverKeepSite(tabId: string, url: string): Promise<string 
   const pr = placeReturn.peek();
   if (pr && siteOf(pr.url) === host) placeReturn.value = null;
   tell((l) => l.forgot?.((u) => siteOf(u) === host));
-  neverNotice.value = { tabId, host };
-  await snapshots().forgetSite(host);
+  const cleanupUnconfirmed = signal(false);
+  neverNotice.value = { tabId, host, cleanupUnconfirmed };
+  // The saved preference still applies if the separate cleanup could not be confirmed.
+  try { await snapshots().forgetSite(host); }
+  catch { cleanupUnconfirmed.value = true; }
   return host;
 }
 

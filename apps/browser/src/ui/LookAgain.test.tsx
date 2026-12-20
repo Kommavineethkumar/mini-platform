@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "../core/types";
-import type { SnapshotKv } from "../core/lookAgain";
+import { LOOK_KV, NEVER_KV_KEY, readNeverList, type SnapshotKv } from "../core/lookAgain";
 
 // A missing element should fail the test with a clear message.
 function must<T>(value: T | null | undefined, what = "value"): T {
@@ -209,6 +209,53 @@ describe("with the switch on", () => {
     expect(L.neverHosts.value).toEqual([]);
     await visit(P("Alpha"), P("Delta"));
     expect(await L.snapshots().count()).toBe(1);
+  });
+
+  it.each(["preference", "cleanup", "none"] as const)("reports the separate site preference and cleanup outcomes (%s)", async (failure) => {
+    const kv = memKv();
+    L.resetSnapshotsForTests(kv, () => t);
+    await visit(P("Alpha"), P("Bravo"));
+    t += DAY;
+    await visit(P("Alpha"), P("Charlie"));
+    await act(async () => { must(chip(), "change chip").click(); });
+    await settle();
+
+    const oldPages = await kv.list(LOOK_KV.page(""));
+    expect(oldPages).toHaveLength(1);
+    const set = kv.set.bind(kv);
+    vi.spyOn(kv, "set").mockImplementation(async (key, value) => {
+      if (key === NEVER_KV_KEY && failure === "preference") throw new Error("Fake preference refusal");
+      await set(key, value);
+    });
+    const remove = kv.delete.bind(kv);
+    const deletion = vi.spyOn(kv, "delete").mockImplementation(async (key) => {
+      if (oldPages.includes(key) && failure === "cleanup") throw new Error("Fake retained snapshot removal refusal");
+      await remove(key);
+    });
+    const never = must(panel()?.querySelector<HTMLButtonElement>(".la-never"), "site preference button");
+    await act(async () => { never.focus(); never.click(); });
+    await settle();
+
+    const status = root.querySelector(".la-done");
+    const stored = readNeverList(kv.m.get(NEVER_KV_KEY));
+    if (failure === "preference") {
+      expect(stored).toEqual([]);
+      expect(L.neverHosts.value).toEqual([]);
+      expect(deletion).not.toHaveBeenCalled();
+      expect(status).toBeNull();
+      expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain("Try again.");
+    } else {
+      expect(stored).toEqual(["news.example"]);
+      expect(L.neverHosts.value).toEqual(["news.example"]);
+      expect(panel()).toBeNull();
+      expect(status?.textContent).toContain("Mini won’t keep pages from news.example.");
+      expect(deletion).toHaveBeenCalledExactlyOnceWith(oldPages[0], undefined);
+    }
+    const unconfirmed = "Removal unconfirmed for pages Mini already kept.";
+    if (failure === "cleanup") expect(status?.textContent).toContain(unconfirmed);
+    else expect(root.textContent).not.toContain(unconfirmed);
+    if (failure !== "preference") expect(document.activeElement?.textContent?.trim()).toBe("Undo");
+    expect(await kv.list(LOOK_KV.page(""))).toEqual(failure === "none" ? [] : oldPages);
   });
 
   it("does not steal newer keyboard focus when Never keep finishes its local cleanup", async () => {
