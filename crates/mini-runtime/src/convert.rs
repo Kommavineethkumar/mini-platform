@@ -84,8 +84,58 @@ fn to_js<'js>(ctx: &Ctx<'js>, v: &Value, depth: usize) -> rquickjs::Result<JsVal
 /// The JSON value of `v`, `None` where `JSON.stringify` answers `undefined` (`undefined`, a function, a symbol).
 /// `max_bytes` bounds what the result may cost the host.
 pub(crate) fn js_to_json<'js>(ctx: &Ctx<'js>, v: JsValue<'js>, max_bytes: usize) -> Result<Option<Value>, ConvertError> {
+    // Fast path for primitives: avoids `plain_classes`, `Atom::from_str("toJSON")`, and `Walk` setup.
+    match v.type_of() {
+        Type::Undefined | Type::Uninitialized | Type::Symbol | Type::Function | Type::Constructor => {
+            return if max_bytes >= NODE_COST { Ok(None) } else { Err(ConvertError::TooLarge) };
+        }
+        Type::Null => {
+            return if max_bytes >= NODE_COST { Ok(Some(Value::Null)) } else { Err(ConvertError::TooLarge) };
+        }
+        Type::Bool => {
+            if max_bytes < NODE_COST {
+                return Err(ConvertError::TooLarge);
+            }
+            return Ok(Some(Value::Bool(v.as_bool().unwrap_or(false))));
+        }
+        Type::Int => {
+            if max_bytes < NODE_COST {
+                return Err(ConvertError::TooLarge);
+            }
+            return Ok(Some(Value::Number(Number::from(v.as_int().unwrap_or(0)))));
+        }
+        Type::Float => {
+            if max_bytes < NODE_COST {
+                return Err(ConvertError::TooLarge);
+            }
+            let f = v.as_float().unwrap_or(f64::NAN);
+            if !f.is_finite() {
+                return Ok(Some(Value::Null));
+            }
+            if f == 0.0 {
+                return Ok(Some(Value::Number(Number::from(0))));
+            }
+            if f.fract() == 0.0 && f.abs() < SAFE_INTEGER {
+                return Ok(Some(Value::Number(Number::from(f as i64))));
+            }
+            if f.fract() != 0.0 {
+                return Ok(Some(match Number::from_f64(f) {
+                    Some(n) => Value::Number(n),
+                    None => Value::Null,
+                }));
+            }
+        }
+        _ => {}
+    }
     let (plain, array) = plain_classes(ctx)?;
-    let mut walk = Walk { ctx, to_json: Atom::from_str(ctx.clone(), "toJSON")?, stack: Vec::new(), left: max_bytes, plain, array };
+    let mut walk = Walk {
+        ctx,
+        to_json: Atom::from_str(ctx.clone(), "toJSON")?,
+        stack: Vec::with_capacity(8),
+        left: max_bytes,
+        plain,
+        array,
+    };
     match walk.value(v.clone(), Key::Root, true) {
         Ok(out) => Ok(out),
         Err(Stop::Js(e)) => Err(ConvertError::Js(e)),

@@ -431,7 +431,7 @@ pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
 /// Indexed equivalent of [`matching_rule_for`], breaking ties on `(rank, original_index)` identically to `max_by_key`.
 fn matching_rule_indexed<'a>(
     index: &'a crate::rule_index::RuleIndex,
-    actor_kinds: &[&str],
+    bucket: &str,
     id: &str,
     target: Option<&str>,
     recipients: &[String],
@@ -439,9 +439,8 @@ fn matching_rule_indexed<'a>(
     keep: impl Fn(&Rule) -> bool,
 ) -> Option<&'a Rule> {
     let mut best: Option<(((u8, usize, u8), usize), &'a Rule)> = None;
-    index.for_each_matching(id, |i, r, rank| {
+    index.for_each_matching_actor(bucket, id, |i, r, rank| {
         if !keep(r)
-            || !actor_kinds.contains(&r.actor_kind.as_str())
             || !(where_matches(&r.r#where, target) || (target.is_none() && recipients_within(&r.r#where, recipients)))
             || !allow_path_within(r, target)
             || !rule_scope_applies(r, ctx)
@@ -519,7 +518,7 @@ pub fn evaluate_call(
                 return Ok((Verdict::Allow, None));
             }
             // People are not asked for their own actions; explicit deny rules still apply.
-            match matching_rule_indexed(&index, &["user"], id, target, &[], ctx, |r| crate::guest::rule_agent(r).is_none()) {
+            match matching_rule_indexed(&index, "user", id, target, &[], ctx, |r| crate::guest::rule_agent(r).is_none()) {
                 Some(r) if r.decision == RuleDecision::Deny => Ok((Verdict::Deny(denied(r)), None)),
                 _ => Ok((Verdict::Allow, None)),
             }
@@ -528,7 +527,7 @@ pub fn evaluate_call(
             if !index.has_app_rules {
                 return Ok((Verdict::Allow, None));
             }
-            match matching_rule_indexed(&index, &["any"], id, target, &[], ctx, |r| crate::guest::rule_agent(r).is_none()) {
+            match matching_rule_indexed(&index, "app", id, target, &[], ctx, |r| crate::guest::rule_agent(r).is_none()) {
                 Some(r) => Ok((
                     match r.decision {
                         RuleDecision::Allow => Verdict::Allow,
@@ -542,17 +541,17 @@ pub fn evaluate_call(
         }
         Actor::Agent { .. } | Actor::External { .. } => {
             let kind = actor.kind_str();
+            let eff = ctx.org.is_some().then(|| crate::policy::effective_arc(state, ctx));
             // A person's own "allow" rule cannot lift the organisation's ceiling: with Full switched off the action falls
             // through to the mode check below (ask, or deny in Read). The organisation's own rules still decide.
-            let capped = ctx.org.is_some()
-                && side != SideEffect::None
-                && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
-            // Single-pass indexed evaluation: computes both the best held rule and whether any fitting rule missed its cap/pane.
+            let capped = eff
+                .as_deref()
+                .is_some_and(|e| side != SideEffect::None && crate::policy::limit_mode(e, "full") != "full");
+            // Single-pass actor-partitioned evaluation: computes both the best held rule and whether any fitting rule missed its cap/pane.
             let mut best_held: Option<(((u8, usize, u8), usize), &Rule)> = None;
             let mut cap_missed = false;
-            index.for_each_matching(id, |i, r, rank| {
-                if (r.actor_kind != kind && r.actor_kind != "any")
-                    || set_aside_by_ceiling(capped, r)
+            index.for_each_matching_actor(kind, id, |i, r, rank| {
+                if set_aside_by_ceiling(capped, r)
                     || !crate::guest::agent_fits(r, actor)
                     || !(where_matches(&r.r#where, target) || (target.is_none() && recipients_within(&r.r#where, &facts.recipients)))
                     || !allow_path_within(r, target)
@@ -585,8 +584,8 @@ pub fn evaluate_call(
                 }
             }
             // The organization's ceiling (agent.allowAsk/allowFull/allowRead/fullModeForGuests).
-            if ctx.org.is_some() {
-                mode = crate::policy::limit_mode(&crate::policy::effective(state, ctx), &mode);
+            if let Some(e) = eff.as_deref() {
+                mode = crate::policy::limit_mode(e, &mode);
             }
             let verdict = match (mode.as_str(), side) {
                 (_, SideEffect::None) => Verdict::Allow,
@@ -610,9 +609,11 @@ pub(crate) fn asking_line(state: &HostState, actor: &Actor, id: &str, side: Side
         return None;
     }
     let index = live_rule_index(state).ok()?;
-    let capped = ctx.org.is_some() && side != SideEffect::None && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
+    let capped = ctx.org.is_some()
+        && side != SideEffect::None
+        && crate::policy::limit_mode(&crate::policy::effective_arc(state, ctx), "full") != "full";
     let held = |r: &Rule| r.decision != RuleDecision::Allow || (constraints_hold(r, facts) && crate::guest::pane_covers(r, id, side));
-    let r = matching_rule_indexed(&index, &[actor.kind_str(), "any"], id, target, &facts.recipients, ctx, |r| {
+    let r = matching_rule_indexed(&index, actor.kind_str(), id, target, &facts.recipients, ctx, |r| {
         !set_aside_by_ceiling(capped, r) && crate::guest::agent_fits(r, actor) && held(r)
     })?;
     (r.decision == RuleDecision::Ask && r.source == "local" && matches!(r.actor_kind.as_str(), "agent" | "external")).then(|| r.clone())

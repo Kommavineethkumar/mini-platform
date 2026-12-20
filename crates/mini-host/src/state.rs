@@ -342,6 +342,9 @@ pub struct HostCaches {
     /// `(leash_revision, (line_id, task) -> flagged_when_counted)` — skips 500-row SQLite scan in `leash::note_use`.
     #[allow(clippy::type_complexity)]
     pub leash_counted: RwLock<(u64, HashMap<(String, String), bool>)>,
+    /// `((kv_core_revision, account_revision), (account, org) -> Arc<policy::Effective>)` — avoids deep-cloning org policy JSON on every agent dispatch.
+    #[allow(clippy::type_complexity)]
+    pub effective_policy: RwLock<((u64, u64), HashMap<(String, String), Arc<crate::policy::Effective>>)>,
 }
 
 pub struct CachedCatalogBody {
@@ -490,9 +493,20 @@ impl HostState {
         ) {
             self.token_changed.notify_waiters();
         }
+        let has_wire = self.wire.has_receivers();
+        let has_events = self.events.receiver_count() > 0;
+        if !has_wire && !has_events {
+            return;
+        }
         let event = Arc::new(event);
-        self.wire.publish(event.clone());
-        let _ = self.events.send(event);
+        if has_wire && has_events {
+            self.wire.publish(event.clone());
+            let _ = self.events.send(event);
+        } else if has_wire {
+            self.wire.publish(event);
+        } else {
+            let _ = self.events.send(event);
+        }
     }
 
     /// Encode a `webview.frame` event outside any page-table lock so base64 decoding and wire packing never block other tabs.

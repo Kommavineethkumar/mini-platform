@@ -52,13 +52,36 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== today) throw new Error("Expected a valid calendar date.");
   date.setUTCDate(date.getUTCDate() - 6);
   const cutoff = date.toISOString().slice(0, 10);
-  const records = hours.filter((h) => h.status === "completed" && typeof h.date === "string" && h.date >= cutoff && h.date <= today);
-  const categoryCounts: Record<string, number> = Object.fromEntries(categories.map((category) => [category, 0]));
+  const days: { date: string; hours: number; leverage: number }[] = new Array(7);
+  const dayMap = new Map<string, { date: string; hours: number; leverage: number }>();
+  for (let i = 0; i < 7; i++) {
+    const day = date.toISOString().slice(0, 10);
+    const bucket = { date: day, hours: 0, leverage: 0 };
+    days[i] = bucket;
+    dayMap.set(day, bucket);
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  const categoryCounts: Record<string, number> = {
+    Learning: 0,
+    "Artifact Creation": 0,
+    "Opportunity Development": 0,
+    "Automation & Leverage": 0,
+    "Work & Domain Depth": 0,
+    "Reflection & Optimization": 0,
+  };
   const modes = { human: 0, agent: 0, oversight: 0 };
   const timeBands = { morning: 0, afternoon: 0, evening: 0 };
-  let sum = 0, scored = 0, outputCount = 0, interruptions = 0, reactive = 0;
-  for (const h of records) {
-    if (typeof h.category === "string" && Object.hasOwn(categoryCounts, h.category)) categoryCounts[h.category]++;
+  let count = 0, sum = 0, scored = 0, outputCount = 0, interruptions = 0, reactive = 0;
+  for (let i = 0; i < hours.length; i++) {
+    const h = hours[i]!;
+    if (h.status !== "completed" || typeof h.date !== "string" || h.date < cutoff || h.date > today) continue;
+    count++;
+    const bucket = dayMap.get(h.date);
+    if (bucket) {
+      bucket.hours++;
+      if (typeof h.score === "number" && h.score >= 4) bucket.leverage++;
+    }
+    if (typeof h.category === "string" && Object.hasOwn(categoryCounts, h.category)) categoryCounts[h.category]!++;
     if (h.workMode === "human" || h.workMode === "agent" || h.workMode === "oversight") modes[h.workMode]++;
     if (typeof h.startTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(h.startTime)) {
       const hour = Number(h.startTime.slice(0, 2));
@@ -70,33 +93,45 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
     interruptions += n;
     if (n > 0 || h.score === 1) reactive++;
   }
-  const strongest = categories.reduce((best, category) => categoryCounts[category] > categoryCounts[best] ? category : best, categories[0]);
-  const recommendation = records.length < 3
+  let strongest: Category = categories[0];
+  for (let i = 1; i < categories.length; i++) {
+    const c = categories[i]!;
+    if (categoryCounts[c]! > categoryCounts[strongest]!) strongest = c;
+  }
+  const recommendation = count < 3
     ? "Record three closed hours to unlock a recommendation grounded in your own patterns."
-    : reactive > Math.max(1, records.length / 3)
+    : reactive > Math.max(1, count / 3)
       ? "Protect the next hour from interruptions: choose one finishable output and close everything unrelated."
       : categoryCounts[strongest] === 0
         ? "Choose one finishable outcome for the next hour; there is not enough category evidence yet."
-        : strongest === "Learning" && outputCount < records.length * .45
+        : strongest === "Learning" && outputCount < count * .45
           ? "Convert the next learning block into evidence: finish with a note, experiment, or explanation."
           : `Consider ${strongest.toLowerCase()} for your next block; it is currently your most frequent category.`;
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(`${cutoff}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + i);
-    const day = d.toISOString().slice(0, 10);
-    const on = records.filter((h) => h.date === day);
-    return { date: day, hours: on.length, leverage: on.filter((h) => typeof h.score === "number" && h.score >= 4).length };
-  });
-  return { count: records.length, categoryCounts, averageValue: scored ? sum / scored : null, outputCount, interruptions, modes, timeBands, days, recommendation };
+  return { count, categoryCounts, averageValue: scored ? sum / scored : null, outputCount, interruptions, modes, timeBands, days, recommendation };
 }
 
 /** RFC 4180-style quoting; include every field in the original backup rows. */
 export function hoursCsv(hours: Row[]): string {
-  const fields = Array.from(new Set(hours.flatMap((row) => Object.keys(row))));
+  const fieldSet = new Set<string>();
+  for (let i = 0; i < hours.length; i++) {
+    for (const key in hours[i]!) {
+      if (Object.hasOwn(hours[i]!, key)) fieldSet.add(key);
+    }
+  }
+  const fields = [...fieldSet];
   const cell = (value: unknown): string => {
     const text = value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-    return `"${text.replaceAll('"', '""')}"`;
+    return text.indexOf('"') < 0 ? `"${text}"` : `"${text.replaceAll('"', '""')}"`;
   };
-  return [fields.map(cell).join(","), ...hours.map((row) => fields.map((field) => cell(row[field])).join(","))].join("\r\n");
+  const lines: string[] = new Array(hours.length + 1);
+  lines[0] = fields.map(cell).join(",");
+  for (let i = 0; i < hours.length; i++) {
+    const row = hours[i]!;
+    const cols: string[] = new Array(fields.length);
+    for (let j = 0; j < fields.length; j++) cols[j] = cell(row[fields[j]!]);
+    lines[i + 1] = cols.join(",");
+  }
+  return lines.join("\r\n");
 }
 
 export function closeHourFromParams(params: unknown): string | undefined {

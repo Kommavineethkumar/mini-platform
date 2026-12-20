@@ -2970,7 +2970,8 @@ impl Store {
         Ok(self.kv_get_arc(namespace, key)?.map(|v| (*v).clone()))
     }
 
-    /// Fetch multiple keys from one namespace in a single SQLite pass. Missing keys are omitted from the returned map.
+    /// Fetch multiple keys from one namespace, serving warm keys from the sharded in-memory KV cache
+    /// and querying SQLite in a single pass only for misses. Missing keys are omitted from the returned map.
     pub fn kv_get_many(
         &self,
         namespace: &str,
@@ -2987,7 +2988,29 @@ impl Store {
             }
             return Ok(out);
         }
-        let keys_json = to_json(&keys)?;
+        let prot_epoch = self.protection.lifecycle_epoch();
+        let mut misses: Vec<&str> = Vec::new();
+        for k in keys {
+            match self.kv_cache.get(prot_epoch, namespace, k) {
+                Some(Some(v)) => {
+                    out.insert(k.clone(), (*v).clone());
+                }
+                Some(None) => {}
+                None => misses.push(k.as_str()),
+            }
+        }
+        if misses.is_empty() {
+            return Ok(out);
+        }
+        if misses.len() == 1 {
+            let k = misses[0];
+            if let Some(val) = self.kv_get(namespace, k)? {
+                out.insert(k.to_owned(), val);
+            }
+            return Ok(out);
+        }
+        let write_seq = self.kv_cache.write_seq();
+        let keys_json = to_json(&misses)?;
         let raw: Vec<(String, String)> = {
             let conn = self.reader();
             let mut st = conn
@@ -3000,16 +3023,36 @@ impl Store {
                     Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
                 })
                 .map_err(db_err)?;
-            let mut rows = Vec::with_capacity(keys.len());
+            let mut rows = Vec::with_capacity(misses.len());
             for row in mapped {
                 rows.push(row.map_err(db_err)?);
             }
             rows
         };
         let opener = self.protection.batch_opener("kv");
+        let can_cache = self.protection.lifecycle_epoch() == prot_epoch;
         for (k, s) in raw {
+            let raw_len = s.len();
             let v = self.kv_value_with(&opener, namespace, &k, &s)?;
+            if can_cache {
+                self.kv_cache.put_if_unmodified(
+                    prot_epoch,
+                    write_seq,
+                    namespace,
+                    &k,
+                    Some(Arc::new(v.clone())),
+                    raw_len,
+                );
+            }
             out.insert(k, v);
+        }
+        if can_cache && self.protection.lifecycle_epoch() == prot_epoch {
+            for k in misses {
+                if !out.contains_key(k) {
+                    self.kv_cache
+                        .put_if_unmodified(prot_epoch, write_seq, namespace, k, None, 0);
+                }
+            }
         }
         Ok(out)
     }

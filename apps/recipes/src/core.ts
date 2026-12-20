@@ -607,27 +607,36 @@ export function dayRange(which: "today" | "yesterday", now: number, tz: number):
 }
 
 export function digestActivity(rows: ActivityRow[], from: number, to: number, tz: number): { text: string; count: number; apps: string[] } {
-  const keep = rows.filter((r) => r.at >= from && r.at < to && !r.kind.startsWith("schedule.") && r.kind !== "capability.call" && r.appId !== APP_ID);
-  if (!keep.length) return { text: "- Nothing recorded in Mini.", count: 0, apps: [] };
   const by = new Map<string, ActivityRow[]>();
-  for (const r of keep) {
+  let count = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    if (r.at < from || r.at >= to || r.kind.startsWith("schedule.") || r.kind === "capability.call" || r.appId === APP_ID) continue;
+    count++;
     const k = r.appId ?? "mini";
-    by.set(k, [...(by.get(k) ?? []), r]);
+    let list = by.get(k);
+    if (!list) { list = []; by.set(k, list); }
+    list.push(r);
   }
+  if (count === 0) return { text: "- Nothing recorded in Mini.", count: 0, apps: [] };
   const lines: string[] = [];
-  for (const [app, list] of [...by.entries()].sort((a, b) => b[1].length - a[1].length)) {
+  const entries = [...by.entries()].sort((a, b) => b[1].length - a[1].length);
+  for (let e = 0; e < entries.length; e++) {
+    const [app, list] = entries[e]!;
+    list.sort((a, b) => a.at - b.at);
+    lines.push(`- ${app === "mini" ? "Mini" : appInfo(app).name}: ${list.length} ${list.length === 1 ? "event" : "events"}`);
     const seen = new Set<string>();
-    const items = list
-      .sort((a, b) => a.at - b.at)
-      .filter((r) => (seen.has(r.summary) ? false : (seen.add(r.summary), true)))
-      .slice(0, 6)
-      .map((r) => {
-        const p = localParts(r.at, tz);
-        return `  - ${pad(p.h)}:${pad(p.min)} ${r.summary}${r.result !== "ok" ? ` (${r.result})` : ""}`;
-      });
-    lines.push(`- ${app === "mini" ? "Mini" : appInfo(app).name}: ${list.length} ${list.length === 1 ? "event" : "events"}`, ...items);
+    let picked = 0;
+    for (let i = 0; i < list.length && picked < 6; i++) {
+      const r = list[i]!;
+      if (seen.has(r.summary)) continue;
+      seen.add(r.summary);
+      picked++;
+      const p = localParts(r.at, tz);
+      lines.push(`  - ${pad(p.h)}:${pad(p.min)} ${r.summary}${r.result !== "ok" ? ` (${r.result})` : ""}`);
+    }
   }
-  return { text: lines.join("\n"), count: keep.length, apps: [...by.keys()] };
+  return { text: lines.join("\n"), count, apps: [...by.keys()] };
 }
 
 // ---------------------------------------------------------------- schedules
@@ -747,10 +756,22 @@ export function deviceZone(): string | undefined {
 export function zonedParts(ms: number, zone: string) {
   const f = zoneFormat(zone);
   if (!f) return { ...localParts(ms, 0), s: 0 };
-  const v: Record<string, number> = {};
-  for (const part of f.formatToParts(new Date(ms))) if (part.type !== "literal") v[part.type] = Number(part.value);
-  const h = (v.hour ?? 0) % 24;
-  return { y: v.year!, m: v.month!, d: v.day!, h, min: v.minute!, s: v.second ?? 0, wd: new Date(Date.UTC(v.year!, v.month! - 1, v.day!)).getUTCDay() };
+  let y = 0, m = 0, d = 0, h = 0, min = 0, s = 0;
+  const parts = f.formatToParts(ms);
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    switch (part.type) {
+      case "year": y = Number(part.value); break;
+      case "month": m = Number(part.value); break;
+      case "day": d = Number(part.value); break;
+      case "hour": h = Number(part.value) % 24; break;
+      case "minute": min = Number(part.value); break;
+      case "second": s = Number(part.value); break;
+    }
+  }
+  const dayNum = Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);
+  const wd = (((dayNum + 4) % 7) + 7) % 7;
+  return { y, m, d, h, min, s, wd };
 }
 
 /** Minutes east of UTC that `zone` is at, at the instant `ms` (India +330, Los Angeles -420 in summer, -480 in winter). */
@@ -765,12 +786,18 @@ export function zoneOffsetAt(zone: string, ms: number): number {
  */
 export function wallToInstant(zone: string, y: number, m: number, d: number, h: number, min: number): number {
   const wall = Date.UTC(y, m - 1, d, h, min);
-  const offs = [...new Set([zoneOffsetAt(zone, wall - 86_400_000), zoneOffsetAt(zone, wall + 86_400_000)])];
-  const hits = offs.map((o) => wall - o * 60_000).filter((t) => {
-    const p = zonedParts(t, zone);
-    return p.y === y && p.m === m && p.d === d && p.h === h && p.min === min;
-  });
-  if (hits.length) return Math.min(...hits);
+  const o1 = zoneOffsetAt(zone, wall - 86_400_000);
+  const o2 = zoneOffsetAt(zone, wall + 86_400_000);
+  let best = Infinity;
+  const t1 = wall - o1 * 60_000;
+  const p1 = zonedParts(t1, zone);
+  if (p1.y === y && p1.m === m && p1.d === d && p1.h === h && p1.min === min) best = t1;
+  if (o2 !== o1) {
+    const t2 = wall - o2 * 60_000;
+    const p2 = zonedParts(t2, zone);
+    if (p2.y === y && p2.m === m && p2.d === d && p2.h === h && p2.min === min && t2 < best) best = t2;
+  }
+  if (best !== Infinity) return best;
   // In the gap: find the minute the offset changes.
   let lo = wall - 2 * 86_400_000;
   let hi = wall + 2 * 86_400_000;

@@ -92,7 +92,10 @@ fn perf_bench_platform_hot_paths() {
     let facts = CallFacts::default();
 
     println!("\n=== PLATFORM HOT PATH BENCHMARKS ===");
-    let _ = auth::resolve(&state, &tokens[0]).unwrap();
+    // Pre-warm all 1000 tokens so rotating benchmark measures steady-state 1000-token throughput.
+    for t in &tokens {
+        let _ = auth::resolve(&state, t).unwrap();
+    }
     bench("auth::resolve (1 token, hot)", 10_000, || {
         std::hint::black_box(auth::resolve(&state, &tokens[0]).unwrap());
     });
@@ -100,13 +103,16 @@ fn perf_bench_platform_hot_paths() {
         std::hint::black_box(auth::resolve_arc(&state, &tokens[0]).unwrap());
     });
     let mut idx = 0usize;
-    bench("auth::resolve (1000 tokens rotating)", 2_000, || {
+    bench("auth::resolve (1000 tokens rotating)", 5_000, || {
         std::hint::black_box(auth::resolve(&state, &tokens[idx % 1000]).unwrap());
         idx += 1;
     });
-    bench("auth::is_token_live_fast (1000 rotating)", 2_000, || {
+    bench("auth::is_token_live_fast (1000 rotating)", 5_000, || {
         std::hint::black_box(auth::is_token_live_fast(&state, &hashes[idx % 1000]));
         idx += 1;
+    });
+    bench("auth::read_only_route_allowed", 50_000, || {
+        std::hint::black_box(auth::read_only_route_allowed(&axum::http::Method::GET, "/api/v1/apps/dev.mini.notes/settings"));
     });
 
     bench("dispatch::evaluate (user, 200 rules)", 5_000, || {
@@ -115,17 +121,25 @@ fn perf_bench_platform_hot_paths() {
     bench("dispatch::evaluate (app, 200 rules)", 5_000, || {
         std::hint::black_box(dispatch::evaluate_call(&state, &app, "notes.save.v1", SideEffect::Local, None, &ctx, None, &facts).unwrap());
     });
-    bench("dispatch::evaluate (agent, 200 rules)", 2_000, || {
+    bench("dispatch::evaluate (agent, 200 rules)", 5_000, || {
         std::hint::black_box(dispatch::evaluate_call(&state, &agent, "app12.action.v1", SideEffect::Local, None, &ctx, None, &facts).unwrap());
+    });
+    bench("policy::effective_arc (hot)", 50_000, || {
+        std::hint::black_box(crate::policy::effective_arc(&state, &ctx));
     });
 
     // KV hot reads (cached)
     let _ = store.kv_get("app:dev.mini.notes:local", "note:0").unwrap();
+    let many_keys: Vec<String> = (0..50).map(|i| format!("note:{i}")).collect();
+    let _ = store.kv_get_many("app:dev.mini.notes:local", &many_keys).unwrap();
     bench("store::kv_get (hot, sharded cache)", 20_000, || {
         std::hint::black_box(store.kv_get("app:dev.mini.notes:local", "note:0").unwrap());
     });
     bench("store::kv_get_arc (hot, zero-clone)", 20_000, || {
         std::hint::black_box(store.kv_get_arc("app:dev.mini.notes:local", "note:0").unwrap());
+    });
+    bench("store::kv_get_many (50 hot keys)", 2_000, || {
+        std::hint::black_box(store.kv_get_many("app:dev.mini.notes:local", &many_keys).unwrap());
     });
     bench("store::path_within (hot)", 50_000, || {
         std::hint::black_box(mini_store::path_within("/home/user/workspace", "/home/user/workspace/src/main.rs"));

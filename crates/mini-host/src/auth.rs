@@ -95,10 +95,10 @@ fn agent_header_name(value: &axum::http::HeaderValue) -> Option<String> {
     (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.chars().take(60).collect())
 }
 
-fn token_from_parts(parts: &Parts) -> Option<String> {
+fn token_from_parts(parts: &Parts) -> Option<std::borrow::Cow<'_, str>> {
     if let Some(h) = parts.headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
         if let Some(t) = h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")) {
-            return Some(t.trim().to_string());
+            return Some(std::borrow::Cow::Borrowed(t.trim()));
         }
     }
     // WebSockets cannot set headers from browsers: accept `?token=` on upgrade requests only.
@@ -112,7 +112,7 @@ fn token_from_parts(parts: &Parts) -> Option<String> {
         if let Some(q) = parts.uri.query() {
             for pair in q.split('&') {
                 if let Some(v) = pair.strip_prefix("token=") {
-                    return Some(percent_decode(v));
+                    return Some(std::borrow::Cow::Owned(percent_decode(v)));
                 }
             }
         }
@@ -282,10 +282,14 @@ fn check_relay_epoch(state: &S, row: &mini_store::TokenRow) -> Result<(), ApiErr
 pub(crate) fn read_only_route_allowed(method: &axum::http::Method, path: &str) -> bool {
     use axum::http::Method;
     let Some(path) = path.strip_prefix("/api/v1/") else { return false };
-    let parts: Vec<_> = path.split('/').collect();
+    let mut it = path.split('/');
+    let p0 = it.next();
+    let p1 = it.next();
+    let p2 = it.next();
+    let p3 = it.next();
     if *method == Method::POST {
         // This credential is parent-linked by app_token and cannot escape its scope.
-        return matches!(parts.as_slice(), ["apps", id, "token"] if !id.is_empty());
+        return p0 == Some("apps") && p1.is_some_and(|id| !id.is_empty()) && p2 == Some("token") && p3.is_none();
     }
     if !matches!(*method, Method::GET | Method::HEAD) {
         return false;
@@ -294,10 +298,15 @@ pub(crate) fn read_only_route_allowed(method: &axum::http::Method, path: &str) -
         "status" | "bootstrap" | "contexts" | "apps" | "layout" | "sessions" | "sidebar" | "widgets"
         | "settings" | "settings/core" | "policy" | "actions" | "grants" | "rules" | "trust"
         | "requests" | "activity" | "activity/stats" | "events" | "surfaces" | "remote/state"
-    ) || matches!(parts.as_slice(),
-        ["apps", id] | ["apps", id, "settings" | "icon" | "org-config" | "update-policy"]
-        | ["requests", id] | ["requests", id, "wait"] if !id.is_empty()
-    )
+    ) || (p3.is_none()
+        && p1.is_some_and(|id| !id.is_empty())
+        && matches!(
+            (p0, p2),
+            (Some("apps"), None)
+                | (Some("apps"), Some("settings" | "icon" | "org-config" | "update-policy"))
+                | (Some("requests"), None)
+                | (Some("requests"), Some("wait"))
+        ))
 }
 
 /// [`live_token`] for a long-lived socket, which re-checks on every frame. A live answer is reused until it could have

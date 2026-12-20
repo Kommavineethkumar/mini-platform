@@ -338,6 +338,11 @@ impl WireBus {
         (tx.subscribe(), shared_rx)
     }
 
+    #[inline]
+    pub fn has_receivers(&self) -> bool {
+        self.shared.has_any_receivers()
+    }
+
     /// Put `event` on the bus, at once or (a latest-wins update inside its key's window) held for the flush thread.
     pub fn publish(&self, event: Arc<Event>) {
         let shared = &self.shared;

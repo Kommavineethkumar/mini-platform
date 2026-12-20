@@ -8,7 +8,7 @@ use mini_contract::{Context, HostEnv, MiniError, MiniResult};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 pub(crate) struct Roots {
@@ -108,23 +108,26 @@ const ROOT_CACHE_MAX: usize = 64;
 /// `p.canonicalize()` when it is a folder, remembered for [`ROOT_TTL`]. Misses are not remembered, so a folder
 /// created a moment ago is found at once.
 fn canonical_dir(p: PathBuf) -> Option<PathBuf> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (PathBuf, Instant)>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Mutex::default);
+    static CACHE: OnceLock<RwLock<HashMap<PathBuf, (PathBuf, Instant)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(RwLock::default);
     let now = Instant::now();
-    if let Some((c, at)) = crate::util::lock(cache).get(&p) {
-        if now.duration_since(*at) < ROOT_TTL {
-            return Some(c.clone());
+    if let Ok(guard) = cache.read() {
+        if let Some((c, at)) = guard.get(&p) {
+            if now.duration_since(*at) < ROOT_TTL {
+                return Some(c.clone());
+            }
         }
     }
     let c = p.canonicalize().ok().filter(|c| c.is_dir())?;
-    let mut map = crate::util::lock(cache);
-    if map.len() >= ROOT_CACHE_MAX {
-        map.retain(|_, (_, at)| now.duration_since(*at) < ROOT_TTL);
+    if let Ok(mut map) = cache.write() {
         if map.len() >= ROOT_CACHE_MAX {
-            map.clear();
+            map.retain(|_, (_, at)| now.duration_since(*at) < ROOT_TTL);
+            if map.len() >= ROOT_CACHE_MAX {
+                map.clear();
+            }
         }
+        map.insert(p, (c.clone(), now));
     }
-    map.insert(p, (c.clone(), now));
     Some(c)
 }
 

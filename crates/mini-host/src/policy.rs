@@ -333,8 +333,21 @@ pub fn domain_listed(list: &[String], host: &str, plain_includes_subdomains: boo
 }
 
 /// The policy that applies in `ctx`: empty outside an org.
-pub fn effective(state: &HostState, ctx: &Context) -> Effective {
-    let (Some(org), Some(acct)) = (ctx.org.as_deref(), ctx.account.as_deref()) else { return Effective::default() };
+/// Zero-clone cached effective org policy for `(ctx.account, ctx.org)`, invalidated automatically by
+/// `(kv_core_revision, account_revision)`.
+pub fn effective_arc(state: &HostState, ctx: &Context) -> std::sync::Arc<Effective> {
+    static EMPTY: std::sync::OnceLock<std::sync::Arc<Effective>> = std::sync::OnceLock::new();
+    let (Some(org), Some(acct)) = (ctx.org.as_deref(), ctx.account.as_deref()) else {
+        return EMPTY.get_or_init(|| std::sync::Arc::new(Effective::default())).clone();
+    };
+    let rev = (state.store.kv_core_revision(), state.store.account_revision());
+    if let Ok(cache) = state.caches.effective_policy.read() {
+        if cache.0 == rev {
+            if let Some(hit) = cache.1.iter().find(|((a, o), _)| a == acct && o == org).map(|(_, v)| v.clone()) {
+                return hit;
+            }
+        }
+    }
     let role = state
         .cached_account(acct)
         .ok()
@@ -349,7 +362,19 @@ pub fn effective(state: &HostState, ctx: &Context) -> Effective {
             }
         }
     }
-    out
+    let arc = std::sync::Arc::new(out);
+    if let Ok(mut cache) = state.caches.effective_policy.write() {
+        if cache.0 != rev || cache.1.len() >= 64 {
+            cache.0 = rev;
+            cache.1.clear();
+        }
+        cache.1.insert((acct.to_owned(), org.to_owned()), arc.clone());
+    }
+    arc
+}
+
+pub fn effective(state: &HostState, ctx: &Context) -> Effective {
+    (*effective_arc(state, ctx)).clone()
 }
 
 pub fn areas_value(eff: &Effective) -> Value {
