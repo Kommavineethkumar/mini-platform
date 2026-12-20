@@ -782,6 +782,96 @@ describe("find in page", () => {
     expect(r).toEqual({ found: false, count: 0 });
   });
 
+  it("finds only the text shown when cached Short replaces the Typeset article", async () => {
+    const local = { ...article, url: "https://typeset-find.fixture.invalid/visible-text" };
+    const originalOnly = "marker25";
+    const shortOnly = "silver today";
+    const shortText = "The pond looked silver today.";
+    const source = local.blocks.map(block => block.text).join("\n\n");
+    const cached: CondenseResult = { text: shortText, level: "short", words: 5, sourceWords: local.words, unchanged: false };
+    const peek = vi.fn((text: string, level: CondenseRequest["level"], kind?: CondenseRequest["kind"]) =>
+      text === source && level === "short" && kind === "article" ? cached : undefined);
+    const generate = vi.fn(async (_request: CondenseRequest): Promise<CondenseResult> => {
+      throw new Error("Find fixture only reads cached Short text.");
+    });
+    const marks = new Map<string, { ranges: Range[] }>();
+    vi.stubGlobal("CSS", Object.assign(Object.create(globalThis.CSS ?? null), { highlights: marks }));
+    vi.stubGlobal("Highlight", class {
+      ranges: Range[];
+      constructor(...ranges: Range[]) { this.ranges = ranges; }
+    });
+    const { mini } = await import("../mini");
+    const send = vi.spyOn(mini.intents, "send").mockRejectedValue(new Error("No host send in this fixture."));
+    const open = vi.spyOn(mini.ui, "openView").mockImplementation(() => { throw new Error("No host open in this fixture."); });
+    const navigate = vi.fn(() => { throw new Error("No navigation in this fixture."); });
+    await show({ article: local, page: undefined, onOpenPage: navigate, zoom: { condenser: { peek, text: generate }, private: false } }, 560);
+
+    const find = must(readerFinder.value, "local Typeset finder");
+    const query = async (text: string) => {
+      let result!: ReturnType<typeof find>;
+      await act(() => { result = find(text, false); });
+      await settle();
+      return result;
+    };
+    const columns = must(root.querySelector<HTMLElement>(".ts-in"), "Typeset columns");
+    expect(columns.textContent).toContain(originalOnly);
+    expect(columns.textContent).not.toContain(shortOnly);
+    expect(await query(shortOnly)).toEqual({ found: false, count: 0 });
+    expect(await query(originalOnly)).toEqual({ found: true, count: 1, index: 1 });
+    expect(shownAt()).toBe(pageOfBlock(25));
+    expect(peek).not.toHaveBeenCalled();
+
+    const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-pager .ts-zoom button")]
+      .find(button => button.textContent?.trim() === "Short"), "Short");
+    await act(() => { short.click(); });
+    await settle();
+    const visibleText = () => [...columns.querySelectorAll('.zoom-shrunk .zoom-text span[aria-hidden="true"]')]
+      .map(token => token.textContent).join("");
+    expect(columns.querySelector(".zoom-shrunk .zoom-text .zoom-sr")?.textContent).toBe(shortText);
+    expect(visibleText()).toBe(shortText);
+    expect(columns.textContent).not.toContain(originalOnly);
+    expect(columns.querySelector("[data-b]")).toBeNull();
+    const pager = must(root.querySelector<HTMLInputElement>(".ts-jump"), "surviving local page control");
+    await act(() => { pager.focus(); });
+    expect(document.activeElement).toBe(pager);
+    const hiddenQuery = await query(originalOnly);
+    expect(visibleText()).toBe(shortText);
+    expect(marks.has("ts-find")).toBe(false);
+    const visibleQuery = await query(shortOnly);
+    expect(visibleText()).toBe(shortText);
+    expect(document.activeElement).toBe(pager);
+    const hit = marks.get("ts-find")?.ranges;
+    const paintedTarget = (node: Node) => {
+      const token = node.parentElement?.closest('.zoom-shrunk .zoom-text span[aria-hidden="true"]');
+      return !!token && columns.contains(token);
+    };
+    const shortRange = hit?.[0] ? {
+      count: hit.length, text: hit[0].toString(),
+      drawn: paintedTarget(hit[0].startContainer) && paintedTarget(hit[0].endContainer),
+    } : undefined;
+
+    const showAll = must([...columns.querySelectorAll<HTMLButtonElement>(".zoom-meta button")]
+      .find(button => button.textContent?.trim() === "Show all"), "local Show all");
+    await act(() => { showAll.click(); });
+    await settle();
+    expect(columns.querySelector(".zoom-shrunk")).toBeNull();
+    expect(columns.textContent).toContain(originalOnly);
+    // The child restored Full without changing the outer Short choice; the same prior query must not reuse Short matches.
+    expect(await query(shortOnly)).toEqual({ found: false, count: 0 });
+    expect(marks.has("ts-find")).toBe(false);
+    expect(await query(originalOnly)).toEqual({ found: true, count: 1, index: 1 });
+    expect(peek).toHaveBeenCalledExactlyOnceWith(source, "short", "article", []);
+    expect(generate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect({ hiddenQuery, visibleQuery, shortRange }).toEqual({
+      hiddenQuery: { found: false, count: 0 },
+      visibleQuery: { found: true, count: 1, index: 1 },
+      shortRange: { count: 1, text: shortOnly, drawn: true },
+    });
+  });
+
   it("recounts the same query when article text is replaced at the same address", async () => {
     await show();
     const find = must(readerFinder.value, "finder");

@@ -96,14 +96,20 @@ function pageOfBox(inEl: HTMLElement, target: { getClientRects(): ArrayLike<DOMR
   return r ? pageAtX(r.left - inEl.getBoundingClientRect().left, g) : null;
 }
 
-/** A DOM range over characters `start` to `end` of a block's drawn text (marks and note references keep the text exact). */
-function rangeIn(el: HTMLElement, start: number, end: number): Range | null {
-  const doc = el.ownerDocument;
-  const walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  const r = doc.createRange();
+/** Walk the drawn text in DOM order, omitting an optional duplicate accessibility copy. */
+function* drawnTextNodes(el: HTMLElement, exclude: Element | null = null): Iterable<Text> {
+  const walk = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+    if (!exclude?.contains(n)) yield n;
+  }
+}
+
+/** A DOM range over characters `start` to `end` of the same text used for matching. */
+function rangeIn(el: HTMLElement, start: number, end: number, texts: Iterable<Text> = drawnTextNodes(el)): Range | null {
+  const r = el.ownerDocument.createRange();
   let pos = 0;
   let began = false;
-  for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+  for (const n of texts) {
     const len = n.data.length;
     if (!began && start <= pos + len) { r.setStart(n, start - pos); began = true; }
     if (began && end <= pos + len) { r.setEnd(n, end - pos); return r; }
@@ -471,20 +477,26 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   };
 
   // ---- Find in page (typesetFind.ts): the find bar searches this article while it is shown, and a match lands on its page.
-  const found = useRef<{ q: string; i: number; matches: Match[]; blocks?: typeof article.blocks }>({ q: "", i: -1, matches: [] });
+  const found = useRef<{ q: string; i: number; matches: Match[]; blocks?: typeof article.blocks; short?: HTMLElement; shortText?: string }>({ q: "", i: -1, matches: [] });
   const finder = useRef<(text: string, backwards: boolean) => FindResult>(() => ({ found: false, count: 0 }));
   finder.current = (text, backwards) => {
     if (!text) { found.current = { q: "", i: -1, matches: [] }; markFound(null); return { found: false, count: 0 }; }
     revealJump.current = undefined;
-    const fresh = text !== found.current.q || found.current.blocks !== article.blocks;
-    const matches = fresh ? findMatches(article.blocks, text) : found.current.matches;
+    // Condensed can swap the article independently of the selected level (including Show all).
+    // A pending or refused shortening still shows the original blocks. A ready result has one drawn copy plus its SR copy.
+    const short = inEl.current?.querySelector<HTMLElement>(".zoom-shrunk .zoom-text") ?? undefined;
+    const shortNodes = short ? [...drawnTextNodes(short, short.querySelector(".zoom-sr"))] : undefined;
+    const shortText = shortNodes?.map(node => node.data).join("");
+    const fresh = text !== found.current.q || found.current.blocks !== article.blocks ||
+      short !== found.current.short || shortText !== found.current.shortText;
+    const matches = fresh ? findMatches(shortText === undefined ? article.blocks : [{ text: shortText }], text) : found.current.matches;
     const from = geomRef.current ? anchor.current?.block ?? 0 : scrollAnchor.current;
-    const i = nextMatch(matches.length, fresh ? -1 : found.current.i, backwards, fresh, matches, from);
-    found.current = { q: text, i, matches, blocks: article.blocks };
+    const i = nextMatch(matches.length, fresh ? -1 : found.current.i, backwards, fresh, matches, short ? 0 : from);
+    found.current = { q: text, i, matches, blocks: article.blocks, short, shortText };
     const m = matches[i];
     if (!m) { markFound(null); return { found: false, count: 0 }; }
-    const el = inEl.current?.querySelector<HTMLElement>(`[data-b="${m.block}"]`);
-    const range = el ? rangeIn(el, m.start, m.end) : null;
+    const el = short ?? inEl.current?.querySelector<HTMLElement>(`[data-b="${m.block}"]`);
+    const range = el ? rangeIn(el, m.start, m.end, shortNodes) : null;
     markFound(range);
     if (el) {
       const g = geomRef.current;
