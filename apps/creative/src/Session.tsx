@@ -2366,29 +2366,36 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // box, which adds or makes nothing until the person says so there. The board as shown here is what goes: while the votes are
   // hidden it is the veiled one, so no count and no order made from votes leaves. Who voted is never sent.
   const handoffHost: SendHost = { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) };
-  const sendHandoff = (to: "canvas" | "builder", params: ToCanvas | ToBuilder) => sendTo(to, params, {
-    request: handoffHost.request,
-    openView: (o) => {
-      // The installed-app lookup can outlive Trail. Only carry the path from the press if still enabled at dispatch.
-      let carry = false;
-      try { carry = !!trail?.length && trailLab(mini.settings); } catch { /* No settings: send just the ordinary hand-off. */ }
-      handoffHost.openView({ ...o, params: carry ? withTrail(params, trail) : params });
-    },
-  });
   const sessionBack = () => ({ session: opening.session, title: opening.title, kind });
   const handedOff = (sent: { ok: true } | { ok: false; message: string }) => { if (!sent.ok) { setNotice({ tone: "error", text: sent.message }); } };
-  const putOnBoard = async () => {
-    if (!canCopy()) return;
-    const read = boardOf(rs.entries, kind, me.id);
-    handedOff(await sendHandoff("canvas", toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now())));
+  const sendFromSession = async (to: "canvas" | "builder", prepare: () => ToCanvas | ToBuilder) => {
+    if (!room || !canCopy()) return;
+    const epoch = roomWriteEpoch.current, scope = room.scope.key, session = opening.session, author = me.id;
+    const current = () => roomWriteEpoch.current === epoch && ctxRef.current.room === room && ctxRef.current.session === session &&
+      ctxRef.current.me.id === author && canCopy() && mini.collab.scope().key === scope;
+    const params = prepare();
+    const sent = await sendTo(to, params, {
+      request: handoffHost.request,
+      openView: (options) => {
+        if (!current()) return;
+        // The installed-app lookup can outlive Trail. Keep the ordinary handoff if Trail has been switched off.
+        let carry = false;
+        try { carry = !!trail?.length && trailLab(mini.settings); } catch { /* No settings: send just the ordinary handoff. */ }
+        handoffHost.openView({ ...options, params: carry ? withTrail(params, trail) : params });
+      },
+    });
+    if (current()) handedOff(sent);
   };
-  const makeApp = async (card: CardView | null) => {
-    if (!canCopy()) return;
+  const putOnBoard = () => sendFromSession("canvas", () => {
+    const read = boardOf(rs.entries, kind, me.id);
+    return toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now());
+  });
+  const makeApp = (card: CardView | null) => sendFromSession("builder", () => {
     const read = boardOf(rs.entries, kind, me.id);
     const shown = veiled ? veil(read) : read;
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
-    handedOff(await sendHandoff("builder", toBuilder(sessionBack(), prefill, handoffId(), Date.now())));
-  };
+    return toBuilder(sessionBack(), prefill, handoffId(), Date.now());
+  });
   const handoffNow = useRef({ putOnBoard, makeApp });
   handoffNow.current = { putOnBoard, makeApp };
   const onRecapBoard = useCallback(() => { void handoffNow.current.putOnBoard(); }, []);
