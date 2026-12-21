@@ -7,8 +7,8 @@ import type { ComponentChildren } from "preact";
 import { BotStudioModal } from "../src/ui/BotStudio";
 
 const unused = vi.hoisted(() => () => { throw new Error("Outside passive Automation fixture"); });
-const button = ({ children, label, disabled }: { children?: ComponentChildren; label?: string; disabled?: boolean }) =>
-  <button type="button" aria-label={label} disabled={disabled}>{children}</button>;
+const button = ({ children, label, disabled, onClick }: { children?: ComponentChildren; label?: string; disabled?: boolean; onClick?: () => void }) =>
+  <button type="button" aria-label={label} disabled={disabled} onClick={onClick}>{children}</button>;
 const placeholder = ({ title }: { title: string }) => <p>{title}</p>;
 const sheet = ({ children }: { children: ComponentChildren }) => <div role="dialog">{children}</div>;
 const bot = { id: "fixture", title: "Fixture", bot: true };
@@ -120,3 +120,179 @@ it("uses a new read after a batched switch-off and switch-on", async () => {
   expect(root.textContent).toContain("Current receipt");
   expect(c.cancelBotWake).not.toHaveBeenCalled();
 });
+
+const flushWakeFixture = () => act(async () => { await Promise.resolve(); });
+const cancelWakeFixture = (note: string) => {
+  const card = root.querySelector('section[aria-label="Wake-ups it set"]');
+  return [...(card?.querySelectorAll(".bs-handoff-row") ?? [])]
+    .find((row) => row.querySelector(".bd-s")?.textContent === note)
+    ?.querySelector<HTMLButtonElement>("button");
+};
+const wakeFixtureCard = () => root.querySelector('section[aria-label="Wake-ups it set"]');
+const firstWakeFixture = { id: "a", at: 13_500_000, note: "First wake" };
+const secondWakeFixture = { id: "b", at: 27_000_000, note: "Second wake" };
+const freshWakeFixture = { on: true, list: [secondWakeFixture] };
+const initialWakeFixture = { on: true, list: [firstWakeFixture, secondWakeFixture] };
+
+it("takes one cancellation for a wake while its receipt and refresh are pending", async () => {
+  let confirm: (removed: boolean) => void = () => undefined;
+  const receipt = new Promise<boolean>((resolve) => { confirm = resolve; });
+  let releaseList: (v: typeof freshWakeFixture) => void = () => undefined;
+  const pendingList = new Promise<typeof freshWakeFixture>((resolve) => { releaseList = resolve; });
+  const c = {
+    mini: { settings: { labsWakeLater: true }, on: () => () => {} },
+    loadDeadLetters: async () => {},
+    getBotWakes: vi.fn(() => pendingList).mockResolvedValueOnce(initialWakeFixture),
+    cancelBotWake: vi.fn(() => receipt),
+  };
+  try {
+    await act(async () => { render(studio(c), root); });
+    await flushWakeFixture();
+    if (!cancelWakeFixture(firstWakeFixture.note) || !cancelWakeFixture(secondWakeFixture.note)) throw new Error("Both fixture wakes must start visible");
+    await act(() => cancelWakeFixture(firstWakeFixture.note)?.click());
+    await act(() => cancelWakeFixture(firstWakeFixture.note)?.click());
+    expect(c.cancelBotWake).toHaveBeenCalledExactlyOnceWith(bot.id, firstWakeFixture.id);
+    expect(cancelWakeFixture(secondWakeFixture.note)?.disabled).toBe(false);
+    expect(wakeFixtureCard()?.textContent).toContain(secondWakeFixture.note);
+    await act(async () => { confirm(true); await receipt; });
+    expect(c.getBotWakes).toHaveBeenCalledTimes(2);
+    await act(() => cancelWakeFixture(firstWakeFixture.note)?.click());
+    expect(c.cancelBotWake).toHaveBeenCalledTimes(1);
+    await act(async () => { releaseList(freshWakeFixture); await pendingList; });
+    expect(wakeFixtureCard()?.textContent).not.toContain(firstWakeFixture.note);
+    expect(cancelWakeFixture(secondWakeFixture.note)?.disabled).toBe(false);
+  } finally {
+    confirm(false);
+    releaseList(freshWakeFixture);
+  }
+});
+
+it("keeps a refused wake visible for a deliberate retry", async () => {
+  let current = initialWakeFixture;
+  const refusal = "Cannot cancel this wake-up right now";
+  const c = {
+    mini: { settings: { labsWakeLater: true }, on: () => () => {} },
+    loadDeadLetters: async () => {},
+    getBotWakes: vi.fn(async () => current),
+    cancelBotWake: vi.fn(async () => { current = freshWakeFixture; return true; }).mockRejectedValueOnce(new Error(refusal)),
+  };
+  await act(async () => { render(studio(c), root); });
+  await flushWakeFixture();
+  await act(async () => { cancelWakeFixture(firstWakeFixture.note)?.click(); });
+  await flushWakeFixture();
+  expect(c.cancelBotWake).toHaveBeenCalledExactlyOnceWith(bot.id, firstWakeFixture.id);
+  expect(wakeFixtureCard()?.querySelector('[role="alert"]')?.textContent).toContain(refusal);
+  expect(cancelWakeFixture(firstWakeFixture.note)?.disabled).toBe(false);
+  expect(cancelWakeFixture(secondWakeFixture.note)?.disabled).toBe(false);
+  await act(async () => { cancelWakeFixture(firstWakeFixture.note)?.click(); });
+  await flushWakeFixture();
+  expect(c.cancelBotWake).toHaveBeenCalledTimes(2);
+  expect(wakeFixtureCard()?.textContent).not.toContain(firstWakeFixture.note);
+  expect(wakeFixtureCard()?.querySelector('[role="alert"]')).toBeNull();
+  expect(cancelWakeFixture(secondWakeFixture.note)?.disabled).toBe(false);
+});
+
+it.each(["success", "refusal"] as const)("keeps an old cancel %s out of a new enabled visit", async (outcome) => {
+  let settings = { labsWakeLater: true };
+  let current = initialWakeFixture;
+  const listeners = new Set<(value: Record<string, unknown>) => void>();
+  let confirm: (removed: boolean) => void = () => undefined;
+  let refuse: (error: Error) => void = () => undefined;
+  const receipt = new Promise<boolean>((resolve, reject) => { confirm = resolve; refuse = reject; });
+  const c = {
+    mini: {
+      get settings() { return settings; },
+      on: (_event: string, listener: (value: Record<string, unknown>) => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    },
+    loadDeadLetters: async () => {},
+    getBotWakes: vi.fn(async () => current),
+    cancelBotWake: vi.fn(() => receipt),
+  };
+  const set = (on: boolean) => act(() => { settings = { labsWakeLater: on }; for (const f of listeners) f(settings); });
+  try {
+    await act(async () => { render(studio(c), root); });
+    await flushWakeFixture();
+    await act(() => cancelWakeFixture(firstWakeFixture.note)?.click());
+    expect(c.cancelBotWake).toHaveBeenCalledExactlyOnceWith(bot.id, firstWakeFixture.id);
+    await set(false);
+    expect(wakeFixtureCard()).toBeNull();
+    expect(c.getBotWakes).toHaveBeenCalledTimes(1);
+    current = freshWakeFixture;
+    await set(true);
+    await flushWakeFixture();
+    expect(wakeFixtureCard()?.textContent).toContain(secondWakeFixture.note);
+    expect(c.getBotWakes).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      if (outcome === "success") confirm(true);
+      else refuse(new Error("Old cancel refusal"));
+      await receipt.catch(() => undefined);
+    });
+    expect(c.getBotWakes).toHaveBeenCalledTimes(2);
+    expect(c.cancelBotWake).toHaveBeenCalledTimes(1);
+    expect(wakeFixtureCard()?.querySelector('[role="alert"]')).toBeNull();
+    expect(wakeFixtureCard()?.textContent).not.toContain(firstWakeFixture.note);
+    expect(cancelWakeFixture(secondWakeFixture.note)?.disabled).toBe(false);
+  } finally {
+    confirm(false);
+  }
+});
+
+it.each(["already absent", "still present"] as const)(
+  "checks the authoritative list after a false cancellation receipt (%s)",
+  async (outcome) => {
+    const a = { id: "false-a", at: 13_500_000, note: "Wake A" };
+    const b = { id: "false-b", at: 27_000_000, note: "Wake B" };
+    const initial = { on: true, list: [a, b] };
+    const fresh = { on: true, list: outcome === "already absent" ? [b] : [a, b] };
+    let resolveCancel: (removed: boolean) => void = () => undefined;
+    const cancelReceipt = new Promise<boolean>((resolve) => { resolveCancel = resolve; });
+    let resolveList: (value: typeof initial) => void = () => undefined;
+    const heldList = new Promise<typeof initial>((resolve) => { resolveList = resolve; });
+    const c = {
+      mini: { settings: { labsWakeLater: true }, on: () => () => {} },
+      loadDeadLetters: async () => {},
+      getBotWakes: vi.fn(() => heldList).mockResolvedValueOnce(initial),
+      cancelBotWake: vi.fn(() => cancelReceipt),
+    };
+    const card = () => root.querySelector('section[aria-label="Wake-ups it set"]');
+    const control = (note: string) => [...(card()?.querySelectorAll(".bs-handoff-row") ?? [])]
+      .find((row) => row.querySelector(".bd-s")?.textContent === note)
+      ?.querySelector<HTMLButtonElement>("button");
+    try {
+      await act(async () => { render(studio(c), root); });
+      await flushWakeFixture();
+      expect(c.getBotWakes).toHaveBeenCalledTimes(1);
+      expect(control(a.note)?.disabled).toBe(false);
+      expect(control(b.note)?.disabled).toBe(false);
+      await act(() => control(a.note)?.click());
+      expect(c.cancelBotWake).toHaveBeenCalledExactlyOnceWith(bot.id, a.id);
+      await act(async () => { resolveCancel(false); await cancelReceipt; });
+      expect(c.getBotWakes).toHaveBeenCalledTimes(2);
+
+      // False proves no removal. Keep A while the new snapshot is held, but make only A inert.
+      expect(card()?.textContent).toContain(a.note);
+      expect(control(a.note)?.disabled).toBe(true);
+      expect(control(b.note)?.disabled).toBe(false);
+      await act(() => control(a.note)?.click());
+      expect(c.cancelBotWake).toHaveBeenCalledTimes(1);
+
+      await act(async () => { resolveList(fresh); await heldList; });
+      if (outcome === "already absent") {
+        expect(card()?.textContent).not.toContain(a.note);
+        expect(control(a.note)).toBeUndefined();
+      } else {
+        expect(card()?.textContent).toContain(a.note);
+        expect(control(a.note)?.disabled).toBe(false);
+      }
+      expect(control(b.note)?.disabled).toBe(false);
+      expect(c.cancelBotWake).toHaveBeenCalledExactlyOnceWith(bot.id, a.id);
+      expect(c.getBotWakes).toHaveBeenCalledTimes(2);
+    } finally {
+      resolveCancel(false);
+      resolveList(fresh);
+    }
+  },
+);

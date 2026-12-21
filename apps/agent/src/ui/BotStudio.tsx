@@ -565,13 +565,27 @@ function WakeupsList({ c, conv }: { c: Controller; conv: Conversation }) {
   const [reads, setReads] = useState(0);
   const [error, setError] = useState("");
   const [readError, setReadError] = useState("");
+  const pending = useRef(new Map<string, "cancelling" | "refreshing">());
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const activeVisit = useRef(false);
+  useLayoutEffect(() => {
+    activeVisit.current = true;
+    return () => { activeVisit.current = false; };
+  }, []);
   useEffect(() => {
     let live = true;
     // a stand-in controller (tests, older builds) without wake-ups shows nothing
     if (typeof c.getBotWakes !== "function") return;
+    // This read can only release rows whose cancel request already settled when it started.
+    const refreshing = [...pending.current].filter(([, phase]) => phase === "refreshing");
+    const release = () => {
+      if (!refreshing.length) return;
+      for (const [id] of refreshing) pending.current.delete(id);
+      setPendingIds(new Set(pending.current.keys()));
+    };
     void c.getBotWakes(conv.id).then(
-      (v) => { if (live) { setShown(v); setReadError(""); } },
-      (e) => { if (live) setReadError(errText(e) || "Wake-ups could not be read."); },
+      (v) => { if (live && activeVisit.current) { setShown(v); setReadError(""); release(); } },
+      (e) => { if (live && activeVisit.current) { setReadError(errText(e) || "Wake-ups could not be read."); release(); } },
     );
     return () => { live = false; };
   }, [c, conv.id, reads]);
@@ -584,8 +598,18 @@ function WakeupsList({ c, conv }: { c: Controller; conv: Conversation }) {
   );
   if (!shown?.on) return null;
   const cancel = async (id: string) => {
+    if (!activeVisit.current || pending.current.has(id)) return;
+    pending.current.set(id, "cancelling");
+    setPendingIds(new Set(pending.current.keys()));
     setError("");
-    try { await c.cancelBotWake(conv.id, id); } catch (e) { setError(errText(e)); }
+    try {
+      await c.cancelBotWake(conv.id, id);
+    } catch (e) {
+      if (activeVisit.current) setError(errText(e));
+    }
+    if (!activeVisit.current) return;
+    // A false result may mean the wake is already gone. Let the refreshed list decide.
+    pending.current.set(id, "refreshing");
     setReads((n) => n + 1);
   };
   return (
@@ -598,7 +622,7 @@ function WakeupsList({ c, conv }: { c: Controller; conv: Conversation }) {
             <span class="bd-t">{new Date(w.at).toLocaleString()}</span>
             <span class="bd-s">{w.note}</span>
           </span>
-          <IconButton icon="trash" label={`Cancel the wake-up at ${new Date(w.at).toLocaleString()}`} onClick={() => void cancel(w.id)} />
+          <IconButton icon="trash" label={`Cancel the wake-up at ${new Date(w.at).toLocaleString()}`} disabled={pendingIds.has(w.id)} onClick={() => void cancel(w.id)} />
         </div>
       )) : <EmptyPanel size="compact" icon={null} title="No wake-ups waiting." body={<>{conv.title} can set its own next run while it works. It runs under the same rules and limits as its schedules.</>} />}
       {error && <div role="alert" class="bs-error">{error}</div>}
