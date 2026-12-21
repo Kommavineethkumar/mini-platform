@@ -2,7 +2,7 @@
 // to be embedded in, so the page shows "This site does not allow embedding" with Open in a new tab instead of a blank frame. The
 // rules are core/frameRefused.ts. Nothing is fetched or sent: the frame is only read for its own address after it loads, and with
 // the switch off nothing is read or kept.
-import { computed, signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import { frameRefused } from "./core/frameRefused";
 import { settings } from "./state";
 
@@ -11,6 +11,11 @@ export const frameRefusedOn = computed(() => settings.value.labsFrameRefused ===
 
 /** Per tab: the address a site refused to be shown in a frame. Memory only. */
 export const refusedFrames = signal<Readonly<Record<string, string>>>({});
+
+// Re-enabling starts with new observations, not refusals retained while the Lab was off.
+effect(() => {
+  if (!frameRefusedOn.value && Object.keys(refusedFrames.peek()).length) refusedFrames.value = {};
+});
 
 /** In Mini's opaque sandbox, WebKit reports even a caught document probe as a blocked frame access. */
 export function readFrameDocument(frame: HTMLIFrameElement | undefined): Document | null {

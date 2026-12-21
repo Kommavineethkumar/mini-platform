@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals";
-import { render, type ComponentChildren } from "preact";
+import { render, type ComponentChildren, type JSX } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { EngineInfo } from "../engines/model";
@@ -19,9 +19,9 @@ const tab = { id: "fixture", url: "https://fixture.example.invalid/paper", priva
 vi.mock("@mini/sdk", () => { throw new Error("Unexpected Lens fixture SDK"); });
 vi.mock("@mini/kit", () => ({
   frameHidden: () => parked,
-  Button: ({ role, onClick, children }: { role?: string; onClick?: () => void; children: ComponentChildren }) =>
+  Button: ({ role, onClick, children }: { role?: JSX.HTMLAttributes<HTMLButtonElement>["role"]; onClick?: () => void; children: ComponentChildren }) =>
     <button type="button" role={role} onClick={onClick}>{children}</button>,
-  Checkbox: ({ label, disabled, role }: { label: string; disabled?: boolean; role?: string }) =>
+  Checkbox: ({ label, disabled, role }: { label: string; disabled?: boolean; role?: JSX.HTMLAttributes<HTMLButtonElement>["role"] }) =>
     <button type="button" role={role} disabled={disabled}>{label}</button>,
 }));
 vi.mock("../engines/registry", () => ({
