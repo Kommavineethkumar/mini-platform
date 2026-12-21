@@ -81,7 +81,7 @@ export interface DrawLoopHost {
   /** Frame tallies (Labs, `labsTallies`): each frame's name carries a count of what it holds (tallies.ts). */
   talliesRef?: { current: boolean };
   /** A room can load a replacement board without changing its object. */
-  talliesBoardEpoch?: { current: number };
+  boardEpoch?: { current: number };
   /** Sprout (Labs, `labsSprout`): "+" buttons round the one selected shape, and the one under the pointer (sprout.ts). */
   sproutOn?: () => boolean;
   sproutHot?: { current: Dir | null };
@@ -562,6 +562,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const aim = useRef<{ x: number; y: number; at: number; over: boolean } | null>(null);
   const lamps = useRef(new Map<string, { x: number; y: number; r: number; strength: number; colour: string }>());
   const lampsAt = useRef(0);
+  const lampBoard = useRef<{ room: CanvasRoom | null; epoch: number } | null>(null);
   // Loops (Labs): which lines go back, worked out once for each doc (the walk reads every connector).
   const loopsSeen = useRef<{ doc: Doc; backs: ReadonlySet<ShapeId> } | null>(null);
   const loopsNow = (layout: Layout): ReadonlySet<ShapeId> | null => {
@@ -579,7 +580,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const changed = talliesChanged.current;
     if (!host.talliesRef?.current) { talliesSeen.current = null; changed.clear(); return { list: null, easing: false }; }
     const still = reduced();
-    const room = roomRef.current, epoch = host.talliesBoardEpoch?.current ?? 0;
+    const room = roomRef.current, epoch = host.boardEpoch?.current ?? 0;
     const ready = room && (room.status === "live" || room.status === "offline") ? room : null;
     const last = talliesSeen.current;
     const seen = ready && last?.room === ready && last.epoch === epoch ? last : null;
@@ -633,7 +634,13 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
 
   const lanternNow = (t: number, m: Mode, layout: Layout, placed: ReadonlyMap<ShapeId, Placed>, pal: Palette): { list: Lantern[] | null; easing: boolean } => {
     const lit = lamps.current;
-    if (!host.lanternRef?.current) { lit.clear(); return { list: null, easing: false }; }
+    if (!host.lanternRef?.current) { lit.clear(); lampBoard.current = null; return { list: null, easing: false }; }
+    const room = roomRef.current, epoch = host.boardEpoch?.current ?? 0;
+    if (lampBoard.current?.room !== room || lampBoard.current?.epoch !== epoch) {
+      // Local aim is on the screen; remembered collaborator lights belong only to the last board.
+      for (const id of lit.keys()) if (id !== "you") lit.delete(id);
+      lampBoard.current = { room, epoch };
+    }
     const still = reduced(), dt = still ? Infinity : Math.min(100, t - lampsAt.current);
     lampsAt.current = t;
     const vp = shown(), z = vp.zoom, want = new Map<string, { x: number; y: number; r: number; colour: string }>();

@@ -12,6 +12,7 @@ import { Layout, placedBounds } from "../src/spatial";
 import type { Mode } from "../src/tools";
 import { useDrawLoop, type DrawLoopApi, type DrawLoopHost } from "../src/useDrawLoop";
 import { LOOP_MARK } from "../src/loops";
+import * as renderer from "../src/render";
 import { connector, FIXED_PALETTE, recorder, rect } from "./fixtures/boards";
 
 const A = "a:1" as ShapeId, B = "a:2" as ShapeId;
@@ -99,6 +100,53 @@ describe("useDrawLoop", () => {
     layout.update(open);
     expect(marks(true)).toBe(0);
     expect(doc.size).toBe(4);
+  });
+
+  it.each(["departure", "replacement"] as const)("keeps Lantern fades within their board visit (%s)", (change) => {
+    let time = 100;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => time);
+    const draw = vi.spyOn(renderer, "draw");
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    const paint = () => {
+      time += 16;
+      api.invalidate();
+      flush();
+      const scene = must(draw.mock.lastCall?.[1]);
+      expect(scene.grid).toBe(true);
+      return scene.lanterns ?? [];
+    };
+    try {
+      mount();
+      const epoch = { current: 0 };
+      host.boardEpoch = epoch;
+      host.lanternRef = { current: true };
+      const room = host.roomRef.current;
+      presence = [{ id: "old-fixture", hue: 2, cursor: { x: 120, y: 140 } }];
+      const first = paint();
+      expect(first).toEqual([expect.objectContaining({ x: 120, y: 140, strength: expect.any(Number) })]);
+      expect(first[0]?.strength).toBeGreaterThan(0);
+      presence = [];
+      if (change === "replacement") {
+        epoch.current++;
+        host.store.current.update(new Map([[A, rect({ x: 220, y: 40 })]]) as Doc);
+      }
+      expect(host.roomRef.current).toBe(room);
+      const next = paint();
+      if (change === "departure") {
+        expect(next).toEqual([expect.objectContaining({ x: 120, y: 140 })]);
+        expect(next[0]?.strength).toBeGreaterThan(0);
+        expect(next[0]?.strength).toBeLessThan(must(first[0]).strength);
+      } else {
+        expect(next).toEqual([]);
+        presence = [{ id: "new-fixture", hue: 3, cursor: { x: 300, y: 200 } }];
+        const fresh = paint();
+        expect(fresh).toEqual([expect.objectContaining({ x: 300, y: 200 })]);
+        expect(fresh[0]?.strength).toBeGreaterThan(0);
+      }
+    } finally {
+      draw.mockRestore();
+      clock.mockRestore();
+    }
   });
 
   it("mounting paints the board once", () => {
