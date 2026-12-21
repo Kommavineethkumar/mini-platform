@@ -20,8 +20,8 @@ export interface LaterApi {
   unconfirmed?: boolean;
   /** Send an entry forward to `at` (replacing any time it had). */
   set: (noteId: string, at: number, by?: LaterBy) => Promise<void>;
-  /** Take an entry off the list (done, or not coming back after all). */
-  clear: (noteId: string) => Promise<void>;
+  /** Take the reviewed reminder off the list, without removing a replacement from another view. */
+  clear: (item: Later) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -71,7 +71,11 @@ export function useLater(kv: KvStore, on: boolean, clock: () => number, tick: un
     // undoing another edit that has already been confirmed or is still pending.
     const run = async () => {
       try {
-        scope.confirmed = readLater(await updateKv<unknown>(kv, LATER_KEY, (cur) => edit(readLater(cur))));
+        scope.confirmed = readLater(await updateKv<unknown>(kv, LATER_KEY, (raw) => {
+          const stored = readLater(raw);
+          const next = edit(stored);
+          return next === stored ? undefined : next;
+        }));
       } catch {
         scope.missedWrite = true;
         scope.unconfirmed = true;
@@ -95,7 +99,13 @@ export function useLater(kv: KvStore, on: boolean, clock: () => number, tick: un
     const item = { noteId, at, setAt: clock(), ...(by ? { by } : {}) };
     return write((cur) => putLater(cur, item));
   }, [write, clock]);
-  const clear = useCallback((noteId: string) => write((cur) => dropLater(cur, noteId)), [write]);
+  const clear = useCallback((item: Later) => write((cur) => {
+    const latest = cur.find((row) => row.noteId === item.noteId);
+    // This click belongs to the reminder shown on that card, not a newer time another view chose.
+    if (!latest || latest.at !== item.at || latest.setAt !== item.setAt ||
+      latest.by?.botId !== item.by?.botId || latest.by?.botName !== item.by?.botName) return cur;
+    return dropLater(cur, item.noteId);
+  }), [write]);
   return useMemo(() => ({
     list: display?.scope === scope ? display.list : [],
     unconfirmed: display?.scope === scope && display.unconfirmed,
@@ -134,7 +144,7 @@ export function LaterButton({ entry, item, clock, dueNow, api }: { entry: Stream
     <span class="st-later-btn" data-on={waiting ? "true" : undefined}>
       <IconButton icon="clock" size={14} label={waiting ? `Change when this comes back (${whenLabel(waiting.at, dueNow)})` : "Come back to this"} haspopup="menu" expanded={!!at} pressed={!!waiting}
         onClick={(e) => setAt(at ? null : anchor(e))} />
-      {at && <LaterMenu at={at} clock={clock} current={item} label={`Come back to your entry from ${timeLabel(entry.createdAt)}`} onPick={(t) => void api.set(entry.id, t)} onClear={() => void api.clear(entry.id)} onClose={() => setAt(null)} />}
+      {at && <LaterMenu at={at} clock={clock} current={item} label={`Come back to your entry from ${timeLabel(entry.createdAt)}`} onPick={(t) => void api.set(entry.id, t)} onClear={item ? () => void api.clear(item) : undefined} onClose={() => setAt(null)} />}
     </span>
   );
 }
@@ -145,7 +155,7 @@ export function LaterLine({ item, now, dueNow, api }: { item: Later; now: number
   return (
     <div class="st-later-line">
       <span>{`Comes back ${whenLabel(item.at, now)}${item.by ? `, as ${item.by.botName} suggested` : ""}.`}</span>
-      <button type="button" class="st-link-btn" onClick={() => void api.clear(item.noteId)}>Don't bring it back</button>
+      <button type="button" class="st-link-btn" onClick={() => void api.clear(item)}>Don't bring it back</button>
     </div>
   );
 }
@@ -188,7 +198,7 @@ function BackCard({ item, entry, tools, clock, api }: { item: Later; entry: Stre
       <p class="st-back-text">{excerpt(entry.body, 280) || "Empty note"}</p>
       <p class="st-back-meta">{`You wrote this ${writtenWhen(entry.createdAt, tools.now)}${item.by ? `. ${item.by.botName} suggested coming back to it` : ""}.`}</p>
       <div class="st-back-row">
-        <Button size="sm" kind="primary" icon="check" onClick={() => void api.clear(item.noteId)}>Mark done</Button>
+        <Button size="sm" kind="primary" icon="check" onClick={() => void api.clear(item)}>Mark done</Button>
         <Button size="sm" kind="ghost" icon="clock" haspopup="menu" expanded={!!at} onClick={(e) => setAt(at ? null : anchor(e))}>Later again</Button>
         <Button size="sm" kind="ghost" onClick={() => tools.jump(item.noteId)}>Go to entry</Button>
       </div>

@@ -195,3 +195,83 @@ it("keeps the confirmed sibling done when a refused reminder cannot be read back
     vi.unstubAllGlobals();
   }
 });
+
+it("does not clear a newly rescheduled reminder when an older Mark done was queued in another view", async () => {
+  const first = document.body.appendChild(document.createElement("div"));
+  const second = document.body.appendChild(document.createElement("div"));
+  const now = 180_000;
+  const clock = () => now;
+  const future = 400_000;
+  const entries = new Map(["a", "b"].map((id): [string, StreamEntry] => [id, {
+    id, body: `Synthetic ${id}`, createdAt: 60_000, updatedAt: 60_000, pinned: false, tags: [], links: [],
+  }]));
+  const seed: Later[] = [{ noteId: "a", at: 110_000, setAt: 1 }, { noteId: "b", at: 115_000, setAt: 2 }];
+  let durable = structuredClone(seed);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let heldA = false;
+  const compareExchange = vi.fn(async (key: string, before: unknown, after: unknown) => {
+    expect(key).toBe(LATER_KEY);
+    const next = after as Later[];
+    if (!heldA && !next.some((item) => item.noteId === "a")) {
+      heldA = true;
+      await held;
+    }
+    if (JSON.stringify(before) !== JSON.stringify(durable)) return false;
+    durable = structuredClone(next);
+    return true;
+  });
+  const set = vi.fn(async () => { throw new Error("Unexpected fallback write"); });
+  const kv: KvStore = {
+    async get<T>(key: string) {
+      expect(key).toBe(LATER_KEY);
+      return structuredClone(durable) as T;
+    },
+    compareExchange, set,
+  };
+  const tools: StreamTools = { now, dueNow: now, entries, reach: entries, jump: vi.fn() };
+  function View({ other = false }: { other?: boolean }) {
+    const api = useLater(kv, true, clock, 0);
+    return <>
+      <BackForYou api={api} tools={tools} clock={clock} />
+      {other && <button type="button" onClick={() => void api.set("b", future)}>Reschedule B</button>}
+      <output>{api.list.map(({ noteId, at }) => `${noteId}:${at}`).join(",")}</output>
+    </>;
+  }
+  const flush = () => act(async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); });
+  const done = (id: string) => {
+    const text = `Synthetic ${id}`;
+    const card = need([...first.querySelectorAll(".st-back-card")].find((el) => el.querySelector(".st-back-text")?.textContent === text), text);
+    return need([...card.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Mark done"), "Mark done");
+  };
+  const newer = { noteId: "b", at: future, setAt: now };
+  try {
+    await act(async () => { render(<View />, first); render(<View other />, second); });
+    await flush();
+    expect(first.querySelector("output")?.textContent).toBe("a:110000,b:115000");
+    await act(() => done("a").click());
+    await flush();
+    expect(heldA).toBe(true);
+    await act(() => done("b").click());
+    expect(first.querySelector("output")?.textContent).toBe("");
+    expect(compareExchange).toHaveBeenCalledTimes(1);
+    await act(() => need([...second.querySelectorAll("button")].find((b) => b.textContent === "Reschedule B"), "reschedule").click());
+    await flush();
+    expect(durable).toEqual([seed[0], newer]);
+    expect(second.querySelector("output")?.textContent).toBe("a:110000,b:400000");
+
+    await act(async () => { release(); await held; });
+    await flush();
+    expect(durable).toEqual([newer]);
+    expect(first.querySelector("output")?.textContent).toBe("b:400000");
+    expect(first.querySelector(".st-back")).toBeNull();
+    expect(compareExchange.mock.calls.map(([, , after]) => after)).toEqual([[seed[1]], [seed[0], newer], [newer]]);
+    expect(set).not.toHaveBeenCalled();
+    expect(tools.jump).not.toHaveBeenCalled();
+  } finally {
+    release();
+    await act(() => { render(null, first); render(null, second); });
+    first.remove();
+    second.remove();
+  }
+});
