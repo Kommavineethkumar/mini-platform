@@ -640,6 +640,58 @@ describe("Replay: from a step of the run view", () => {
     expect(userIds(c)).toEqual(["m1", "i1"]);
   });
 
+  it.each(["unchanged", "outside", "slider"] as const)("only hands step-link focus to Rewind if the preview is still current (%s)", async (move) => {
+    const conv = chat();
+    const { c, files, writes } = await setup(undefined, {
+      conv: { ...conv, items: [...conv.items, user("m3", "Review it")] },
+      runs: withFirstStep(),
+    });
+    const rewind = vi.spyOn(c, "rewindToMessage").mockImplementation(async () => { throw new Error("Preview must not rewind"); });
+    await show(c);
+    await openSteps();
+    await click(stepRow("Make b.ts"));
+    const outside = document.body.appendChild(document.createElement("button"));
+    const frames = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => { frames.set(++next, f); return next; });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+    const restore = () => [...(root.querySelectorAll<HTMLButtonElement>(".ag-replay-scrub .mk-rewind button") ?? [])]
+      .find((button) => button.textContent?.trim() === "Rewind to here");
+    try {
+      await click(inEntry("Rewind to here"));
+      await settleUntil(() => !!slider() && frames.size >= 2);
+      const track = slider();
+      if (!track) throw new Error("Missing preview slider");
+      expect(frames.size).toBeGreaterThanOrEqual(2);
+      expect(track.getAttribute("aria-valuetext")).toContain("Turn 1 of 3");
+      expect(document.activeElement).toBe(track);
+      expect(restore()?.disabled).toBe(false);
+      if (move === "outside") {
+        outside.focus();
+        expect(document.activeElement).toBe(outside);
+      } else if (move === "slider") {
+        await act(() => { track.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+        expect(slider()).toBe(track);
+        expect(track.getAttribute("aria-valuetext")).toContain("Turn 2 of 3");
+        expect(document.activeElement).toBe(track);
+        expect(restore()?.disabled).toBe(false);
+      }
+      await act(() => {
+        for (const [id, cb] of [...frames]) if (frames.delete(id)) cb(100);
+      });
+      expect(track.getAttribute("aria-valuetext")).toContain(move === "slider" ? "Turn 2 of 3" : "Turn 1 of 3");
+      expect(document.activeElement).toBe(move === "outside" ? outside : move === "slider" ? track : restore());
+      expect(rewind).not.toHaveBeenCalled();
+      expect(writes).toEqual([]);
+      expect(files.get("src/a.ts")).toBe("v2");
+      expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2", "m3"]);
+    } finally {
+      vi.unstubAllGlobals();
+      outside.remove();
+      rewind.mockRestore();
+    }
+  });
+
   it("on the newest turn offers only the world view, and waits while a run goes", async () => {
     const { c } = await setup(undefined, { runs: withFirstStep() });
     await show(c);

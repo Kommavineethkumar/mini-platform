@@ -79,7 +79,12 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   const total = turns.length;
   const turnNow = useRef(focus?.turn ?? total);
   const [turn, setTurn] = useState(turnNow.current);
-  const selectTurn = (next: number) => { turnNow.current = next; setTurn(next); };
+  const selectionRevision = useRef(0);
+  const selectTurn = (next: number) => {
+    if (turnNow.current !== next) selectionRevision.current++;
+    turnNow.current = next;
+    setTurn(next);
+  };
   const [busy, setBusy] = useState(false);
   const action = useRef<"ready" | "rewinding" | "closed">("ready");
   useLayoutEffect(() => () => { action.current = "closed"; }, []);
@@ -184,8 +189,20 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     setError("");
     selectTurn(Math.max(1, Math.min(total, focus.turn)));
     if (!focus.rewind) return;
+    const box = root.current;
+    const doc = box?.ownerDocument;
+    const owner = doc?.activeElement;
+    const revision = selectionRevision.current;
+    let current = true;
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
-    raf(() => [...(root.current?.querySelectorAll<HTMLButtonElement>(".mk-rewind button") ?? [])].find((b) => !b.disabled && b.textContent?.trim() === "Rewind to here")?.focus());
+    raf(() => {
+      // A newer turn is a newer choice even when focus stayed on the same slider.
+      if (!current || action.current !== "ready" || selectionRevision.current !== revision ||
+          !box?.isConnected || root.current !== box || !owner || doc?.activeElement !== owner) return;
+      [...box.querySelectorAll<HTMLButtonElement>(".mk-rewind button")]
+        .find((b) => !b.disabled && b.textContent?.trim() === "Rewind to here")?.focus();
+    });
+    return () => { current = false; };
   }, [focus?.n]);
   // The kit's value text adds a relative time; the turn and its message are what a screen reader should hear.
   useLayoutEffect(() => { root.current?.querySelector('[role="slider"]')?.setAttribute("aria-valuetext", value); });
