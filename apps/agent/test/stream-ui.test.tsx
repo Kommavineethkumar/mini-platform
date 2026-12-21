@@ -334,6 +334,74 @@ describe("stream view", () => {
     }
   });
 
+  it.each(["stale snapshot", "transient error", "unmounted", "denied"] as const)("handles an ID-only Post overlapping a %s read", async (outcome) => {
+    const { ctx } = fakeCtx();
+    ctx.context.workspace = "ws1";
+    const savedNotes = () => notesWorker["notes.list.v1"]({ limit: 200 }, ctx);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let reads = 0;
+    let heldSnapshot: string[] | undefined;
+    const { mini, calls } = stub({ labsStream: true }, async (action, input) => {
+      if (action === "notes.list.v1") {
+        const read = ++reads;
+        const output = await savedNotes();
+        if (read === 2) {
+          heldSnapshot = output.notes.map((note) => note.text);
+          await held;
+          if (outcome === "transient error") throw new Error("Notes read temporarily failed");
+          if (outcome === "denied") return { status: "denied", error: { code: "denied_by_rule", message: "no" }, invocation: "i" };
+        }
+        return { status: "ok", output, invocation: "i" };
+      }
+      if (action !== "notes.create.v1") throw new Error(`Unexpected Stream action: ${action}`);
+      const { id } = await notesWorker["notes.create.v1"](input as Parameters<typeof notesWorker["notes.create.v1"]>[0], ctx);
+      return { status: "ok", output: { id }, invocation: "i" };
+    });
+    let time = at(9, 14);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => time);
+    const entries = () => [...root.querySelectorAll(".st-text")].map((el) => el.textContent);
+    try {
+      await notesWorker["notes.create.v1"]({ text: "Already in Notes" }, ctx);
+      await act(() => { render(<StreamView mini={mini} now={now} />, root); });
+      await settle();
+      expect(entries()).toEqual(["Already in Notes"]);
+
+      time += 6_000;
+      await act(() => { window.dispatchEvent(new Event("focus")); });
+      await settle();
+      expect(reads).toBe(2);
+      expect(heldSnapshot).toEqual(["Already in Notes"]);
+
+      const box = need(root.querySelector<HTMLTextAreaElement>("textarea"));
+      await act(() => { box.value = "An ID-only post"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(() => { need(root.querySelector<HTMLButtonElement>("form button[type='submit']")).click(); });
+      await settle();
+      expect(box.value).toBe("");
+      const stored = (await savedNotes()).notes.filter((note) => note.text.startsWith("An ID-only post"));
+      expect(stored).toHaveLength(1);
+      const id = need(stored[0]).id;
+      expect(reads).toBe(2);
+      expect(entries()).toEqual(["Already in Notes"]);
+
+      if (outcome === "unmounted") await act(() => { render(null, root); });
+      await act(() => release());
+      await settle();
+      if (outcome === "unmounted" || outcome === "denied") {
+        expect(reads).toBe(2);
+        expect(entries()).toEqual([]);
+      } else {
+        expect(reads).toBe(3);
+        expect(entries()).toEqual(["Already in Notes", "An ID-only post"]);
+        expect([...root.querySelectorAll(".st-entry")].filter((el) => el.id === `st-e-${id}`)).toHaveLength(1);
+      }
+      expect(calls.filter((c) => c.action === "notes.create.v1")).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+      release();
+    }
+  });
+
   it("does not post on IME confirmation or held shortcut repeats", async () => {
     const { mini, calls } = stub({ labsStream: true }, list);
     await act(() => { render(<StreamView mini={mini} now={now} />, root); });

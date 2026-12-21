@@ -107,20 +107,29 @@ function useStream(mini: StreamViewMini) {
   const [capped, setCapped] = useState(false);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const reading = useRef<StreamEntry[] | null>(null);
+  const refreshAfterRead = useRef(false);
   const last = useRef(0);
   const alive = useRef(true);
   // Leaving the view stops following a request Mini is still asking about.
   const stop = useRef(new AbortController());
   useEffect(() => () => { alive.current = false; stop.current.abort(); }, []);
 
-  const refresh = useCallback(async (force = false) => {
-    if (reading.current || (!force && Date.now() - last.current < REFRESH_GAP_MS)) return;
+  const refresh = useCallback(async (force = false): Promise<void> => {
+    if (!alive.current) return;
+    if (reading.current) {
+      // A successful post without a full entry still needs a read newer than this snapshot.
+      if (force) refreshAfterRead.current = true;
+      return;
+    }
+    if (!force && Date.now() - last.current < REFRESH_GAP_MS) return;
     const postedDuringRead: StreamEntry[] = [];
     reading.current = postedDuringRead;
     last.current = Date.now();
+    let canFollowUp = false;
     try {
       const r = await loadEntries(mini, { signal: stop.current.signal, onWaiting: () => { if (alive.current) setState({ kind: "waiting" }); } });
       if (!alive.current) return;
+      canFollowUp = r.kind === "ok" || r.kind === "failed";
       if (r.kind === "ok") {
         const notes = r.value.entries;
         // The read may have taken its snapshot before Notes confirmed a post. Only this in-flight read
@@ -142,6 +151,9 @@ function useStream(mini: StreamViewMini) {
       }
     } finally {
       reading.current = null;
+      const followUp = refreshAfterRead.current;
+      refreshAfterRead.current = false;
+      if (followUp && canFollowUp && alive.current) void refresh(true);
     }
   }, [mini]);
 
