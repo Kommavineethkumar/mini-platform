@@ -2329,11 +2329,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Keep failed adds apart from both the next draft and ordinary notices. The room can
   // regain access, or be replaced in place, before an earlier write settles.
   const roomWriteEpoch = useRef(0);
-  const [pourGeneration, setPourGeneration] = useState(0);
+  const [roomGeneration, setRoomGeneration] = useState(0);
   const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
   useLayoutEffect(() => {
     const retire = () => {
-      setPourGeneration(++roomWriteEpoch.current);
+      setRoomGeneration(++roomWriteEpoch.current);
       setDrafts([]);
       edits.current.clear();
     };
@@ -2594,8 +2594,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [catchUpOn, setCatchUpOn] = useState(() => { try { return catchUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setCatchUpOn(catchUpLab(s))); } catch { return undefined; } }, []);
   const seenRead = useRef(false);
-  const [catchUp, setCatchUp] = useState<{ initial: CatchUp; cardsOnly: CatchUp | null } | null>(null);
-  const caught = catchUp && (veiled ? catchUp.cardsOnly : catchUp.initial);
+  const [catchUp, setCatchUp] = useState<{ generation: number; initial: CatchUp; cardsOnly: CatchUp | null } | null>(null);
+  // A restored board can have the same card IDs without the changes in this visit's recap.
+  const caught = catchUp?.generation === roomGeneration ? (veiled ? catchUp.cardsOnly : catchUp.initial) : null;
   const [visited, setVisited] = useState(NONE);
   const [pulse, setPulse] = useState<{ id: string; n: number } | null>(null);
   const catchScroll = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -2613,7 +2614,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // Hiding votes mid-visit also removes voter names and faces. Use the same visit snapshot, not later arrivals.
       if (initial) {
         const cardsOnly = initial.voteCount ? catchUpOf(rs.entries, board, me.id, since, true) : initial;
-        setCatchUp({ initial, cardsOnly });
+        setCatchUp({ generation: roomWriteEpoch.current, initial, cardsOnly });
       }
     }
     markSeen(room.scope.key, opening.session);
@@ -2661,6 +2662,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setSaid(`${walked + 1} of ${steps.length}: ${text ? oneLine(text, 60) : ""}`.trim());
     clearTimeout(catchScroll.current);
     catchScroll.current = setTimeout(() => {
+      if (roomWriteEpoch.current !== roomGeneration) return;
       const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, 0);
@@ -2964,7 +2966,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           {room && <ReconnectingM reconnecting={reconnecting} />}
           {pour.on && room && !loading && !rs.readOnly && (
-            <SessionPour key={`${pourGeneration}:${pour.generation}`} isCurrent={() => pour.isCurrent() && roomWriteEpoch.current === pourGeneration} lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
+            <SessionPour key={`${roomGeneration}:${pour.generation}`} isCurrent={() => pour.isCurrent() && roomWriteEpoch.current === roomGeneration} lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={add}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
           )}
           {narrow && !loading && (

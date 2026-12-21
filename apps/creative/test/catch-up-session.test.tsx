@@ -45,15 +45,22 @@ const entries = () => [
 function fakeRoom(list: { id: string; value: unknown }[]) {
   const status: CollabStatus = "live";
   const listeners = new Set<() => void>();
+  const replacements = new Set<() => void>();
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: () => void) {
+      if (event === "replaced") { replacements.add(cb); return () => { replacements.delete(cb); }; }
       if (event === "change") listeners.add(cb);
       return () => { listeners.delete(cb); };
     },
     get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
+    receive(next: typeof list, replaced: boolean) {
+      list = [...next];
+      if (replaced) for (const cb of replacements) cb();
+      for (const cb of listeners) cb();
+    },
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}),
     update: vi.fn(async (id: string, value: unknown) => {
       list = [...list.filter(e => e.id !== id), { id, value }];
@@ -119,6 +126,30 @@ describe("catching up on a session", () => {
     await act(() => { step()?.click(); });
     expect(line()).toBeNull();
     expect(root.querySelector(".catch-mark")).toBeNull();
+  });
+
+  it.each([true, false])("keeps a recap only for its original board generation (replacement: %s)", async (replaced) => {
+    localStorage.setItem(KEY, String(SINCE));
+    const live = { id: "c2", value: { t: "card", text: "Fixture newer card", lane: "ideas", by: asha, at: SINCE + 5 } };
+    const old = { ...live, value: { ...live.value, text: "Fixture restored card", at: SINCE - 5 } };
+    const room = await open({ labsCatchUp: true }, [], [live]);
+    expect(line()?.querySelector(".catch-text")?.textContent).toBe("Since you were here: 1 new card, from Asha.");
+    expect(card("Fixture newer card").querySelector(".catch-mark")?.textContent).toBe("New");
+    expect(step()?.textContent).toBe("Show me");
+    const main = root.querySelector("main");
+    await act(() => room.receive([old], replaced));
+    expect(root.querySelector("main")).toBe(main);
+    expect(card("Fixture restored card").getAttribute("data-card")).toBe("c2");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+    if (replaced) {
+      expect(line()).toBeNull();
+      expect(card("Fixture restored card").querySelector(".catch-mark, .catch-pulse")).toBeNull();
+    } else {
+      expect(step()?.textContent).toBe("Show me");
+      expect(card("Fixture restored card").querySelector(".catch-mark")?.textContent).toBe("New");
+    }
   });
 
   it("updates the summary and faces when votes become hidden during a visit", async () => {
