@@ -19,8 +19,9 @@ export function lastAnswerUsed(conv: { lastRunId?: string } | undefined, runs: R
 }
 
 type ForgetLine = (id: string, trigger: EventTarget | null) => void;
+type MoveLine = (id: string, struck: boolean, trigger: EventTarget | null) => void;
 
-function Line({ c, s, it, used, forget, waiting }: { c: Controller; s: UiState; it: MemoryItem; used: boolean; forget: ForgetLine; waiting?: string }) {
+function Line({ c, s, it, used, forget, move, waiting }: { c: Controller; s: UiState; it: MemoryItem; used: boolean; forget: ForgetLine; move: MoveLine; waiting?: string }) {
   const [edit, setEdit] = useState<string | undefined>();
   const draft = useRef<string>();
   const changeEdit = (value?: string) => { draft.current = value; setEdit(value); };
@@ -61,7 +62,7 @@ function Line({ c, s, it, used, forget, waiting }: { c: Controller; s: UiState; 
   const proposed = it.status === "proposed";
   const struck = !!it.struck;
   return (
-    <li class={`nb-line${used ? " used" : ""}${struck ? " struck" : ""}${waiting ? " waiting" : ""}`} data-said={by} tabIndex={-1}>
+    <li class={`nb-line${used ? " used" : ""}${struck ? " struck" : ""}${waiting ? " waiting" : ""}`} data-said={by} data-notebook-id={it.id} tabIndex={-1}>
       <div class="nb-body">
         {edit === undefined ? (
           struck ? <s class="nb-text">{it.text}</s> : <div class="nb-text">{it.text}</div>
@@ -88,14 +89,14 @@ function Line({ c, s, it, used, forget, waiting }: { c: Controller; s: UiState; 
           </>
         ) : struck ? (
           <>
-            <Button size="sm" onClick={() => void c.strikeMemory(it.id, false)}>Restore</Button>
+            <Button size="sm" onClick={(e) => move(it.id, false, e.currentTarget)}>Restore</Button>
             <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={(e) => forget(it.id, e.currentTarget)} />
           </>
         ) : (
           <>
             {!it.digest && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!busy.current && draft.current === undefined) changeEdit(it.text); }} />}
             <IconButton icon="minus" size={13} label={`Strike out: ${it.text}`} disabled={protectEdit} title={editHint}
-              onClick={() => beforeLeavingLine(() => void c.strikeMemory(it.id, true))} />
+              onClick={(e) => beforeLeavingLine(() => move(it.id, true, e.currentTarget))} />
             <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} disabled={protectEdit} title={editHint}
               onClick={(e) => beforeLeavingLine(() => forget(it.id, e.currentTarget))} />
           </>
@@ -107,24 +108,38 @@ function Line({ c, s, it, used, forget, waiting }: { c: Controller; s: UiState; 
 
 export function Notebook({ c, s, hold, root }: { c: Controller; s: UiState; hold: boolean; root: RefObject<HTMLElement> }) {
   const [showUsed, setShowUsed] = useState(false);
-  const focusAfterForget = useRef<{ from: HTMLButtonElement; neighbors: Element[]; done: boolean }>();
+  const focusAfter = useRef<
+    | { kind: "forget"; from: HTMLButtonElement; neighbors: Element[]; done: boolean }
+    | { kind: "move"; from: HTMLButtonElement; id: string; struck: boolean; done: boolean }
+  >();
   const [, reconsiderFocus] = useState(0);
   useLayoutEffect(() => {
     const doc = root.current?.ownerDocument;
     const moved = (event: FocusEvent) => {
-      if (event.target !== focusAfterForget.current?.from) focusAfterForget.current = undefined;
+      if (event.target !== focusAfter.current?.from) focusAfter.current = undefined;
     };
     doc?.addEventListener("focusin", moved);
-    return () => { focusAfterForget.current = undefined; doc?.removeEventListener("focusin", moved); };
+    return () => { focusAfter.current = undefined; doc?.removeEventListener("focusin", moved); };
   }, []);
   useLayoutEffect(() => {
-    const pending = focusAfterForget.current;
+    const pending = focusAfter.current;
     if (!pending) return;
-    if (pending.from.isConnected) {
-      if (pending.done) focusAfterForget.current = undefined;
+    if (pending.kind === "move") {
+      if (!pending.done) return;
+      focusAfter.current = undefined;
+      const doc = pending.from.ownerDocument;
+      // A positive receipt alone is not a move. Focus only the same line in its newly committed list.
+      if (pending.from.isConnected || doc.activeElement !== doc.body) return;
+      const target = [...(root.current?.querySelectorAll<HTMLElement>(".nb-line[data-notebook-id]") ?? [])]
+        .find((row) => row.dataset.notebookId === pending.id && row.classList.contains("struck") === pending.struck);
+      target?.focus();
       return;
     }
-    focusAfterForget.current = undefined;
+    if (pending.from.isConnected) {
+      if (pending.done) focusAfter.current = undefined;
+      return;
+    }
+    focusAfter.current = undefined;
     const doc = pending.from.ownerDocument;
     if (doc.activeElement !== doc.body && doc.activeElement !== pending.from) return;
     // Land on the neighboring line itself, not another destructive button. With no neighbor, stay on the Notebook tab.
@@ -139,13 +154,28 @@ export function Notebook({ c, s, hold, root }: { c: Controller; s: UiState; hold
       return;
     }
     const neighbors = [row.nextElementSibling, row.previousElementSibling].filter((line): line is Element => line !== null);
-    const pending = { from: trigger, neighbors, done: false };
-    focusAfterForget.current = pending;
+    const pending = { kind: "forget" as const, from: trigger, neighbors, done: false };
+    focusAfter.current = pending;
     void c.forgetMemory(id).finally(() => {
-      if (focusAfterForget.current !== pending) return;
+      if (focusAfter.current !== pending) return;
       pending.done = true;
       reconsiderFocus((n) => n + 1);
     });
+  };
+
+  const move: MoveLine = (id, struck, trigger) => {
+    if (!(trigger instanceof HTMLButtonElement) || trigger.ownerDocument.activeElement !== trigger) {
+      void c.strikeMemory(id, struck);
+      return;
+    }
+    const pending = { kind: "move" as const, from: trigger, id, struck, done: false };
+    focusAfter.current = pending;
+    void c.strikeMemory(id, struck).then((confirmed) => {
+      if (focusAfter.current !== pending) return;
+      if (!confirmed) { focusAfter.current = undefined; return; }
+      pending.done = true;
+      reconsiderFocus((n) => n + 1);
+    }, () => { if (focusAfter.current === pending) focusAfter.current = undefined; });
   };
 
   const page = notebookPage(s.memory.items, hold);
@@ -171,13 +201,13 @@ export function Notebook({ c, s, hold, root }: { c: Controller; s: UiState; hold
         <section aria-label="Waiting for you" class="nb-section">
           <div class="menu-head">Waiting for you · {page.waiting.length}</div>
           <div class="muted nb-note">Not used until you keep them. Their words came from a page, a file or another tool, or read like an instruction.</div>
-          <ul class="nb-list">{page.waiting.map((w) => <Line key={w.item.id} c={c} s={s} it={w.item} forget={forget} used={false} waiting={w.why} />)}</ul>
+          <ul class="nb-list">{page.waiting.map((w) => <Line key={w.item.id} c={c} s={s} it={w.item} forget={forget} move={move} used={false} waiting={w.why} />)}</ul>
         </section>
       )}
       <section aria-label="What the agent knows" class="nb-section">
         <div class="menu-head">What I know about you</div>
         {page.lines.length ? (
-          <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} forget={forget} used={used.has(i.id)} />)}</ul>
+          <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} forget={forget} move={move} used={used.has(i.id)} />)}</ul>
         ) : (
           <Empty icon="note" title="The notebook is empty" sub="Tell the agent “remember that I prefer…”, or add a line under Items." />
         )}
@@ -186,7 +216,7 @@ export function Notebook({ c, s, hold, root }: { c: Controller; s: UiState; hold
         <section aria-label="Struck out" class="nb-section">
           <div class="menu-head">Struck out · {page.struck.length}</div>
           <div class="muted nb-note">Still here for you to read. The agent does not use them.</div>
-          <ul class="nb-list">{page.struck.map((i) => <Line key={i.id} c={c} s={s} it={i} forget={forget} used={false} />)}</ul>
+          <ul class="nb-list">{page.struck.map((i) => <Line key={i.id} c={c} s={s} it={i} forget={forget} move={move} used={false} />)}</ul>
         </section>
       )}
     </section>
