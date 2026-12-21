@@ -1180,32 +1180,62 @@ it("closes Find when switching tabs and never carries the old search into the ne
 
 it("closes the old search when the same tab reloads at the same address", async () => {
   const { pages } = await import("../pages");
-  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
-  const id = must(tabs.value.activeId);
+  const { openTab } = await import("../tabActions");
+  const { activeTab } = await import("../state");
+  const url = "https://find-reload.invalid/";
+  const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
+  const enter = (field: HTMLInputElement, value: string) => act(() => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  // Flush the menu action without the generic helper's timer, which can leave a Find repaint pending in this fixture.
+  const openFind = () => act(async () => { await must(handlers.get("toolbar.item"))({ id: "menu:find" }); });
   const previousPages = pages.peek();
-  const loaded = { loading: false, loadCompletion: 6 };
-  await act(async () => { pages.value = { ...previousPages, [id]: loaded }; });
-  await call("toolbar.item", { id: "menu:find" });
-  findIn.mockClear();
-  let finish: (value: { count: number; index: number }) => void = () => {};
-  findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  type Result = { count: number; index: number };
+  let finish: ((value: Result) => void) | undefined;
+  let finishReplacement: ((value: Result) => void) | undefined;
   try {
-    await act(async () => {
-      field.value = "old document";
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    expect(findIn).toHaveBeenCalledWith(id, "old document", false);
-    await act(async () => {
-      pages.value = { ...pages.peek(), [id]: { ...loaded, loadCompletion: 7 } };
-      finish({ count: 7, index: 1 });
+    let id = "";
+    await act(async () => { id = await openTab(url); });
+    expect(activeTab.peek()).toMatchObject({ id, url });
+    await openFind();
+    const field = must(input());
+    findIn.mockClear();
+    findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await enter(field, "old document");
+    expect(findIn).toHaveBeenCalledExactlyOnceWith(id, "old document", false);
+    expect(root.querySelector(".find-count")?.textContent).toBe("Searching…");
+
+    await act(() => {
+      const current = pages.peek();
+      const page = current[id];
+      pages.value = { ...current, [id]: { loading: false, ...page, loadCompletion: (page?.loadCompletion ?? 0) + 1 } };
     });
     expect(tabs.value.activeId).toBe(id);
-    expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
+    expect(tabs.value.tabs.find(t => t.id === id)?.url).toBe(url);
+    expect(input()).toBeNull();
+    await act(() => { must(finish)({ count: 7, index: 1 }); });
+    expect(input()).toBeNull();
     expect(root.textContent).not.toContain("1 of 7");
-    expect(findIn).toHaveBeenCalledTimes(1); // Clearing old UI need not run anything on the new page.
-  } finally { finish({ count: 0, index: 0 }); pages.value = previousPages; }
+    expect(findIn).toHaveBeenCalledTimes(1); // No clearing command should reach the replacement.
+
+    await openFind();
+    const replacement = must(input());
+    expect(replacement.value).toBe("");
+    findIn.mockImplementationOnce(() => new Promise(resolve => { finishReplacement = resolve; }));
+    await enter(replacement, "new document");
+    expect(findIn).toHaveBeenNthCalledWith(2, id, "new document", false);
+    await act(async () => { must(finishReplacement)({ count: 2, index: 1 }); });
+    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
+  } finally {
+    await act(() => {
+      finish?.({ count: 0, index: 0 });
+      finishReplacement?.({ count: 0, index: 0 });
+      pages.value = previousPages;
+    });
+    findIn.mockReset();
+  }
 });
 
 it("does not save a new bookmark to a folder another Browser view removed", async () => {
