@@ -55,7 +55,7 @@ import {
   neverNotice, noteFor, openChanges, placeReturnFor, type ChangeNote, type LookingAgain, type PageMarks, type PlaceReturn,
 } from "../lookAgain";
 import { clearMarks, showMarks, stepMarks, unseenGapsOf } from "../lookAgainMarks";
-import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
+import { dismissLookAgain, reloadOrLookAgain, type PageForLookAgain } from "../lookAgainReload";
 import type { Tab } from "../core/types";
 import { tabs } from "../state";
 
@@ -72,8 +72,9 @@ export { LOOK_AGAIN_LABEL };
  * The toolbar's Reload control. Loading: Stop loading. On a page with a kept earlier reading (and the switch on): Look again, which
  * reloads and then shows what changed; Option-click only reloads. Otherwise plain Reload, as always.
  */
-export function ReloadControl({ tab, loading, disabled, reload, stop, onError }: {
+export function ReloadControl({ tab, loading, disabled, reload, stop, onError, pageFor }: {
   tab: ReloadTab; loading: boolean; disabled?: boolean;
+  pageFor?: PageForLookAgain;
   reload: (tabId: string) => Promise<unknown>; stop: (tabId: string) => Promise<unknown>; onError: (e: unknown) => void;
 }) {
   if (loading) return <IconButton icon="x" label="Stop loading" onClick={() => { if (tab) stop(tab.id).catch(onError); }} disabled={disabled} />;
@@ -81,7 +82,7 @@ export function ReloadControl({ tab, loading, disabled, reload, stop, onError }:
   return (
     <span class="la-rl">
       <IconButton icon="refresh" label={LOOK_AGAIN_LABEL} title={LOOK_AGAIN_TITLE}
-        onClick={(e) => { reloadOrLookAgain(tab.id, reload, e.altKey).catch(onError); }} />
+        onClick={(e) => { reloadOrLookAgain(tab.id, reload, e.altKey, pageFor).catch(onError); }} />
       <span class="la-rl-dot" aria-hidden="true" />
     </span>
   );

@@ -753,7 +753,7 @@ export function Main() {
       case "browser.reload": {
         // Keyboard commands follow the selection immediately; the previous tab may still be painted.
         const current = activeTab.peek();
-        if (current) void reloadOrLookAgain(current.id, (id) => control(id, "reload")).catch(toastErr);
+        if (current) void reloadOrLookAgain(current.id, (id) => control(id, "reload"), false, (id) => pages.peek()[id]).catch(toastErr);
         break;
       }
       case "browser.closeTab": {
@@ -1298,7 +1298,7 @@ export function Main() {
       switch (id) {
         case "back": case "forward": case "reload": case "stop": if (tab) await control(tab.id, id).catch(toastErr); break;
         // The band's Reload when it reads Look again: the same as the bar's own button (Option-click there sends plain "reload").
-        case LOOK_AGAIN_ITEM: if (tab) void reloadOrLookAgain(tab.id, (t) => control(t, "reload")).catch(toastErr); break;
+        case LOOK_AGAIN_ITEM: if (tab) void reloadOrLookAgain(tab.id, (t) => control(t, "reload"), false, (id) => pages.peek()[id]).catch(toastErr); break;
         // The band's change chip: the same as the bar's own chip (open the diff panel, which counts as seeing the changes; again closes it).
         case LOOK_AGAIN_CHANGES_ITEM: if (tab) { if (changePanel.peek() === tab.id) closeChanges(); else openChanges(tab.id); } break;
         case "site": pop("site", 300); break;
@@ -1478,7 +1478,7 @@ export function Main() {
           <IconButton icon="left" label="Back" onClick={() => tab && control(tab.id, "back").catch(toastErr)} disabled={!web || info?.canBack === false} />
           <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web || info?.canForward === false} />
         </>}
-        <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
+        <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} pageFor={(id) => pages.peek()[id]} />
         {showIdentityChip && <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />}
         <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => openLensMenu(anchorBelow(el, 320), true)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} />
         <LookAgainChip tab={tab} />

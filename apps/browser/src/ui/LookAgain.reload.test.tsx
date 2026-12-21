@@ -156,6 +156,34 @@ describe("with the switch on", () => {
     } finally { read.mockRestore(); }
   });
 
+  it.each(["replacement", "progress"] as const)("does not reload a replacement document at the same address (%s)", async (change) => {
+    await visit(P("Alpha"), P("Bravo"));
+    const snapshots = L.snapshots();
+    const baseline = await snapshots.read(URL_);
+    let finish: (value: typeof baseline) => void = () => {};
+    const pending = new Promise<typeof baseline>(resolve => { finish = resolve; });
+    const read = vi.spyOn(snapshots, "read").mockReturnValueOnce(pending);
+    let receipt = { wvId: "view-a", loading: false, loadStart: 30, loadCompletion: 4, progress: 1 };
+    const reloadMock = vi.fn(async () => { L.noteLoaded("t1", page, 0); });
+    try {
+      const done = R.reloadOrLookAgain("t1", reloadMock, false, () => receipt);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(reloadMock).not.toHaveBeenCalled();
+      receipt = change === "replacement" ? { ...receipt, loadCompletion: 5 } : { ...receipt, progress: 0.9 };
+      finish(baseline);
+      await done;
+      if (change === "replacement") {
+        expect(reloadMock).not.toHaveBeenCalled();
+        expect(L.lookingAgain.value).toBeNull();
+      } else {
+        expect(reloadMock).toHaveBeenCalledExactlyOnceWith("t1");
+      }
+    } finally {
+      finish(baseline);
+      read.mockRestore();
+    }
+  });
+
   it("does not reload after switching workspaces during the earlier-reading lookup", async () => {
     await visit(P("Alpha"), P("Bravo"));
     const snapshots = L.snapshots();

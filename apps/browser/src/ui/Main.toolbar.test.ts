@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import type { PageForLookAgain } from "../lookAgainReload";
 
 const posted: Record<string, unknown>[] = [];
 const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
@@ -11,7 +12,7 @@ const useBuiltIn = vi.hoisted(() => vi.fn<(id: string) => Promise<void>>(async (
 vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn, retryPage, useBuiltIn }));
 // Look again (Labs): what the page has kept and what a Look again found are set by each test; the real reload path is spied on.
 const look = vi.hoisted(() => ({ kept: false, found: undefined as undefined | { tabId: string; url: string; since: number; state: string; seq: number } }));
-const reloadOrLookAgain = vi.hoisted(() => vi.fn(async (_tabId: string, _reload: unknown, _plain?: boolean) => {}));
+const reloadOrLookAgain = vi.hoisted(() => vi.fn(async (_tabId: string, _reload: unknown, _plain?: boolean, _pageFor?: PageForLookAgain) => {}));
 vi.mock("../lookAgain", async (orig) => ({ ...(await orig<typeof import("../lookAgain")>()), hasKeptReading: (t: unknown) => look.kept && !!t, lookingAgainFor: (t: unknown) => (t ? look.found : undefined) }));
 vi.mock("../lookAgainReload", async (orig) => ({ ...(await orig<typeof import("../lookAgainReload")>()), reloadOrLookAgain }));
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
@@ -788,7 +789,11 @@ it.each([
       send();
       await selection;
     });
-    if (action === "reload") expect(reloadOrLookAgain).toHaveBeenCalledExactlyOnceWith(newer, expect.any(Function));
+    if (action === "reload") {
+      expect(reloadOrLookAgain).toHaveBeenCalledExactlyOnceWith(newer, expect.any(Function), false, expect.any(Function));
+      const [, , , pageFor] = must(reloadOrLookAgain.mock.calls[0]);
+      expect(must(pageFor)(newer)).toBe((await import("../pages")).pages.peek()[newer]);
+    }
     else expect(control).toHaveBeenCalledExactlyOnceWith(newer, action);
   } finally {
     control.mockRestore();
@@ -1381,9 +1386,10 @@ it("the band's Look again does what the bar's own Look again does; its plain Rel
   expect(reloadOrLookAgain).not.toHaveBeenCalled();
   await call("toolbar.item", { id: "lookAgain" });
   expect(reloadOrLookAgain).toHaveBeenCalledTimes(1);
-  const [tabId, , plain] = must(reloadOrLookAgain.mock.calls[0]);
+  const [tabId, , plain, pageFor] = must(reloadOrLookAgain.mock.calls[0]);
   expect(tabId).toBe(tabs.value.activeId);
-  expect(plain).toBeUndefined();
+  expect(plain).toBe(false);
+  expect(must(pageFor)(tabId)).toBe((await import("../pages")).pages.peek()[tabId]);
 });
 
 it("while the band carries the bar, what a Look again found is said in a toast, since the chip stepped aside with the bar", async () => {
