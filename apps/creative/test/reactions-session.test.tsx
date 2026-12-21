@@ -46,7 +46,11 @@ function fakeRoom(list: { id: string; value: unknown }[], readOnly = false) {
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
     subscribe: () => () => {}, get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
-    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+    patch: vi.fn(async () => {}),
+    batch: vi.fn(async (ops: Array<{ id: string }>, options?: { onApplied?(index: number, seq: number): void }) => {
+      ops.forEach((_, i) => { options?.onApplied?.(i, i + 1); });
+    }),
+    update: vi.fn(async () => {}),
   };
 }
 
@@ -98,8 +102,27 @@ describe("card reactions", () => {
     expect(said()).toBe("Reacted Love to Hack week");
     await act(() => { agree?.click(); });
     await settle();
-    expect(room.batch).toHaveBeenCalledWith([{ op: "del", id: reactId("c1", "me", "agree") }]);
+    expect(room.batch.mock.calls.map(([ops]) => ops)).toEqual([[{ op: "del", id: reactId("c1", "me", "agree") }]]);
     expect(said()).toBe("Took back your Agree on Hack week");
+  });
+
+  it.each([{ indices: [] }, { indices: [0, 0] }, { indices: [0, 1] }])("reports reaction removal only after every distinct receipt ($indices)", async ({ indices }) => {
+    const room = await open({ labsReactions: true }, [
+      { id: "older-agree", value: { t: "react", card: "c1", kind: "agree", by, at: 33 } },
+    ]);
+    room.batch.mockImplementationOnce(async (_ops, options) => {
+      indices.forEach((index) => { options?.onApplied?.(index, index + 1); });
+    });
+    const [agree] = pills(card("Hack week"));
+    expect(agree?.getAttribute("aria-pressed")).toBe("true");
+    await act(() => { agree?.click(); });
+    await settle();
+    expect(said()).toBe(indices.includes(1) ? "Took back your Agree on Hack week" : "Couldn't confirm taking back your Agree on Hack week");
+    expect(room.batch.mock.calls.map(([ops]) => ops)).toEqual([[
+      { op: "del", id: reactId("c1", "me", "agree") },
+      { op: "del", id: "older-agree" },
+    ]]);
+    expect(room.update).not.toHaveBeenCalled();
   });
 
   it("opens one row of the five reactions under React, with yours ticked", async () => {

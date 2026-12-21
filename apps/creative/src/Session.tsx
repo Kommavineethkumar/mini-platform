@@ -2148,8 +2148,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           .then(() => { retried(c.id, REACT_FAILED); setSaid(`Reacted ${REACTION_NAME[kind]} to ${short}`); }, failed(REACT_FAILED, c.id));
         return;
       }
-      track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))))
-        .then(() => { retried(c.id, REACT_FAILED); setSaid(`Took back your ${REACTION_NAME[kind]} on ${short}`); }, failed(REACT_FAILED, c.id));
+      const ops = mine.map((e) => ({ op: "del" as const, id: e.id }));
+      const receipts = new Set<number>();
+      track(r.batch(ops, { onApplied(index, seq) {
+        if (Number.isInteger(index) && ops[index] && Number.isFinite(seq)) receipts.add(index);
+      } })).then(() => {
+        if (ctxRef.current.room !== r) return;
+        // A resolved batch may have queued offline drafts without confirming the removals.
+        if (receipts.size !== ops.length) {
+          setSaid(`Couldn't confirm taking back your ${REACTION_NAME[kind]} on ${short}`);
+          return;
+        }
+        retried(c.id, REACT_FAILED);
+        setSaid(`Took back your ${REACTION_NAME[kind]} on ${short}`);
+      }, failed(REACT_FAILED, c.id));
     },
     move(c, lane) {
       if (lane === c.card.lane) return;
