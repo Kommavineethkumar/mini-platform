@@ -1,6 +1,7 @@
 // See and steer (H8): the bar that tells the person what the agent is doing on a tab and lets them pause it, take the page, hand it
 // back, or stop it. It drives the tab's control state (Tab.control / Tab.paused), which the agent actions check before every
 // step (agentGuard.ts). The page itself carries the agent's cursor, highlight and frame (overlay.ts).
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { Button, Icon } from "@mini/kit";
@@ -52,7 +53,7 @@ export function stepLine(step: AgentStep | undefined, now = Date.now(), idle = "
 }
 
 /** The bar for an agent tab, in whichever hands the page is. */
-export function ControlBar({ tab }: { tab: Tab }) {
+export function ControlBar({ tab, pauseActions }: { tab: Tab; pauseActions?: RefObject<HTMLDivElement> }) {
   const step = agentSteps.value[tab.id];
   const driving = tab.control !== "person";
   const releasing = stopping.value.has(tab.id);
@@ -98,8 +99,8 @@ export function ControlBar({ tab }: { tab: Tab }) {
           <span class="sub" title={step?.text} aria-live="polite">{line}</span>
         </div>
         {err && <span class="err" role="status" title={err}><Icon name="warn" size={12} />{err}</span>}
-        <div class="ab-actions">
-          <Button size="sm" kind="ghost" icon="pause" disabled={releasing} onClick={() => steer(pauseAgent)}>Pause</Button>
+        <div class="ab-actions" ref={pauseActions}>
+          <Button size="sm" kind="ghost" icon="pause" class="ab-pause" disabled={releasing} onClick={() => steer(pauseAgent)}>Pause</Button>
           <Button size="sm" icon="hand" disabled={releasing} onClick={e => takeover(e.currentTarget)}>Take over</Button>
           <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={releasing} onClick={() => void stop(tab.id)}>Stop</Button>
         </div>

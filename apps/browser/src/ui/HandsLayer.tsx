@@ -3,8 +3,9 @@
 // cursor's last three targets, and after a grab a small hint by the cursor. The engine still draws the cursor, outline and label
 // in the page (overlay.ts); this layer adds only what the person can press and the trail. Native pages sit above the Browser's
 // own document, so nothing here would show there; Main only mounts it over off-screen pages. With `labsHands` off it is empty.
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { onMotion, reducedMotion } from "@mini/kit";
+import { frameHidden, onMotion, reducedMotion } from "@mini/kit";
 import { pauseAgent } from "../agent";
 import { HINT_MS, HINT_TEXT, TRAIL_FADE, grabOutcome, hintShown, trailShown, type HandsTarget } from "../core/hands";
 import type { Tab } from "../core/types";
@@ -48,7 +49,7 @@ setGrabHandler(async (tab) => {
   return done;
 });
 
-export function HandsLayer({ tab, wvId }: { tab: Tab; wvId: string }) {
+export function HandsLayer({ tab, wvId, pauseActions }: { tab: Tab; wvId: string; pauseActions?: RefObject<HTMLDivElement> }) {
   const on = handsOn.value;
   const reduced = useReducedMotion();
   const track = handsTracks.value[wvId];
@@ -79,8 +80,24 @@ export function HandsLayer({ tab, wvId }: { tab: Tab; wvId: string }) {
     const t = setTimeout(() => forgetGrab(tab.id), left);
     return () => clearTimeout(t);
   }, [at, tab.id]);
-  if (!on || !tab.agent) return null;
   const driving = tab.control !== "person" && !tab.paused;
+  const cursorButton = useRef<HTMLButtonElement>(null);
+  const committedVisit = useRef<string>();
+  const visit = JSON.stringify([tab.id, tab.openedAt, tab.url, tab.profile, tab.private, wvId]);
+  const anchor = pauseActions?.current;
+  const from = cursorButton.current;
+  const doc = from?.ownerDocument;
+  // Only the cursor this Lab switch is removing can give focus back to the same tab's existing Pause.
+  const target = !on && driving && tab.agent && committedVisit.current === visit && from &&
+    doc?.activeElement === from ? anchor?.querySelector<HTMLButtonElement>("button.ab-pause") : undefined;
+  useLayoutEffect(() => {
+    committedVisit.current = on && driving && tab.agent ? visit : undefined;
+    if (!target || !from || from.isConnected || !anchor?.isConnected || pauseActions?.current !== anchor ||
+        !target.isConnected || !anchor.contains(target) || target.disabled || target.ownerDocument !== doc ||
+        target.closest('[hidden], [inert], [aria-hidden="true"]') || !doc?.hasFocus() || frameHidden(doc)) return;
+    if (doc.activeElement === doc.body) target.focus({ preventScroll: true });
+  });
+  if (!on || !tab.agent) return null;
   const cursor = track?.cursor;
   const trail = driving && trailShown(on, reduced) ? track?.trail ?? [] : [];
   if (!trail.length && !(driving && cursor) && !hint) return null;
@@ -90,6 +107,7 @@ export function HandsLayer({ tab, wvId }: { tab: Tab; wvId: string }) {
       {driving && cursor && (
         <button
           type="button"
+          ref={cursorButton}
           class="hands-grab"
           style={{ left: px(cursor.x - 6), top: px(cursor.y - 6) }}
           aria-label="The agent's cursor. Press to pause the agent."
