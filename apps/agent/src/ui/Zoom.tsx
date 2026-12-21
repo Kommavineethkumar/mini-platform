@@ -13,15 +13,20 @@ type MiniLike = { settings?: Record<string, unknown>; on?: (ev: string, fn: (v: 
  */
 export function useChatZoom(c: Controller, chatId: string | undefined): { condenser: Condenser | null; level: ZoomLevel; setLevel(l: ZoomLevel): void } {
   const mini = (c as Partial<Controller>).mini as MiniLike | undefined;
-  const [on, setOn] = useState(() => zoomOn(mini?.settings));
-  const scope = useMemo(() => Symbol(), [mini, chatId, on]);
+  const [setting, setSetting] = useState(() => ({ on: zoomOn(mini?.settings), generation: 0 }));
+  const scope = useMemo(() => Symbol(), [mini, chatId, setting.generation]);
   const [picked, setPicked] = useState<{ scope: symbol; level: ZoomLevel }>();
   useEffect(() => {
     if (typeof mini?.on !== "function") return;
-    setOn(zoomOn(mini.settings)); // a change between the first render and now
-    const off = mini.on("settings", (v) => setOn(zoomOn(v as Record<string, unknown>)));
+    const sync = (v: Record<string, unknown> | undefined) => {
+      const on = zoomOn(v);
+      // Count every transition, even when Off and On are delivered before the next render.
+      setSetting((prev) => prev.on === on ? prev : { on, generation: prev.generation + 1 });
+    };
+    sync(mini.settings); // a change between the first render and now
+    const off = mini.on("settings", (v) => sync(v as Record<string, unknown>));
     return typeof off === "function" ? () => { (off as () => void)(); } : undefined;
   }, [mini]);
-  const condenser = on && mini?.condense && typeof mini.condense.text === "function" ? mini.condense : null;
+  const condenser = setting.on && mini?.condense && typeof mini.condense.text === "function" ? mini.condense : null;
   return { condenser, level: picked?.scope === scope ? picked.level : "full", setLevel: (level) => setPicked({ scope, level }) };
 }

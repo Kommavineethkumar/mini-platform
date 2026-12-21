@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZoomRegion } from "@mini/kit";
 import type { CondenseRequest, CondenseResult, ZoomLevel } from "@mini/types";
 import { readSettings } from "../src/core/settings";
@@ -174,6 +174,25 @@ describe("Pinch to shorten: the chat's switch and level", () => {
     expect(seen.level).toBe("full");
     await act(async () => { m.emit({ labsZoom: true }); });
     expect(seen.level).toBe("full");
+  });
+
+  it("starts at full length after Off and On arrive before the chat repaints", async () => {
+    const m = fakeMini({ labsZoom: true });
+    const shorten = vi.spyOn(m.mini.condense, "text");
+    const c = { mini: m.mini };
+    await act(() => { render(<Probe c={c} chat="a" />, root); });
+    await act(() => { seen.setLevel("short"); });
+    await act(() => { m.emit({ labsZoom: true, unrelated: true }); });
+    expect(seen.level).toBe("short");
+    await act(() => {
+      m.emit({ labsZoom: false });
+      m.emit({ labsZoom: true });
+    });
+    expect(seen.level).toBe("full");
+    expect(seen.condenser).toBe(m.mini.condense);
+    await act(() => { seen.setLevel("line"); });
+    expect(seen.level).toBe("line");
+    expect(shorten).not.toHaveBeenCalled();
   });
 
   it("starts in full for every conversation that is opened, and hears nothing after the chat is closed", async () => {
