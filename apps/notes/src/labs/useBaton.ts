@@ -59,7 +59,16 @@ export function useBaton(
 ) {
   // The shell's switch arrives right after `init`, which can be between the first render and this effect: read it again
   // on subscribing, or a note opened (or reloaded) with the lab on would never hold anything.
-  useEffect(() => { setBatonOn(batonLab.on); return batonLab.subscribe(setBatonOn); }, []);
+  const handoffEpoch = useRef(0);
+  useEffect(() => {
+    setBatonOn(batonLab.on);
+    const off = batonLab.subscribe((on) => {
+      // Off retires a pending handoff even if Off and On share one render.
+      if (!on) handoffEpoch.current++;
+      setBatonOn(on);
+    });
+    return () => { off(); handoffEpoch.current++; };
+  }, []);
   /** Keep the held list beside the open note on this device, or remove it once nothing waits. Writes go one after another. */
   const batonKeep = (next: readonly HeldEdit[]) => {
     const id = batonBase.current?.id;
@@ -207,9 +216,13 @@ export function useBaton(
     announce("Put the note back as it was.");
   };
   const batonHand = async () => {
-    if (!batonHere()) return;
-    // What the person typed is saved first, so the Agent's next edit lands on the note as they left it.
-    if (!await flush()) return;
+    if (!batonLab.on || !batonHere()) return;
+    const epoch = handoffEpoch.current, note = selRef.current, ws = workspace.current;
+    const context = mini.context;
+    const account = context?.account, contextWorkspace = context?.workspace;
+    // The save remains valid when this request is retired; only the handoff belongs to the old visit.
+    if (!await flush() || epoch !== handoffEpoch.current || selRef.current !== note || workspace.current !== ws ||
+      mini.context?.account !== account || mini.context?.workspace !== contextWorkspace || !batonLab.on || !batonHere()) return;
     baton.current.handToAgent(); setHolder("agent");
     announce("The Agent has the pen. Its edits go straight into this note until you type.");
   };

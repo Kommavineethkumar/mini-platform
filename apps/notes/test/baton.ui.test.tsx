@@ -210,6 +210,53 @@ describe("Baton in Notes", () => {
     expect(textarea().value).toBe(action === "Drop all" ? PLAN.text : "Plan for Saturday\nmilk\nfree-range eggs\nmint tea");
   });
 
+  it.each(["unchanged", "off", "off-on"] as const)("keeps a pending handoff within its enabled visit (%s)", async (mode) => {
+    const text = `${PLAN.text}\nshopping list`;
+    let finish!: (saved: typeof PLAN) => void;
+    const held = new Promise<typeof PLAN>((resolve) => { finish = resolve; });
+    apiMocks.update.mockImplementationOnce(() => held);
+    const ta = textarea();
+    const hand = button("Hand to the Agent");
+    try {
+      await act(() => {
+        ta.value = text;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+        hand.click();
+      });
+      await tick();
+      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text }, "local:ws_1");
+      expect(said("baton-strip")).toMatch(/You have the pen/);
+      if (mode !== "unchanged") {
+        await act(() => { batonLab.set(false); if (mode === "off-on") batonLab.set(true); });
+        await tick();
+      }
+      if (mode === "off") expect(said("baton-strip")).toBeUndefined();
+      await act(async () => {
+        finish({ ...PLAN, text, updatedAt: 4_000 });
+        await held;
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+      await tick();
+      if (mode === "off") {
+        await act(() => batonLab.set(true));
+        await tick();
+      }
+      expect(textarea().value).toBe(text);
+      expect(apiMocks.update).toHaveBeenCalledTimes(1);
+      if (mode === "unchanged") {
+        expect(said("baton-strip")).toMatch(/The Agent has the pen/);
+      } else {
+        expect(said("baton-strip")).toMatch(/You have the pen/);
+        await act(() => button("Hand to the Agent").click());
+        await tick();
+        expect(said("baton-strip")).toMatch(/The Agent has the pen/);
+        expect(apiMocks.update).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      finish({ ...PLAN, text, updatedAt: 4_000 });
+    }
+  });
+
   it("handed to the Agent, its edits go straight in; typing takes the pen back", async () => {
     await act(async () => { button("Hand to the Agent").click(); });
     await tick();
