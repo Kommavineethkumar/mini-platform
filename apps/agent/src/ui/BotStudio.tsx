@@ -544,6 +544,23 @@ function SchedulesCard({ c, conv, list, busy, edit }: { c: Controller; conv: Con
 
 /** Labs (Wake me later): the wake-ups the bot set itself, when each fires and what it noted, and a way to cancel each. */
 function WakeupsCard({ c, conv }: { c: Controller; conv: Conversation }) {
+  const mini = c.mini;
+  const [visit, setVisit] = useState(() => ({ on: mini ? mini.settings?.labsWakeLater === true : true, generation: 0 }));
+  useEffect(() => {
+    if (!mini) return;
+    const sync = (settings: Record<string, unknown> | undefined) => {
+      const on = settings?.labsWakeLater === true;
+      setVisit((previous) => previous.on === on ? previous : { on, generation: previous.generation + 1 });
+    };
+    const stop = mini.on?.("settings", sync);
+    sync(mini.settings);
+    return stop;
+  }, [mini]);
+  // A new enabled visit never inherits the former list or an unfinished read.
+  return visit.on ? <WakeupsList key={JSON.stringify([conv.id, visit.generation])} c={c} conv={conv} /> : null;
+}
+
+function WakeupsList({ c, conv }: { c: Controller; conv: Conversation }) {
   const [shown, setShown] = useState<{ on: boolean; list: BotWake[] } | undefined>();
   const [reads, setReads] = useState(0);
   const [error, setError] = useState("");
