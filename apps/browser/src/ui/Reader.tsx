@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Segmented, Checkbox, Button, Range, Condensed, ZoomControl, ZoomRegion, type Condenser } from "@mini/kit";
+import { Segmented, Checkbox, Button, Range, Condensed, ZoomControl, ZoomRegion, frameHidden, type Condenser } from "@mini/kit";
 import type { ZoomLevel } from "@mini/types";
 import type { Article, Block } from "../core/reader";
 import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf } from "../core/highlights";
@@ -36,6 +36,25 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
 export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, position }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab; position?: { top: number } }) {
   const scrollEl = useRef<HTMLElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
+  const headingEl = useRef<HTMLHeadingElement>(null);
+  const tabId = tab?.id;
+  const lengthVisit = useRef({ article, tabId, enabled: !!zoom });
+  const frameBefore = inEl.current;
+  const headingBefore = headingEl.current;
+  const doc = frameBefore?.ownerDocument;
+  const focused = doc?.activeElement;
+  const lengthControl = focused?.closest(".reader-zoom");
+  // Capture the actual focused length button before going back to ordinary Reader.
+  const retiredLength = !zoom && lengthVisit.current.enabled && lengthVisit.current.article === article &&
+    lengthVisit.current.tabId === tabId && focused?.matches("button") && lengthControl && frameBefore?.contains(lengthControl)
+    ? focused : undefined;
+  useLayoutEffect(() => {
+    lengthVisit.current = { article, tabId, enabled: !!zoom };
+    if (!retiredLength || retiredLength.isConnected || inEl.current !== frameBefore || headingEl.current !== headingBefore ||
+        !headingBefore?.isConnected || headingBefore.closest('[hidden], [inert], [aria-hidden="true"]') ||
+        !doc?.hasFocus() || frameHidden(doc) || doc.activeElement !== doc.body) return;
+    headingBefore.focus({ preventScroll: true });
+  });
   // Restore this visit before the explicit passage jump runs. A newly extracted visit starts at zero.
   useLayoutEffect(() => {
     if (position && scrollEl.current) scrollEl.current.scrollTop = position.top;
@@ -126,7 +145,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
     <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}
       onScroll={position ? e => { position.top = e.currentTarget.scrollTop; } : undefined}>
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
-        <h1 class="rt">{article.title}</h1>
+        <h1 ref={headingEl} class="rt" tabIndex={-1}>{article.title}</h1>
         <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ")}</div>
         {zoom ? (
           <>
