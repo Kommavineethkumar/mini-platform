@@ -275,3 +275,62 @@ it("does not clear a newly rescheduled reminder when an older Mark done was queu
     second.remove();
   }
 });
+
+it("waits until Stream is back on to read after a refused reminder write", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const now = 180_000;
+  const clock = () => now;
+  const note: StreamEntry = {
+    id: "a", body: "Synthetic reminder", createdAt: 60_000, updatedAt: 60_000, pinned: false, tags: [], links: [],
+  };
+  const entries = new Map([[note.id, note]]);
+  let durable: Later[] = [{ noteId: note.id, at: 110_000, setAt: 1 }];
+  let rejectWrite: ((error: Error) => void) | undefined;
+  const get = vi.fn(async (key: string) => {
+    expect(key).toBe(LATER_KEY);
+    return structuredClone(durable);
+  });
+  const compareExchange = vi.fn(async () => new Promise<boolean>((_, reject) => { rejectWrite = reject; }));
+  const set = vi.fn(async () => { throw new Error("Unexpected fallback write"); });
+  const kv: KvStore = { get: <T,>(key: string) => get(key) as Promise<T | undefined>, compareExchange, set };
+  const tools: StreamTools = { now, dueNow: now, entries, reach: entries, jump: vi.fn() };
+  const Harness = ({ on }: { on: boolean }) => {
+    const api = useLater(kv, on, clock, 0);
+    return on ? <BackForYou api={api} tools={tools} clock={clock} /> : <p>Stream is off</p>;
+  };
+  const draw = (on: boolean) => act(async () => { render(<Harness on={on} />, root); });
+  const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+  try {
+    await draw(true);
+    await flush();
+    expect(root.querySelector(".st-back-text")?.textContent).toBe("Synthetic reminder");
+    const done = need([...root.querySelectorAll("button")].find((button) => button.textContent === "Mark done"), "Mark done");
+    await act(() => done.click());
+    await flush();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(compareExchange).toHaveBeenCalledExactlyOnceWith(LATER_KEY, durable, []);
+
+    await draw(false);
+    await act(async () => {
+      need(rejectWrite, "deferred fixture write")(Object.assign(new Error("Synthetic refusal"), { code: "forbidden" }));
+    });
+    await flush();
+    expect(root.textContent).toBe("Stream is off");
+    const readsWhileOff = get.mock.calls.length;
+
+    // Returning to Stream must read what is there now, not paint the old reminder.
+    durable = [];
+    await draw(true);
+    await flush();
+    expect(root.querySelector(".st-back")).toBeNull();
+    expect(root.querySelector('[role="status"]')).toBeNull();
+    expect(get).toHaveBeenCalledTimes(readsWhileOff + 1);
+    expect(compareExchange).toHaveBeenCalledTimes(1);
+    expect(set).not.toHaveBeenCalled();
+    expect(readsWhileOff).toBe(2);
+  } finally {
+    rejectWrite?.(new Error("Fixture cleanup"));
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

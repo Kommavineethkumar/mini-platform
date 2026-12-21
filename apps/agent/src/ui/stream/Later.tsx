@@ -37,18 +37,21 @@ export function useLater(kv: KvStore, on: boolean, clock: () => number, tick: un
     missedWrite: false,
     unconfirmed: false,
   }), [kv]);
-  const current = useRef(scope);
-  current.current = scope;
+  const visit = useMemo(() => ({ scope, on }), [scope, on]);
+  const current = useRef(visit);
+  current.current = visit;
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const [display, setDisplay] = useState<{ scope: typeof scope; list: Later[]; unconfirmed: boolean }>();
   const publish = useCallback(() => {
-    if (alive.current && current.current === scope) {
+    if (alive.current && current.current.scope === scope) {
       setDisplay({ scope, list: scope.pending.reduce((list, edit) => edit(list), scope.confirmed), unconfirmed: scope.unconfirmed });
     }
   }, [scope]);
   const refresh = useCallback(async () => {
-    if (scope.pending.length) return;
+    const started = current.current;
+    // A completed write can settle after Stream is off. Reconcile when it is opened again.
+    if (!alive.current || !started.on || started.scope !== scope || scope.pending.length) return;
     const read = ++scope.readEpoch;
     let v: unknown;
     try {
@@ -56,7 +59,7 @@ export function useLater(kv: KvStore, on: boolean, clock: () => number, tick: un
     } catch {
       return; // Unreadable is not empty.
     }
-    if (scope.readEpoch !== read) return;
+    if (current.current !== started || scope.readEpoch !== read) return;
     scope.confirmed = readLater(v);
     scope.unconfirmed = false;
     publish();
@@ -91,7 +94,7 @@ export function useLater(kv: KvStore, on: boolean, clock: () => number, tick: un
       scope.tail = undefined;
       if (scope.missedWrite) {
         scope.missedWrite = false;
-        if (alive.current && current.current === scope) await refresh();
+        if (alive.current && current.current.scope === scope) await refresh();
       }
     }
   }, [kv, scope, publish, refresh]);
