@@ -218,6 +218,77 @@ it("reports the actual Crew phases on a mounted Porthole card", async () => {
 });
 
 describe("Porthole in the composer", () => {
+  it.each(["open", "folded", "failed"] as const)("rechecks the current Porthole step after an older picture settles (%s)", async (mode) => {
+    vi.useFakeTimers({ now: 10_000, toFake: ["Date"] });
+    const fixtureImage = { status: "ok", output: { mime: "image/png", data: PNG } };
+    let finish: (result: unknown) => void = () => undefined;
+    const held = new Promise<unknown>((resolve) => { finish = resolve; });
+    let finishNext: (result: unknown) => void = () => undefined;
+    const heldNext = new Promise<unknown>((resolve) => { finishNext = resolve; });
+    let asked = 0;
+    const { c, state, invoked, calls } = setup({ labsPorthole: true }, async () => {
+      asked++;
+      if (asked === 1) return held;
+      if (asked !== 2) throw new Error("Unexpected duplicate fake Porthole invocation");
+      return heldNext;
+    });
+    const fakeFetch = vi.fn(async () => { throw new Error("Unexpected network from Porthole fixture"); });
+    vi.stubGlobal("fetch", fakeFetch);
+    const before = run([
+      step({ id: "fixture-a", action: "browser.navigate.v1", output: { tabId: "t1", url: "https://fixture.invalid/old", title: "Fixture old page" } }),
+    ], { tabId: "t1", title: "Synthetic Porthole run" });
+    const next = {
+      ...before,
+      steps: [
+        ...before.steps,
+        step({ id: "fixture-b", action: "browser.navigate.v1", output: { tabId: "t1", url: "https://fixture.invalid/next", title: "Fixture next page" } }),
+      ],
+    };
+    const expected = { action: "browser.screenshot.v1", input: { tabId: "t1", runId: "r1" } };
+    try {
+      await show(c, state(running(before)));
+      expect(invoked).toEqual([expected]);
+
+      // Do not let the spacing gate explain a missing recheck in the positive.
+      vi.setSystemTime(10_000 + PEEK_GAP_MS + 1);
+      await show(c, state(running(next)));
+      expect(invoked).toEqual([expected]);
+      expect(root.querySelector(".ph-glass img")).toBeNull();
+      expect(root.querySelector(".ph-sketch")?.textContent).toContain("Fixture next page");
+      if (mode === "folded") {
+        const fold = root.querySelector<HTMLButtonElement>('button[aria-label="Fold the card"]');
+        if (!fold) throw new Error("Expected Porthole fold control");
+        await act(() => fold.click());
+        expect(root.querySelector(".ph-body")).toBeNull();
+      }
+
+      await act(async () => {
+        finish(mode === "failed" ? { status: "denied" } : fixtureImage);
+        await held;
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+      await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+      expect(root.querySelector(".ph-glass img")).toBeNull();
+      if (mode === "open") {
+        expect(invoked).toEqual([expected, expected]);
+        await act(async () => {
+          finishNext(fixtureImage);
+          await heldNext;
+          for (let i = 0; i < 10; i++) await Promise.resolve();
+        });
+        expect(root.querySelector(".ph-glass img")?.getAttribute("alt")).toBe("The page the agent is on: Fixture next page");
+      } else {
+        expect(invoked).toEqual([expected]);
+      }
+      expect(calls).toEqual([]);
+      expect(fakeFetch).not.toHaveBeenCalled();
+    } finally {
+      finish({ status: "denied" });
+      finishNext({ status: "denied" });
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows no Porthole card while the switch is off; the Browser preview card takes its place", async () => {
     const { c, state } = setup({});
     await show(c, state(running(browsing())));

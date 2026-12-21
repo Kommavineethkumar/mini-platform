@@ -84,6 +84,11 @@ export function usePeek(c: Controller, s: UiState, run: Run, open: boolean): { s
   // The run's own tab only: a tab the run did not open stays out of the card.
   const ownTab = !!place?.tabId && place.tabId === run.tabId;
   const [tick, setTick] = useState(0);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useEffect(() => {
     const st = state.current;
     if (st.busy || !action || typeof mini?.invoke !== "function") return;
@@ -106,12 +111,17 @@ export function usePeek(c: Controller, s: UiState, run: Run, open: boolean): { s
       .then((res) => {
         const img = res.status === "ok" ? imageFromOutput(res.output, true) : undefined;
         if (!img) { st.failed = true; return; }
-        if (state.current.runId !== runId) return;
+        if (!mounted.current || state.current !== st) return;
         const frame = { src: `data:${img.mediaType};base64,${img.data}`, stepId };
         setPics((p) => ({ runId, frames: [...(p.runId === runId ? p.frames : []), frame].slice(-FRAMES_KEPT) }));
       })
       .catch(() => { st.failed = true; })
-      .finally(() => { st.busy = false; });
+      .finally(() => {
+        st.busy = false;
+        // A step that changed while busy may have skipped the effect. Recheck
+        // current eligibility through the same per-step, tab and spacing rules.
+        if (mounted.current && state.current === st && !st.failed) setTick((n) => n + 1);
+      });
   }, [open, phase, place?.stepId, place?.tabId, ownTab, action, run.id, tick]);
   return pics.runId === run.id ? pics.frames : [];
 }
