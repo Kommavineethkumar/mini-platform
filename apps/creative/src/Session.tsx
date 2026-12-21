@@ -2188,7 +2188,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     },
     app(c) { void handoffNow.current.makeApp(c); },
     stack(c, onto) {
-      const { room: r, me: self } = ctxRef.current;
+      const { room: r, me: self, session } = ctxRef.current;
       if (!r || r.readOnly) return;
       const st = stacksNow.current;
       const topId = st.under.get(onto.id) ?? onto.id;
@@ -2197,16 +2197,42 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // The card goes under the stack's top card, and so does any stack it was on top of: one level, never a chain.
       const going = [c.id, ...(st.piles.get(c.id) ?? [])];
       const at = Date.now();
+      const ops = going.map((id) => ({ op: "set" as const, id: stackId(id), value: { t: "stack" as const, card: id, onto: topId, by: self, at } }));
+      const sayStacked = () => { retried(c.id, STACK_FAILED); setSaid(stackedText(c.card.text, top.card.text)); };
       setSaid("");
-      track(r.batch(going.map((id) => ({ op: "set" as const, id: stackId(id), value: { t: "stack" as const, card: id, onto: topId, by: self, at } }))))
-        .then(() => { retried(c.id, STACK_FAILED); setSaid(stackedText(c.card.text, top.card.text)); }, failed(STACK_FAILED, c.id));
-      // Into a stack in another lane: the cards move there too, the way "Move to" moves one.
-      if (top.card.lane !== c.card.lane) {
-        for (const id of going) {
-          const v = cardsNow.current.get(id);
-          if (v && v.card.lane !== top.card.lane) void patchCard(v, { lane: top.card.lane }, "The card was not moved");
-        }
+      if (top.card.lane === c.card.lane) {
+        track(r.batch(ops)).then(sayStacked, failed(STACK_FAILED, c.id));
+        return;
       }
+
+      // Across lanes the relation is not enough: the linked cards must also reach the top card's lane.
+      const lane = top.card.lane;
+      const epoch = roomWriteEpoch.current;
+      const receipts = new Set<number>();
+      const linked = track(r.batch(ops, { onApplied(index, seq) {
+        if (Number.isInteger(index) && ops[index] && Number.isFinite(seq)) receipts.add(index);
+      } })).then(() => true, (e: unknown) => { failed(STACK_FAILED, c.id)(e); return false; });
+      const moves = going.flatMap((id) => {
+        const v = cardsNow.current.get(id);
+        return v && v.card.lane !== lane ? [patchCard(v, { lane }, "The card was not moved")] : [];
+      });
+      void Promise.all([linked, Promise.all(moves)]).then(([linkedOk, moved]) => {
+        if (roomWriteEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
+          ctxRef.current.me.id !== self.id || r.readOnly || !linkedOk || moved.includes(false)) return;
+        const isInLane = (id: string) => {
+          const row = r.get(id);
+          return row && !row.pending && row.value.t === "card" && row.value.lane === lane;
+        };
+        const linkedNow = ops.every(({ id, value }) => {
+          const row = r.get(id);
+          return row && !row.pending && row.value.t === "stack" && row.value.onto === topId && row.value.card === value.card;
+        });
+        if (receipts.size !== ops.length || !linkedNow || !isInLane(topId) || !going.every(isInLane)) {
+          setSaid("Couldn't confirm that the cards stacked.");
+          return;
+        }
+        sayStacked();
+      });
     },
     unstack(c) {
       const r = ctxRef.current.room;

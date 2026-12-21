@@ -11,10 +11,14 @@ import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
 
-vi.mock("@mini/sdk", async original => {
-  const sdk = await original<typeof import("@mini/sdk")>();
+vi.mock("@mini/sdk", () => {
+  const unused = () => { throw new Error("Outside synthetic card stacks fixture"); };
   return {
-    ...sdk,
+    CollabError: class extends Error {}, CollabConflictError: class extends Error {}, MiniApiError: class extends Error {},
+    LIVE_KEY: "fixture-live",
+    livePhase: unused, parseLiveState: unused, parseWorkOutline: unused,
+    serveWorkHere: unused, workHereOf: unused, workHereSource: unused,
+    feedbackNoteId: unused, fitFeedback: unused, serveWorkFeedback: unused,
     mini: {
       collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
       get settings() { return fx.settings; }, on: () => () => {}, ui: { setTitle: () => {} },
@@ -56,7 +60,9 @@ function fakeRoom(list: Row[], readOnly = false) {
     },
     change: () => { for (const cb of watch) cb(); },
     get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
-    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+    patch: vi.fn(async (_id: string, _change: unknown, _expected?: unknown) => {}),
+    batch: vi.fn(async (_ops: unknown[], _options?: { onApplied?(index: number, seq: number): void }) => {}),
+    update: vi.fn(async () => {}),
   };
 }
 
@@ -174,6 +180,60 @@ describe("card stacks", () => {
     // The lane does not also take it as a move.
     expect(room.patch).not.toHaveBeenCalled();
     expect(root.querySelector(".stack-over")).toBeNull();
+  });
+
+  it.each(["saved", "refused"] as const)("waits for the cross-lane move before announcing a stack (%s)", async (outcome) => {
+    const list = entries();
+    const room = await open({ labsStacks: true }, [], list);
+    const book = card("Book club");
+    const ship = card("Ship log");
+    if (!book || !ship) throw new Error("missing cross-lane fixture card");
+    expect(book.closest("[data-lane]")?.getAttribute("data-lane")).toBe("ideas");
+    expect(ship.closest("[data-lane]")?.getAttribute("data-lane")).toBe("shortlist");
+
+    const good = "Stacked Book club with Ship log";
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    room.batch.mockImplementationOnce(async (_ops, options) => {
+      list.push(link("c3", "c4"));
+      options?.onApplied?.(0, 61);
+      room.change();
+    });
+    room.patch.mockImplementationOnce(async () => {
+      await held;
+      if (outcome === "refused") throw new Error("Synthetic lane move refused");
+      list.splice(list.findIndex((item) => item.id === "c3"), 1, cardRow("c3", "Book club", 30, "shortlist"));
+      room.change();
+    });
+    try {
+      await fire(book, "dragstart");
+      expect((await fire(ship, "dragover")).defaultPrevented).toBe(true);
+      expect(card("Ship log")?.textContent).toContain("Stack here");
+      await fire(ship, "drop");
+      await fire(book, "dragend");
+      await settle();
+      expect(room.batch.mock.calls.map(([ops]) => ops)).toEqual([[{ op: "set", id: stackId("c3"), value: expect.objectContaining({ card: "c3", onto: "c4" }) }]]);
+      expect(room.patch.mock.calls.map(([id, patch]) => [id, patch])).toEqual([["c3", { lane: "shortlist" }]]);
+      expect(card("Book club")?.closest("[data-lane]")?.getAttribute("data-lane")).toBe("ideas");
+      expect(card("Ship log")?.querySelector(".stack-more")).toBeNull();
+      const whileHeld = said();
+      await act(async () => { release(); await held; });
+      await settle();
+      if (outcome === "saved") {
+        expect(card("Ship log")?.querySelector(".stack-more")).not.toBeNull();
+        await vi.waitFor(() => expect(said()).toBe(good));
+      } else {
+        expect(card("Book club")?.closest("[data-lane]")?.getAttribute("data-lane")).toBe("ideas");
+        expect(card("Ship log")?.querySelector(".stack-more")).toBeNull();
+        expect(said()).not.toBe(good);
+      }
+      expect(whileHeld).not.toBe(good);
+      expect(room.batch).toHaveBeenCalledTimes(1);
+      expect(room.patch).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      await settle();
+    }
   });
 
   it("takes no drop onto a card while the switch is off", async () => {
