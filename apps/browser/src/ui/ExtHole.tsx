@@ -72,7 +72,12 @@ const open = (o: Parameters<typeof mini.ui.openView>[0], missing: string) => {
 
 export function HolePanel({ tab, run, isCurrent, onMenu, onBookmarks, onDone }: HolePanelProps) {
   const hole = holeFor(tab);
-  useEffect(() => { if (isCurrent?.() !== false) void readHole(tab, run); }, [tab.id, tab.url]);
+  useEffect(() => {
+    if (isCurrent?.() === false) return;
+    const visit = new AbortController();
+    void readHole(tab, run, visit.signal);
+    return () => visit.abort();
+  }, [tab.id, tab.url]);
   const s = settings.value;
 
   if (!hole || hole.state === "reading" || !hole.listing || !hole.match) {

@@ -67,29 +67,38 @@ function readWithin(reply: Promise<unknown>): Promise<unknown> {
     reply.then(value => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(null); });
   });
 }
-export async function readHole(tab: HoleTab, run: (script: string) => Promise<unknown>): Promise<HoleRead | undefined> {
+export async function readHole(tab: HoleTab, run: (script: string) => Promise<unknown>, visit?: AbortSignal): Promise<HoleRead | undefined> {
   const link = holeLink(tab);
-  if (!link) return undefined;
+  if (!link || visit?.aborted) return undefined;
   const had = holeFor(tab);
   if (had) return had;
   const mine = ++seq;
   put(tab.id, { link, state: "reading", seq: mine });
-  // The tab moved on, the switch went off, or a newer read started: this answer is dropped.
-  const stale = () => { const now = holes.peek()[tab.id]; return !now || now.seq !== mine || !extHoleOn.peek(); };
-  let raw: unknown = null;
-  for (let i = 0; i < READ_TRIES; i++) {
-    try { raw = await readWithin(run(LISTING_READ_SCRIPT)); } catch { raw = null; }
-    if (stale()) return undefined;
-    if (!stillLoading(raw) || i === READ_TRIES - 1) break;
-    await new Promise((r) => setTimeout(r, READ_WAIT_MS));
-    if (stale()) return undefined;
+  const retire = () => {
+    const now = holes.peek()[tab.id];
+    if (now?.state === "reading" && now.seq === mine) put(tab.id, null);
+  };
+  visit?.addEventListener("abort", retire, { once: true });
+  try {
+    // A dismissed panel or a retired tab read may not retry or replace a newer result.
+    const stale = () => visit?.aborted || holes.peek()[tab.id]?.seq !== mine || !extHoleOn.peek();
+    let raw: unknown = null;
+    for (let i = 0; i < READ_TRIES; i++) {
+      if (stale()) return undefined;
+      try { raw = await readWithin(run(LISTING_READ_SCRIPT)); } catch { raw = null; }
+      if (stale()) return undefined;
+      if (!stillLoading(raw) || i === READ_TRIES - 1) break;
+      await new Promise((r) => setTimeout(r, READ_WAIT_MS));
+    }
+    // The title the tab has now: the one it had when the piece was pressed may be the page before.
+    const title = tabs.peek().tabs.find((t) => t.id === tab.id)?.title ?? tab.title;
+    const listing = readListing(raw, link, title);
+    const done: HoleRead = { link, state: "ready", listing, match: matchListing(listing), seq: mine };
+    put(tab.id, done);
+    return done;
+  } finally {
+    visit?.removeEventListener("abort", retire);
   }
-  // The title the tab has now: the one it had when the piece was pressed may be the page before.
-  const title = tabs.peek().tabs.find((t) => t.id === tab.id)?.title ?? tab.title;
-  const listing = readListing(raw, link, title);
-  const done: HoleRead = { link, state: "ready", listing, match: matchListing(listing), seq: mine };
-  put(tab.id, done);
-  return done;
 }
 
 /** "Use this" pressed: the piece wears `name`. */
