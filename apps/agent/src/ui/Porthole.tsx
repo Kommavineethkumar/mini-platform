@@ -8,9 +8,9 @@
 // without asking) with the run's id, at most once per new Browser step and never more than every few seconds, only while
 // the card is open and the run is working; the first failure ends it for that run. Nothing here changes what the agent
 // may do: the picture is the card's, never handed to the model.
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, frameHidden, Icon, IconButton } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { imageFromOutput } from "./images";
@@ -199,6 +199,24 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
   const open = !!run && !(folded[run.id] ?? !live);
   const liveFrames = usePeek(c, s, run ?? EMPTY_RUN, open && !!run);
   const [pin, setPin] = useState<{ runId: string; stepId: string } | undefined>(undefined);
+  const title = useRef<HTMLButtonElement>(null);
+  const previousLive = useRef<{ runId: string; conversationId: string } | null>(null);
+  const showing = !!run && gone !== run.id;
+  const conversationId = s.conv?.id;
+  const titleBefore = title.current;
+  const doc = titleBefore?.ownerDocument;
+  const active = doc?.hasFocus() ? doc.activeElement : null;
+  const prior = previousLive.current;
+  // The run finished while Stop owned focus. Keep focus on its retained card, not a replacement run.
+  const retiredStop = showing && run && !live && prior && prior.runId === run.id &&
+    prior.conversationId === conversationId && active?.matches("button.ph-stop") &&
+    active.closest(".ph-card") === titleBefore?.closest(".ph-card") ? active : null;
+  useLayoutEffect(() => {
+    previousLive.current = showing && run && live && conversationId ? { runId: run.id, conversationId } : null;
+    if (!retiredStop || retiredStop.isConnected || !titleBefore?.isConnected ||
+        title.current !== titleBefore || !doc?.hasFocus() || frameHidden(doc)) return;
+    if (doc.activeElement === doc.body) titleBefore.focus({ preventScroll: true });
+  });
   if (!run || gone === run.id) return <>{fallback}</>;
   const p = progressOf(run);
   const plan = planLines(run);
@@ -217,7 +235,7 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
     <section class={`ph-card ${phase}${open ? " open" : ""}`} aria-label={`Run: ${run.title || "Agent task"}`} data-mini-region="agent/porthole" data-mini-region-label="Run card">
       <div class="ph-head">
         <Ring phase={phase ?? "done"} done={p.done} total={p.total} />
-        <button type="button" class="ph-title" aria-expanded={open} onClick={toggle}>
+        <button ref={title} type="button" class="ph-title" aria-expanded={open} onClick={toggle}>
           <span class="ph-name" title={run.title}>{run.title || "Agent task"}</span>
           <span class="ph-status" role="status">{status}</span>
         </button>

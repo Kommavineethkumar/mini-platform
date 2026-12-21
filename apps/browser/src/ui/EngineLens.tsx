@@ -3,8 +3,8 @@
 // sentence on why this tab uses its engine and what turning to another would change, and a tick to remember it for the site.
 // When fewer than two engines can run on this computer the ring still shows, and the switch and the tick say plainly that they
 // are unavailable instead of pretending.
-import { useLayoutEffect, useState } from "preact/hooks";
-import { Button, Checkbox } from "@mini/kit";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, frameHidden } from "@mini/kit";
 import { currentEngineTab, profileIssue, profileUnconfirmed, type EngineTabContext } from "./engineTabPresentation";
 import { lensChange, lensOptions, lensSite, type LensOption } from "../engines/lens";
 import { siteOf } from "../engines/model";
@@ -37,6 +37,22 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
   const held = driving(tab);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const lastTab = useRef(tab);
+  const before = panel.current;
+  const doc = before?.ownerDocument;
+  const at = doc?.hasFocus() && !frameHidden(doc) ? doc.activeElement : null;
+  const retiredOption = currentTab && currentEngineTab(lastTab.current) === currentTab &&
+    at?.matches("button.lens-opt:not(.lens-builtin)") && before?.contains(at) ? at : null;
+  useLayoutEffect(() => {
+    lastTab.current = tab;
+    if (!retiredOption || !currentEngineTab(tab) || retiredOption.isConnected || panel.current !== before || !before?.isConnected ||
+        !doc?.hasFocus() || frameHidden(doc) || before.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+    const active = doc.activeElement;
+    if (!active || active === doc.body || active === doc.documentElement || active === retiredOption) {
+      before.querySelector<HTMLButtonElement>('.lens-foot button[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+    }
+  });
   const hoverOption = options.find((o) => o.id === hovered);
   const focusOption = options.find((o) => o.id === focused);
   const hoverListed = !!hoverOption, focusListed = !!focusOption;
@@ -68,7 +84,7 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
   };
 
   return (
-    <div class="lens-panel" data-testid="lens-panel">
+    <div ref={panel} class="lens-panel" data-testid="lens-panel">
       <div class="sec-title">Engine lens</div>
       <p class="lens-why" data-testid="lens-why"><b>{view.name}.</b> {view.why}</p>
       <div class="lens-opts" role="group" aria-label="Engine lens" onMouseLeave={() => setHovered(null)}>
