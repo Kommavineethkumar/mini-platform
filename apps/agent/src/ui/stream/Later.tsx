@@ -17,6 +17,7 @@ export type LaterBy = Later["by"];
 
 export interface LaterApi {
   list: Later[];
+  unconfirmed?: boolean;
   /** Send an entry forward to `at` (replacing any time it had). */
   set: (noteId: string, at: number, by?: LaterBy) => Promise<void>;
   /** Take an entry off the list (done, or not coming back after all). */
@@ -24,48 +25,82 @@ export interface LaterApi {
   refresh: () => Promise<void>;
 }
 
-/** The list in the Agent's storage, read while the lab is on and whenever `tick` changes; every change is written at once. */
+type LaterEdit = (cur: Later[]) => Later[];
+
+/** Project pending edits immediately, but preserve the last confirmed list if the store cannot be read. */
 export function useLater(kv: KvStore, on: boolean, clock: () => number, tick: unknown): LaterApi {
-  const [list, setList] = useState<Later[]>([]);
+  const scope = useMemo(() => ({
+    confirmed: [] as Later[],
+    pending: [] as LaterEdit[],
+    tail: undefined as Promise<void> | undefined,
+    readEpoch: 0,
+    missedWrite: false,
+    unconfirmed: false,
+  }), [kv]);
+  const current = useRef(scope);
+  current.current = scope;
   const alive = useRef(true);
-  const readEpoch = useRef(0);
-  const writing = useRef(0);
-  const readBack = useRef(false);
   useEffect(() => () => { alive.current = false; }, []);
+  const [display, setDisplay] = useState<{ scope: typeof scope; list: Later[]; unconfirmed: boolean }>();
+  const publish = useCallback(() => {
+    if (alive.current && current.current === scope) {
+      setDisplay({ scope, list: scope.pending.reduce((list, edit) => edit(list), scope.confirmed), unconfirmed: scope.unconfirmed });
+    }
+  }, [scope]);
   const refresh = useCallback(async () => {
-    // Do not repaint from a snapshot taken before a newer poll or while a reminder change is settling.
-    if (writing.current) return;
-    const read = ++readEpoch.current;
+    if (scope.pending.length) return;
+    const read = ++scope.readEpoch;
     let v: unknown;
     try {
       v = await kv.get<unknown>(LATER_KEY);
     } catch {
-      // An unreadable list is not an empty list. Leave the current projection until a read succeeds.
-      return;
+      return; // Unreadable is not empty.
     }
-    if (alive.current && readEpoch.current === read) setList(readLater(v));
-  }, [kv]);
+    if (scope.readEpoch !== read) return;
+    scope.confirmed = readLater(v);
+    scope.unconfirmed = false;
+    publish();
+  }, [kv, scope, publish]);
   useEffect(() => { if (on) void refresh(); }, [on, refresh, tick]);
-  const write = useCallback(async (change: (cur: Later[]) => Later[]) => {
-    // shown at once, then written; a write that fails is read back so the view never claims what was not kept
-    readEpoch.current++;
-    writing.current++;
-    setList((cur) => change(cur));
-    try {
-      await updateKv<unknown>(kv, LATER_KEY, (cur) => change(readLater(cur)));
-    } catch {
-      readBack.current = true;
-    } finally {
-      writing.current--;
-      if (writing.current === 0 && readBack.current) {
-        readBack.current = false;
-        if (alive.current) await refresh();
+  const write = useCallback(async (edit: LaterEdit) => {
+    scope.readEpoch++;
+    scope.pending.push(edit);
+    publish();
+
+    // Write this single shared list in intent order. A failed edit can leave the projection without
+    // undoing another edit that has already been confirmed or is still pending.
+    const run = async () => {
+      try {
+        scope.confirmed = readLater(await updateKv<unknown>(kv, LATER_KEY, (cur) => edit(readLater(cur))));
+      } catch {
+        scope.missedWrite = true;
+        scope.unconfirmed = true;
+      } finally {
+        scope.pending.shift();
+        publish();
+      }
+    };
+    const job = scope.tail ? scope.tail.then(run) : run();
+    scope.tail = job;
+    await job;
+    if (scope.tail === job) {
+      scope.tail = undefined;
+      if (scope.missedWrite) {
+        scope.missedWrite = false;
+        if (alive.current && current.current === scope) await refresh();
       }
     }
-  }, [kv, refresh]);
-  const set = useCallback((noteId: string, at: number, by?: LaterBy) => write((cur) => putLater(cur, { noteId, at, setAt: clock(), ...(by ? { by } : {}) })), [write, clock]);
+  }, [kv, scope, publish, refresh]);
+  const set = useCallback((noteId: string, at: number, by?: LaterBy) => {
+    const item = { noteId, at, setAt: clock(), ...(by ? { by } : {}) };
+    return write((cur) => putLater(cur, item));
+  }, [write, clock]);
   const clear = useCallback((noteId: string) => write((cur) => dropLater(cur, noteId)), [write]);
-  return useMemo(() => ({ list, set, clear, refresh }), [list, set, clear, refresh]);
+  return useMemo(() => ({
+    list: display?.scope === scope ? display.list : [],
+    unconfirmed: display?.scope === scope && display.unconfirmed,
+    set, clear, refresh,
+  }), [display, scope, set, clear, refresh]);
 }
 
 /** The menu of times, opened from a button. `current` adds a way to take the entry off the list. */
@@ -130,10 +165,12 @@ export function LaterSuggestion({ noteId, followUpAt, botId, botName, item, now,
 export function BackForYou({ api, tools, clock }: { api: LaterApi; tools: StreamTools; clock: () => number }) {
   const headId = useFieldId("st-back");
   const { due } = splitLater(api.list, tools.dueNow, (id) => tools.entries.has(id));
-  if (!due.length) return null;
+  const notice = api.unconfirmed ? <p class="st-note" role="status">Couldn't confirm the reminder change.</p> : null;
+  if (!due.length) return notice;
   return (
     <section class="st-back" aria-labelledby={headId}>
       <h2 class="st-day-head" id={headId}>Back for you</h2>
+      {notice}
       <ul class="st-back-list">
         {due.flatMap((l) => {
           const entry = tools.entries.get(l.noteId);
