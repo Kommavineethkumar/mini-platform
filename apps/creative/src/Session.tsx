@@ -2154,8 +2154,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       const mine = entries.filter((e) => e.value.t === "react" && e.value.card === c.id && e.value.kind === kind && e.value.by.id === self.id);
       setSaid("");
       if (mine.length === 0) {
-        track(r.update(reactId(c.id, self.id, kind), { t: "react", card: c.id, kind, by: self, at: Date.now() }))
-          .then(() => { retried(c.id, REACT_FAILED); setSaid(`Reacted ${REACTION_NAME[kind]} to ${short}`); }, failed(REACT_FAILED, c.id));
+        const id = reactId(c.id, self.id, kind), epoch = roomWriteEpoch.current;
+        const current = () => ctxRef.current.room === r && roomWriteEpoch.current === epoch;
+        track(r.update(id, { t: "react", card: c.id, kind, by: self, at: Date.now() }))
+          .then((entry) => {
+            if (!current()) return;
+            // An offline draft resolves too, with a finite placeholder sequence rather than a receipt.
+            if (!entry || entry.id !== id || entry.pending || !Number.isInteger(entry.seq)) {
+              setSaid(`Couldn't confirm your ${REACTION_NAME[kind]} reaction to ${short}`);
+              return;
+            }
+            retried(c.id, REACT_FAILED);
+            setSaid(`Reacted ${REACTION_NAME[kind]} to ${short}`);
+          }, (e: unknown) => { if (current()) failed(REACT_FAILED, c.id)(e); });
         return;
       }
       const ops = mine.map((e) => ({ op: "del" as const, id: e.id }));
