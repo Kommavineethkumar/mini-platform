@@ -1,8 +1,8 @@
 // "Describe a diagram" (Labs: `labsDiagram`): a dialog with the ask, the wait, and what the answer would put on the
 // board. It only reads and reports: the owner (diagram.tsx) asks the model and writes the shapes, and nothing is
 // written until Insert or Apply is pressed.
-import { useId } from "preact/hooks";
-import { Button, Dialog, Segmented, Spinner, TextArea } from "@mini/kit";
+import { useId, useLayoutEffect, useRef } from "preact/hooks";
+import { Button, Dialog, Segmented, Spinner, TextArea, frameHidden } from "@mini/kit";
 import type { Ask, Want } from "./diagramAsk";
 import { MAX_ASK } from "./diagramAsk";
 import { costWords } from "./mermaidBoard";
@@ -77,6 +77,25 @@ export function DiagramPanel(p: DiagramPanelProps) {
   const diagnosticId = useId();
   const asking = state?.step === "asking", ready = state?.step === "ready" ? state : null, failed = state?.step === "failed" ? state : null;
   const blank = !p.ask.trim(), paused = !!p.paused;
+  const retryFocus = useRef<{ button: HTMLButtonElement; dialog: HTMLElement } | null>(null);
+  const retry = (event: MouseEvent) => {
+    const button = event.currentTarget;
+    const dialog = button instanceof HTMLButtonElement ? button.closest<HTMLElement>(".canvas-diagram") : null;
+    retryFocus.current = button instanceof HTMLButtonElement && dialog && button.ownerDocument.activeElement === button
+      ? { button, dialog } : null;
+    p.onSend();
+  };
+  useLayoutEffect(() => {
+    const previous = retryFocus.current;
+    retryFocus.current = null;
+    if (!previous || paused || state?.step !== "asking" || state.attempt !== 1 ||
+        previous.button.isConnected || !previous.dialog.isConnected) return;
+    const doc = previous.dialog.ownerDocument;
+    if (!doc.hasFocus() || frameHidden(doc) || (doc.activeElement && doc.activeElement !== doc.body)) return;
+    // Retry has gone away in this same dialog. Cancel is now the action the keyboard can use.
+    const cancel = previous.dialog.querySelector<HTMLButtonElement>("button.canvas-diagram-cancel-ask");
+    if (cancel?.isConnected && !cancel.disabled && !cancel.closest("[hidden], [inert]")) cancel.focus({ preventScroll: true });
+  }, [state, paused]);
   const pausedReason = p.pausedReason ?? PAUSED;
   const wait = paused ? { disabled: true, title: pausedReason, describedBy: PAUSED_ID } : {};
   const sub = mode === "new" ? "Your model writes it as Mermaid; the Canvas turns that into shapes you can edit."
@@ -84,14 +103,14 @@ export function DiagramPanel(p: DiagramPanelProps) {
       : `Adds a few ideas under ${p.subject}.`;
   const problem = ready ? (mode === "new" ? p.full : p.change?.problem) : null;
   const nothing = !!ready && mode !== "new" && !p.change?.problem && !p.change?.words;
-  const footer = asking ? <Button kind="ghost" onClick={p.onCancel}>Cancel</Button>
+  const footer = asking ? <Button kind="ghost" class="canvas-diagram-cancel-ask" onClick={p.onCancel}>Cancel</Button>
     : ready ? <>
       <Button kind="ghost" onClick={mode === "children" ? p.onClose : p.onBack}>{mode === "children" ? "Discard" : "Back"}</Button>
       <Button kind="primary" disabled={!!problem || nothing} {...wait} onClick={p.onDone}>{mode === "new" ? "Insert" : "Apply"}</Button>
     </>
       : failed ? <>
         <Button kind="ghost" onClick={mode === "children" ? p.onClose : p.onBack}>{mode === "children" ? "Close" : "Back"}</Button>
-        <Button kind="primary" disabled={p.unfinished || (mode !== "children" && blank)} {...wait} onClick={p.onSend}>Try again</Button>
+        <Button kind="primary" disabled={p.unfinished || (mode !== "children" && blank)} {...wait} onClick={retry}>Try again</Button>
       </>
         : <>
           <Button kind="ghost" onClick={p.onClose}>Cancel</Button>
