@@ -1,6 +1,7 @@
 // Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
 // This is the wiring: keeping where the person is in the open note, and the sidebar's place actions for a pinned note.
 import { mini } from "@mini/sdk";
+import { useRef } from "preact/hooks";
 import { explain } from "../api";
 import { sidebarEntries, titleOf, type PlaceState } from "../core";
 import { gravityLab } from "../gravityFront";
@@ -9,7 +10,7 @@ import { lightPlace, placeLights } from "../placeLight";
 import { caretTop, readSpotPosition, showSpot } from "../placeView";
 import type { Announce, NotesRefs, Ref } from "../ui/types";
 
-/** Not a hook of its own state: it sets `placeActs.current` on every render, so the sidebar's listener always runs the latest. */
+/** Sets `placeActs.current` on every render, so the sidebar's listener always runs the latest. */
 export function usePlace(
   { selRef, shownSel, draftRef, notesRef, taRef, previewRef, workspace }: NotesRefs,
   { placeActs, keepsSpots, openNote, announce, remarkPlaces }: {
@@ -17,6 +18,7 @@ export function usePlace(
     openNote: (id: string) => Promise<boolean>; announce: Announce; remarkPlaces: () => void;
   },
 ) {
+  const placeRequest = useRef(0);
   /** Keep where the person is in the open note `id` as its place's spot. Answers the spot, or null when none was kept. */
   async function keepSpot(id: string): Promise<NoteSpot | null> {
     if (!keepsSpots() || selRef.current.kind !== "note" || selRef.current.id !== id) return null;
@@ -52,16 +54,23 @@ export function usePlace(
     const ws = workspace.current;
     const moreId = /^place:/.test(action) ? action.slice("place:".length) : null;
     if (action === "place" || moreId) {
+      const request = ++placeRequest.current;
       if (!(selRef.current.kind === "note" && selRef.current.id === id) && !await openNote(id)) return { done: false };
+      const owner = selRef.current;
+      if (owner.kind !== "note" || owner.id !== id) return { done: false };
+      const stillRequested = () => request === placeRequest.current && ws === workspace.current &&
+        ws === mini.context?.workspace && selRef.current === owner;
+      if (!stillRequested()) return { done: false };
       let spot: unknown = null;
       try { spot = keepsSpots() ? await mini.kv.get(spotKey(id), ws) : null; } catch { spot = null; }
       // Another place in the note: its own spot, from the more places kept beside the first.
       const places = moreId ? await readPlaces(id, ws) : undefined;
       if (moreId) spot = morePlacesIn(places).find((p) => p.id === moreId)?.spot ?? null;
       // Let the opened note's text reach the text box and the preview first (a render, usually the next task).
-      const drawn = () => shownSel.current.kind === "note" && shownSel.current.id === id;
-      for (let i = 0; i < 40 && !drawn(); i++) await new Promise((r) => setTimeout(r, 25));
-      if (ws !== workspace.current || selRef.current.kind !== "note" || selRef.current.id !== id || !drawn()) return { done: false };
+      const drawn = () => shownSel.current === owner;
+      for (let i = 0; i < 40 && stillRequested() && !drawn(); i++) await new Promise((r) => setTimeout(r, 25));
+      // An older jump must not move the caret, change the light, or report a result for the new place.
+      if (!stillRequested() || !drawn()) return { done: false };
       if (!isSpot(spot)) {
         if (moreId) { const gone = "This place is no longer kept in this note."; mini.ui.toast(gone); announce(gone); }
         return { done: true, found: "none" };

@@ -23,6 +23,7 @@ const apiMocks = vi.hoisted(() => ({
 const sdk = vi.hoisted(() => ({
   sidebar: new Map<string, (a: unknown) => unknown>(),
   kv: new Map<string, unknown>(),
+  spotRead: { next: undefined as { key: string; read: Promise<unknown> } | undefined },
   order: [] as string[],
   toast: vi.fn(),
   upsert: vi.fn(async (_e: unknown[]) => 1),
@@ -36,7 +37,11 @@ vi.mock("@mini/sdk", () => ({
     on: () => () => {}, handle: () => () => {},
     sidebar: { on: (c: string, fn: (a: unknown) => unknown) => { sdk.sidebar.set(c, fn); return () => {}; }, list: sdk.list, upsert: sdk.upsert },
     kv: {
-      get: async (k: string) => sdk.kv.get(k),
+      get: async (k: string) => {
+        const held = sdk.spotRead.next;
+        if (held?.key === k) { sdk.spotRead.next = undefined; return held.read; }
+        return sdk.kv.get(k);
+      },
       set: async (k: string, v: unknown) => { sdk.order.push(`kv.set ${k}`); sdk.kv.set(k, structuredClone(v)); },
       delete: async (k: string) => { sdk.kv.delete(k); },
     },
@@ -49,7 +54,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => {
-  vi.clearAllMocks(); sdk.sidebar.clear(); sdk.kv.clear(); sdk.order.length = 0; sdk.params = {};
+  vi.clearAllMocks(); sdk.sidebar.clear(); sdk.kv.clear(); sdk.spotRead.next = undefined; sdk.order.length = 0; sdk.params = {};
   apiMocks.list.mockResolvedValue([QUEUE, OTHER]);
   apiMocks.update.mockImplementation(async (id: string, patch: { pinned?: boolean }) => { sdk.order.push(`update ${id}`); return { ...(id === "n_1" ? QUEUE : OTHER), ...patch, updatedAt: 4_000 }; });
   sdk.list.mockImplementation(async () => [{ id: "n_1", kind: "item", title: "Queue notes", subtitle: "Intro.", lastActiveAt: 3_000, actions: [{ id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }], from: [{ rel: "cites", id: "n_2" }] }]);
@@ -88,6 +93,40 @@ describe("going back to a pinned note's place, with Gravity on", () => {
     sdk.kv.set(placesKey("n_1"), addMorePlace(null, "p1", spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("oldest"))));
     expect(await command("action", { id: "n_1", action: "place:p1" })).toMatchObject({ done: true, lit: true });
     expect(lit()?.textContent).toContain("A ring buffer drops the oldest entry");
+  });
+
+  it("keeps the newer of two places in the same note when the older read lands late", async () => {
+    gravityLab.set(true);
+    sdk.params = { noteId: "n_1", mode: "split" };
+    await mount();
+    expect(ta().value).toBe(QUEUE_TEXT);
+    const first = spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Fsync"));
+    const latest = QUEUE_TEXT.indexOf("oldest");
+    const key = spotKey("n_1");
+    sdk.kv.set(key, first);
+    sdk.kv.set(placesKey("n_1"), addMorePlace(null, "p1", spotAt(QUEUE_TEXT, latest)));
+    const callsBefore = [...sdk.order];
+    let release!: (spot: typeof first) => void;
+    const read = new Promise<typeof first>((resolve) => { release = resolve; });
+    sdk.spotRead.next = { key, read };
+    const action = sdk.sidebar.get("action");
+    if (!action) throw new Error("missing sidebar action");
+    const older = action({ id: "n_1", action: "place" });
+    try {
+      expect(sdk.spotRead.next).toBeUndefined();
+      expect(await command("action", { id: "n_1", action: "place:p1" })).toEqual({ done: true, found: "exact", lit: true });
+      expect([ta().selectionStart, ta().selectionEnd]).toEqual([latest, latest]);
+      expect(lit()?.textContent).toContain("A ring buffer");
+    } finally {
+      await act(async () => { release(first); await older; });
+      await tick();
+    }
+    expect(ta().value).toBe(QUEUE_TEXT);
+    expect(sdk.order).toEqual(callsBefore);
+    expect(apiMocks.update).not.toHaveBeenCalled();
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+    expect([ta().selectionStart, ta().selectionEnd]).toEqual([latest, latest]);
+    expect(lit()?.textContent).toContain("A ring buffer");
   });
 
   it("starts fading the place highlight when the person scrolls a preview-only note", async () => {
