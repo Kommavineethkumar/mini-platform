@@ -143,6 +143,8 @@ export interface PointerApi {
   sendCursor(cursor: { x: number; y: number } | null): void;
   /** Re-evaluate the idle pointer after its available actions change. */
   refreshHover(): void;
+  /** Re-aim a held connector when Side Dots changes, without releasing or moving the pointer. */
+  refreshConnectorAim(): void;
   /** The presentation I am running, or `null` once it ends. */
   present(state: PresentState | null): void;
   /** Stop a stroke in hand without ringing shapes or waiting for release. */
@@ -561,6 +563,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
   // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn,
   // or keeps the proportions of the one being resized.
   const lastPoint = useRef<{ at: Pt; screen: Pt } | null>(null);
+  const refreshConnectorAim = () => {
+    const { mode, store, invalidate } = hostRef.current, m = mode.current, p = lastPoint.current;
+    if (activePointer.current === null || m.kind !== "connecting" || !m.at || !p) { invalidate(); return; }
+    // Aim from the last raw point, not the snapped tip. A connecting move keeps the fixed end and Shift state.
+    dispatch({ type: "move", at: m.at, screen: p.screen, ...aimAt(store.current, m.at, startOf(store.current, m)) });
+  };
   useEffect(() => {
     const onShift = (e: KeyboardEvent) => {
       if (e.key !== "Shift" || e.repeat || activePointer.current === null) return;
@@ -786,5 +794,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, present, stopLaser, say, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, refreshConnectorAim, present, stopLaser, say, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

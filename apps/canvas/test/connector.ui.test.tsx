@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, labsPorts: false, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
+const settingsListeners = vi.hoisted(() => new Set<(settings: { labsPorts: boolean }) => void>());
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -16,7 +17,11 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return { labsPorts: mocks.labsPorts }; },
-      view: { get params() { return mocks.params; } }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      view: { get params() { return mocks.params; } }, on: (name: string, fn: (settings: { labsPorts: boolean }) => void) => {
+        if (name !== "settings") return () => {};
+        settingsListeners.add(fn);
+        return () => settingsListeners.delete(fn);
+      }, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -50,7 +55,17 @@ const rect = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: {
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
 }
-HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 7 }) : () => {}), set: () => true })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+let paint = { frame: 0, targets: [] as number[][], dashes: [] as number[][] };
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, {
+  get: (_t, k) => {
+    if (k === "measureText") return () => ({ width: 7 });
+    if (k === "clearRect") return () => { paint = { frame: paint.frame + 1, targets: [], dashes: [] }; };
+    if (k === "strokeRect") return (...rect: number[]) => { paint.targets.push(rect); };
+    if (k === "setLineDash") return (pattern: number[]) => { paint.dashes.push(pattern); };
+    return () => {};
+  },
+  set: () => true,
+})) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
 const scope: CollabScope = personalCollabScope("local:ws_1", { workspace: "My space" });
@@ -90,7 +105,7 @@ beforeEach(async () => {
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }, { op: "set", id: "me1:2", value: rect({ x: 200, parent: { id: "root", pos: "b" } }) }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); mocks.labsPorts = false; });
+afterEach(() => { render(null, el); handlers.clear(); settingsListeners.clear(); mocks.labsPorts = false; });
 
 describe("Connectors on the canvas", () => {
   it.each([false, true])("stores only an aimed side when Side dots is %s", async (on) => {
@@ -102,6 +117,42 @@ describe("Connectors on the canvas", () => {
     expect(lines(board)).toEqual([expect.objectContaining({
       from: { shape: "me1:1", side: on ? "top" : "auto" }, to: { shape: "me1:2", side: "auto" },
     })]);
+  });
+
+  it.each([
+    { name: "outside the box", x: 190, restore: false, to: { x: 190, y: 50 } },
+    { name: "inside the box", x: 207, restore: false, to: { shape: "me1:2", side: "auto" } },
+    { name: "outside the box with Side Dots turned back on", x: 190, restore: true, to: { shape: "me1:2", side: "left" } },
+  ])("refreshes the held connector preview $name without moving the pointer", async ({ x, restore, to }) => {
+    const outlined = () => paint.targets.some((r) => r.join(",") === "196,-4,108,108");
+    const setSideDots = async (on: boolean) => {
+      expect(settingsListeners.size).toBeGreaterThan(0);
+      const before = paint.frame;
+      await act(async () => {
+        mocks.labsPorts = on;
+        for (const listener of settingsListeners) listener({ labsPorts: on });
+      });
+      await vi.waitFor(() => expect(paint.frame).toBeGreaterThan(before));
+      expect(paint.dashes).toContainEqual([4, 4]); // The connector draft remains drawn.
+      expect(lines(await stored())).toEqual([]);
+    };
+    mocks.labsPorts = true;
+    await mount();
+    await key("l");
+    await pointer("pointerdown", 50, 50);
+    await pointer("pointermove", x, 50);
+    await vi.waitFor(() => expect(outlined()).toBe(true));
+
+    await setSideDots(false);
+    expect(outlined()).toBe(x > 200);
+    if (restore) {
+      await setSideDots(true);
+      expect(outlined()).toBe(true);
+    }
+    await pointer("pointerup", x, 50);
+    await vi.waitFor(async () => expect(lines(await stored())).toEqual([
+      expect.objectContaining({ from: { shape: "me1:1", side: "auto" }, to }),
+    ]));
   });
 
   it("draws a connector from one shape to another with the connector tool, stored as one more shape of the board", async () => {

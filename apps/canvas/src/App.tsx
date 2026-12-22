@@ -450,7 +450,6 @@ export function App() {
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
-  useEffect(() => mini.on("settings", (s) => { const on = portsLab(s); if (on !== portsRef.current) { portsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = loopsLab(s); if (on !== loopsRef.current) { loopsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = gapsLab(s); if (on !== gapsRef.current) { gapsRef.current = on; invalidate(); } }), []);
@@ -743,7 +742,7 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, present, stopLaser, say: sayAtPointer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, refreshConnectorAim, present, stopLaser, say: sayAtPointer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom,
@@ -777,6 +776,12 @@ export function App() {
         .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
     },
   });
+  useEffect(() => mini.on("settings", (s) => {
+    const on = portsLab(s);
+    if (on === portsRef.current) return;
+    portsRef.current = on;
+    refreshConnectorAim();
+  }), []);
   useEffect(() => mini.on("settings", (s) => {
     const sprout = sproutLab(s), turn = turnLab(s), borrow = borrowLab(s);
     if (sprout === sproutRef.current && turn === turnRef.current && borrow === borrowRef.current) return;
