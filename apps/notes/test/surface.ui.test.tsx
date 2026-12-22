@@ -82,6 +82,49 @@ describe("One surface in Notes", () => {
     expect(button(/Put on a canvas/)).toBeUndefined();
   });
 
+  it.each(["separate", "batched"] as const)("retires the focused Also on menu with %s settings", async (delivery) => {
+    const targets = () => menuRows("Also on");
+    const names = ["Put on a canvas", "Put on a board"];
+    await state({ on: true, objects: [] });
+    const before = [...posted], creates = apiMocks.create.mock.calls.length;
+    await openAlsoOn();
+    expect(targets().map(rowName)).toEqual(names);
+    const opener = need(more(), "More opener");
+    const note = textarea();
+    const active = need(targets()[0], "first picker item");
+    await act(() => active.focus());
+    expect(document.activeElement).toBe(active);
+    expect(targets().map(rowName)).toEqual(names);
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+
+    if (delivery === "separate") {
+      await state({ on: false, objects: [] });
+      expect(targets()).toHaveLength(0);
+      await state({ on: true, objects: [] });
+    } else {
+      const receive = need(handlers.get("surface.state"), "surface.state handler");
+      await act(() => { receive({ on: false, objects: [] }); receive({ on: true, objects: [] }); });
+      await tick();
+    }
+    expect(textarea()).toBe(note);
+    expect(note.value).toBe(PLAN.text);
+    expect(posted).toEqual(before);
+    expect(apiMocks.update).not.toHaveBeenCalled();
+    expect(apiMocks.create).toHaveBeenCalledTimes(creates);
+    expect(targets()).toHaveLength(0);
+    expect(more()).toBe(opener);
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(active.isConnected).toBe(false);
+    expect(document.activeElement).toBe(opener);
+
+    await openAlsoOn();
+    expect(targets().map(rowName)).toEqual(names);
+    await closeMenus();
+    expect(targets()).toHaveLength(0);
+    expect(document.activeElement).toBe(opener);
+    expect(posted).toEqual(before);
+  });
+
   it("'Put on a canvas' asks the shell to place this note, the same note, on a canvas", async () => {
     await state({ on: true, objects: [] });
     { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(async () => { put.click(); }); }

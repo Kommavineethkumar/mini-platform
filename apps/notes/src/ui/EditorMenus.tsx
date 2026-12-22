@@ -4,7 +4,7 @@
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { mini } from "@mini/sdk";
 import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { kindOf, type NoteKind, type NoteView } from "../core";
 import { KIND_ICON } from "../kinds";
 import type { Surface } from "../labs/useSurface";
@@ -42,8 +42,14 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   // The picker a row opened in place of this menu; focus comes back to More when it closes.
   const [follow, setFollow] = useState<"kind" | "also" | null>(null);
   const { surf, alsoMenu, setAlsoMenu } = surface;
+  const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (follow === "also" && !alsoMenu) { setFollow(null); focusMore(); }
+    if (follow !== "also" || alsoMenu) return;
+    setFollow(null);
+    const button = opener.current;
+    const doc = button?.ownerDocument;
+    // If Kit has already restored focus or focus moved somewhere else, leave it there.
+    if (button?.isConnected && doc?.activeElement === doc?.body) button.focus({ preventScroll: true });
   }, [follow, alsoMenu]);
 
   const kind = current ? kindOf(current) : null;
@@ -54,7 +60,9 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
 
   const close = () => setOpen(false);
   const toggle = (e: MouseEvent) => {
-    const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const button = e.currentTarget as HTMLElement;
+    opener.current = button;
+    const b = button.getBoundingClientRect();
     setAt({ x: Math.max(8, b.right - MORE_WIDTH), y: b.bottom + 4 });
     setOpen(!open);
   };

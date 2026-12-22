@@ -21,6 +21,8 @@ export function useSurface(
   const [surf, setSurf] = useState<SurfaceState>({ on: false, objects: [] });
   const surfRef = useRef(surf); surfRef.current = surf;
   const placementEpoch = useRef(0);
+  /** "Also on…": the places this note can be put, as the shell offers them, at the button that opened it. */
+  const [alsoMenu, setAlsoMenu] = useState<{ x: number; y: number } | null>(null);
   /** Per object, the text Notes and the object last agreed on; per note, text being written into it now. */
   const surfSync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>() });
   /** A note went to Trash by any path: its link ends, so a canvas does not keep saying "Also in Notes". Where it still is, or null if it was not linked. */
@@ -52,7 +54,10 @@ export function useSurface(
     const sf = surfaceApi();
     if (!sf) return;
     const off = sf.onState((st) => {
-      if (!st.on) placementEpoch.current++;
+      if (!st.on) {
+        placementEpoch.current++;
+        setAlsoMenu(null);
+      }
       setSurf(st);
     });
     const offTake = sf.onTake(async (t) => {
@@ -125,8 +130,6 @@ export function useSurface(
       announce(to === CANVAS_APP ? "Putting this note on a canvas. It stays one note: edit it in either place." : "Putting this note on a board. Pick its column on the Team board. It stays one note: edit it in any place.");
     }
   };
-  /** "Also on…": the places this note can be put, as the shell offers them, at the button that opened it. */
-  const [alsoMenu, setAlsoMenu] = useState<{ x: number; y: number } | null>(null);
   const separateCopy = () => {
     const link = openLink;
     if (!link || !surfaceApi()?.unlink(link.id, "copy")) return;
