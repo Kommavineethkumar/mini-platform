@@ -14,7 +14,7 @@
 // there. Reduced transparency and forced colours: opaque drops, no goo.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components";
-import { reducedMotion } from "./motion";
+import { frameHidden, reducedMotion } from "./motion";
 import { SPRINGS, springAnimator, type SpringAnimator } from "./spring";
 import {
   bloomRect, DROP, dropSetKey, guessWidth, iconBlur, moveKey, necks, restRow, sheetRect, splitRow, type DropRect,
@@ -99,6 +99,7 @@ export function Droplet(props: DropletProps) {
   const size: number = touch ? DROP.touch : DROP.size;
   const gooId = `droplet-goo-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const rootRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const beadRef = useRef<HTMLDivElement>(null);
   const beadBlob = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -269,6 +270,25 @@ export function Droplet(props: DropletProps) {
   // The roving stop stays on a drop that exists.
   const stop = Math.min(focusAt, Math.max(0, items.length - 1));
 
+  // A changing set can keep the same row while a focused drop disappears or shifts.
+  const rowBefore = rowRef.current;
+  const dropBefore = rowBefore?.ownerDocument.activeElement;
+  const rowButtons = (row: HTMLDivElement) => [...row.querySelectorAll<HTMLButtonElement>(":scope > button.droplet-drop")];
+  const oldIndex = rowBefore && dropBefore ? rowButtons(rowBefore).indexOf(dropBefore as HTMLButtonElement) : -1;
+  useLayoutEffect(() => {
+    if (oldIndex < 0 || !rowBefore?.isConnected || rowBefore !== rowRef.current || !dropBefore || props.gathered) return;
+    const doc = rowBefore.ownerDocument;
+    const buttons = rowButtons(rowBefore);
+    const activeIndex = buttons.indexOf(dropBefore as HTMLButtonElement);
+    if (activeIndex >= 0) {
+      if (doc.activeElement === dropBefore && activeIndex !== focusAt) setFocusAt(activeIndex);
+      return;
+    }
+    if (dropBefore.isConnected || doc.activeElement !== doc.body || !doc.hasFocus() ||
+      frameHidden(doc) || rowBefore.closest("[inert], [hidden]")) return;
+    buttons[Math.min(oldIndex, buttons.length - 1)]?.focus({ preventScroll: true });
+  });
+
   const press = (item: DropItem, i: number) => {
     setFocusAt(i);
     if (item.options?.length) {
@@ -355,7 +375,7 @@ export function Droplet(props: DropletProps) {
         {items.map((item, i) => <div key={item.id} ref={(el) => { blobs.current[i] = el; }} class="droplet-blob" />)}
       </div>
       {title && <div ref={beadRef} class="droplet-bead" aria-hidden="true"><span>{title}</span></div>}
-      <div class="droplet-row" role="toolbar" aria-label={label} onKeyDown={rowKey}>
+      <div ref={rowRef} class="droplet-row" role="toolbar" aria-label={label} onKeyDown={rowKey}>
         {items.map((item, i) => {
           const hasMenu = !!item.options?.length;
           return (

@@ -129,6 +129,57 @@ describe("Droplet", () => {
     expect(dup).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["Suggest children", "More", "outside", "parked"])("reconciles the toolbar when %s had focus", (caseName) => {
+    const run = vi.fn();
+    const items: DropItem[] = [
+      { id: "dup", label: "Duplicate", icon: "copy", run },
+      { id: "front", label: "Bring to front", icon: "up", run },
+      { id: "suggest", label: "Suggest children", icon: "up", run },
+      { id: "more", label: "More", icon: "more", options: [{ id: "copy", label: "Copy link", run }] },
+      { id: "done", label: "Done", text: "Done", run },
+    ];
+    draw(items);
+    const bar = must(host.querySelector('[role="toolbar"]'));
+    const suggest = must(bar.querySelector<HTMLButtonElement>('[aria-label="Suggest children"]'));
+    const more = must(bar.querySelector<HTMLButtonElement>('[aria-label="More"]'));
+    const outside = document.createElement("button");
+    host.append(outside);
+    act(() => { (caseName === "More" ? more : suggest).focus(); });
+    if (caseName === "outside") act(() => { outside.focus(); });
+    expect(document.activeElement).toBe(caseName === "More" ? more : caseName === "outside" ? outside : suggest);
+    const focus = vi.spyOn(more, "focus");
+    if (caseName === "parked") document.documentElement.setAttribute("data-frame-hidden", "");
+    try {
+      draw(items.filter((item) => item.id !== "suggest"));
+      expect(host.querySelector('[role="toolbar"]')).toBe(bar);
+      expect(bar.querySelector('[aria-label="More"]')).toBe(more);
+      expect(suggest.isConnected).toBe(false);
+      if (caseName === "More" || caseName === "Suggest children") {
+        expect(document.activeElement).toBe(more);
+        expect([...bar.querySelectorAll('button[tabindex="0"]')]).toEqual([more]);
+      }
+      if (caseName === "outside") expect(document.activeElement).toBe(outside);
+      if (caseName !== "Suggest children") expect(focus).not.toHaveBeenCalled();
+      if (caseName === "Suggest children") {
+        const first = must(bar.querySelector<HTMLButtonElement>('[aria-label="Duplicate"]'));
+        const done = must(bar.querySelector<HTMLButtonElement>('[title="Done"]'));
+        for (const [key, from, to] of [
+          ["ArrowRight", more, done], ["ArrowLeft", done, more], ["Home", more, first],
+          ["ArrowLeft", first, done], ["ArrowRight", done, first], ["End", first, done],
+        ] as const) {
+          act(() => { from.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+          expect(document.activeElement).toBe(to);
+          expect([...bar.querySelectorAll('button[tabindex="0"]')]).toEqual([to]);
+        }
+      }
+      expect(run).not.toHaveBeenCalled();
+      expect(host.querySelector('[role="menu"]')).toBeNull();
+    } finally {
+      focus.mockRestore();
+      document.documentElement.removeAttribute("data-frame-hidden");
+    }
+  });
+
   it("sits at its place with reduced motion, split and in focus", () => {
     draw([{ id: "dup", label: "Duplicate", icon: "copy" }]);
     const root = must(host.querySelector<HTMLElement>(".droplet"));
