@@ -7,8 +7,9 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown, labsPorts: false, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
-const settingsListeners = vi.hoisted(() => new Set<(settings: { labsPorts: boolean }) => void>());
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, labsPorts: false, labsGaps: false, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
+type TestSettings = { labsPorts: boolean; labsGaps?: boolean };
+const settingsListeners = vi.hoisted(() => new Set<(settings: TestSettings) => void>());
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -16,8 +17,8 @@ vi.mock("@mini/sdk", async (actual) => {
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return { labsPorts: mocks.labsPorts }; },
-      view: { get params() { return mocks.params; } }, on: (name: string, fn: (settings: { labsPorts: boolean }) => void) => {
+      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return { labsPorts: mocks.labsPorts, labsGaps: mocks.labsGaps }; },
+      view: { get params() { return mocks.params; } }, on: (name: string, fn: (settings: TestSettings) => void) => {
         if (name !== "settings") return () => {};
         settingsListeners.add(fn);
         return () => settingsListeners.delete(fn);
@@ -55,11 +56,13 @@ const rect = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: {
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
 }
-let paint = { frame: 0, targets: [] as number[][], dashes: [] as number[][] };
+let paint = { frame: 0, targets: [] as number[][], dashes: [] as number[][], labels: [] as string[], segments: [] as number[][] };
 HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, {
   get: (_t, k) => {
     if (k === "measureText") return () => ({ width: 7 });
-    if (k === "clearRect") return () => { paint = { frame: paint.frame + 1, targets: [], dashes: [] }; };
+    if (k === "clearRect") return () => { paint = { frame: paint.frame + 1, targets: [], dashes: [], labels: [], segments: [] }; };
+    if (k === "fillText") return (text: string) => { paint.labels.push(text); };
+    if (k === "lineTo") return (...at: number[]) => { paint.segments.push(at); };
     if (k === "strokeRect") return (...rect: number[]) => { paint.targets.push(rect); };
     if (k === "setLineDash") return (pattern: number[]) => { paint.dashes.push(pattern); };
     return () => {};
@@ -105,7 +108,7 @@ beforeEach(async () => {
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }, { op: "set", id: "me1:2", value: rect({ x: 200, parent: { id: "root", pos: "b" } }) }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); settingsListeners.clear(); mocks.labsPorts = false; });
+afterEach(() => { render(null, el); handlers.clear(); settingsListeners.clear(); mocks.labsPorts = false; mocks.labsGaps = false; });
 
 describe("Connectors on the canvas", () => {
   it.each([false, true])("stores only an aimed side when Side dots is %s", async (on) => {
@@ -301,5 +304,68 @@ describe("Connectors on the canvas", () => {
     // A plain arrow still nudges, and writes no connector.
     await key("ArrowRight");
     expect((await stored()).size).toBe(4);
+  });
+});
+
+describe("Even Gaps on the canvas", () => {
+  beforeEach(async () => {
+    const seeded = await room();
+    try {
+      await seeded.batch([
+        { op: "set", id: "me1:2", value: rect({ x: 150, parent: { id: "root", pos: "W" } }) },
+        { op: "set", id: "me1:3", value: rect({ y: 400, parent: { id: "root", pos: "X" } }) },
+      ]);
+    } finally { seeded.close(); }
+  });
+
+  const gapsShown = () => paint.labels.filter(text => text === "50").length;
+  const ordinaryGuide = () => paint.segments.some(([x, y]) => x === 400 && y === 50);
+  const hold = async () => {
+    await vi.waitFor(() => expect(label()).toBe("Canvas with 3 shapes"));
+    await pointer("pointerdown", 50, 450);
+    await pointer("pointermove", 353, 50);
+  };
+  const release = async (x: number) => {
+    await pointer("pointerup", 353, 50);
+    await vi.waitFor(async () => {
+      const board = await stored();
+      expect(board.get("me1:1")).toMatchObject({ x: 0, y: 0 });
+      expect(board.get("me1:2")).toMatchObject({ x: 150, y: 0 });
+      expect(board.get("me1:3")).toMatchObject({ x, y: 0 });
+      expect(board.size).toBe(3);
+    });
+  };
+
+  it("hides only gap labels when turned off during a held drag and keeps the stationary release geometry", async () => {
+    mocks.labsGaps = true;
+    await mount();
+    await hold();
+    await vi.waitFor(() => {
+      expect(gapsShown()).toBe(2);
+      expect(ordinaryGuide()).toBe(true);
+    });
+    const frame = paint.frame;
+    const before = await stored();
+    await act(() => {
+      mocks.labsGaps = false;
+      for (const listener of settingsListeners) listener({ labsPorts: false, labsGaps: false });
+    });
+    await vi.waitFor(() => {
+      expect(paint.frame).toBeGreaterThan(frame);
+      expect(gapsShown()).toBe(0);
+      expect(ordinaryGuide()).toBe(true);
+    });
+    expect(await stored()).toEqual(before); // Changing display during the hold does not itself save.
+    await release(300);
+  });
+
+  it("uses standard grid snapping on a fresh drag started with Even Gaps off", async () => {
+    mocks.labsGaps = false;
+    await mount();
+    await hold();
+    // No no-label assertion until a paint has proven the gesture is active.
+    await vi.waitFor(() => expect(paint.segments.some(([x, y]) => x === 404 && y === 50)).toBe(true));
+    expect(gapsShown()).toBe(0);
+    await release(304);
   });
 });
