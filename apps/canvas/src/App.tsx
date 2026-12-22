@@ -814,6 +814,7 @@ export function App() {
     room, generation: boardEpoch.current, target: pasteTarget, readOnly, peers: team ? rs.peers : [],
     stageRef, vpRef, store, selRef, mode, cancelDrag: () => dispatch({ type: "cancel" }),
     create, commit: (ops) => commit(ops), fits, nextId, setSelection,
+    say: (text) => say((last) => last === text ? `${text}\u00a0` : text),
   });
 
   useEffect(() => {

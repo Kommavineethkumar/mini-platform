@@ -52,6 +52,7 @@ export interface BoardPourArgs {
   fits(more: number): boolean;
   nextId(): ShapeId;
   setSelection(ids: ShapeId[]): void;
+  say(text: string): void;
 }
 
 /** The menu for the stage, or null while the switch is off (or the board is view only). */
@@ -173,6 +174,7 @@ function BoardPour({ args: a, live, tileVisitIsCurrent }: { args: BoardPourArgs;
       pocket={{
         items: pocket.items,
         empty: pocket.empty,
+        announceSuccess: false,
         pour: (item) => {
           if (!current()) return null;
           const { store, fits, commit, nextId, setSelection } = args.current;
@@ -182,6 +184,8 @@ function BoardPour({ args: a, live, tileVisitIsCurrent }: { args: BoardPourArgs;
           const { ops, ids } = pourOps(doc, tree, piece, nextId, middle());
           if (!commit(ops)) return null;
           setSelection(ids);
+          // Admission to the board, not the availability of an animation target, owns this cue.
+          args.current.say(`Poured back ${item.label}.`);
           const b = pieceBounds(piece), c = middle();
           return onScreen({ x: c.x - b.w / 2, y: c.y - b.h / 2, w: b.w, h: b.h });
         },

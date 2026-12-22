@@ -4,6 +4,8 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { type BoardPourArgs, useBoardPour } from "../src/BoardPour";
 import { Layout } from "../src/spatial";
+import type { ShapeId } from "../src/model";
+import { rect } from "./fixtures/boards";
 
 const fixture = vi.hoisted(() => ({
   settings: { labsPour: true },
@@ -36,7 +38,7 @@ it.each(["unchanged", "off", "off-on"] as const)("settles a queued Canvas shape 
     room: {}, generation: 0, target: () => stillHere, peers: [], readOnly: false,
     stageRef: { current: null }, vpRef: { current: { x: 0, y: 0, zoom: 1 } },
     store: { current: new Layout() }, selRef: { current: [] }, mode: { current: { kind: "idle" } },
-    create, cancelDrag: unexpected, commit: unexpected, fits: unexpected, nextId: unexpected, setSelection: unexpected,
+    create, cancelDrag: unexpected, commit: unexpected, fits: unexpected, nextId: unexpected, setSelection: unexpected, say: unexpected,
   };
   const change = (labsPour: boolean) => {
     fixture.settings = { labsPour };
@@ -88,6 +90,76 @@ it.each(["unchanged", "off", "off-on"] as const)("settles a queued Canvas shape 
       expect(create).toHaveBeenCalledExactlyOnceWith("sticky", expect.objectContaining({ w: expect.any(Number) }));
     }
     expect(unexpected).not.toHaveBeenCalled();
+    expect(network).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not say a kept rectangle was poured when the current board has no capacity", async () => {
+  fixture.settings = { labsPour: true };
+  const root = document.body.appendChild(document.createElement("div"));
+  const deny = vi.fn((): never => { throw new Error("Unexpected Canvas pocket fixture action"); });
+  const network = vi.fn(async (): Promise<never> => { throw new Error("Unexpected fetch from Canvas pocket fixture"); });
+  const original = "fixture:1" as ShapeId;
+  const copy = "fixture:2" as ShapeId;
+  const store = new Layout();
+  store.update(new Map([[original, rect({ kind: "rect", x: 70, y: 80 })]]));
+  const fits = vi.fn<(count: number) => boolean>().mockReturnValue(false);
+  const commit = vi.fn<BoardPourArgs["commit"]>().mockReturnValue(true);
+  const nextId = vi.fn(() => copy);
+  const setSelection = vi.fn<BoardPourArgs["setSelection"]>();
+  const spoken = vi.fn();
+  const stillCurrent = () => true;
+  const args: BoardPourArgs = {
+    room: {}, generation: 0, target: () => stillCurrent, peers: [], readOnly: false,
+    stageRef: { current: null }, vpRef: { current: { x: 0, y: 0, zoom: 1 } },
+    store: { current: store }, selRef: { current: [original] }, mode: { current: { kind: "idle" } },
+    create: deny, cancelDrag: deny, commit, fits, nextId, setSelection, say: spoken,
+  };
+  const click = async (button: HTMLButtonElement | null) => {
+    if (!button?.isConnected) throw new Error("Missing exact Canvas pocket control");
+    await act(() => button.click());
+  };
+  const pill = () => root.querySelector<HTMLButtonElement>(".pour-pill");
+  const keep = () => root.querySelector<HTMLButtonElement>(".pour-keep");
+  const item = () => root.querySelector<HTMLButtonElement>('.pour-pocket button[aria-label="Pour back Rectangle"]');
+  const said = () => root.querySelector('.pour-layer + [role="status"]')?.textContent ?? "";
+  vi.stubGlobal("fetch", network);
+  try {
+    await act(() => render(<Probe args={args} />, root));
+    await click(pill());
+    expect(keep()?.textContent).toContain("Keep the selected shape in the pocket");
+    await click(keep());
+    expect(said()).toContain("Kept Rectangle in the pocket");
+    await click(pill());
+    await click(item());
+    await vi.waitFor(() => expect(fits).toHaveBeenCalledExactlyOnceWith(1));
+    const whileRefused = said();
+    expect(spoken).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+    expect(nextId).not.toHaveBeenCalled();
+    expect(setSelection).not.toHaveBeenCalled();
+    expect([...store.doc.keys()]).toEqual([original]);
+
+    // The same in-memory piece remains available; only a new deliberate press proceeds.
+    fits.mockReturnValue(true);
+    await click(pill());
+    expect(item()?.isConnected).toBe(true);
+    expect(pill()?.getBoundingClientRect()).toMatchObject({ width: 0, height: 0 });
+    expect(commit).not.toHaveBeenCalled();
+    await click(item());
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ op: "create", id: copy }),
+    ]));
+    expect(fits.mock.calls).toEqual([[1], [1]]);
+    expect(setSelection).toHaveBeenCalledExactlyOnceWith([copy]);
+    expect(spoken).toHaveBeenCalledExactlyOnceWith("Poured back Rectangle.");
+    expect(root.querySelector(".pour-layer[data-busy]")).toBeNull();
+    expect(whileRefused).not.toContain("Poured back Rectangle");
+    expect(deny).not.toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();
   } finally {
     await act(() => render(null, root));
