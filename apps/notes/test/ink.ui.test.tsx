@@ -84,6 +84,43 @@ describe("Notes answers Circle it", () => {
     expect(editor().value.slice(editor().selectionStart, editor().selectionEnd)).toBe("- Line 14: review the Dusk contrast");
   });
 
+  it("does not pick a paragraph from a previously open note", async () => {
+    const copy = { ...PLAN, id: "n_2", title: "Copy", text: PLAN.text.replace(/^Plan/, "Copy") };
+    apiMocks.list.mockResolvedValue([PLAN, copy]);
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await tick();
+    const read = async () => {
+      const ta = editor(), at = ta.value.indexOf("Ship the rail fix");
+      expect(at).toBeGreaterThan(0);
+      ta.setSelectionRange(at, at);
+      const { block } = await call<At>("ink.at", { caret: true });
+      if (!block) throw new Error("No paragraph at the caret.");
+      return block.id;
+    };
+    const open = async (title: string) => {
+      const row = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === title);
+      if (!row) throw new Error(`No note row for ${title}.`);
+      await act(async () => { row.click(); });
+      await tick();
+    };
+    const pick = (id: string) => call<Answer>("ink.pick", { id, select: false });
+    const first = await read();
+    expect(await pick(first)).toEqual({ ok: true, text: "Ship the rail fix." });
+
+    await open("Copy");
+    expect(editor().value).toBe(copy.text);
+    const previous = await pick(first);
+    expect(await pick(await read())).toEqual({ ok: true, text: "Ship the rail fix." });
+    expect(previous).toMatchObject({ ok: false });
+
+    await open("Plan");
+    expect(editor().value).toBe(PLAN.text);
+    expect(await pick(first)).toMatchObject({ ok: false });
+    expect(await pick(await read())).toEqual({ ok: true, text: "Ship the rail fix." });
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
   it("cuts a block through the same path as typing, and puts it back exactly", async () => {
     const { block } = await call<At>("ink.at", { x: 10, y: 45 });
     if (!block) throw new Error("no block");
