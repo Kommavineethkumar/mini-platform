@@ -168,3 +168,33 @@ describe("a link in the write view, on Cmd- or Ctrl-click", () => {
     expect(sdk.send).not.toHaveBeenCalled();
   });
 });
+
+it("keeps a selected Write link text local and follows the live Kin switch at a caret", async () => {
+  sdk.params = { noteId: "n_1", mode: "write" };
+  kinLab.set(true);
+  await act(async () => { render(<App />, host); });
+  await tick();
+  const ta = host.querySelector<HTMLTextAreaElement>("textarea.body");
+  if (!ta) throw new Error("Expected the Notes Write view");
+  const start = ta.value.indexOf("ring buffers");
+  expect(start).toBeGreaterThan(0);
+  const commandClick = async (from: number, to: number) => {
+    ta.setSelectionRange(from, to);
+    const e = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    await act(() => { ta.dispatchEvent(e); });
+    await tick(2);
+    expect([ta.selectionStart, ta.selectionEnd]).toEqual([from, to]);
+    return e.defaultPrevented;
+  };
+  expect(await commandClick(start, start + "ring buffers".length)).toBe(false);
+  expect(sdk.send).not.toHaveBeenCalled();
+  kinLab.set(false);
+  expect(await commandClick(start + 2, start + 2)).toBe(false);
+  expect(sdk.send).not.toHaveBeenCalled();
+  kinLab.set(true);
+  expect(await commandClick(start + 2, start + 2)).toBe(true);
+  expect(sdk.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.url", data: { url: "https://docs.example/ring", kinFrom: "n_1" } });
+  expect(ta.value).toBe(QUEUE.text);
+  expect(apiMocks.update).not.toHaveBeenCalled();
+  expect(apiMocks.create).not.toHaveBeenCalled();
+});
