@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Banner, useCollabRoom, inShell } from "@mini/kit";
+import { Banner, frameHidden, useCollabRoom, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { KEY_PREFIX, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
@@ -785,6 +785,20 @@ export function App() {
 
   // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
   const back = () => backIf();
+  // Restore focus only for the compact editor’s own Back button, not for programmatic navigation.
+  const compactBack = useRef<{ from: HTMLElement; id: string; ws: string | undefined; nav: number } | null>(null);
+  const backFromEditor = (event?: MouseEvent) => {
+    const from = event?.currentTarget;
+    const open = selRef.current;
+    const request = compact && open.kind === "note" && from instanceof HTMLElement && from.ownerDocument.activeElement === from
+      ? { from, id: open.id, ws: workspace.current, nav: navigation.current + 1 }
+      : null;
+    compactBack.current = request;
+    return backIf().then((ok) => {
+      if (!ok && compactBack.current === request) compactBack.current = null;
+      return ok;
+    });
+  };
   const acts = useRef({ startNew, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
   useEffect(() => {
     const offNew = mini.handle("notes.new.v1", async () => ({ started: await acts.current.startNew() }));
@@ -1167,6 +1181,22 @@ export function App() {
   const shelfOpen = !!keptEntry && !!shelf.selected;
   const showList = !compact || (!editing && !shelfOpen);
   const showEditor = !compact || editing || shelfOpen;
+  useLayoutEffect(() => {
+    const request = compactBack.current;
+    if (!request || sel.kind !== "none") return;
+    compactBack.current = null;
+    if (!compact || !showList || keptEntry || inTrash || (team && briefOpen) || request.from.isConnected ||
+        navigation.current !== request.nav || workspace.current !== request.ws ||
+        mini.context?.workspace !== request.ws) return;
+    const doc = request.from.ownerDocument;
+    if (!doc.hasFocus() || frameHidden(doc)) return;
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== request.from) return;
+    const list = rootRef.current?.querySelector('section[data-mini-region="note-list"]');
+    if (!list?.isConnected || list.closest("[hidden], [inert]")) return;
+    const origin = [...list.querySelectorAll<HTMLButtonElement>("button.item[data-note-id]")]
+      .find((row) => row.dataset.noteId === request.id && !row.disabled);
+    (origin ?? list.querySelector<HTMLInputElement>(".list-head input"))?.focus({ preventScroll: true });
+  }, [sel, showList, compact, keptEntry, inTrash, team, briefOpen]);
   const noteChanges = showEditor && !keptEntry && !briefOpen ? readChanges() : undefined;
   const shownChanges = noteChanges && noteChanges.before === drawnOpeningRead.current ? noteChanges : undefined;
   useLayoutEffect(() => {
@@ -1222,7 +1252,7 @@ export function App() {
         <NoteEditor refs={refs} sel={sel} compact={compact} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
-          back={back} startNew={startNew} startFrom={startFrom}
+          back={backFromEditor} startNew={startNew} startFrom={startFrom}
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
           togglePin={togglePin} changeKind={changeKind} deleting={deleting} copy={copy} files={files}

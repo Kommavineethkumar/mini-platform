@@ -32,7 +32,7 @@ export class NoteRow extends Component<NoteRowProps> {
     const marked = inTrash ? "" : query;
     const kind = kindOf(n);
     const item = (
-      <button type="button" class="item" aria-current={selected} onClick={() => onPick(n, inTrash)}>
+      <button type="button" class="item" aria-current={selected} data-note-id={n.id} onClick={() => onPick(n, inTrash)}>
         <div class="top">
           <span class="title"><Highlight text={n.title} query={marked} /></span>
           {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}

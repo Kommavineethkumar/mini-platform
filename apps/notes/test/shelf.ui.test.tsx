@@ -465,6 +465,36 @@ describe("Notes stays Notes", () => {
 });
 
 describe("where there is no room for the rail", () => {
+  it.each(["back", "outside", "background"])("restores compact Notes focus only when safe (%s)", async (owner) => {
+    sdk.width = 400; sdk.slot = "sidebar-panel"; use([]);
+    const other = document.createElement("button");
+    other.textContent = "Other control";
+    document.body.append(other);
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await mount();
+      const plan = () => [...root.querySelectorAll<HTMLButtonElement>(".list .item")]
+        .find((row) => row.querySelector(".title")?.textContent === "Plan");
+      await click(plan());
+      expect(root.querySelector(".editor textarea")).toBeTruthy();
+      const back = must(button("Back to notes"));
+      back.focus();
+      expect(document.activeElement).toBe(back);
+      await act(async () => {
+        back.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        if (owner === "outside") other.focus();
+        if (owner === "background") focused.mockReturnValue(false);
+      });
+      await vi.waitFor(() => expect(root.querySelector(".list")).toBeTruthy());
+      expect(root.querySelector(".editor textarea")).toBeNull();
+      expect(back.isConnected).toBe(false);
+      expect(apiMocks.update).not.toHaveBeenCalled();
+      expect(apiMocks.create).not.toHaveBeenCalled();
+      const target = owner === "outside" ? other : owner === "background" ? document.body : must(plan(), "former Plan row");
+      expect(document.activeElement === target).toBe(true);
+    } finally { focused.mockRestore(); other.remove(); }
+  });
+
   it("returns from the compact note editor on a real click event", async () => {
     sdk.width = 400;
     sdk.slot = "sidebar-panel";
