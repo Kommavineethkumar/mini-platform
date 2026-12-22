@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { makeNotesDuplicate as realNotesDuplicate } from "../../../../apps/notes/src/duplicate";
 import { markReady, registerFrame } from "./bridge";
 import { askDuplicate } from "./paperDuplicate";
 import { PassingPaperMount } from "./PassingPaper";
@@ -31,13 +32,18 @@ const settle = async () => { await act(async () => { for (let i = 0; i < 10; i++
 const regs: { unregister(): void }[] = [];
 let overlays: HTMLElement;
 /** A frame for pane n1 whose app answers each command with `answer(msg)` (undefined: no answer at all). */
-function frame(answer: (m: Posted) => Record<string, unknown> | undefined) {
+type FrameReply = Record<string, unknown> | undefined;
+function frame(answer: (m: Posted) => FrameReply | Promise<FrameReply>) {
   const win = { postMessage: vi.fn() } as unknown as Window & { postMessage: ReturnType<typeof vi.fn> };
   win.postMessage.mockImplementation((m: Posted) => {
     if (m.type !== "command") return;
     // Round thirty: Hand across also asks where the pane is being read; this pane is at its top.
     const reply = m.name === "view.position" ? { output: null } : answer(m);
-    if (reply) queueMicrotask(() => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "commandResult", re: m.id, ...reply }, source: win as unknown as MessageEventSource, origin: "null" })));
+    const post = (result: FrameReply) => {
+      if (result) queueMicrotask(() => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "commandResult", re: m.id, ...result }, source: win as unknown as MessageEventSource, origin: "null" })));
+    };
+    if (reply instanceof Promise) void reply.then(post);
+    else post(reply);
   });
   const r = registerFrame({ itemId: "n1", appId: NOTES, win, hostOrigin: "http://127.0.0.1:7410", handler: vi.fn() });
   markReady(r.ctx);
@@ -193,4 +199,44 @@ describe("Give with Keep a copy for me (round eighteen)", () => {
     expect(birchParams()).toEqual({ noteId: "n_1" });
     expect(must(toasts.value.at(-1)).text).toBe("Gave Notes: Plan to Client Birch.");
   });
+});
+
+it("completes the local Passing Paper copy outcome using Notes rules and fake storage", async () => {
+  const original = "Plan\ndraft to pass";
+  const have = new Map<string, string>([["n_1", original]]);
+  const discarded: string[] = [];
+  const notes = realNotesDuplicate(() => ({
+    refusal: () => null,
+    open: async () => ({ id: "n_1", text: must(have.get("n_1")) }),
+    create: async (text, source) => {
+      expect(source).toBe("n_1");
+      have.set("n_2", text);
+      return { id: "n_2" };
+    },
+    read: async id => have.get(id) ?? null,
+    trash: async id => { discarded.push(id); have.delete(id); },
+  }));
+  const f = frame(async m => {
+    const req = { params: (m.args?.params as Record<string, unknown> | undefined) ?? null };
+    if (m.name === "view.duplicate") return { output: await notes.duplicate(req) };
+    if (m.name === "view.duplicate.discard") return { output: await notes.discard(req) };
+    return undefined;
+  });
+  await copyToBirch();
+  await vi.waitFor(() => expect(birchParams()).toEqual({ noteId: "n_2" }));
+  expect(have.get("n_1")).toBe(original);
+  expect(have.get("n_2")).toBe("Copy of Plan\ndraft to pass");
+  expect(layout.value.items.map(i => i.params)).toEqual([{ noteId: "n_1" }]);
+  expect(f.sent().map(m => m.name)).toEqual(["view.duplicate"]);
+  act(() => must(must(toasts.value.at(-1)).onAction)());
+  expect(birchParams()).toBeUndefined();
+  expect(have.has("n_2")).toBe(true);
+  expect(discarded).toEqual([]);
+  const offer = must(toasts.value.at(-1));
+  expect(offer.action).toBe("Delete the copy");
+  act(() => must(offer.onAction)());
+  await settle();
+  await vi.waitFor(() => expect(must(toasts.value.at(-1)).text).toBe("Deleted “Copy of Plan” in Notes."));
+  expect(discarded).toEqual(["n_2"]);
+  expect([...have]).toEqual([["n_1", original]]);
 });
