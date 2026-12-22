@@ -124,6 +124,68 @@ describe("a failed save in Notes with Pre-mended", () => {
     expect(host.querySelector(".foot")?.textContent).toContain("Saved");
   });
 
+  it("keeps a failed autosave in place until Retry is pressed, not just focused", async () => {
+    await say(true);
+    const ta = editor();
+    const text = `${PLAN.text}\nmore`;
+    await act(() => ta.focus());
+    expect(document.activeElement).toBe(ta);
+    apiMocks.update.mockRejectedValueOnce(fail("internal", "storage error: database or disk is full"));
+    await type(text);
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text }, "local:ws_1");
+    expect(document.activeElement).toBe(ta);
+    expect(ta.value).toBe(text);
+    const c = shownCard();
+    expect(c.getAttribute("data-failure")).toBe("full");
+    expect(c.querySelector('[role="alert"]')).not.toBeNull();
+    const retry = must(button("Try again"));
+    expect(retry.tabIndex).toBe(0);
+    await act(() => retry.focus());
+    await tick();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(apiMocks.update).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(retry);
+    expect(retry.isConnected).toBe(true);
+    expect(card()).toBe(c);
+    expect(ta.value).toBe(text);
+    let release!: (note: typeof PLAN) => void;
+    const receipt = new Promise<typeof PLAN>((resolve) => { release = resolve; });
+    apiMocks.update.mockReturnValueOnce(receipt);
+    try {
+      await act(() => retry.click());
+      await tick();
+      expect(apiMocks.update).toHaveBeenCalledTimes(2);
+      expect(apiMocks.update).toHaveBeenLastCalledWith(PLAN.id, { text }, "local:ws_1");
+      expect(host.querySelector(".foot")?.textContent).toContain("Saving…");
+      expect(card()).toBeNull();
+    } finally {
+      await act(async () => { release({ ...PLAN, text }); await receipt; });
+      await tick();
+    }
+    expect(apiMocks.update).toHaveBeenCalledTimes(2);
+    expect(card()).toBeNull();
+    expect(host.querySelector(".foot")?.textContent).toContain("Saved");
+  });
+
+  it("still saves on an ordinary blur before the autosave timer", async () => {
+    await say(true);
+    const ta = editor();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    const text = `${PLAN.text}\nblur save`;
+    try {
+      await act(() => { ta.focus(); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(document.activeElement).toBe(ta);
+      expect(apiMocks.update).not.toHaveBeenCalled();
+      await act(() => outside.focus());
+      await tick();
+      expect(document.activeElement).toBe(outside);
+      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text }, "local:ws_1");
+      await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+      expect(apiMocks.update).toHaveBeenCalledTimes(1);
+    } finally { outside.remove(); }
+  });
+
   it.each(["wrong note", "older text"])("holds the draft after a resolved save with %s", async mode => {
     const text = "Plan\nMy unsaved change";
     apiMocks.update.mockResolvedValueOnce({ ...PLAN, id: mode === "wrong note" ? "n_other" : PLAN.id, text: mode === "older text" ? PLAN.text : text });

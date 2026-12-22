@@ -84,6 +84,7 @@ export function NoteEditor({
   // Another note (or a new one) opened in place of the one shown: the editor settles into place. Not when the empty
   // editor fills or empties, and not when a new note gets its id on its first save (it is the same note, being typed in).
   const editor = useRef<HTMLElement>(null);
+  const saveFailure = useRef<HTMLDivElement>(null);
   const shown = useRef({ key: selKey(sel), visit: 0 });
   const key = selKey(sel);
   if (shown.current.key !== key) {
@@ -177,7 +178,14 @@ export function NoteEditor({
                   if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); }
                   else { pending.current = e.currentTarget.value; setDraft(e.currentTarget.value); }
                 }}
-                onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
+                onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => {
+                  const t = e.currentTarget, o = selRef.current;
+                  quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null;
+                  setFocused(false);
+                  // Reading or focusing this recovery card is not an instruction to retry the save.
+                  if (e.relatedTarget instanceof Node && saveFailure.current?.contains(e.relatedTarget)) return;
+                  void flush();
+                }} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                   <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
@@ -193,9 +201,9 @@ export function NoteEditor({
             </nav>
           )}
           {failCard && (
-            <div class="notes-save-fail" data-failure={failCard.kind}>
+            <div ref={saveFailure} class="notes-save-fail" data-failure={failCard.kind}>
               <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo}
-                details={failCard.details} level={2} focusAction
+                details={failCard.details} level={2}
                 action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void flush() }
                   : failCard.action === "copy" ? { label: "Copy the text", icon: "copy", onClick: () => void copy().then((ok) => { if (ok) announce("Copied the text."); }) }
                   : undefined} />
