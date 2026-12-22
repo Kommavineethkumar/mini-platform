@@ -138,6 +138,9 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
 }) {
   const [queue, setQueueState] = useState<Annotation[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
+  const trayDock = useRef<HTMLDivElement>(null);
+  const tray = useRef<HTMLElement>(null);
+  const escapeFocus = useRef<{ owner: Element; opener: HTMLButtonElement }>();
   /** The shape whose sent comments and the Agent's answers are shown beside it, or null. */
   const [answerFor, setAnswerFor] = useState<ShapeId | null>(null);
   const [, bump] = useState(0);
@@ -245,11 +248,31 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
     if (composeFor === null && !trayOpen && answerFor === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || composing.current || e.isComposing || e.keyCode === 229) return;
-      if (composeFor !== null) onComposeClose(); else if (answerFor !== null) setAnswerFor(null); else setTrayOpen(false);
+      if (composeFor !== null) onComposeClose();
+      else if (answerFor !== null) setAnswerFor(null);
+      else {
+        const panel = tray.current, owner = panel?.ownerDocument.activeElement;
+        const opener = trayDock.current?.querySelector<HTMLButtonElement>('button.annot-pill[aria-haspopup="dialog"][aria-expanded="true"]');
+        if (owner && panel?.contains(owner) && opener) escapeFocus.current = { owner, opener };
+        setTrayOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [composeFor, trayOpen, answerFor]);
+  useLayoutEffect(() => {
+    if (trayOpen) return;
+    const request = escapeFocus.current;
+    escapeFocus.current = undefined;
+    if (!request) return;
+    const { owner, opener } = request, doc = opener.ownerDocument;
+    // A later focus choice wins; only the surviving queue disclosure belongs to this handoff.
+    if (owner.isConnected || !opener.isConnected || !trayDock.current?.contains(opener) ||
+        opener.getAttribute("aria-expanded") !== "false" || opener.disabled ||
+        opener.closest("[inert], [hidden]") || frameHidden(doc) || !doc.hasFocus()) return;
+    const active = doc.activeElement;
+    if (!active || active === owner || active === doc.body) opener.focus({ preventScroll: true });
+  }, [trayOpen]);
   const openAnswers = (shape: ShapeId) => {
     if (composeFor !== null) {
       // Do not repaint an active IME editor just to announce a blocked action.
@@ -427,7 +450,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
         })}
       </div>
       {(queueReadFailed || sentReadFailed || queue.length > 0 || earlierAppend) && (
-        <div class="annot-dock">
+        <div ref={trayDock} class="annot-dock">
           {earlierAppend && <details class="chat-note">
             <summary>Copy previous annotation draft</summary>
             <textarea class="inp" aria-label="Previous annotation draft" rows={2} readOnly value={earlierAppend.text} />
@@ -449,7 +472,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
               {count(queue.length)}
             </Button>
             {trayOpen && (
-              <section class="annot-tray" role="dialog" aria-label="Annotations for the Agent">
+              <section ref={tray} class="annot-tray" role="dialog" aria-label="Annotations for the Agent">
                 <header class="annot-head">
                   <span>{count(queue.length)}</span>
                   <IconButton icon="send" label={checked ? `Send ${checked} checked to the Agent` : "Send to the Agent: check a comment first"} disabled={!checked || appending || trayWrite === "pending"} onClick={sendChecked} />
