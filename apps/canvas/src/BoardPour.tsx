@@ -56,8 +56,21 @@ export interface BoardPourArgs {
 
 /** The menu for the stage, or null while the switch is off (or the board is view only). */
 export function useBoardPour(a: BoardPourArgs): JSX.Element | null {
-  const [on, setOn] = useState(() => { try { return pourLab(mini.settings); } catch { return false; /* not hosted yet */ } });
-  useEffect(() => mini.on("settings", (s) => setOn(pourLab(s))), []);
+  const [{ on, epoch }, setLab] = useState(() => {
+    try { return { on: pourLab(mini.settings), epoch: 0 }; }
+    catch { return { on: false, epoch: 0 }; /* not hosted yet */ }
+  });
+  const lab = useRef({ on, epoch });
+  useEffect(() => {
+    const off = mini.on("settings", (s) => {
+      const on = pourLab(s);
+      if (on === lab.current.on) return;
+      // Retire accepted but deferred tiles even if Off and On share a render.
+      lab.current = { on, epoch: lab.current.epoch + 1 };
+      setLab(lab.current);
+    });
+    return () => { off(); lab.current = { ...lab.current, epoch: lab.current.epoch + 1 }; };
+  }, []);
   const previous = useRef<{ on: boolean; room: BoardPourArgs["room"]; generation: number; stage: HTMLDivElement | null } | null>(null);
   const stage = a.stageRef.current;
   const was = previous.current;
@@ -79,10 +92,11 @@ export function useBoardPour(a: BoardPourArgs): JSX.Element | null {
   if (visit.current.room !== a.room || visit.current.generation !== a.generation) {
     visit.current = { room: a.room, generation: a.generation, key: visit.current.key + 1 };
   }
-  return <BoardPour key={visit.current.key} args={a} live={on && !a.readOnly} />;
+  return <BoardPour key={visit.current.key} args={a} live={on && !a.readOnly}
+    tileVisitIsCurrent={() => lab.current.on && lab.current.epoch === epoch} />;
 }
 
-function BoardPour({ args: a, live }: { args: BoardPourArgs; live: boolean }): JSX.Element | null {
+function BoardPour({ args: a, live, tileVisitIsCurrent }: { args: BoardPourArgs; live: boolean; tileVisitIsCurrent: () => boolean }): JSX.Element | null {
   const pocket = usePourPocket<BoardPiece>();
   const handle = useRef<PourHandle | null>(null);
   const args = useRef(a);
@@ -142,7 +156,7 @@ function BoardPour({ args: a, live }: { args: BoardPourArgs; live: boolean }): J
     icon: glyph(kind),
     hint: `Shortcut: ${KINDS[kind].tool.key.toUpperCase()}`,
     run: () => {
-      if (!current()) return null;
+      if (!tileVisitIsCurrent() || !current()) return null;
       const size = DEFAULT_SIZE[kind], c = middle();
       const rect = { x: Math.round(c.x - size.w / 2), y: Math.round(c.y - size.h / 2), ...size };
       args.current.create(kind, rect);
