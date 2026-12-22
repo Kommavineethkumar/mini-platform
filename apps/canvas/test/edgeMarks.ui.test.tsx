@@ -152,6 +152,44 @@ describe("the tabs", () => {
     expect(Math.abs(second.y - first.y)).toBeGreaterThanOrEqual(EDGE_GAP);
   });
 
+  it.each(["foreground", "background", "newer focus"])("checks %s when the queued board handoff runs", async (state) => {
+    const canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    const elsewhere = document.createElement("button");
+    document.body.append(canvas, elsewhere);
+    const board = { current: canvas }, go = vi.fn();
+    const focus = vi.spyOn(canvas, "focus");
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const show = (next: typeof peers) => act(() => {
+      render(<EdgeMarks peers={next} vp={{ x: 0, y: 0, zoom: 1 }} w={400} h={300} go={go} board={board} />, host);
+    });
+    try {
+      show(peers);
+      const mark = host.querySelector<HTMLButtonElement>('button[aria-label="Go to Asha"]');
+      if (!mark) throw new Error("Missing focused peer marker");
+      mark.focus();
+      expect(document.activeElement).toBe(mark);
+      show(peers.map((peer) => peer.id === "a" ? { ...peer, cursor: { x: 100, y: 100 } } : peer));
+      expect(mark.isConnected).toBe(false);
+      expect(board.current).toBe(canvas);
+      expect(canvas.isConnected).toBe(true);
+      expect(focus).not.toHaveBeenCalled();
+      // Cleanup ran in the foreground, but its microtask has not yet handed off focus.
+      if (state === "background") foreground.mockReturnValue(false);
+      if (state === "newer focus") elsewhere.focus();
+      await new Promise<void>((resolve) => queueMicrotask(resolve));
+      expect(focus).toHaveBeenCalledTimes(state === "foreground" ? 1 : 0);
+      if (state === "foreground") expect(document.activeElement).toBe(canvas);
+      if (state === "newer focus") expect(document.activeElement).toBe(elsewhere);
+      expect(go).not.toHaveBeenCalled();
+    } finally {
+      foreground.mockRestore();
+      focus.mockRestore();
+      canvas.remove();
+      elsewhere.remove();
+    }
+  });
+
   it("shows nothing when everyone is in view", () => {
     act(() => { render(<EdgeMarks peers={peers.slice(1)} vp={{ x: 0, y: 0, zoom: 1 }} w={400} h={300} go={() => {}} />, host); });
     expect(host.querySelector(".edge-marks")).toBeNull();

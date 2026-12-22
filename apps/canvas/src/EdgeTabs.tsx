@@ -18,7 +18,7 @@ function EdgeTab({ spot: s, go, board }: { spot: Spot; go: (at: Spot["at"]) => v
       if (!canvas || doc.activeElement !== button) return;
       // The view can glide past a focused marker or a peer can move away. Only restore lost focus once it is gone.
       queueMicrotask(() => {
-        if (button.isConnected || board.current !== canvas || !canvas.isConnected || canvas.hidden || frameHidden(doc)) return;
+        if (button.isConnected || board.current !== canvas || !canvas.isConnected || canvas.hidden || frameHidden(doc) || !doc.hasFocus()) return;
         const focused = doc.activeElement;
         if (!focused || focused === doc.body || focused === button) canvas.focus({ preventScroll: true });
       });
