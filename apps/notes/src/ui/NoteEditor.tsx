@@ -4,12 +4,12 @@
 // which note it last showed, so another note settles into place).
 import type { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
 import type { StainMark } from "../stainMarks";
-import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, ago, formatShortcut, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, ago, formatShortcut, frameHidden, useSettle, SETTLE_SM } from "@mini/kit";
 import type { NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
@@ -93,6 +93,22 @@ export function NoteEditor({
     shown.current = { key, visit: shown.current.visit + (moved ? 1 : 0) };
   }
   useSettle(editor, shown.current.visit, SETTLE_SM);
+  const stainView = useRef<{ sel: Sel; preview: HTMLElement | null; hasMarks: boolean }>();
+  const oldStainView = stainView.current, oldPreview = previewRef.current;
+  const hasMarks = !!stainMarks?.length;
+  // Clearing provenance can remove the button that owned focus, while the actual note stays open.
+  const mark = !hasMarks && oldStainView?.hasMarks && oldStainView.sel === sel &&
+    oldStainView.preview === oldPreview && showPreview && !previewing ? oldPreview?.ownerDocument.activeElement : null;
+  const retiringMark = mark?.matches("button.md-stain") && oldPreview?.contains(mark) ? mark : null;
+  useLayoutEffect(() => {
+    stainView.current = { sel, preview: previewRef.current, hasMarks };
+    if (!retiringMark || retiringMark.isConnected || !oldPreview?.isConnected ||
+        oldPreview !== previewRef.current || selRef.current !== sel) return;
+    const doc = oldPreview.ownerDocument, active = doc.activeElement;
+    if (!doc.hasFocus() || frameHidden(doc) || oldPreview.closest("[inert], [hidden]")) return;
+    if (!active || active === doc.body || active === retiringMark) oldPreview.focus({ preventScroll: true });
+  });
+
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (

@@ -71,6 +71,35 @@ describe("values from web pages in an open note, with Stain on", () => {
     expect(apiMocks.create).not.toHaveBeenCalled();
   });
 
+  it.each(["mark", "link", "toolbar"])("keeps keyboard focus in reach when marks clear from the %s case", async (where) => {
+    const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      stainLab.set([{ value: "pay@harbourferries.example", origin: SITE }, { value: "https://harbourferries.example/pay", origin: SITE }]);
+      await mount("preview");
+      const preview = host.querySelector<HTMLElement>(".preview");
+      const mark = preview?.querySelector<HTMLButtonElement>("button.md-stain");
+      const link = preview?.querySelector<HTMLAnchorElement>("a[href]");
+      const outside = host.querySelector<HTMLButtonElement>('button[aria-label="History"]');
+      if (!preview || !mark || !link || !outside) throw new Error("Missing preview focus fixtures");
+      const beforeText = preview.textContent, href = link.getAttribute("href");
+      const owner = where === "mark" ? mark : where === "link" ? link : outside;
+      owner.focus();
+      expect(document.activeElement).toBe(owner);
+      await act(() => stainLab.set([]));
+      await tick(2);
+      expect(mark.isConnected).toBe(false);
+      expect(host.querySelector(".preview")).toBe(preview);
+      expect(preview.querySelector("a[href]")?.getAttribute("href")).toBe(href);
+      expect(preview.textContent).toBe(beforeText);
+      expect(marks()).toEqual([]);
+      expect(document.activeElement).toBe(where === "mark" ? preview : owner);
+      expect(posted.mock.calls.some(([m]) => m?.type === "stain.show")).toBe(false);
+      expect(apiMocks.update).not.toHaveBeenCalled();
+      expect(apiMocks.create).not.toHaveBeenCalled();
+    } finally { foreground.mockRestore(); posted.mockRestore(); }
+  });
+
   it("shows one small line above the text in the Write view, and none in the Preview", async () => {
     stainLab.set([{ value: "pay@harbourferries.example", origin: SITE }, { value: "https://harbourferries.example/pay", origin: SITE }, { value: "gone@else.example", origin: SITE }]);
     await mount("write");
