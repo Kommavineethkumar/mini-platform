@@ -219,6 +219,74 @@ describe("One surface in Notes", () => {
     expect(apiMocks.update).not.toHaveBeenCalledWith("n_1", { text: "Plan\ntheirs" }, "local:ws_1");
   });
 
+  it("keeps newer local text when a Canvas save finishes during the local save", async () => {
+    await state(linked(PLAN.text));
+    const theirs = "Plan\nCanvas edit";
+    const mine = "Plan\nNewer local draft";
+    let finishCanvas!: (note: typeof PLAN) => void;
+    let finishLocal!: (note: typeof PLAN) => void;
+    const canvas = new Promise<typeof PLAN>((resolve) => { finishCanvas = resolve; });
+    const local = new Promise<typeof PLAN>((resolve) => { finishLocal = resolve; });
+    apiMocks.update.mockReturnValueOnce(canvas).mockReturnValueOnce(local);
+    try {
+      await state(linked(theirs, 2, 1));
+      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text: theirs }, "local:ws_1");
+      const ta = textarea();
+      await act(() => { ta.value = mine; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(() => { ta.dispatchEvent(new Event("blur")); });
+      await tick();
+      expect(apiMocks.update.mock.calls).toEqual([
+        [PLAN.id, { text: theirs }, "local:ws_1"],
+        [PLAN.id, { text: mine }, "local:ws_1"],
+      ]);
+      expect(textarea()).toBe(ta);
+      expect(ta.value).toBe(mine);
+      expect(host.querySelector(".foot")?.textContent).toContain("Saving…");
+      await act(async () => { finishCanvas({ ...PLAN, text: theirs, updatedAt: 4_000 }); await canvas; });
+      await tick();
+      expect(sent("surface.seen")).toEqual([{ id: "obj_abcd1", rev: 2 }]);
+      expect(sent("surface.edit")).toEqual([]);
+      expect(host.querySelector(".foot")?.textContent).toContain("Saving…");
+      expect(ta.value).toBe(mine);
+    } finally {
+      await act(async () => { finishCanvas({ ...PLAN, text: theirs, updatedAt: 4_000 }); finishLocal({ ...PLAN, text: mine, updatedAt: 5_000 }); await Promise.all([canvas, local]); });
+      await tick();
+    }
+    expect(textarea().value).toBe(mine);
+    expect(apiMocks.update).toHaveBeenCalledTimes(2);
+    expect(host.querySelector(".foot")?.textContent).toContain("Saved");
+    expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: mine }]);
+  });
+
+  it("still follows a Canvas edit if its note is opened unchanged while saving", async () => {
+    const other = { ...PLAN, id: "n_2", text: "Other\nsecond note", title: "Other" };
+    apiMocks.list.mockResolvedValue([PLAN, other]);
+    await act(() => { render(null, host); });
+    view.params = { noteId: other.id };
+    await act(() => { render(<App />, host); });
+    await tick();
+    expect(textarea().value).toBe(other.text);
+    const theirs = "Plan\nCanvas edit";
+    let finish!: (note: typeof PLAN) => void;
+    const receipt = new Promise<typeof PLAN>((resolve) => { finish = resolve; });
+    apiMocks.update.mockReturnValueOnce(receipt);
+    try {
+      await state(linked(PLAN.text));
+      await state(linked(theirs, 2, 1));
+      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text: theirs }, "local:ws_1");
+      const row = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find((b) => b.textContent?.includes(PLAN.title));
+      await act(() => { need(row, "Plan note").click(); });
+      await tick();
+      expect(textarea().value).toBe(PLAN.text);
+    } finally {
+      await act(async () => { finish({ ...PLAN, text: theirs, updatedAt: 4_000 }); await receipt; });
+      await tick();
+    }
+    expect(textarea().value).toBe(theirs);
+    expect(sent("surface.seen")).toEqual([{ id: "obj_abcd1", rev: 2 }]);
+    expect(apiMocks.update).toHaveBeenCalledTimes(1);
+  });
+
   it("'Make a separate copy' breaks the link and leaves both texts as they are", async () => {
     await state(linked(PLAN.text));
     expect(button(/Make a separate copy/)).toBeUndefined();

@@ -100,12 +100,17 @@ export function useSurface(
   }, [surf, notes, surfaceWs, team]);
   async function follow(st: Extract<SurfaceStep, { kind: "apply" }>, ws: string) {
     const { applying } = surfSync.current;
+    const owner = selRef.current, nav = navigation.current;
+    const wasOpen = owner.kind === "note" && owner.id === st.item;
+    const before = wasOpen ? undefined : notesRef.current?.find((note) => note.id === st.item)?.text;
     try {
       const n = await store.current.update(st.item, { text: st.text }, ws);
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       upsert(n);
+      // A confirmed Canvas update is still acknowledged, but it does not own a newer draft.
       const open = selRef.current;
-      if (open.kind === "note" && open.id === st.item && pending.current === null) setDraft(n.text);
+      if (open.kind === "note" && open.id === st.item && pending.current === null && !saving.current &&
+          (wasOpen ? open === owner && nav === navigation.current : before === draftRef.current)) setDraft(n.text);
       surfaceApi()?.seen(st.id, st.rev);
       announce(`${titleOf(n.text) || "The note"} changed elsewhere, and here too.`);
     } catch (e) { setError(explain(e)); }
