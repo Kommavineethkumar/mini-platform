@@ -16,17 +16,24 @@ export interface RewindLookProps {
 
 type Version = { at: "loading" } | { at: "read"; text: string | undefined } | { at: "failed"; reason: string };
 
+const loading: Version = { at: "loading" };
+const noVersion: Version = { at: "read", text: undefined };
+
 export function RewindLookPanel({ look, note, loadVersions, onHide }: RewindLookProps) {
-  const [version, setVersion] = useState<Version>(look.kind === "text" ? { at: "loading" } : { at: "read", text: undefined });
+  const { kind, noteId, revisionId } = look;
+  // A new preview must never draw or report an error from the preceding read, even before effects run.
+  const request = useMemo(() => ({ kind, noteId, revisionId }), [kind, noteId, revisionId]);
+  const [result, setResult] = useState<{ request: typeof request; version: Version }>();
+  const version = kind === "trash" ? noVersion : result?.request === request ? result.version : loading;
   useEffect(() => {
-    if (look.kind !== "text") { setVersion({ at: "read", text: undefined }); return; }
+    if (request.kind !== "text") return;
     let live = true;
-    setVersion({ at: "loading" });
-    loadVersions(look.noteId)
-      .then((list) => { if (live) setVersion({ at: "read", text: list.find((v) => v.id === look.revisionId)?.text }); })
-      .catch((e: unknown) => { if (live) setVersion({ at: "failed", reason: e instanceof Error ? e.message : String(e) }); });
+    const finish = (version: Version) => { if (live) setResult({ request, version }); };
+    loadVersions(request.noteId)
+      .then((list) => finish({ at: "read", text: list.find((v) => v.id === request.revisionId)?.text }))
+      .catch((e: unknown) => finish({ at: "failed", reason: e instanceof Error ? e.message : String(e) }));
     return () => { live = false; };
-  }, [look.noteId, look.kind, look.revisionId]);
+  }, [request]);
 
   const state = useMemo(() => {
     if (version.at !== "read") return undefined;

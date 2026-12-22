@@ -2,6 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { useLayoutEffect } from "preact/hooks";
+import { RewindLookPanel } from "../src/RewindLookPanel";
+import type { RewindLook } from "../src/rewindLook";
 
 type NoteRec = { id: string; text: string; title: string; pinned: boolean; createdAt: number; updatedAt: number };
 const NOTE: NoteRec = { id: "n_1", text: "Plan\nnew line\nend", title: "Plan", pinned: false, createdAt: 1, updatedAt: 3_000 };
@@ -64,6 +67,47 @@ describe("Notes draws Replay's take-back over the note", () => {
     await act(async () => { button("Hide")?.click(); });
     expect(panel()).toBeNull();
     expect(host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Note text']")?.value).toBe(NOTE.text);
+  });
+
+  it("clears the previous drawing in the first commit for another turn of the same note", async () => {
+    const snapshots: { title: string | null | undefined; back: string | null | undefined; status: string | null | undefined }[] = [];
+    let release!: (rows: typeof REVS) => void;
+    const nextRead = new Promise<typeof REVS>((resolve) => { release = resolve; });
+    const nextRows = [{ id: "r_b", text: "Plan\nother earlier line\nend", at: 2_100, savedAt: 2_600, title: "Plan", words: 5 }];
+    const loadVersions = vi.fn(async (_id: string) => REVS).mockResolvedValueOnce(REVS).mockReturnValueOnce(nextRead);
+    const onHide = vi.fn();
+    function Draw({ look }: { look: RewindLook }) {
+      useLayoutEffect(() => { snapshots.push({
+        title: panel()?.querySelector(".rewind-look-title")?.textContent,
+        back: panel()?.querySelector(".rewind-look-back .rewind-look-text")?.textContent,
+        status: panel()?.querySelector('[role="status"]')?.textContent,
+      }); }, [look]);
+      return <RewindLookPanel look={look} note={{ ...NOTE, saved: true }} loadVersions={loadVersions} onHide={onHide} />;
+    }
+    await act(async () => { render(<Draw look={{ ...LOOK, kind: "text", noteId: NOTE.id }} />, host); });
+    await vi.waitFor(() => expect(panel()?.querySelector(".rewind-look-back .rewind-look-text")?.textContent).toBe("old line"));
+    try {
+      await act(async () => { render(<Draw look={{ ...LOOK, kind: "text", noteId: NOTE.id, revisionId: "r_b", step: "Revise note", turn: 3 }} />, host); });
+      expect(loadVersions).toHaveBeenCalledTimes(2);
+      expect(snapshots.at(-1)).toEqual({
+        title: "If Replay takes back “Revise note” in turn 3",
+        back: undefined,
+        status: "Reading the version it would put back…",
+      });
+      expect(panel()?.querySelector(".rewind-look-rows")).toBeNull();
+    } finally {
+      await act(async () => { release(nextRows); await nextRead; });
+      await tick();
+    }
+    expect(panel()?.textContent).toContain("If Replay takes back “Revise note” in turn 3");
+    expect(panel()?.querySelector(".rewind-look-back .rewind-look-text")?.textContent).toBe("other earlier line");
+    await act(async () => { render(<Draw look={{ ...LOOK, kind: "text", noteId: NOTE.id, revisionId: "r_b", step: "Same version", turn: 4 }} />, host); });
+    expect(snapshots.at(-1)?.title).toBe("If Replay takes back “Same version” in turn 4");
+    expect(snapshots.at(-1)?.back).toBe("other earlier line");
+    expect(loadVersions).toHaveBeenCalledTimes(2);
+    expect(onHide).not.toHaveBeenCalled();
+    expect(apiMocks.restoreRevision).not.toHaveBeenCalled();
+    expect(apiMocks.update).not.toHaveBeenCalled();
   });
 
   it("says why nothing is drawn when the note changed since that step", async () => {
