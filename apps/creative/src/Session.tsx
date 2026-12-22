@@ -2073,6 +2073,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // Fan out (Labs): Builder gets the To build cards as lines; once it has them, they move to Building (when this person can
   // change the board). Builder not installed, or the person cancelling the chooser, leaves the board as it was and says why.
+  const pendingFanOut = useRef(new Set<string>());
   const fanOutToBuilder = async () => {
     const sending = toBuild;
     const { room: owner, session, me: author } = ctxRef.current;
@@ -2080,24 +2081,33 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const epoch = roomWriteEpoch.current, scope = owner.scope.key;
     const current = () => roomWriteEpoch.current === epoch && ctxRef.current.room === owner &&
       ctxRef.current.session === session && ctxRef.current.me.id === author.id && mini.collab.scope().key === scope;
-    setSaid("");
-    let r: { ok: boolean; status?: string } | null = null;
-    try { r = await mini.intents.send({ intent: FAN_OUT_INTENT, data: handOffOf(sending, opening.title) }); } catch { r = null; }
-    if (!current()) return;
-    if (!r?.ok) {
-      if (r?.status !== "cancelled") setNotice({ text: r?.status === "none" ? "Builder isn't installed, so the cards stayed in To build." : "Builder didn't take the cards, so they stayed in To build.", tone: "error" });
-      return;
+    const data = handOffOf(sending, opening.title);
+    // A second press of the same batch must not send it again while either receipt or lane updates are pending.
+    const batch = JSON.stringify([epoch, scope, session, author.id, sending.map(({ id }) => id), data]);
+    if (pendingFanOut.current.has(batch)) return;
+    pendingFanOut.current.add(batch);
+    try {
+      setSaid("");
+      let r: { ok: boolean; status?: string } | null = null;
+      try { r = await mini.intents.send({ intent: FAN_OUT_INTENT, data }); } catch { r = null; }
+      if (!current()) return;
+      if (!r?.ok) {
+        if (r?.status !== "cancelled") setNotice({ text: r?.status === "none" ? "Builder isn't installed, so the cards stayed in To build." : "Builder didn't take the cards, so they stayed in To build.", tone: "error" });
+        return;
+      }
+      // The receipt is about the cards sent then; only move those still waiting to build now.
+      const moving = sending.flatMap(({ id }) => {
+        if (!current() || owner.readOnly || !owner.capabilities.canRead ||
+          (owner.status !== "live" && owner.status !== "offline")) return [];
+        const card = owner.get(id)?.value;
+        if (card?.t !== "card" || card.lane !== TO_BUILD) return [];
+        return [patchCard({ id, card }, { lane: BUILDING }, "The card was not moved")];
+      });
+      const moved = (await Promise.all(moving)).every(Boolean) && moving.length === sending.length;
+      if (current()) setSaid(sentText(sending.length, moved));
+    } finally {
+      pendingFanOut.current.delete(batch);
     }
-    // The receipt is about the cards sent then; only move those still waiting to build now.
-    const moving = sending.flatMap(({ id }) => {
-      if (!current() || owner.readOnly || !owner.capabilities.canRead ||
-        (owner.status !== "live" && owner.status !== "offline")) return [];
-      const card = owner.get(id)?.value;
-      if (card?.t !== "card" || card.lane !== TO_BUILD) return [];
-      return [patchCard({ id, card }, { lane: BUILDING }, "The card was not moved")];
-    });
-    const moved = (await Promise.all(moving)).every(Boolean) && moving.length === sending.length;
-    if (current()) setSaid(sentText(sending.length, moved));
   };
 
   const laneTitles = useRef(laneOptions);
