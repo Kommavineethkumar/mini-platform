@@ -247,9 +247,9 @@ export class LiveboardEngine {
           op.id !== plan.frame || Object.keys(op.patch).some((key) => key !== "text")) return { applied: false };
       }
       // A refused or incomplete change may stop looking pending without ever reaching the whole board.
-      // The books first where shapes are made: a drawing that is cut short (the board is left, Canvas closes) is then found and
+      // On a chat's board, which is left and come back to all the time, the books first where shapes are made: a drawing that is cut short (the board is left, Canvas closes) is then found and
       // finished by the next one, not drawn a second time beside itself.
-      if (!original && plan.ops.some((o) => o.op === "create") && !(await this.keep(taskKey(task), { ...plan.entry, status: "active", drawing: 1 }))) return { applied: false };
+      if (isChatBoard(this.canvas.name) && plan.ops.some((o) => o.op === "create") && !(await this.keep(taskKey(task), { ...plan.entry, status: "active", drawing: 1 }))) return { applied: false };
       if (!current() || (plan.ops.length && await host.commitConfirmed(plan.ops, original?.frame) !== "confirmed")) return { applied: false };
       const touched = new Set(plan.ops.map((o) => o.id));
       if (!current()) return { applied: false };
