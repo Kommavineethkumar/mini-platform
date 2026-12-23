@@ -1,7 +1,7 @@
 // Chat, Work and Vibe: the three ways to work with the Agent a person picks between first. Each is a preset over the two
 // settings a chat already has, what the next message does (`InteractionMode`) and how much it asks (`Mode`), so there is no
 // third setting to keep in step: the mode on screen is always read back from those two. Plan, Review and the other pairs stay
-// where they were, under "More ways to work" in the same menu (docs/DECISIONS.md D86).
+// where they were, under "More ways to work" in the same menu (docs/DECISIONS.md D94).
 import type { InteractionMode, Mode } from "./types";
 
 export type ChatMode = "chat" | "work" | "vibe";

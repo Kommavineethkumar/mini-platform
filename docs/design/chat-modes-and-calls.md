@@ -1,6 +1,6 @@
 # Chat, Work and Vibe, calls and voice messages
 
-Status: built in part, 2026-12-23. The decisions are D86 onward in [`docs/DECISIONS.md`](../DECISIONS.md). This page says what each mode is for, what shows in it, and how talking hands-free fits the same picture.
+Status: built in part, 2026-12-23. The decisions are D94 onward in [`docs/DECISIONS.md`](../DECISIONS.md). This page says what each mode is for, what shows in it, and how talking hands-free fits the same picture.
 
 ## The three modes
 
