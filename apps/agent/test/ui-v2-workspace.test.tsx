@@ -111,10 +111,12 @@ describe("1 · Composer: Act / Plan / Review", () => {
     const button = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]')!;
     const menu = () => root.querySelector('[role="menu"][aria-label="Mode"]');
     const radios = () => [...menu()!.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-    const doing = () => radios().slice(0, 3);
-    expect(button().textContent?.trim()).toBe("Mode:Act");
+    const more = () => [...menu()!.querySelectorAll<HTMLButtonElement>(".mrow")].find((b) => b.textContent?.includes("More ways to work"));
+    const doing = () => radios().slice(3, 6);
+    expect(button().textContent?.trim()).toBe("Mode:Work");
     expect(root.querySelector(".ag-topbar-badges")).toBeNull();
     await click(button());
+    await click(more());
     expect([...menu()!.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["What it does", "How much it asks"]);
     expect(doing().map((r) => r.querySelector(".l")?.textContent?.trim())).toEqual(["Act", "Plan", "Review"]);
     expect(doing().map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
@@ -139,15 +141,18 @@ describe("1 · Composer: Act / Plan / Review", () => {
     const { c } = await setup();
     await show(c);
     const button = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]')!;
-    expect(button().textContent?.trim()).toBe("Mode:Act");
-    expect(button().getAttribute("aria-label")).toBe("Mode: Act, Ask first");
+    expect(button().textContent?.trim()).toBe("Mode:Work");
+    expect(button().getAttribute("aria-label")).toBe("Mode: Work, Ask first");
     await click(button());
-    const asks = [...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] [role="menuitemradio"]')].slice(3);
+    await click([...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] .mrow')].find((b) => b.textContent?.includes("More ways to work")));
+    const asks = [...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] [role="menuitemradio"]')].slice(6);
     expect(asks.map((r) => r.querySelector(".l")?.textContent?.trim())).toEqual(["Ask first", "Make changes in Mini", "Look only"]);
     await click(asks[2]);
     expect(c.state.mode).toBe("read");
-    expect(button().textContent?.trim()).toBe("Mode:Act · Look only");
-    expect(button().getAttribute("aria-label")).toBe("Mode: Act, Look only");
+    // Act and Look only together are Chat; with Plan there is no such name, so the permission is said.
+    expect(button().getAttribute("aria-label")).toBe("Mode: Chat, Look only");
+    await act(() => c.setInteractionMode("plan"));
+    expect(button().textContent?.trim()).toBe("Mode:Plan · Look only");
   });
 
   it("keeps the composer's existing controls and names every button", async () => {

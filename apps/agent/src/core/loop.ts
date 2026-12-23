@@ -1006,6 +1006,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
   if (!isSub && opts.interactionMode) conv.interactionMode = interaction;
+  // The person's Chat, Work or Vibe choice stays with the chat it was sent in; null: back to their default.
+  if (!isSub && opts.keepPermission) conv.permission = opts.keepPermission;
+  else if (!isSub && opts.keepPermission === null) delete conv.permission;
   const rawPlan = interaction === "act" && !isSub ? opts.activePlan ?? (conv.activePlan && (conv.activePlan.status === "approved" || conv.activePlan.status === "executing") ? conv.activePlan : undefined) : undefined;
   const executingPlan = rawPlan?.status === "approved" ? { ...rawPlan, status: "executing" as const } : rawPlan;
   if (!isSub && executingPlan) conv.activePlan = executingPlan;
