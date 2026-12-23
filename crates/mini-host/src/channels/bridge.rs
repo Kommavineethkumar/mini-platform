@@ -7,7 +7,8 @@
 //!
 //! Files in: a connected sender's attachments are checked in [`route`] against what the agent takes, on what
 //! the platform declares, then fetched in [`answer`] under the same caps and handed to the agent with the
-//! caption as the prompt. The bytes are held in memory for that one call and nowhere else.
+//! caption as the prompt. The bytes are held in memory for that one call and nowhere else. A voice message is
+//! turned into text first ([`listen`]), and its words are the prompt.
 //!
 //! Files out: the files a run wrote follow its answer into the chat ([`Link::send_files`]), each read through
 //! [`Runner::file`], which confines the path to the Workspace folder, and sent only to the account whose
@@ -32,7 +33,7 @@ use super::{lock, rejected, Core, Inner, RunState, Slot, PENDING_TTL_MS};
 use crate::dispatch;
 use crate::state::S;
 use base64::Engine as _;
-use mini_contract::{now_ms, Actor, ApprovalRequest, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, RequestStatus, Risk};
+use mini_contract::{now_ms, Actor, ApprovalRequest, CapCall, CapOutput, Capability as _, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, RequestStatus, Risk};
 use serde_json::{json, Value};
 use std::{collections::VecDeque, future::Future, io::Read as _, path::Path, pin::Pin, sync::Arc, time::Duration};
 use tokio::sync::{broadcast, mpsc, watch};
@@ -44,9 +45,13 @@ const PRIVATE: &str = "This bot is private. Its owner can connect you from Mini'
 const LOCKED_OUT: &str = "Too many wrong codes. Try again in an hour.";
 const QUEUE_FULL: &str = "Still working on your earlier messages. Send this again in a moment.";
 const TOO_LONG: &str = "That message is too long for me to take in one go.";
-const FILE_UNSUPPORTED: &str = "I can take images (PNG, JPEG, WebP, GIF) and plain text files here. That is another kind of file, so nothing was run.";
-const FILE_TOO_LARGE: &str = "That is too large for me: an image can be up to 4 MB and a text file up to 256 KB, 6 MB in one message. Nothing was run.";
+const FILE_UNSUPPORTED: &str = "I can take images (PNG, JPEG, WebP, GIF), voice messages and plain text files here. That is another kind of file, so nothing was run.";
+const FILE_TOO_LARGE: &str = "That is too large for me: an image or a voice message can be up to 4 MB and a text file up to 256 KB, 6 MB in one message. Nothing was run.";
 const TOO_MANY_FILES: &str = "That is too many files for one message: I can take 6. Nothing was run.";
+/// Nothing set up in Mini can turn this voice message into text.
+const NO_LISTENER: &str = "I can't read voice messages yet. In Mini, add a speech to text model under Settings › Models, or send it as text. Nothing was run.";
+/// It was heard and there were no words in it, or the speech model failed.
+const NOT_HEARD: &str = "I couldn't make out that voice message, so nothing was run. Send it again, or as text.";
 /// The prompt for a file sent with no caption.
 const NO_CAPTION: &str = "Here is a file.";
 const OFFER: &str = "Reply YES to allow once or NO to deny.";
@@ -131,6 +136,10 @@ const PROGRESS_DONE: &str = "Done.";
 const MAX_FILES_IN: usize = 6;
 /// One image, decoded.
 const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
+/// One voice message. A few minutes of what the chat apps record is well under it.
+const MAX_VOICE_BYTES: u64 = 4 * 1024 * 1024;
+/// The longest the voice messages of one message may take to become text.
+const LISTEN_LIMIT: Duration = Duration::from_secs(120);
 /// One text document, decoded.
 const MAX_TEXT_BYTES: u64 = 256 * 1024;
 /// All the files of one message together, decoded.
@@ -175,8 +184,8 @@ pub type RunFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub struct FileIn {
     /// As the sender's app named it, if it did. The agent keeps it as a label only.
     pub name: Option<String>,
-    /// `image/png`, `image/jpeg`, `image/webp` or `image/gif`, as the bytes say; or the text type the
-    /// platform declared, without its parameters.
+    /// `image/png`, `image/jpeg`, `image/webp` or `image/gif`, as the bytes say; or the text or audio type the
+    /// platform declared, without its parameters. Audio never reaches the agent: it becomes text first ([`listen`]).
     pub mime: String,
     pub bytes: Vec<u8>,
 }
@@ -352,6 +361,9 @@ pub trait Runner: Send + Sync {
     /// The bytes of a file a run wrote ([`FileRef::path`]), when it is a file inside the Workspace folder of
     /// at most `max_bytes`. `None` for anything else: nothing outside that folder is ever read.
     fn file<'a>(&'a self, path: &'a str, max_bytes: u64) -> RunFut<'a, Option<Vec<u8>>>;
+    /// What is said in a voice message, through the speech to text model the person chose in Mini. `Err` is what
+    /// the chat is told.
+    fn transcribe<'a>(&'a self, voice: &'a FileIn) -> RunFut<'a, Result<String, String>>;
     /// The requests run `run_id` raises from now on, and no other run's. Called before the `ask` that
     /// starts the run, so none is missed; dropping the receiver ends it.
     fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised>;
@@ -491,6 +503,36 @@ impl Runner for HostRunner {
         })
     }
 
+    /// `model/transcribe` as the person, so their own choice of speech model and their organization's policy hold,
+    /// as they do when they speak to Voice.
+    fn transcribe<'a>(&'a self, voice: &'a FileIn) -> RunFut<'a, Result<String, String>> {
+        Box::pin(async move {
+            let (Ok(context), Some(model)) = (self.state.current_context(), self.state.caps.get("model")) else {
+                return Err(NO_LISTENER.to_owned());
+            };
+            let audio = base64::engine::general_purpose::STANDARD.encode(&voice.bytes);
+            let call = CapCall {
+                actor: Actor::User,
+                app_id: None,
+                context,
+                op: "transcribe".into(),
+                args: json!({ "audio": audio, "mime": voice.mime }),
+                constraints: json!({}),
+                env: crate::env::host_env(&self.state),
+            };
+            match model.call(call).await {
+                Ok(CapOutput::Json(said)) => Ok(said.get("text").and_then(Value::as_str).unwrap_or("").to_owned()),
+                Ok(CapOutput::Stream(_)) => Err(NOT_HEARD.to_owned()),
+                Err(e) => {
+                    tracing::debug!("could not turn a voice message into text: {}", e.message);
+                    // Nothing set up, or only a model on this computer, which reads WAV and not what chat apps record.
+                    let setup = matches!(e.code, ErrorCode::NotFound | ErrorCode::InvalidInput);
+                    Err(if setup { NO_LISTENER } else { NOT_HEARD }.to_owned())
+                }
+            }
+        })
+    }
+
     fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised> {
         // Subscribed here, before the run exists, so its first request is not missed.
         let mut events = self.state.events.subscribe();
@@ -571,6 +613,8 @@ enum Taken {
     Image,
     /// Plain text, with the type to give the agent.
     Text(String),
+    /// A voice message, with its type. The agent gets its words, not the recording.
+    Voice(String),
 }
 
 impl Taken {
@@ -578,20 +622,27 @@ impl Taken {
         match self {
             Taken::Image => MAX_IMAGE_BYTES,
             Taken::Text(_) => MAX_TEXT_BYTES,
+            Taken::Voice(_) => MAX_VOICE_BYTES,
         }
     }
 }
 
-/// A declared type decides: an image of the four kinds, or plain text (`text/*` and [`TEXT_TYPES`]). With no
-/// type declared, what the platform called a photo is an image if its bytes turn out to be one, and anything
-/// else is not taken. A PDF, audio, video, an archive: none of them.
+/// A declared type decides: an image of the four kinds, audio, or plain text (`text/*` and [`TEXT_TYPES`]). With no
+/// type declared, what the platform called a photo is an image if its bytes turn out to be one, what it called audio
+/// is taken for the Ogg that chat apps record, and anything else is not taken. A PDF, video, an archive: none of them.
 fn taken(attachment: &Attachment) -> Option<Taken> {
     let Some(mime) = &attachment.mime else {
-        return (attachment.kind == AttachmentKind::Image).then_some(Taken::Image);
+        return match attachment.kind {
+            AttachmentKind::Image => Some(Taken::Image),
+            AttachmentKind::Audio => Some(Taken::Voice("audio/ogg".to_owned())),
+            _ => None,
+        };
     };
     let mime = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     match mime.as_str() {
         "image/png" | "image/jpeg" | "image/webp" | "image/gif" => Some(Taken::Image),
+        "application/ogg" => Some(Taken::Voice("audio/ogg".to_owned())),
+        audio if audio.starts_with("audio/") => Some(Taken::Voice(mime)),
         text if text.starts_with("text/") || TEXT_TYPES.contains(&text) => Some(Taken::Text(mime)),
         _ => None,
     }
@@ -656,11 +707,52 @@ async fn fetch_files(adapter: &dyn ChannelAdapter, token: &str, attachments: &[A
         room = room.saturating_sub(bytes.len() as u64);
         let mime = match taken {
             Taken::Image => image_type(&bytes).ok_or_else(|| FILE_UNSUPPORTED.to_owned())?.to_owned(),
-            Taken::Text(mime) => mime,
+            Taken::Text(mime) | Taken::Voice(mime) => mime,
         };
         files.push(FileIn { name: attachment.name.clone(), mime, bytes });
     }
     Ok(files)
+}
+
+/// Take the voice messages out of `files` and turn each into text, in order. `Ok(None)` when there were none; `Err`
+/// is what the chat is told, and nothing is run then: a request is never guessed from half of what was sent.
+async fn listen(runner: &dyn Runner, files: &mut Vec<FileIn>) -> Result<Option<String>, String> {
+    let (voices, rest): (Vec<_>, Vec<_>) = std::mem::take(files).into_iter().partition(|file| file.mime.starts_with("audio/"));
+    *files = rest;
+    if voices.is_empty() {
+        return Ok(None);
+    }
+    let hearing = async {
+        let mut said = Vec::with_capacity(voices.len());
+        for voice in &voices {
+            let text = runner.transcribe(voice).await?;
+            let text = text.trim();
+            if text.is_empty() {
+                return Err(NOT_HEARD.to_owned());
+            }
+            said.push(text.to_owned());
+        }
+        Ok(said.join("\n\n"))
+    };
+    let said = tokio::time::timeout(LISTEN_LIMIT, hearing).await.unwrap_or_else(|_| Err(NOT_HEARD.to_owned()))?;
+    if said.chars().count() > MAX_INBOUND_CHARS {
+        return Err(TOO_LONG.to_owned());
+    }
+    Ok(Some(said))
+}
+
+/// The answer to a voice message begins with what was heard, so a mishearing shows before its answer is trusted.
+fn with_heard(heard: Option<&str>, answer: String) -> String {
+    const SHOWN: usize = 200;
+    let Some(heard) = heard else {
+        return answer;
+    };
+    let line = heard.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut shown: String = line.chars().take(SHOWN).collect();
+    if line.chars().count() > SHOWN {
+        shown.push('\u{2026}');
+    }
+    format!("I heard: \u{201c}{shown}\u{201d}\n\n{answer}")
 }
 
 fn failed(error: &MiniError) -> AskResult {
@@ -1365,28 +1457,42 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         }
         conversation.unwrap_or_else(|| inner.state.conversations.get(chat_id).cloned())
     };
+    let mut heard = None;
     let files = if message.attachments.is_empty() {
         Vec::new()
     } else {
         link.typing(chat_id);
-        let fetching = link.fetch(&message.attachments);
+        // A voice message is asked about only while its account is connected: the recording goes to a speech model.
+        let fetching = async {
+            let mut files = link.fetch(&message.attachments).await?;
+            if !still_connected(link, &message) {
+                return Ok((None, Vec::new()));
+            }
+            listen(link.runner.as_ref(), &mut files).await.map(|said| (said, files))
+        };
         let fetched = tokio::select! {
             biased;
             _ = stop.changed() => return None,
             fetched = fetching => fetched,
         };
         match fetched {
-            Ok(files) => files,
+            Ok((said, files)) => {
+                heard = said;
+                files
+            }
             Err(text) => return still_connected(link, &message).then_some(Answered { text, files: Vec::new(), files_omitted: 0, sender }),
         }
     };
     // The allowlist once more when files were fetched, which took time: the bytes go to the agent for an
     // account that is connected now, on a channel that is on now.
-    if !files.is_empty() && !still_connected(link, &message) {
+    if !message.attachments.is_empty() && !still_connected(link, &message) {
         return None;
     }
-    let prompt = match message.text.trim() {
-        "" if !files.is_empty() => NO_CAPTION.to_owned(),
+    let prompt = match (message.text.trim(), &heard) {
+        // Words typed under a voice message come first, as they show in the chat.
+        ("", Some(said)) => said.clone(),
+        (caption, Some(said)) => format!("{caption}\n\n{said}"),
+        ("", None) if !files.is_empty() => NO_CAPTION.to_owned(),
         _ if !files.is_empty() => message.text.trim().to_owned(),
         _ => message.text.clone(),
     };
@@ -1454,7 +1560,7 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
                     }
                     _ => false,
                 };
-                (text, files, files_omitted, save)
+                (with_heard(heard.as_deref(), text), files, files_omitted, save)
             }
             AskResult::Pending { request, summary, offer, expires_at_ms } => {
                 if offer {
@@ -1897,6 +2003,9 @@ mod tests {
         /// The Workspace folder, as `file` sees it: what is at a path, and every path it was asked for.
         disk: Mutex<std::collections::HashMap<String, Vec<u8>>>,
         read: Mutex<Vec<String>>,
+        /// What `transcribe` returns, in order, and the types it was given; after the last, nothing was heard.
+        said: Mutex<VecDeque<Result<String, String>>>,
+        voices: Mutex<Vec<String>>,
         /// Where a request raised by a run in flight goes, by the run's id.
         raises: Mutex<std::collections::HashMap<String, mpsc::Sender<Raised>>>,
         /// What `progress` says of a run in flight, and the run ids it was asked about.
@@ -1945,6 +2054,13 @@ mod tests {
             Box::pin(async move {
                 lock(&self.read).push(path.to_owned());
                 lock(&self.disk).get(path).filter(|bytes| bytes.len() as u64 <= max_bytes).cloned()
+            })
+        }
+
+        fn transcribe<'a>(&'a self, voice: &'a FileIn) -> RunFut<'a, Result<String, String>> {
+            Box::pin(async move {
+                lock(&self.voices).push(voice.mime.clone());
+                lock(&self.said).pop_front().unwrap_or_else(|| Ok(String::new()))
             })
         }
 
@@ -2256,6 +2372,55 @@ mod tests {
         assert_eq!(*lock(&rig.runner.files), Vec::<Vec<FileIn>>::new());
     }
 
+    /// A voice message is turned into text and asked like any other message; the recording never reaches the agent,
+    /// and the answer says what was heard.
+    #[tokio::test]
+    async fn a_connected_senders_voice_message_is_asked_in_words() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        has_file(&rig, "v-1", b"OggS-one");
+        has_file(&rig, "v-2", b"OggS-two");
+        has_file(&rig, "file-1", JPEG);
+        *lock(&rig.runner.said) = [Ok(" Rerun the tests. ".to_owned()), Ok("What is this?".to_owned())].into();
+        let voice = |id: &str, mime: Option<&str>| Attachment { kind: AttachmentKind::Audio, mime: mime.map(str::to_owned), id: id.into(), ..Default::default() };
+        accept(&rig.link, batch([with_files(message("1", "owner", ""), [voice("v-1", Some("audio/ogg; codecs=opus"))])])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("I heard: \u{201c}Rerun the tests.\u{201d}\n\nre: Rerun the tests."));
+        // With a caption and a photo: the words typed, then the words said, and the photo as it was.
+        let photo = Attachment { kind: AttachmentKind::Image, id: "file-1".into(), ..Default::default() };
+        accept(&rig.link, batch([with_files(message("2", "owner", "Look"), [voice("v-2", None), photo])])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["Rerun the tests.", "Look\n\nWhat is this?"]);
+        assert_eq!(*lock(&rig.runner.voices), ["audio/ogg", "audio/ogg"]);
+        assert_eq!(lock(&rig.runner.files).iter().map(Vec::len).collect::<Vec<_>>(), [0, 1], "a recording reached the agent");
+        assert_eq!(fetched(&rig)[0], ("v-1".to_owned(), MAX_VOICE_BYTES));
+    }
+
+    /// Silence, no speech model and a "yes" that was said: each is told or asked, and none runs or decides anything.
+    #[tokio::test]
+    async fn a_voice_message_that_cannot_be_read_runs_nothing_and_a_spoken_yes_decides_nothing() {
+        let rig = offered(None).await;
+        has_file(&rig, "v-1", b"OggS");
+        let voice = || [Attachment { kind: AttachmentKind::Audio, mime: Some("audio/ogg".into()), id: "v-1".into(), ..Default::default() }];
+        *lock(&rig.runner.said) = [Ok("yes".to_owned()), Ok("  ".to_owned()), Err(NO_LISTENER.to_owned()), Ok("x".repeat(MAX_INBOUND_CHARS + 1))].into();
+        for id in ["2", "3", "4", "5"] {
+            accept(&rig.link, batch([with_files(message(id, "owner", ""), voice())])).await;
+            idle(&rig).await;
+        }
+        assert!(lock(&rig.runner.decisions).is_empty(), "a spoken yes allowed a request");
+        assert_eq!(prompts(&rig), vec!["send the invoice", "yes"]);
+        let sent = rig.adapter.sent();
+        assert_eq!(sent[sent.len() - 3..], [NOT_HEARD.to_owned(), NO_LISTENER.to_owned(), TOO_LONG.to_owned()]);
+    }
+
+    #[test]
+    fn what_was_heard_is_one_short_line_above_the_answer() {
+        assert_eq!(with_heard(None, "Done.".into()), "Done.");
+        assert_eq!(with_heard(Some("one\n two"), "Done.".into()), "I heard: \u{201c}one two\u{201d}\n\nDone.");
+        let long = with_heard(Some(&"a".repeat(300)), "Done.".into());
+        assert_eq!(long, format!("I heard: \u{201c}{}\u{2026}\u{201d}\n\nDone.", "a".repeat(200)));
+    }
+
     /// What the agent would refuse is refused here, on what the platform declares, before anything is fetched.
     #[tokio::test]
     async fn a_pdf_an_oversized_file_and_too_many_files_are_refused_with_nothing_fetched_or_run() {
@@ -2266,7 +2431,7 @@ mod tests {
         let photo = |id: &str, size: u64| Attachment { kind: AttachmentKind::Image, size: Some(size), id: id.into(), ..Default::default() };
         let said = [
             (with_files(message("1", "owner", "read this"), [document("d1", "scan.pdf", "application/pdf", Some(900))]), FILE_UNSUPPORTED),
-            (with_files(message("2", "owner", ""), [document("d2", "song.ogg", "audio/ogg", Some(900))]), FILE_UNSUPPORTED),
+            (with_files(message("2", "owner", ""), [document("d2", "clip.mp4", "video/mp4", Some(900))]), FILE_UNSUPPORTED),
             // A file that says nothing about what it is.
             (with_files(message("3", "owner", ""), [Attachment { id: "d3".into(), ..Default::default() }]), FILE_UNSUPPORTED),
             (with_files(message("4", "owner", ""), [photo("p1", 4 * MIB + 1)]), FILE_TOO_LARGE),
