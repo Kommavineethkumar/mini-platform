@@ -48,7 +48,7 @@ import { joinHarness, tick, until } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 const CHAT = "conv_33333333-aaaa-4bbb-8ccc-000000000003", BOARD = chatBoard(CHAT) as string;
-/** Pavi's own example: orders move from a database to ClickHouse, at most 8 connections at once. */
+/** The design's example: orders move from a database to ClickHouse, at most 8 connections at once. */
 const MOVE = {
   goal: "Move a year of orders to ClickHouse without slowing the shop",
   picture: {
