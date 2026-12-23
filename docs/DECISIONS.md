@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: Calls (see `docs/design/chat-modes-and-calls.md`)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D87 | A call is a voice session that rings | Call (Voice) is an ordinary voice session with three differences: it rings while speech gets ready (at most 4 s), every turn goes to the same chat, and it listens again after each answer until the person hangs up. "Getting ready" is `speech/warm`: it reads the installed engine and models into the system's file cache and starts nothing, so on-device speech still runs once per request with no server and nothing left running (CONTRACT § 3.0.2). Only a person's press can start one: it is a call of the `voice.session` link between app views, not an action, so no agent and no run can turn the microphone on. | A model that stays loaded between turns would answer sooner still, but needs a speech server and a few hundred megabytes held for the length of a call, which that section rules out; it stays the owner's to change. Hanging up lets work already asked for finish in the Agent, where stopping a turn any other way still stops its run. What a call may do is the headless rule: never more than the person's default permission, whatever mode the chat is in. |
+
 ## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
 
 A code audit on 2026-12-16 found basics missing that people expect from the tools Mini replaces. The owner approved closing all of them ("all of them"), one lane per owner path.

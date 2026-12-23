@@ -1,3 +1,5 @@
+import type { Call } from "./call";
+
 // Shared shapes for Voice Island. Pure data: nothing here touches the browser, so the logic is testable in plain vitest.
 
 /** What the session is doing. `off`: no session, the island is at rest. `ready`: open and waiting (not recording). */
@@ -78,6 +80,8 @@ export interface Session {
   replyKind: "confirm" | "reply" | null;
   agent: AgentStatus | null;
   error: VoiceError | null;
+  /** The call this session is, or null for an ordinary session (core/call.ts). */
+  call: Call | null;
   /** Bumped on every `open`, so a late callback of a previous session can be told apart. */
   n: number;
 }

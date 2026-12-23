@@ -101,5 +101,7 @@
   "moon": "moon",
   "sunmoon": "sun-moon",
   "image": "image",
-  "present": "screen-share"
+  "present": "screen-share",
+  "phone": "phone",
+  "hangup": "phone-off"
 }

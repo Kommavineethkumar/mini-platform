@@ -366,7 +366,8 @@
       "features": [
         "level-signal",
         "controls",
-        "history"
+        "history",
+        "calls"
       ]
     }
   ],
