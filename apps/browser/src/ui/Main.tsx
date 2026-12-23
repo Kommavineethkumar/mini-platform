@@ -27,6 +27,7 @@ import { accessRequests } from "../access";
 import { quietToast } from "../live";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
+import { startReadPages } from "../agentReadPages";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -560,6 +561,7 @@ export function Main() {
     stops.push(mini.handle("browser.open.v1", openAction));
     // Command bar actions (Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site): the menu rows' own code, person only.
     for (const id of PALETTE_ACTION_IDS) stops.push(mini.handle(id, (_input: unknown, ctx?: UiHandlerCtx) => runPaletteAction(id, ctx)));
+    stops.push(startReadPages());
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
     const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => {
       if (!a?.on) idleBlank.current = null;

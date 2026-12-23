@@ -258,6 +258,8 @@ export const KV = {
   siteZoom: "browser.siteZoom",
   /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
   siteMute: "browser.siteMute",
+  /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
+  agentReadPages: "browser.agentReadPages",
   /**
    * Agent storage (agentStorage.ts): not one key but a prefix. Each site keeps its own key, `browser.agentStorage.<origin>`,
    * so listing this prefix lists every site that has agent storage. Never written from private tabs.
