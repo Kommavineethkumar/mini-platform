@@ -4,6 +4,7 @@ export * from "./types";
 export { amount, day, shares } from "./amounts";
 export { PICTURES } from "./art";
 export { CATALOG, KINDS, picture } from "./catalog";
+export { type CardFace, cardSvg, cardWords, type Cut, type Look, type Measure, stateWords } from "./card";
 export { check } from "./check";
 export { guide } from "./guide";
 export { merge } from "./merge";
