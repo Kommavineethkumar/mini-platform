@@ -12,6 +12,7 @@ import { toSpeakable } from "./core/speechText";
 import { NoiseGate } from "./core/gate";
 import { CLOSING_WARN_MS } from "./core/liveBits";
 import { acknowledgement, echoesSpoken, isNonSpeech, StepNarration, type Spoken } from "./core/narration";
+import { CALL_ANSWER_MS, CALL_SAY, CALL_STILL_MS, hungUpNote, MISSES_BEFORE_TAP, pickUpLine, RING_MAX_MS, type CallWith } from "./core/call";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
@@ -56,6 +57,8 @@ export interface Platform {
    */
   remember?(entry: { text: string; at: number; botId: string }): void;
   tts: Tts | null;
+  /** Read installed speech models into memory ahead of use (`speech/warm`). Best effort: it never rejects and answers when it is done. */
+  warm?(): Promise<void>;
 }
 
 /** A press shorter than this is a tap (keep listening); longer is push-to-talk (letting go sends). */
@@ -66,6 +69,8 @@ export const SILENCE_MS = 2000;
 export const SPEECH_ON = 0.22;
 export const SPEECH_OFF = 0.16;
 const SENDING_MIN_MS = 600;
+/** How long Voice waits to say an answer before it leaves it to the Agent's own view. */
+const ANSWER_MS = 25_000;
 const RUN_POLL_MS = 400;
 const RUN_WAIT_MS = 8000;
 /** After Mini has spoken: how long the island stays before it folds away. Without speech it stays a little longer to be read. */
@@ -130,6 +135,12 @@ export class VoiceController {
   /** Called with every smoothed input level (0..1) as it arrives, for the live meter. */
   levelSink: ((v: number) => void) | null = null;
 
+  /** On a call: the chat every turn of it goes to, and turns in a row where nothing was understood. */
+  private callChat = "";
+  private misses = 0;
+  /** The person hung up: work already asked for goes on without them (any other interruption stops it). */
+  private hangingUp = false;
+
   constructor(private p: Platform) {}
 
   // ---------------------------------------------------------------- store
@@ -156,15 +167,44 @@ export class VoiceController {
   async start(source: string): Promise<void> {
     if (this.open && this.s.phase !== "error") { this.orbClick(); return; }
     this.touch();
+    this.warm();
     this.dispatch({ type: "open", source });
     this.armIdle();
     if (this.p.settings().wake === "tap") this.dispatch({ type: "ready" });
     else await this.begin("toggle");
   }
 
+  /**
+   * Call the Agent, a bot or a chat (core/call.ts). It rings while speech gets ready (`speech/warm`, at most RING_MAX_MS), says a
+   * few words so a person who is not looking knows it is their turn, and then listens after every answer until they hang up.
+   * Calling again while on that call changes nothing; calling somebody else hangs up first.
+   */
+  async call(to: CallWith, source: string): Promise<void> {
+    const on = this.s.call;
+    if (on && this.s.phase !== "error" && on.id === to.id && on.kind === to.kind) return;
+    if (this.open) this.end();
+    this.touch();
+    this.dispatch({ type: "open", source, call: to });
+    this.armIdle();
+    this.misses = 0;
+    this.callChat = to.id || `conv_${crypto.randomUUID()}`;
+    const mine = this.session;
+    const n = this.s.n;
+    await Promise.race([Promise.all([this.p.warm?.(), this.refreshChoice()]), new Promise<void>((done) => { this.p.after(RING_MAX_MS, done); })]).catch(() => undefined);
+    // Hung up, muted, or talked over while it rang: the person is already past the greeting.
+    if (mine !== this.session || this.s.n !== n || this.s.phase !== "starting" || this.starting) return;
+    this.dispatch({ type: "picked", at: this.p.now() });
+    if (this.s.muted) { this.dispatch({ type: "ready" }); return; }
+    if (this.choice.engine === "none" && (await this.refreshChoice()).engine === "none") { if (mine === this.session) this.fail(SETUP); return; }
+    if (mine !== this.session) return;
+    if (this.p.tts && this.p.settings().speakReplies) this.reply(pickUpLine(to), "confirm");
+    else { this.pressedAt = this.p.now(); await this.begin("toggle"); }
+  }
+
   /** The shortcut went down. Hold to talk, tap to keep listening; with a recording running in `toggle` mode it sends. */
   async press(source: string): Promise<void> {
     this.touch();
+    this.warm();
     const s = this.s;
     if (s.phase === "listening") { if (s.mode === "toggle") void this.stop(); return; }
     // Barge-in (VOI-04): starting to talk silences Mini at once, before the microphone is even asked for.
@@ -215,7 +255,11 @@ export class VoiceController {
   end() {
     this.touch();
     this.sayIt = false; // the bar's hold on the words lasts one session at most
+    const call = this.s.call;
+    if (call && this.s.phase === "thinking" && this.cancelWait) { this.hangingUp = true; this.p.notify(hungUpNote(call)); }
     this.cancelAll();
+    this.hangingUp = false;
+    this.callChat = "";
     this.dispatch({ type: "close" });
   }
 
@@ -292,6 +336,7 @@ export class VoiceController {
         this.web = web;
         void web.done.then((r) => this.onWebDone(mine, r));
       }
+      if (this.s.call && !this.s.call.since) this.dispatch({ type: "picked", at: p.now() });
       this.dispatch({ type: "listening", engine: this.choice.engine, mode });
       this.armIdle();
       if (this.releasedWhileStarting) this.applyRelease();
@@ -309,7 +354,7 @@ export class VoiceController {
     this.levels.copyWithin(0, 1);
     this.levels[LEVELS - 1] = v;
     const s = this.s;
-    if (s.phase !== "listening" || s.mode !== "toggle" || !this.p.settings().autoSend) return;
+    if (s.phase !== "listening" || s.mode !== "toggle" || !(this.p.settings().autoSend || s.call)) return; // on a call nobody is there to press Send
     const t = this.p.now();
     // With the gate listening, it decides what is speech (onRaw); until it knows the room, the meter's own thresholds do.
     if (!this.gated) {
@@ -395,7 +440,9 @@ export class VoiceController {
       await this.deliver(text, mine);
     } catch (e) {
       try { rec?.cancel(); } catch { /* already released */ } // a recording that would not stop must not keep the microphone
-      if (mine === this.session) this.fail(e instanceof Failure ? e.error : isMicTaken(e) ? MIC_TAKEN : explainTranscribe(e));
+      if (mine !== this.session) return;
+      if (e instanceof Failure && this.missed()) return;
+      this.fail(e instanceof Failure ? e.error : isMicTaken(e) ? MIC_TAKEN : explainTranscribe(e));
     }
   }
 
@@ -430,18 +477,19 @@ export class VoiceController {
     this.web = undefined;
     if (this.s.phase === "listening") { this.dispatch({ type: "stopped" }); this.stopMeter(); } // it ended by itself
     if (this.s.phase !== "thinking") return;
-    if (!r.text && r.error) return this.fail(r.error);
+    if (!r.text && r.error) { if (r.error.kind !== "no_speech" || !this.missed()) this.fail(r.error); return; }
     await this.deliver(r.text, mine);
   }
 
   // ---------------------------------------------------------------- hand-off to the Agent
   private async deliver(raw: string, mine: number) {
     const text = cleanTranscript(raw);
-    if (!text || isNonSpeech(text)) return this.fail(NO_SPEECH);
+    if (!text || isNonSpeech(text)) { if (!this.missed()) this.fail(NO_SPEECH); return; }
     // Mini's own voice, heard back through the speakers, is not a request (it would become a loop of Mini talking to itself).
     // Words another app had it say are never the person's, whatever the noise gate: what Voice sends is the owner speaking.
     const now = this.p.now();
-    if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { this.dispatch({ type: "ready" }); this.level = 0; return; }
+    if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { if (this.missed()) return; this.dispatch({ type: "ready" }); this.level = 0; return; }
+    this.misses = 0;
     this.dispatch({ type: "heard", text });
     // Say it, see it: the command bar shows what the words would do and waits for the person; nothing goes to the Agent from here,
     // nothing is said aloud, and the island rests in "ready" with the words still published as `heard` for the shell to read.
@@ -457,6 +505,23 @@ export class VoiceController {
     if (this.p.ask && this.p.bots && this.p.getRun && this.p.target) return this.deliverAnswer(text, mine);
     return this.handOffToPanel(agentLaunch(text), mine, SAY.sent, text);
   }
+
+  /**
+   * On a call, a turn with nothing in it (a cough, a door, Mini's own voice) is not an error to stop at: it listens again. After a few
+   * in a row the room is too loud for that, and it waits for a tap, still on the call, until the silence clock ends it. False when
+   * this is no call.
+   */
+  private missed(): boolean {
+    if (!this.s.call) return false;
+    this.level = 0;
+    this.dispatch({ type: "ready" });
+    if (++this.misses < MISSES_BEFORE_TAP) { this.pressedAt = this.p.now(); void this.begin("toggle"); }
+    else this.misses = 0;
+    return true;
+  }
+
+  /** Read speech models ahead without waiting for them. */
+  private warm() { void this.p.warm?.().catch(() => undefined); }
 
   /** Open the Agent panel with the message, wait a moment for its run to start, and say so. */
   private async handOffToPanel(launch: AgentLaunch, mine: number, sent: string, heard: string) {
@@ -517,7 +582,10 @@ export class VoiceController {
     const stop = Symbol("stop");
     let stopWaiting!: () => void;
     const stopped = new Promise<typeof stop>((resolve) => { stopWaiting = () => resolve(stop); });
-    const cancelDeadline = p.after(25_000, stopWaiting);
+    const call = this.s.call;
+    const cancelDeadline = p.after(call ? CALL_ANSWER_MS : ANSWER_MS, stopWaiting);
+    // Nobody is looking: silence for longer than this would sound like a dropped call.
+    const cancelStill = call ? p.after(CALL_STILL_MS, () => { if (mine === this.session && this.s.phase === "thinking" && !this.speaking && p.settings().speakReplies) this.speakAside(CALL_SAY.still); }) : undefined;
     const steps = new StepNarration();
     let cancelPoll: (() => void) | undefined;
     // What the Agent does for us: once asked, a headless run exists (it may not be listed yet) until the ask returns.
@@ -541,7 +609,7 @@ export class VoiceController {
     const cancel = () => {
       cancelPoll?.();
       stopWaiting();
-      if (asked && !ended()) void stopRun();
+      if (asked && !ended() && !this.hangingUp) void stopRun();
     };
     this.cancelWait = cancel;
     const bounded = <T>(promise: Promise<T>) => Promise.race([promise, stopped]);
@@ -554,16 +622,18 @@ export class VoiceController {
       if (mine !== this.session) return;
       const [bots, pinned, previous] = setup;
       const match = matchBotTarget(text, bots);
-      const bot = match?.bot ?? bots.find((b) => b.id === pinned);
-      conversationId = bot?.id ?? `conv_${crypto.randomUUID()}`;
-      this.remember(text, bot?.id ?? "");
+      // On a call every turn goes to who was called; the main Agent still hands a turn to a bot the person names.
+      const called = call && call.kind !== "agent" ? call : undefined;
+      const bot = called ? undefined : match?.bot ?? (call ? undefined : bots.find((b) => b.id === pinned));
+      conversationId = called?.id ?? bot?.id ?? (call ? this.callChat : `conv_${crypto.randomUUID()}`);
+      this.remember(text, called ? (called.kind === "bot" ? called.id : "") : bot?.id ?? "");
       before = new Set(previous.map((r) => r.id));
       const finished = Symbol("finished");
       let wake!: () => void;
       const completed = new Promise<typeof finished>((resolve) => { wake = () => resolve(finished); });
       const whileRunning = <T>(promise: Promise<T>) => Promise.race([promise, stopped, completed]);
       asked = true;
-      void p.ask!(match?.prompt ?? text, conversationId, !!bot).then((r) => { outcome = r; wake(); }, (e) => { failure = e; wake(); });
+      void p.ask!(bot && match ? match.prompt : text, conversationId, !!bot || !!called).then((r) => { outcome = r; wake(); }, (e) => { failure = e; wake(); });
       const pollDelays = [400, 800, 1500];
       let pollStep = 0;
       while (mine === this.session) {
@@ -608,8 +678,12 @@ export class VoiceController {
         this.dispatch({ type: "agent", status: "running" });
         this.reply("Still working on that in Agent.", "confirm");
       }
-    } catch (e) { if (mine === this.session) this.fail(explainSend(e)); }
-    finally { cancelDeadline(); cancelPoll?.(); if (this.cancelWait === cancel) this.cancelWait = null; }
+    } catch (e) {
+      if (mine !== this.session) return;
+      // A call goes on: an error card on a screen nobody is looking at would only be silence.
+      if (call) this.reply((e as { reason?: unknown } | null)?.reason === "chat_busy" ? CALL_SAY.busy : CALL_SAY.failed, "confirm");
+      else this.fail(explainSend(e));
+    } finally { cancelStill?.(); cancelDeadline(); cancelPoll?.(); if (this.cancelWait === cancel) this.cancelWait = null; }
   }
 
   /** Keep what was said for the widget, when the person keeps transcripts (WG-VOICE1). Only words that went to the Agent get here. */
@@ -706,7 +780,8 @@ export class VoiceController {
   /** Mini has finished: listen for a follow-up, or fold the island away after a moment. */
   private afterAnswer(spoken: boolean) {
     if (!this.open || this.s.phase !== "answering") return;
-    if (this.p.settings().afterReply === "listen" && !this.s.muted) { this.pressedAt = this.p.now(); void this.begin("toggle"); return; }
+    if (this.s.call && this.s.muted) { this.dispatch({ type: "ready" }); return; } // muted on a call: it stays up until they unmute or hang up
+    if ((this.s.call || this.p.settings().afterReply === "listen") && !this.s.muted) { this.pressedAt = this.p.now(); void this.begin("toggle"); return; }
     this.cancelClose?.();
     const n = this.s.n;
     this.cancelClose = this.p.after(spoken ? CLOSE_AFTER_SPOKEN_MS : CLOSE_AFTER_SILENT_MS, () => {
