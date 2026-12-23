@@ -1,6 +1,6 @@
 # Chat, Work and Vibe, calls and voice messages
 
-Status: built in part, 2026-12-23. The decisions are D86 onward in [`docs/DECISIONS.md`](../DECISIONS.md). This page says what each mode is for, what shows in it, and how talking hands-free fits the same picture.
+Status: built 2026-12-23, not tried on a real microphone yet. The decisions are D86 onward in [`docs/DECISIONS.md`](../DECISIONS.md). This page says what each mode is for, what shows in it, and how talking hands-free fits the same picture.
 
 ## The three modes
 
@@ -20,3 +20,32 @@ A person picks how they want to work, not a pair of settings.
 ## What is always shown
 
 Goals, a request, a question, a plan to approve and a failed step are never folded by a mode. The person's own click on a steps block or the checklist wins over the mode, and Agent › Look › Tool steps still folds them everywhere.
+
+## Calls
+
+A call is for talking back and forth without touching anything. Voice's own view calls whoever **Talk to** names; a Vibe chat has **Talk** in its message box and a bot has **Call** beside its name, both only while a Voice that can make calls is there.
+
+* **It rings while speech gets ready.** The first answer from speech on this computer is slow because its models are read from the disk. A press reads them ahead (`speech/warm`), and the ring, at most 4 s, is that wait made visible. Nothing stays running (D87).
+* **Every turn goes to one chat**, it listens again after each answer, and a cough is not an error. Three turns with nothing in them and it waits for a tap. Ninety seconds of silence end it, as they end any session.
+* **It waits longer than a glance.** Up to five minutes for an answer, with "Still working on it." after 25 s. Hanging up lets the work finish in the Agent.
+* **It may do what the chat may do, and no more than the person's default permission.** So a call from a Vibe chat still asks before it changes something, unless Make changes in Mini is the default. Nobody is looking at the screen on a call.
+* **Only a press starts one.** It is a call of the `voice.session` link, never an action, so no agent can turn on the microphone.
+
+## Voice messages
+
+For when the bot is busy or the person does not want to wait.
+
+| From | How | What happens |
+| --- | --- | --- |
+| the person | **Leave a message** beside Call; pauses are fine, Send ends it | the words go to the bot when it has no run going, and its answer is kept beside them |
+| the person, on a call or not | the bot is busy | what was said becomes a message instead of an error |
+| a bot or an agent | `voice.message.v1` | it is listed as new, and one line says it came; Play speaks it |
+
+* **Words, not recordings**, as everywhere in Voice (D88). At most 30, kept for the transcript period, deleted one by one from the list.
+* **Never sent twice.** Each step is a compare-and-swap on one stored list. A message that was with a bot when Mini closed is marked, and only the person sends it again.
+* **No pile-up.** An agent is refused after 10 messages the person has not heard.
+
+## Not built
+
+* A model that stays loaded between turns. It needs a speech server, which CONTRACT § 3.0.2 rules out today.
+* A call that comes from a bot. A bot leaves a message; the person decides when to talk.
