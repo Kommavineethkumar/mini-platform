@@ -793,7 +793,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route(
             "/orgs/{org}/snapshots/{id}",
-            axum::routing::delete(revoke_snapshot),
+            axum::routing::put(update_page).delete(revoke_snapshot).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
         .route("/orgs/{org}/snapshot-storage", get(snapshot_storage))
         .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
@@ -5205,6 +5205,15 @@ async fn read_answer_share(
     Path((project, attempt)): Path<(String, String)>,
 ) -> ApiResult {
     read!(s, c, |tx, u| service::snapshots::read_answer_share(tx, u, &project, &attempt))
+}
+
+async fn update_page(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::snapshots::PageIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::snapshots::update_page(tx, u, &org, &id, b))
 }
 
 async fn revoke_snapshot(

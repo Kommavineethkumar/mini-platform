@@ -335,3 +335,103 @@ fn a_project_snapshot_is_pinned_to_its_project_home_by_its_sharer_or_a_manager()
     assert_eq!(actions.iter().filter(|a| *a == "snapshot.pin").count(), 7);
     assert_eq!(actions.iter().filter(|a| *a == "snapshot.unpin").count(), 1);
 }
+
+// ---------------------------------------------------------------- organisation pages (D93)
+
+fn page(title: &str, content: &str) -> Value {
+    json!({"title": title, "kind": "page", "content": content})
+}
+
+fn id_of(v: &Value) -> String {
+    v["snapshot"]["id"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn a_page_is_read_by_the_whole_organisation_and_brought_up_to_date_by_its_author() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let at = |id: &str| format!("{}/{id}", snaps(org));
+    let made = p.ok(p.post(&snaps(org), &c.rahul, page("Time off", "Ask your lead.")));
+    let id = id_of(&made);
+    assert_eq!((&made["snapshot"]["revision"], &made["snapshot"]["visibility"]), (&json!(1), &json!("org")));
+    // it stays until it is taken down, unlike anything else that is shared
+    assert_eq!(made["snapshot"]["expiresAt"], 253_402_214_400_000_i64);
+
+    // the same page, by its id, says what the author last wrote; who changed it is kept
+    let v2 = p.ok(p.put(&at(&id), &c.rahul, json!({"title": "Time off", "content": "Ask your lead a week ahead.", "revision": 1})));
+    assert_eq!((&v2["changed"], &v2["snapshot"]["revision"], &v2["snapshot"]["updatedBy"]), (&json!(true), &json!(2), &json!(c.rahul_id)));
+    let read = p.ok(p.get(&format!("/snapshots/{id}"), &c.outsider));
+    assert_eq!((&read["content"], &read["readOnly"]), (&json!("Ask your lead a week ahead."), &json!(true)));
+    // sending the same words again is not a new revision
+    assert_eq!(p.ok(p.put(&at(&id), &c.rahul, json!({"title": "Time off", "content": "Ask your lead a week ahead.", "revision": 2})))["changed"], false);
+
+    // a writer who saw an older revision overwrites nothing, and is told which one it is at
+    let (st, late) = p.put(&at(&id), &c.w.op, json!({"title": "Time off", "content": "Old words", "revision": 1}));
+    assert_eq!((st, &late["error"]["detail"]["revision"]), (409, &json!(2)), "{late}");
+
+    // everyone reads it; only the author or an organisation admin changes it or takes it down
+    assert_eq!(p.put(&at(&id), &c.outsider, json!({"title": "Mine", "content": "x", "revision": 2})).0, 403);
+    assert_eq!(p.delete(&at(&id), &c.outsider).0, 403);
+    assert_eq!(p.put(&at(&id), &c.lena, json!({"title": "Mine", "content": "x", "revision": 2})).0, 403, "a guest shares nothing");
+    let (stranger, _) = p.register("stranger4@else.test", "Stranger", None);
+    assert_eq!(p.put(&at(&id), &stranger, json!({"title": "Mine", "content": "x", "revision": 2})).0, 404);
+    p.ok(p.put(&at(&id), &c.w.op, json!({"title": "Time off", "content": "Two weeks ahead.", "revision": 2})));
+
+    // taken down, it is gone for everyone and cannot be brought back by changing it
+    p.ok(p.delete(&at(&id), &c.rahul));
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &c.outsider).0, 404);
+    assert_eq!(p.put(&at(&id), &c.rahul, json!({"title": "Back", "content": "x", "revision": 3})).0, 404);
+    let actions = audit_actions(&p, &c);
+    assert_eq!(actions.iter().filter(|a| *a == "snapshot.update").count(), 2);
+}
+
+#[test]
+fn a_page_is_for_an_organisation_or_a_workspace_and_never_a_link_or_a_project() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let with = |extra: Value| {
+        let mut b = page("Handbook", "Words");
+        b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p.post(&snaps(org), &c.rahul, b)
+    };
+    for bad in [json!({"visibility": "link"}), json!({"projectId": c.w.project}), json!({"expiresInSec": 3600}), json!({"expiresAt": 9_999_999_999_999_i64})] {
+        assert_eq!(with(bad.clone()).0, 400, "{bad}");
+    }
+    // a workspace page stays with the people who can see the workspace, in the list, by id and for changes
+    let id = id_of(&p.ok(with(json!({"workspaceId": c.w.eng}))));
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &c.priya).0, 200);
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &c.outsider).0, 404);
+    assert_eq!(p.put(&format!("{}/{id}", snaps(org)), &c.outsider, json!({"title": "x", "content": "x", "revision": 1})).0, 404);
+}
+
+#[test]
+fn nothing_but_a_page_can_be_changed_and_a_page_keeps_every_rule_for_sharing() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let at = |id: &str| format!("{}/{id}", snaps(org));
+    // what was shared as a picture of a moment stays that
+    let note = id_of(&p.ok(p.post(&snaps(org), &c.rahul, json!({"title": "Then", "kind": "note", "content": "as it was"}))));
+    assert_eq!(p.put(&at(&note), &c.rahul, json!({"title": "Now", "content": "changed", "revision": 1})).0, 404);
+    assert_eq!(p.ok(p.get(&format!("/snapshots/{note}"), &c.rahul))["content"], "as it was");
+
+    let id = id_of(&p.ok(p.post(&snaps(org), &c.rahul, page("Setup", "Words"))));
+    let leak = "Here is my key sk-proj-AbCd1234EfGh5678IjKl9012 ok";
+    let (st, v) = p.put(&at(&id), &c.rahul, json!({"title": "Setup", "content": leak, "revision": 1}));
+    assert_eq!((st, &v["error"]["detail"]["code"]), (400, &json!("secrets_detected")), "{v}");
+    let r = p.ok(p.put(&at(&id), &c.rahul, json!({"title": "Setup", "content": leak, "revision": 1, "redact": true})));
+    assert_eq!(r["redactions"], 1);
+    assert!(!p.ok(p.get(&format!("/snapshots/{id}"), &c.rahul))["content"].as_str().unwrap().contains("sk-proj"));
+    assert_eq!(p.put(&at(&id), &c.rahul, json!({"title": "Setup", "content": "  ", "revision": 2})).0, 400);
+    assert_eq!(p.put(&at(&id), &c.rahul, json!({"title": "Setup", "content": "x".repeat(512 * 1024 + 1), "revision": 2})).0, 400);
+    assert_eq!(p.put(&at(&id), &c.rahul, json!({"title": "Setup", "content": "x", "revision": 2, "visibility": "link"})).0, 400, "where it is shared never changes here");
+
+    // the organisation's own ceiling still ends it
+    p.ok(p.put(&format!("/orgs/{org}/policies/data"), &c.w.op, json!({"maxSnapshotRetentionDays": 4})));
+    p.ok(p.post(&format!("/orgs/{org}/policies/data/publish"), &c.w.op, json!({})));
+    let short = p.ok(p.post(&snaps(org), &c.rahul, page("Short", "Words")));
+    let (from, to) = (short["snapshot"]["createdAt"].as_i64().unwrap(), short["snapshot"]["expiresAt"].as_i64().unwrap());
+    assert_eq!(to - from, 4 * 24 * 3600 * 1000);
+}

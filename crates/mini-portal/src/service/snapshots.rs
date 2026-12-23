@@ -19,7 +19,16 @@ pub const DEFAULT_TTL_SEC: i64 = 30 * 24 * 3600;
 pub const MAX_TTL_SEC: i64 = 365 * 24 * 3600;
 pub const MIN_TTL_SEC: i64 = 60;
 /// `document`: one revision of a PDF under review (Prompt 32, `service::document_review`): its bytes and page text.
-const KINDS: &[&str] = &["conversation", "run", "note", "report", "document"];
+/// `page`: an organisation page (D93), below.
+const KINDS: &[&str] = &["conversation", "run", "note", "report", "document", PAGE_KIND];
+
+/// An organisation page (D93): something a member wrote, published for everyone in the organisation, or in one of its
+/// workspaces, to read. It is the one kind that is not a picture of a moment: its author or an organisation admin brings it
+/// up to date (`update_page`), it stays until it is taken down unless the data policy sets a ceiling, and it never has a link
+/// that opens without signing in. It belongs to an organisation or a team workspace, never to a project (D86's address).
+pub(crate) const PAGE_KIND: &str = "page";
+/// The expiry of a page nothing else limits: 9999-12-31, so one column still says when anything shared ends.
+pub(crate) const PAGE_NO_EXPIRY: i64 = 253_402_214_400_000;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +63,7 @@ pub(crate) fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
         "createdAt": s.created_at, "expiresAt": s.expires_at, "revokedAt": s.revoked_at, "bytes": s.content.len(),
         // Always present (null when not pinned), so a client can tell this portal knows about pins from one that predates them.
         "pinnedAt": s.pinned_at, "pinnedBy": s.pinned_by,
+        "revision": s.revision, "updatedAt": s.updated_at, "updatedBy": s.updated_by,
     }))
 }
 
@@ -150,6 +160,9 @@ fn publish_project_report(tx: &mut dyn Tx, publisher: &User, project: &Project, 
         revoked_by: None,
         pinned_at: None,
         pinned_by: None,
+        revision: 1,
+        updated_at: None,
+        updated_by: None,
     };
     tx.insert_snapshot(&row)?;
     audit(
@@ -192,6 +205,9 @@ pub(super) fn publish_document(tx: &mut dyn Tx, author: &User, project: &Project
         revoked_by: None,
         pinned_at: None,
         pinned_by: None,
+        revision: 1,
+        updated_at: None,
+        updated_by: None,
     };
     tx.insert_snapshot(&row)?;
     audit(
@@ -251,6 +267,13 @@ fn create_at_id(
     if input.content.len() > MAX_CONTENT_BYTES {
         return Err(MiniError::invalid(format!("A snapshot is limited to {} KB of content.", MAX_CONTENT_BYTES / 1024)));
     }
+    let page = input.kind == PAGE_KIND;
+    if page && (visibility != "org" || input.project_id.as_deref().is_some_and(|p| !p.is_empty())) {
+        return Err(MiniError::invalid("A page is for the whole organization or one of its workspaces, and is opened by signing in."));
+    }
+    if page && (input.expires_at.is_some() || input.expires_in_sec.is_some()) {
+        return Err(MiniError::invalid("A page stays until it is taken down."));
+    }
     let now = now_ms();
     let retention = Retention::of(tx, &org.id, now)?;
     let max_expiry = retention.max_expiry;
@@ -269,6 +292,8 @@ fn create_at_id(
             return Err(MiniError::invalid("expiresInSec exceeds maxSnapshotRetentionDays."));
         }
         expiry
+    } else if page {
+        max_expiry.unwrap_or(PAGE_NO_EXPIRY)
     } else {
         retention.default_expiry(now)
     };
@@ -290,21 +315,8 @@ fn create_at_id(
         perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
     }
 
-    // secrets: refuse, or replace when the caller asked for it
     let mut content = input.content;
-    let mut found: Vec<(&str, redact::Finding)> = Vec::new();
-    let title_hits = redact::scan(&title);
-    let content_hits = redact::scan(&content);
-    found.extend(title_hits.iter().cloned().map(|f| ("title", f)));
-    found.extend(content_hits.iter().cloned().map(|f| ("content", f)));
-    let redactions = found.len();
-    if redactions > 0 {
-        if input.redact != Some(true) {
-            return Err(secrets_error(&found));
-        }
-        title = redact::redact(&title, &title_hits);
-        content = redact::redact(&content, &content_hits);
-    }
+    let redactions = clear_secrets(&mut title, &mut content, input.redact == Some(true))?;
 
     let row = SnapshotRow {
         id,
@@ -323,6 +335,9 @@ fn create_at_id(
         revoked_by: None,
         pinned_at: None,
         pinned_by: None,
+        revision: 1,
+        updated_at: None,
+        updated_by: None,
     };
     tx.insert_snapshot(&row)?;
     audit(
@@ -345,6 +360,85 @@ fn create_at_id(
         "url": public_url.map(|u| format!("{u}{path}")),
         "redactions": redactions,
     }))
+}
+
+/// Secrets in what is about to be shared: refused, or replaced when the caller asked for it. How many were replaced.
+fn clear_secrets(title: &mut String, content: &mut String, replace: bool) -> MiniResult<usize> {
+    let title_hits = redact::scan(title);
+    let content_hits = redact::scan(content);
+    let found: Vec<(&str, redact::Finding)> =
+        title_hits.iter().cloned().map(|f| ("title", f)).chain(content_hits.iter().cloned().map(|f| ("content", f))).collect();
+    if !found.is_empty() {
+        if !replace {
+            return Err(secrets_error(&found));
+        }
+        *title = redact::redact(title, &title_hits);
+        *content = redact::redact(content, &content_hits);
+    }
+    Ok(found.len())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PageIn {
+    pub title: String,
+    pub content: String,
+    /// The revision the writer last saw. Someone else's newer one is never written over.
+    pub revision: i64,
+    #[serde(default)]
+    pub redact: Option<bool>,
+}
+
+/// `PUT /orgs/{org}/snapshots/{id} {title, content, revision, redact?}`: a new revision of an organisation page, by its author
+/// or an organisation admin. Where it is shared never changes here. Anything that is not a page a reader could open answers
+/// `404`, and a page someone changed since `409` with the revision it is at.
+pub fn update_page(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: PageIn) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(org.id.clone()))?;
+    let now = now_ms();
+    let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
+    let page = tx
+        .snapshot_by_id(id)?
+        .filter(|s| s.org_id == org.id && s.kind == PAGE_KIND && live(s, now))
+        .filter(|s| admin || s.created_by == user.id || scope_visible(tx, user, s))
+        .ok_or_else(|| MiniError::not_found("This page does not exist or was taken down."))?;
+    if page.created_by != user.id && !admin {
+        return Err(MiniError::forbidden("Only the person who published this page or an organization admin can change it."));
+    }
+    if !scope_visible(tx, user, &page) {
+        return Err(MiniError::forbidden("You are no longer in the workspace this page is for."));
+    }
+    let mut title = clean_title(&input.title)?;
+    let mut content = input.content;
+    if content.trim().is_empty() {
+        return Err(MiniError::invalid("content is empty."));
+    }
+    if content.len() > MAX_CONTENT_BYTES {
+        return Err(MiniError::invalid(format!("A page is limited to {} KB of content.", MAX_CONTENT_BYTES / 1024)));
+    }
+    let redactions = clear_secrets(&mut title, &mut content, input.redact == Some(true))?;
+    if page.revision == input.revision && page.title == title && page.content == content {
+        return Ok(json!({"snapshot": meta(tx, &page)?, "changed": false, "redactions": redactions}));
+    }
+    let expires_at = Retention::of(tx, &org.id, now)?.max_expiry.unwrap_or(PAGE_NO_EXPIRY);
+    if page.revision != input.revision || !tx.update_page(&page.id, input.revision, &title, &content, expires_at, now, &user.id)? {
+        return Err(MiniError::new(ErrorCode::Conflict, "Someone changed this page since you last saw it.")
+            .with_detail(json!({"code": "page_changed", "revision": page.revision})));
+    }
+    let page = tx.snapshot_by_id(&page.id)?.ok_or_else(|| MiniError::not_found("This page does not exist or was taken down."))?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "snapshot.update",
+        "snapshot",
+        &page.id,
+        json!({
+            "title": page.title, "kind": page.kind, "visibility": page.visibility, "bytes": page.content.len(),
+            "workspaceId": page.workspace_id, "projectId": page.project_id, "revision": page.revision, "redactions": redactions,
+        }),
+    )?;
+    Ok(json!({"snapshot": meta(tx, &page)?, "changed": true, "redactions": redactions}))
 }
 
 #[derive(Debug, Deserialize)]
