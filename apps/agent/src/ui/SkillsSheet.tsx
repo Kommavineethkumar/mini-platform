@@ -1,12 +1,15 @@
 // Skills (the shell's bar "Browse skills", the Agent's own ⌘K): every skill "/" lists here, each with a Try button. Try
 // opens a new chat and sends `/name`, with the page being viewed attached when the box is ticked (`Controller.trySkill`).
 // The list is the same one "/" shows. Edit opens a skill's description and steps in two boxes; on a starter skill Save makes the
-// person's own copy and Reset to original removes it (`Controller.openSkillEdit`, `controllerSkillEdit.ts`).
-import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, textPx } from "@mini/kit";
-import { useRef, useState } from "preact/hooks";
+// person's own copy and Reset to original removes it (`Controller.openSkillEdit`, `controllerSkillEdit.ts`). Add a skill (or a
+// drop anywhere on the list) reads a skill file and shows it to review before it is saved (`controllerSkillAdd.ts`).
+import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, textPx, useFieldId } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { editOrigin, sourceLabel, usable } from "../core/skills";
 import type { Controller, UiState } from "./controller";
-import type { SkillEditState } from "./uiState";
+import { dragHasFiles } from "./images";
+import { SKILL_ACCEPT, takeSkillDrop } from "./skillDrop";
+import type { SkillAddState, SkillEditState } from "./uiState";
 
 /** Skills shown before "Show all"; a filter appears only when there are more than this. */
 const FIRST_ROWS = 8;
@@ -55,11 +58,77 @@ function SkillEditor({ c, edit }: { c: Controller; edit: SkillEditState }) {
   );
 }
 
+/** Names as a sentence lists them: "a", "a and b", "a, b and c". */
+const listed = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** A skill read from a file, to read and change before it is saved. The boxes are uncontrolled, like the editor's. */
+function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
+  const id = useFieldId("skill-add");
+  const name = useRef<HTMLInputElement>(null);
+  const steps = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+  const draft = add.draft;
+  const saving = add.phase === "saving";
+  useEffect(() => { if (add.phase === "preview") name.current?.focus(); }, [add.phase]);
+  const save = (replace: boolean) => {
+    if (!saving && !composing.current && name.current && steps.current) void c.saveSkillAdd(name.current.value, steps.current.value, replace);
+  };
+  const compose = { onCompositionStart: () => { composing.current = true; }, onCompositionEnd: () => { composing.current = false; } };
+  if (!draft) return <div role="status" class="muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={14} />Reading the skill…</div>;
+  return (
+    <fieldset aria-label="Add this skill" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", margin: 0, padding: "0 0 var(--sp-3)", border: 0, borderBottom: "1px solid var(--line)", minWidth: 0 }}>
+      <div style={{ fontWeight: 600 }} role="status">Add this skill?</div>
+      <div class="muted" style={{ fontSize: textPx(12.5) }}>{draft.description}</div>
+      <label class="lbl" for={id}>Name</label>
+      <input ref={name} id={id} class="inp" defaultValue={draft.name} disabled={saving} {...compose} aria-invalid={add.error ? true : undefined} />
+      <label class="lbl" for={`${id}-steps`}>What it tells the Agent</label>
+      <textarea ref={steps} id={`${id}-steps`} class="inp skill-steps" rows={10} defaultValue={draft.body} disabled={saving} {...compose} />
+      <div class="muted" style={{ fontSize: textPx(11.5) }}>
+        Read it first. A skill guides the Agent; it never gives it more access.
+        {add.others ? " Other files in its folder are not added." : ""}
+        {add.ignored?.length ? ` Mini does not use these lines from the file: ${listed(add.ignored)}.` : ""}
+      </div>
+      {add.error && <ErrorNote error={add.error} />}
+      {add.clash && <div role="alert" style={{ fontSize: textPx(12.5) }}>You already have a skill called /{add.clash}. Replace it, or change the name above.</div>}
+      <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-1)" }}>
+        <Button size="sm" disabled={saving} onClick={() => c.cancelSkillAdd()}>Cancel</Button>
+        {add.clash
+          ? <><Button size="sm" disabled={saving} onClick={() => save(false)}>Save with this name</Button><Button size="sm" kind="danger" disabled={saving} onClick={() => save(true)}>Replace /{add.clash}</Button></>
+          : <Button size="sm" kind="primary" disabled={saving} onClick={() => save(false)}>{saving ? "Saving…" : "Save skill"}</Button>}
+      </div>
+    </fieldset>
+  );
+}
+
 export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
   const sheet = s.skillsSheet;
   const [all, setAll] = useState(false);
   const [filter, setFilter] = useState("");
-  const skills = usable(s.skills ?? []);
+  const listedSkills = usable(s.skills ?? []);
+  // A skill just added from a file comes first, so its Try is in sight.
+  const skills = sheet.added ? [...listedSkills].sort((a, b) => Number(b.name === sheet.added) - Number(a.name === sheet.added)) : listedSkills;
+  const picker = useRef<HTMLInputElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  // Plain listeners on the whole sheet, as the message box has them: every engine that drags files fires these.
+  useEffect(() => {
+    const el = area.current?.closest<HTMLElement>(".mini-sheet") ?? area.current;
+    if (!el) return;
+    let depth = 0;
+    const enter = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); depth++; setOver(true); } };
+    const move = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } };
+    const leave = () => { depth = Math.max(0, depth - 1); if (!depth) setOver(false); };
+    const drop = (e: DragEvent) => {
+      depth = 0;
+      setOver(false);
+      if (!dragHasFiles(e.dataTransfer)) return;
+      e.preventDefault();
+      void c.addSkillFile(takeSkillDrop(e.dataTransfer));
+    };
+    const on: [string, (e: DragEvent) => void][] = [["dragenter", enter], ["dragover", move], ["dragleave", leave], ["drop", drop]];
+    for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
+    return () => { for (const [name, fn] of on) el.removeEventListener(name, fn as EventListener); };
+  }, [c]);
   const q = filter.trim().replace(/^\//, "").toLowerCase();
   const found = q ? skills.filter((k) => k.name.toLowerCase().includes(q) || (k.description ?? "").toLowerCase().includes(q)) : skills;
   const shown = all || q || skills.length <= FIRST_ROWS ? found : found.slice(0, FIRST_ROWS);
@@ -68,23 +137,38 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
   // It reads the live state: the kit keeps the handler it was first given.
   const close = () => {
     const now = c.state.skillsSheet;
-    if (now.edit) c.cancelSkillEdit();
+    if (now.add) c.cancelSkillAdd();
+    else if (now.edit) c.cancelSkillEdit();
     else if (now.reset) c.cancelResetSkill();
     else c.closeSkills();
   };
-  const busy = !!sheet.trying || sheet.edit?.phase === "saving" || sheet.reset?.phase === "working";
+  const busy = !!sheet.trying || sheet.edit?.phase === "saving" || sheet.reset?.phase === "working" || sheet.add?.phase === "saving";
+  const footer = sheet.canEdit && !sheet.add ? (
+    <>
+      <input ref={picker} type="file" accept={SKILL_ACCEPT} hidden aria-hidden="true" tabIndex={-1} onChange={(e) => {
+        const file = e.currentTarget.files?.[0];
+        e.currentTarget.value = "";
+        if (file) void c.addSkillFile({ file, path: file.name });
+      }} />
+      <span class="muted" style={{ flex: 1, fontSize: textPx(11.5) }}>Got a skill file? Drop it here.</span>
+      <Button size="sm" icon="plus" disabled={busy} onClick={() => picker.current?.click()}>Add a skill</Button>
+    </>
+  ) : undefined;
   return (
-    <Sheet title="Skills" sub="Pick one to try. It starts a new chat." width={520} onClose={close} label="Agent skills">
+    <Sheet title="Skills" sub="Pick one to try. It starts a new chat." width={520} onClose={close} label="Agent skills" footer={footer}>
+      <div ref={area} hidden />
+      {over && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>Drop a skill file, or its folder, to read it before you add it.</div>}
       {sheet.page && (
         <Checkbox checked={sheet.usePage} onChange={(v) => c.setSkillsPage(v)} disabled={busy} label={`Use the page I'm viewing: “${cut(oneLine(sheet.page.title, 200), TITLE_CUT)}”`} />
       )}
       {sheet.error && <ErrorNote error={sheet.error} />}
+      {sheet.add && <SkillAdd key={sheet.add.draft?.description ?? "reading"} c={c} add={sheet.add} />}
       {sheet.notice && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{sheet.notice}</div>}
       {skills.length > FIRST_ROWS && <Field label="Filter skills" value={filter} onInput={(v: string) => setFilter(v)} placeholder="Type a name or a word" />}
       {sheet.loading && !skills.length ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : !skills.length ? (
-        <Empty icon="wand" title="No skills yet" sub="Put a folder with a SKILL.md in your skills folder, or ask the Agent to save one." />
+        <Empty icon="wand" title="No skills yet" sub={sheet.canEdit ? "Add a skill file, or ask the Agent to save one." : "Put a folder with a SKILL.md in your skills folder, or ask the Agent to save one."} />
       ) : !found.length ? (
         <Empty icon="wand" title="No skill matches" sub="Try another word." />
       ) : (
