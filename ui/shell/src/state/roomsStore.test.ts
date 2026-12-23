@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 // Rooms, the shell's side (state/roomsStore.ts): persistence, entering a room, autosave and the Undo of a delete.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { markReady, registerFrame } from "../frame/bridge";
 import { columns, type ViewItem } from "./layout";
 import {
   CURRENT_KEY, SAVE_DELAY, __resetRoomsForTests, currentRoom, currentRoomId, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, flushRooms, leaveRoom, renameRoomTo,
   resizeRoomPanes, rooms, roomsKey, roomsState, saveAsRoom, suggestion,
 } from "./roomsStore";
+import { sidebarEntries } from "./sidebar";
+import type { SbEntry } from "./sidebarModel";
 import { apps, focusedId, hooks, layout, layoutHistory, toasts, undoLayout, winW } from "./store";
 
 const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
@@ -153,5 +156,59 @@ describe("the rooms store", () => {
     expect(suggestion.value).toBe("You keep opening Agent beside Notes.");
     dismissRoomSuggestion();
     expect(suggestion.value).toBeNull();
+  });
+
+  describe("the tab a pane was on", () => {
+    const row = (id: string, active = false): SbEntry => ({ appId: "agent", id, kind: "chat", title: id, ...(active ? { state: { active: true } } : {}) });
+    const show = (id: string) => { sidebarEntries.value = [row("one", id === "one"), row("two", id === "two")]; };
+    let sent: { name: string; args: unknown }[] = [];
+    let off = () => {};
+    beforeEach(() => {
+      sent = [];
+      const win = { postMessage: vi.fn((m: { type: string; name: string; args: unknown }) => { if (m.type === "command") sent.push({ name: m.name, args: m.args }); }) };
+      const r = registerFrame({ itemId: "a", appId: "agent", win: win as unknown as Window, hostOrigin: "http://127.0.0.1:7410", handler: vi.fn() });
+      markReady(r.ctx);
+      off = r.unregister;
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    });
+    afterEach(() => { off(); sidebarEntries.value = []; });
+
+    it("comes back with the room, and is not forgotten while its app is asked", async () => {
+      layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+      show("one");
+      const first = saveAsRoom({ name: "Write" })!;
+      expect(first.tabs.c0?.active?.id).toBe("one");
+      leaveRoom();
+      // The same Agent pane goes on with another chat, beside something else.
+      layout.value = { mode: 2, items: [v("a", "agent"), v("t", "term")] };
+      show("two");
+      vi.advanceTimersByTime(SAVE_DELAY + 100);
+      enterRoom(first.id);
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY + 100);
+      expect(sent).toEqual([{ name: "sidebar.activate", args: { id: "one" } }]);
+      // Autosave ran meanwhile, with the other chat still in the pane.
+      focusedId.value = "n";
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY + 10);
+      expect(currentRoom.value?.tabs.c0?.active?.id).toBe("one");
+      // The pane answered: from here the room follows the person again.
+      show("one");
+      await vi.advanceTimersByTimeAsync(4_000);
+      show("two");
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY + 10);
+      expect(currentRoom.value?.tabs.c0?.active?.id).toBe("two");
+      expect(sent).toHaveLength(1);
+    });
+
+    it("asks nothing when the pane still shows it", async () => {
+      layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+      show("one");
+      const first = saveAsRoom({ name: "Write" })!;
+      leaveRoom();
+      layout.value = { mode: 1, items: [v("t", "term")] };
+      vi.advanceTimersByTime(SAVE_DELAY + 100);
+      enterRoom(first.id);
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY + 100);
+      expect(sent).toEqual([]);
+    });
   });
 });

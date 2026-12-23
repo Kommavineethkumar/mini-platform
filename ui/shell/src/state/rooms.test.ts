@@ -5,7 +5,7 @@ import { columns, dockOf, type ShellLayout, type ViewItem } from "./layout";
 import {
   MAX_MEMBERS, MAX_RECENT, MAX_ROOMS, SUGGEST_GAP, SUGGEST_MS, addKin, addMember, addRoom, arrangementSig, cellsOf, cleanUrl, deleteRoom, dismissSuggestion, emptyRooms, hallway,
   isRoomOnScreen, isSplit, moveRoom, newRoomId, noteArrangement, orderedRooms, paneKeyOf, parseRooms, putRoom, refOf, removeMember, renameRoom, resizeRoom, restoreRoom, roomFromArrangement,
-  roomLayout, roomOfEntry, roomRows, serializeRooms, shouldSuggest, sigOfSaved, snapWeight, suggestionText, syncRoom, tabsOf, unpinRoom, visitRoom, zoomRoom, type Room, type RoomsState,
+  roomLayout, roomOfEntry, roomRows, serializeRooms, shouldSuggest, sigOfSaved, snapWeight, suggestionText, restoreStep, syncRoom, tabsOf, tabsToRestore, unpinRoom, visitRoom, zoomRoom, type Room, type RoomsState,
 } from "./rooms";
 import type { BundleEnv } from "./savedLayouts";
 import type { SbEntry } from "./sidebarModel";
@@ -133,6 +133,45 @@ describe("autosave", () => {
     const r = room();
     const next = syncRoom(r, split, [], { maxCols: 3, now: T0 + 1 });
     expect(next.tabs.c0?.active?.id).toBe("t1");
+  });
+});
+
+describe("the tab each pane was on", () => {
+  it("lists a tab for every pane that still shows the room's app", () => {
+    expect(tabsToRestore(room(), split).map((t) => [t.key, t.viewId, t.ref.id])).toEqual([["c0", "b", "t1"], ["c1", "ed", "f1"]]);
+    // Another app sits in the second column now, and the first pane had no tab open.
+    const r = room({ tabs: { c0: { active: null, recent: [] }, c1: room().tabs.c1! } });
+    expect(tabsToRestore(r, { mode: 2, items: [v("b", "browser"), v("n", "notes")] })).toEqual([]);
+  });
+
+  it("follows the pane that is shown alone, not the first column", () => {
+    const r = room({ zoom: "c1" });
+    const alone: ShellLayout = { mode: 1, items: [v("ed", "editor")] };
+    expect(tabsToRestore(r, alone).map((t) => [t.key, t.viewId, t.ref.id])).toEqual([["c1", "ed", "f1"]]);
+    const next = syncRoom(r, alone, [e("editor", "f2", { state: { active: true } })], { maxCols: 3, now: T0 + 1 }, "ed");
+    expect(next.tabs.c1?.active?.id).toBe("f2");
+    expect(next.tabs.c0?.active?.id).toBe("t1");
+  });
+
+  it("keeps what the room remembers for a pane still being restored", () => {
+    const now = [e("browser", "t2", { ownerInstance: "b", state: { active: true } }), e("editor", "f2", { state: { active: true } })];
+    const next = syncRoom(room(), split, now, { maxCols: 3, now: T0 + 1, restoring: new Set(["c0"]) });
+    expect(next.tabs.c0?.active?.id).toBe("t1");
+    expect(next.tabs.c1?.active?.id).toBe("f2");
+  });
+
+  it("believes the pane over the row when both say which tab is open", () => {
+    // Two Browser panes: the last one to publish cleared the other's active mark.
+    const two: ShellLayout = { mode: 2, items: [v("b", "browser"), v("b2", "browser")] };
+    const rows = [e("browser", "t1", { ownerInstance: "b" }), e("browser", "t2", { ownerInstance: "b2", state: { active: true } }), e("browser", "t3", { ownerInstance: "b2" })];
+    const said: Record<string, string | null> = { b: "t1", b2: null };
+    const t = tabsOf(two, rows, 2, (id) => said[id]);
+    expect(t.c0?.active?.id).toBe("t1");
+    // The second pane shows a private tab: nothing is remembered as open there.
+    expect(t.c1?.active).toBeNull();
+    const want = { key: "c0" as const, viewId: "b", ref: { appId: "browser", id: "t1" } };
+    expect(restoreStep(want, rows, new Set(["b", "b2"]))).toBe("show");
+    expect(restoreStep(want, rows, new Set(["b", "b2"]), (id) => said[id])).toBe("done");
   });
 });
 
