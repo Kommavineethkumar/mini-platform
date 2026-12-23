@@ -45,6 +45,7 @@ import { BoardStrip } from "./BoardStrip";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
+import { TalkButton } from "./voiceCall";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -1974,6 +1975,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {!hero && <TextCount text={text} />}
             <ContextMeter c={c} s={s} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
+            {!hero && mode.preset === "vibe" && s.conv && !s.conv.bot && s.conv.items.length > 0 && <TalkButton c={c} who={{ id: s.conv.id, title: s.conv.title, kind: "chat" }} />}
             {!compact && !hero && canReview && (
               <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}
