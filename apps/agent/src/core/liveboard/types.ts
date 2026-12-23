@@ -1,4 +1,5 @@
 // Live board (Labs, off by default): the contract with Canvas (spec 10.3) and what a run keeps about its board.
+import type { BoardDoc } from "@mini/boardkit";
 
 export type StepStatus = "todo" | "doing" | "done" | "holding" | "waiting_owner" | "skipped";
 
@@ -19,7 +20,10 @@ export interface LiveBoardDoc {
   links?: Array<{ from: string; toTask: string; toStep?: string; label?: string }>;
   /** The step where the Agent's cursor sits. */
   focus?: string;
+  /** The whole picture of the task, drawn as cards (the board kit's description). The title and the steps are the doc's own. */
+  board?: LivePicture;
 }
+export type LivePicture = Omit<BoardDoc, "title" | "steps">;
 
 export interface LiveBoardStep {
   id: string;
@@ -49,7 +53,12 @@ export interface BoardEdit {
   before?: string;
   after?: string;
   near?: string[];
+  /** On a card of the picture: its id ("goal" and "decision" for those two), and which field was changed. */
+  card?: string;
+  field?: BoardField;
 }
+export const BOARD_FIELDS = ["title", "value", "note", "when", "facts", "object"] as const;
+export type BoardField = (typeof BOARD_FIELDS)[number];
 
 /** What the model may answer an edit with (`board_respond`). */
 export type BoardVerdict = "follow" | "decline" | "owner" | "later";
@@ -58,7 +67,7 @@ export type ResolveVerdict = "seen" | "follow" | "decline" | "owner";
 export interface BoardResolve { edit: string; verdict: ResolveVerdict; note?: string }
 
 /** Which workspace's or project's board the frame goes on; absent: the task's own. */
-export interface BoardTarget { ws?: string; prj?: string }
+export interface BoardTarget { ws?: string; prj?: string; /** The chat whose own, private board it is. */ session?: string }
 
 export interface ApplyInput { doc: LiveBoardDoc; resolve?: BoardResolve[]; board?: BoardTarget }
 export interface ApplyOutput { applied: boolean; frame?: string; link?: string }

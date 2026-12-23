@@ -128,7 +128,9 @@ describe("a person's edits to cards", () => {
     edits(b, "reader", { value: "At most 20" }); const [e] = b.look();
     b.apply(whole(), [{ edit: e.id, verdict: "decline", note: "The database allows 10" }]);
     expect(said(b, "reader")).toMatchObject({ value: "At most 8", why: "Not taken (At most 20): The database allows 10" });
-    b.apply(whole()); expect(said(b, "reader").why).toContain("The database allows 10");
+    b.apply(whole({}, { notes: [{ id: "o1", on: e.id, text: "The database allows 10", kind: "declined" }] })); expect(said(b, "reader").why).toBe("Not taken (At most 20): The database allows 10");
+    b.now += 10;
+    b.apply(whole(withPart("reader", { value: "At most 9", why: "One more is free", made: { run: "run_1", at: b.now } }))); expect(said(b, "reader").why).toBe("One more is free");
   });
   it("keeps a move and the agent's change to the same card", () => {
     const b = new Board(); b.apply(whole());

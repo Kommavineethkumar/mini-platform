@@ -2271,6 +2271,22 @@
                   "type": "string",
                   "maxLength": 2000
                 },
+                "card": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "The card of the picture that was changed."
+                },
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "title",
+                    "value",
+                    "note",
+                    "when",
+                    "facts",
+                    "object"
+                  ]
+                },
                 "near": {
                   "type": "array",
                   "maxItems": 20,

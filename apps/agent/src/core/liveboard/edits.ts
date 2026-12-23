@@ -3,6 +3,7 @@
 import { untrustedBlock } from "./untrusted";
 import { BOARD_RESPOND_TOOL as BOARD_RESPOND } from "../virtual-names";
 import { addNote, currentStep } from "./doc";
+import { aboutPicture, applyPicture, cardTitle } from "./picture";
 import { BOARD_ACTION, MAX_EDITS, MAX_KEY, MAX_TEXT, type BoardEdit, type BoardResolve, type BoardVerdict, type EditState, type LiveBoardState, type TrackedEdit } from "./types";
 
 const VERDICTS: readonly BoardVerdict[] = ["follow", "decline", "owner", "later"];
@@ -28,7 +29,7 @@ export function takeEdits(state: LiveBoardState, delivered: readonly BoardEdit[]
     if (known.has(edit.id)) continue;
     known.add(edit.id);
     const ids = new Set(state.doc.steps.map((s) => s.id));
-    const step = edit.step && ids.has(edit.step) ? edit.step : edit.near?.find((n) => ids.has(n)) ?? currentStep(state.doc);
+    const step = edit.step && ids.has(edit.step) ? edit.step : edit.near?.find((n) => ids.has(n)) ?? (aboutPicture(state.doc, edit) ? undefined : currentStep(state.doc));
     fresh.push({ edit, state: "new", ...(step ? { step } : {}) });
   }
   if (fresh.length) state.edits = [...state.edits, ...fresh].slice(-MAX_EDITS);
@@ -40,6 +41,8 @@ function describe(t: TrackedEdit, state: LiveBoardState): string {
   const step = t.step ? state.doc.steps.find((s) => s.id === t.step) : undefined;
   const lines = [`edit ${e.id} (${e.kind}) by ${e.by.name || e.by.id}${t.state === "later" ? " [you put this off]" : ""}`];
   if (step) lines.push(`  step: ${step.id} "${step.text}" (${step.status})`);
+  if (e.card) lines.push(`  card: ${e.card}${cardTitle(state.doc, e.card) ? ` ${JSON.stringify(cardTitle(state.doc, e.card))}` : ""}`);
+  if (e.field) lines.push(`  field: ${e.field}`);
   if (e.shape) lines.push(`  shape: ${e.shape}`);
   if (e.before !== undefined) lines.push(`  before: ${JSON.stringify(e.before)}`);
   if (e.after !== undefined) lines.push(`  after: ${JSON.stringify(e.after)}`);
@@ -101,8 +104,10 @@ export function respond(state: LiveBoardState, raw: unknown, now: number, newId:
     setResolve(state, { edit: e.id, verdict: "owner", note: reason });
     return { edit: tracked, verdict, text: `Edit ${e.id} is waiting for the task's owner.` };
   }
+  const taken = applyPicture(state.doc, e);
   const adopted = settle(state, tracked, "follow", undefined, newId, typeof raw.step === "string" ? raw.step : undefined);
   if (typeof adopted === "object") return adopted;
+  if (taken) return { edit: tracked, verdict, text: `Edit ${e.id} followed, and it is already on the board. If anything else changes because of it, send that with board_draw.` };
   return { edit: tracked, verdict, text: `Edit ${e.id} followed.${adopted ? ` Step ${adopted} takes over the shape they added.` : ""} Redraw the flow with board_draw (or update the plan or checklist) so the board shows the new direction, marked with why it changed.` };
 }
 

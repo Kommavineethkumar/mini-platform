@@ -479,6 +479,10 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     }
   });
 
+  /** Whether the Agent has drawn a card again since a no was pinned to it: what the card says then is newer than the no. */
+  const drawnAt = new Map(picture ? [...picture.picture.parts, ...(picture.checks?.items ?? []), ...(picture.thinking ?? [])].map((c) => [cardKey(c.id), c.made?.at ?? 0]) : []);
+  const since = (on: string, pin: Pin | undefined): boolean => pin !== undefined && (drawnAt.get(on) ?? 0) > pin.at;
+  const noTo = (text: string, said: string | undefined): string => `${said ? NOTE_LEAD.declined.replace(": ", ` (${said}): `) : NOTE_LEAD.declined}${text}`;
   const asides: Aside[] = [];
   for (const x of doc.ideas ?? []) asides.push({ key: `i:${x.id}`, text: `Idea${x.from?.trim() ? ` from ${x.from.trim()}` : ""}: ${x.text}`, color: "private", face: { as: "thought", kind: "idea", title: "Idea", note: x.text, ...(x.from?.trim() ? { by: x.from.trim() } : {}) } });
   for (const x of doc.noticed ?? []) asides.push({ key: `n:${x.id}`, text: `Noticed along the way: ${x.text}`, color: "neutral", face: { as: "thought", kind: "noticed", title: "Noticed along the way", note: x.text } });
@@ -489,7 +493,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     const step = stepById.has(n.on) ? n.on : pin?.step ?? (of && of.kind !== "add" ? of.step ?? of.near?.[0] : undefined);
     const shape = stepById.has(n.on) ? undefined : pin?.shape ?? (of?.kind === "add" && isShapeId(of.shape) ? of.shape : undefined);
     const on = picture && (step ? `s:${step}` : cards.has(n.on) ? cardKey(n.on) : pin?.card ? cardKey(pin.card) : of?.card ? cardKey(of.card) : undefined);
-    if (on) { whys.set(on, `${NOTE_LEAD[n.kind]}${n.text}`); continue; }
+    if (on) { if (!since(on, pin)) whys.set(on, n.kind === "declined" ? noTo(n.text, pin?.said) : `${NOTE_LEAD[n.kind]}${n.text}`); continue; }
     asides.push({ key: `o:${n.id}`, text: `${NOTE_LEAD[n.kind]}${n.text}`, color: NOTE_COLOR[n.kind], face: { as: "thought", kind: "thought", title: NOTE_LEAD[n.kind].replace(": ", "") || "Note", note: n.text }, ...(step ? { step } : {}), ...(shape ? { shape } : {}) });
   }
   // A decline's own note stands until the doc carries a note on that edit, or what it was pinned to is gone.
@@ -497,7 +501,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     const there = p.card ? cards.has(p.card) : p.shape ? board.has(p.shape) : !!p.step && drawn.has(p.step);
     if (!there && !answered.has(edit)) { delete pins[edit]; continue; }
     if (answered.has(edit)) continue;
-    if (picture && !p.shape) { whys.set(p.card ? cardKey(p.card) : `s:${p.step}`, `${NOTE_LEAD.declined.replace(": ", p.said ? ` (${p.said}): ` : ": ")}${p.text}`); continue; }
+    if (picture && !p.shape) { const on = p.card ? cardKey(p.card) : `s:${p.step}`; if (!since(on, p)) whys.set(on, noTo(p.text, p.said)); continue; }
     asides.push({ key: `d:${edit}`, text: `${NOTE_LEAD.declined}${p.text}`, color: "danger", ...(p.step ? { step: p.step } : {}), ...(p.shape ? { shape: p.shape } : {}) });
   }
   pins = Object.fromEntries(Object.entries(pins).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_PINS));

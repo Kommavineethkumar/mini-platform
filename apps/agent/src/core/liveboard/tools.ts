@@ -1,5 +1,6 @@
 // Live board: the two tools the model gets while a board is being drawn. Offered only then, so with the feature off the
 // tool list is what it always was.
+import { MAX } from "@mini/boardkit";
 import type { ToolSpec } from "../types";
 import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "../virtual-names";
 import { DRAWABLE } from "./doc";
@@ -13,11 +14,23 @@ export function boardSpecs(o: { respond: boolean }): ToolSpec[] {
     {
       name: BOARD_DRAW_TOOL,
       description:
-        "Draw your thinking on the task's board, where the person and their teammates watch and can edit it. Send only what changes. Steps of your plan or checklist are drawn for you and follow those tools; use this to add steps of your own, expand a step with what you did or found (detail), reorder, mark why a step changed (changed), put the cursor on the step you are on (focus), post an idea beside the flow (ideas), record something outside the task (noticed), or link a step to another task's board (links). Never put secrets on the board.",
+        "Draw your thinking on the task's board, where the person and their teammates watch and can edit it. Send only what changes. board: the whole picture of the work as cards (goal, parts, links, checks, thinking), or only what changed in it. Steps of your plan or checklist are drawn for you and follow those tools; use this to add steps of your own, expand a step with what you did or found (detail), reorder, mark why a step changed (changed), put the cursor on the step you are on (focus), post an idea beside the flow (ideas), record something outside the task (noticed), or link a step to another task's board (links). Never put secrets on the board.",
       inputSchema: {
         type: "object",
         properties: {
           title: { type: "string", maxLength: 120 },
+          board: {
+            type: "object",
+            description: "The picture, as the board guide describes it. Cards are matched by id. A mistake comes back in words and changes nothing.",
+            properties: {
+              goal: { type: "string", maxLength: MAX.goal },
+              decision: { type: "object" },
+              picture: { type: "object", properties: { title: { type: "string" }, parts: { type: "array", items: { type: "object" } }, links: { type: "array", items: { type: "array", items: { type: "string" } } } } },
+              checks: { type: "object", properties: { title: { type: "string" }, items: { type: "array", items: { type: "object" } } } },
+              thinking: { type: "array", items: { type: "object" } },
+              order: { type: "array", items: { type: "string" } },
+            },
+          },
           steps: {
             type: "array",
             maxItems: MAX_STEPS,

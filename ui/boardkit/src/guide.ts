@@ -6,7 +6,8 @@ import { MAX, STEP_WORDS } from "./words";
 const values = (o: ObjectSpec): string => Object.entries(o.values)
   .map(([name, v]) => `${name}${v.required ? "" : "?"}: ${v.type === "picture" ? "a picture name" : v.type}${v.about ? ` (${v.about})` : ""}`).join("; ");
 
-export const guide = (): string => `# Drawing a session board
+/** `steps: false`: the app draws the steps from a plan that the agent keeps elsewhere, so they are not asked for here. */
+export const guide = ({ steps = true }: { steps?: boolean } = {}): string => `# Drawing a session board
 
 You describe the board as JSON. Mini checks it, places every card, and draws it. Never send positions, colors or drawings.
 
@@ -18,8 +19,7 @@ You describe the board as JSON. Mini checks it, places every card, and draws it.
    {"id": "reader", "kind": "limit", "title": "Reader", "value": "At most 8 connections", "note": "Reads by date", "object": {"is": "ports", "count": 8}}],
    "links": [["a", "b"], ["b", "c", "side"]]},
  "checks": {"title": "what must be true", "items": [{"id": "load", "title": "Shop stays fast", "value": "At most 60% load", "note": "Now 54%", "state": "todo", "object": {"is": "dial", "value": 54, "limit": 60}}]},
- "steps": [{"id": "s1", "title": "Read the table", "note": "84M rows", "state": "done"}],
- "thinking": [{"id": "n1", "kind": "thought", "title": "Why 8?", "note": "It leaves room for the shop."}]
+${steps ? ' "steps": [{"id": "s1", "title": "Read the table", "note": "84M rows", "state": "done"}],\n' : ""} "thinking": [{"id": "n1", "kind": "thought", "title": "Why 8?", "note": "It leaves room for the shop."}]
 }
 
 ## How to choose
@@ -33,7 +33,7 @@ ${Object.entries(KINDS).map(([name, k]) => `  - ${name}: ${k.about}`).join("\n")
 - "source" says where a fact comes from, when the person may want to check it: a file, a page, a person.
 - Links go in the direction things move. A third item sets the kind: flow (if left out), new for one you just added, side for a side path, stop where a failure or something blocking passes on, suggest from a suggestion. In a picture about who calls or needs whom, choose one direction and say in the picture's title what an arrow means. Link only what really passes from one part to the next: about one link per part reads best. Leave links out when options stand side by side.
 - A part can have a "state" while you work on it: ${Object.keys(STEP_WORDS).join(", ")}.
-- States of a step: todo, doing, done, wait (you need the person's yes or answer now), hold (an unanswered change stops you). For a yes you will need later, keep the step at todo and add "asks": true.
+${steps ? `- States of a step: todo, doing, done, wait (you need the person's yes or answer now), hold (an unanswered change stops you). For a yes you will need later, keep the step at todo and add "asks": true.` : "- Don't send steps here. They are drawn from your plan or checklist."}
 - States of a check: todo (not run), run (running now), pass, fail, hold (it would fail as things stand). A small test that says little is still todo; say so in the note.
 - Kinds of thinking: thought, idea, noticed, question. A question is one only the person can answer; put its deadline in "when". Once it is answered, put the answer in "answer". Otherwise say what you weighed, what surprised you, and what you left alone.
 - Plain words, whole sentences. Limits in characters: goal ${MAX.goal}, title ${MAX.title}, note ${MAX.note}, value ${MAX.value}. At most ${MAX.checks} checks, ${MAX.steps} steps, ${MAX.thinking} thoughts.
@@ -53,5 +53,5 @@ Send only what changed, in the same shape and with the same ids. Mini merges it.
 - When a suggestion is taken up, change its kind to what it now is. "by" stays, so people see whose idea it was.
 - "why" and new links are marks for the latest change. Mini clears them at the next one.
 - A different "is" replaces the whole object.
-{"picture": {"parts": [{"id": "reader", "value": "At most 4 connections", "object": {"count": 4}, "why": "Changed because you set it to 4"}]}, "steps": [{"id": "s2", "state": "done"}]}
+{"picture": {"parts": [{"id": "reader", "value": "At most 4 connections", "object": {"count": 4}, "why": "Changed because you set it to 4"}]}${steps ? ', "steps": [{"id": "s2", "state": "done"}]' : ""}}
 `;

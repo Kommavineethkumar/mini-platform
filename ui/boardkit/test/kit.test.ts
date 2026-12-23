@@ -103,3 +103,13 @@ describe("amounts and days", () => {
   it("reads shares out of facts", () => { expect(shares({ Stage: "$2,900", Food: "1800 USD" })).toEqual({ list: [2900, 1800], sum: 4700 }); });
   it("reads a day, with or without a time", () => { expect(day("2027-03-14 14:00")).toEqual({ at: Date.UTC(2027, 2, 14), time: "14:00" }); expect(day("2027-03-14")?.time).toBe(""); expect(day("After the trial")).toBeNull(); expect(day("2027-02-30")).toBeNull(); });
 });
+
+describe("a guide for an app that draws the steps itself", () => {
+  it("does not ask for steps, and is the same in everything else", () => {
+    const short = guide({ steps: false });
+    expect(short).not.toMatch(/"steps"|States of a step/);
+    expect(short).toContain("drawn from your plan or checklist");
+    for (const name of Object.keys(CATALOG)) expect(short).toContain(`\n- ${name}: `);
+    expect(guide()).toContain('"steps": [{"id": "s1"');
+  });
+});
