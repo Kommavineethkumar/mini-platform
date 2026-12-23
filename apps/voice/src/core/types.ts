@@ -1,4 +1,4 @@
-import type { Call } from "./call";
+import type { Call, CallWith } from "./call";
 
 // Shared shapes for Voice Island. Pure data: nothing here touches the browser, so the logic is testable in plain vitest.
 
@@ -82,6 +82,8 @@ export interface Session {
   error: VoiceError | null;
   /** The call this session is, or null for an ordinary session (core/call.ts). */
   call: Call | null;
+  /** Who the words of this session are kept for as a voice message, or null (core/messages.ts). */
+  leaving: CallWith | null;
   /** Bumped on every `open`, so a late callback of a previous session can be told apart. */
   n: number;
 }

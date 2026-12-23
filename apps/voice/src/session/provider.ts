@@ -24,6 +24,8 @@ export interface SessionSource {
   start(source: string): Promise<void>;
   /** Call the Agent, a bot or a chat (core/call.ts). Optional: older fakes have none. */
   call?(to: CallWith, source: string): Promise<void>;
+  /** Leave a voice message for a bot, a chat or the Agent (core/messages.ts). Optional, as `call`. */
+  leaveMessage?(to: CallWith, source: string): Promise<void>;
   press(source: string): Promise<void>;
   release(): void;
   orbClick(): void;
@@ -178,6 +180,12 @@ export class SessionProvider {
     switch (name) {
       case "start": {
         const asked = (args as { call?: unknown } | null)?.call;
+        const kept = (args as { message?: unknown } | null)?.message;
+        if (kept !== undefined) {
+          const forWhom = parseCall(kept);
+          if (!forWhom) throw Object.assign(new Error("Voice cannot leave a message there."), { code: "invalid_input" });
+          if (c.leaveMessage) { void c.leaveMessage(forWhom, source); break; }
+        }
         const to = asked === undefined ? null : parseCall(asked);
         if (asked !== undefined && !to) throw Object.assign(new Error("Voice cannot call that."), { code: "invalid_input" });
         if (to && c.call) void c.call(to, source); else void c.start(source);

@@ -130,7 +130,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       void mini.kv.set("voice.lastConversation", conversationId).catch(() => {});
       return mini.invoke("agent.ask.v1", { prompt, conversationId, ...(mustExist ? { mustExist: true } : {}) }, { waitMs: 0 }).then((r) => {
         if (r.status === "pending") return { status: "waiting" };
-        if (r.status !== "ok") throw Object.assign(new Error("The Agent could not take that request."), { reason: askReason(r) });
+        if (r.status !== "ok") throw Object.assign(new Error("The Agent could not take that request."), { reason: askReason(r), code: (r as { error?: { code?: unknown } }).error?.code });
         return r.output as { status?: string; text?: string };
       });
     },

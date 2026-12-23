@@ -103,5 +103,6 @@
   "image": "image",
   "present": "screen-share",
   "phone": "phone",
-  "hangup": "phone-off"
+  "hangup": "phone-off",
+  "voicemail": "voicemail"
 }

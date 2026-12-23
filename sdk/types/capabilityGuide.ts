@@ -142,8 +142,8 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   },
   speech: {
     id: "speech", title: "Speech", does: "On-device speech models.",
-    when: "Say something aloud to the person through Voice.",
-    tools: ["voice.speak.v1", "voice.stop.v1"],
+    when: "Say something aloud to the person through Voice, or leave them a voice message to play later.",
+    tools: ["voice.speak.v1", "voice.stop.v1", "voice.message.v1"],
     build: '{"id":"speech","reason":"…"}; see developer/capabilities.md.',
   },
   "device.microphone": {
