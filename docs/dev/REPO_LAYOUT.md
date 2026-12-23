@@ -34,6 +34,7 @@ mini/
 | Package | What it is | Owner area |
 | --- | --- | --- |
 | `ui/kit` (`@mini/kit`) | Design tokens (`tokens.css`), icons and Preact components shared by the shell and apps | shell-frame |
+| `ui/deck` (`@mini/deck`) | Writes slides as a PowerPoint file: shapes, text, tables, pictures and notes, with a team's colour and logo. No dependencies and no UI | shell-frame |
 | `ui/shell` (`@mini/shell`) | The core interface (Preact + Vite): frame, panes, sidebar, island, palette, bridge to app iframes. Embedded in the binary | shell-frame; `src/pages/` is shell-pages |
 | `sdk/js` (`@mini/sdk`) | The app-side library: bridge handshake, typed host client, view helpers, worker typings, `./vite` preset | sdk-apps |
 | `sdk/types` (`@mini/types`) | TypeScript mirror of `mini-contract` | integrator |

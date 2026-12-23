@@ -232,7 +232,7 @@ These work on the bounding box of each shape as drawn (a rotated shape by its ro
 
 ## Export
 
-The `Export` button in the toolbar (a download icon, tooltip "Export as PNG or SVG") opens a menu that turns the board, or part of it, into a picture. It only reads the board and never changes it, so it works on a board you can only view as well. The same menu offers `Copy as Mermaid`, which is described in the Mermaid section of this guide.
+The `Export` button in the toolbar (a download icon, tooltip "Export as a picture or slides") opens a menu that turns the board, or part of it, into a picture or a deck of slides. It only reads the board and never changes it, so it works on a board you can only view as well. The same menu offers `Copy as Mermaid`, which is described in the Mermaid section of this guide.
 
 ### Choosing what to export
 
@@ -246,7 +246,7 @@ The top three items choose the scope, which is the set of shapes that go into th
 
 If you do not pick a scope, the menu uses `Selection` when something is selected and `Whole board` otherwise. The choice is forgotten each time the menu is opened.
 
-Below the scope is `Transparent background`, a check item. Off (the default), the picture is painted on the board's background colour. On, the picture is see-through wherever nothing is drawn. The setting is kept while the Canvas stays open and applies to all three actions below. In a theme whose own background is see-through (Liquid Glass), a PNG with the background on is painted on plain white or near-black, whichever the text reads on, and an SVG with the background on has no background at all.
+Below the scope is `Transparent background`, a check item. Off (the default), the picture is painted on the board's background colour. On, the picture is see-through wherever nothing is drawn. The setting is kept while the Canvas stays open and applies to the three picture actions below. In a theme whose own background is see-through (Liquid Glass), a PNG with the background on is painted on plain white or near-black, whichever the text reads on, and an SVG with the background on has no background at all.
 
 ### Choosing what to do with it
 
@@ -255,8 +255,20 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Download PNG` | Saves a PNG file. |
 | `Download SVG` | Saves an SVG file. |
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
+| `Download slides` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and its second line says how many slides you get. |
 
-The three items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
+The three picture items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
+
+### Slides
+
+Each frame becomes one slide. With `Whole board`, the slides are the ones `Present` shows, in the same order, without the skipped frames. With `Selection`, they are the frames you selected; with `Frame`, that one.
+
+- What is in a frame arrives as shapes, text and lines you can still move and edit, in the colours of the theme you are using. It is not a picture.
+- The frame's name is the slide's title for the outline and for screen readers. It is not drawn, because it is not drawn when presenting either.
+- Speaker notes go with their slide.
+- Frames of one shape keep it. When frames differ in shape, each is fitted whole on a wide (16:9) slide.
+- An arrow goes out as a line: it does not follow its shapes when you move them in PowerPoint.
+- A shape that a clipping frame hides altogether is left out. One that is partly hidden goes out whole, because PowerPoint cannot cut a shape at a frame's edge.
 
 ### What the picture contains
 
