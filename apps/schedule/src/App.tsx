@@ -33,6 +33,7 @@ import {
 } from "./overlays";
 import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
@@ -287,7 +288,7 @@ export function App() {
       setNotice(null);
       setQueuedGridRoom(undefined);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
-      const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
+      const expectTeam = scopeKind ? scopeKind !== "personal" : isTeamWorkspace(ctx);
       const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
         .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }));
       const privatePromise = expectTeam ? openPrivate() : null;

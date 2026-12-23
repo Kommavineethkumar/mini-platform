@@ -37,6 +37,7 @@ import { useSaveCopy } from "./view/useSaveCopy";
 import { orderNotices } from "./notices";
 import { usePrint } from "./view/usePrint";
 import type { DocProperties } from "./view/docinfo";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
@@ -784,7 +785,7 @@ export function App() {
     const { account, org, workspace, project } = mini.context ?? {};
     const opened = activeReview, hash = opened?.verifiedHash;
     const bareId = (id: string | undefined): id is string => !!id && /^[A-Za-z0-9_-]{1,80}$/.test(id);
-    if (!opened || !hash || !bareId(account) || account === "acct_personal" || !bareId(org) || !bareId(project) ||
+    if (!opened || !hash || !bareId(account) || !isTeamWorkspace(mini.context) || !bareId(org) || !bareId(project) ||
         typeof mini.request !== "function" || opened.account !== account || opened.workspace !== workspace) return undefined;
     // Active Host context uses the account-qualified workspace; Portal persists its bare workspace ID.
     const prefix = `${account}/`;

@@ -1547,7 +1547,7 @@ pub fn find_action(state: &HostState, ctx: &Context, action: &str) -> MiniResult
 /// `ctx` if it names a context the person has (a local workspace, or a workspace/project in a
 /// connected account's tree), filled in from the tree so `org` and `account` are always right.
 pub fn known_context(state: &HostState, ctx: &Context) -> MiniResult<Option<Context>> {
-    if ctx.workspace.starts_with("local:") {
+    if mini_contract::is_personal_workspace_id(&ctx.workspace) {
         let ok = ctx.account.is_none() && ctx.org.is_none() && ctx.project.is_none() && state.cached_workspace(&ctx.workspace)?.is_some();
         return Ok(ok.then(|| Context { workspace: ctx.workspace.clone(), ..Default::default() }));
     }

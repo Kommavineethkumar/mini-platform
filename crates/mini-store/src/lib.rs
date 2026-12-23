@@ -259,8 +259,7 @@ pub struct LocalWorkspace {
     pub created_at: i64,
 }
 
-/// The account on the portal the host runs for personal workspaces. The host creates it; the person never connects it.
-pub const PERSONAL_ACCOUNT_ID: &str = "acct_personal";
+pub use mini_contract::PERSONAL_ACCOUNT_ID;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -3732,7 +3731,7 @@ impl Store {
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(db_err)?;
-        if workspace.starts_with("local:") {
+        if mini_contract::is_personal_workspace_id(workspace) {
             let exists: bool = tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM local_workspaces WHERE id = ?1)",

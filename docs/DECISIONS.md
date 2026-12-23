@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: One model for workspaces (see `docs/design/workspaces.md`)
+
+The owner asked for human, agent, team and individual workspaces to be settled and left the choice to the builder ("You decide, we already have all these for most of the part, you can do any changes or standardization if needed").
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D86 | What a workspace is | A workspace is a place, and there are two kinds: **personal** (the person's own, on this computer, never shared) and **team** (an organisation's, with members and policy). A project is a part of a team workspace. Human and agent are who works there, not kinds of place: an agent's workspace is its session inside one of the two, with that workspace's data and rules and never more. A context is a team's when it has an account that is not Mini's own and a workspace that is not `local:`; anything else is personal. There is always at least one personal workspace. | One rule in `@mini/types/workspace` and `mini_contract` with shared cases, used by the host and every app that asked for itself. The screen says Personal and Team. One name limit (80) everywhere. The host refuses to remove the last personal workspace even when an account is connected. Stored ids, `GET /contexts` and the wire do not change. Split screen, sidebar tabs, team folders and org pages build on the same address. |
+
 ## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
 
 A code audit on 2026-12-16 found basics missing that people expect from the tools Mini replaces. The owner approved closing all of them ("all of them"), one lane per owner path.

@@ -15,7 +15,7 @@ Who may call: **S** shell token, **A** app token (own app only), **X** external 
 | POST | `/api/v1/local/workspaces` | S | `{name, folder?}` → workspace |
 | PATCH/DELETE | `/api/v1/local/workspaces/{id}` | S | rename / set folder / delete |
 
-Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
+Personal workspace ids look like `local:ws_…`; team ones `acct_…/ws_…` ([design/workspaces.md](design/workspaces.md)). A name is 1 to 80 characters. Removing the last personal workspace is refused with `conflict`, also when an account is connected.
 
 `capabilityAvailability` reports support in the current host runtime, independently of the calling app's grant. For example, a headless `server` reports `host.webview` as `{available:false, reason:"headless"}`, while a desktop host reports it available. A `mobile` host reports `host.pty`, `host.process` and `engine.chromium` as unavailable with `reason:"desktop_only"`. Apps can inspect this map with `mini.capabilities()` or call `mini.hasCapability(id)`; a positive result does not grant the app permission to use that capability.
 

@@ -47,7 +47,7 @@ export function Accounts(props: PageProps) {
       {leaving && (
         <ConfirmDialog title={`Leave ${leaving.portalUrl.replace(/^https?:\/\//, "")}?`} confirm="Sign out and leave" danger busy={act.busy} error={act.error} onClose={() => setLeaving(undefined)}
           onConfirm={async () => { const ok = await act.run(async () => { await api.removeAccount(leaving.id); await Promise.all([refreshContexts(), refreshApps()]); }); if (ok !== undefined) { setLeaving(undefined); props.toast("Signed out. Organisation data was removed from this computer."); } }}>
-          <div style={{ fontSize: "var(--fs-body)" }}>Its workspaces, organisation apps and org rules are removed from this computer after you confirm. Your personal data and local workspaces stay.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>Its workspaces, organisation apps and org rules are removed from this computer after you confirm. Your personal data and personal workspaces stay.</div>
         </ConfirmDialog>
       )}
     </>
@@ -97,7 +97,7 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
       {acct.orgs.length > 0 && [
         { id: "org-rules", icon: "shield", title: "Agent rules", sub: orgRules.length ? `${plural(orgRules.length, "rule")} set by your organisation` : "No organisation rules yet" },
         { id: "org-apps", icon: "grid", title: "Required apps", sub: "Required apps vary by workspace." },
-        { id: "org-activity", icon: "history", title: "Activity", sub: "Shared with the organisation's audit log", help: "Events in organisation workspaces are shared with its audit log." },
+        { id: "org-activity", icon: "history", title: "Activity", sub: "Shared with the organisation's audit log", help: "Events in team workspaces are shared with its audit log." },
       ].map((r) => (
         <Setting id={first ? r.id : `${r.id}-${acct.id}`} title={r.title} sub={r.sub} help={r.help} control={<Locked text={`Set by ${who}`} />} />
       ))}

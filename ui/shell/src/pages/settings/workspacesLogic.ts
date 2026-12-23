@@ -1,11 +1,13 @@
-// Local workspace form validation (pure, unit tested).
+// The rules for a personal workspace's name and folder, shared by every place that makes or edits one (pure, unit tested).
+import { WORKSPACE_NAME_MAX, workspaceName } from "@mini/types/workspace";
+
 export interface WsForm { name: string; folder: string }
 
 export function validateWorkspace(f: WsForm, existing: string[] = [], editingName?: string): Partial<Record<keyof WsForm, string>> {
   const e: Partial<Record<keyof WsForm, string>> = {};
   const n = f.name.trim();
   if (!n) e.name = "Give the workspace a name.";
-  else if (n.length > 60) e.name = "Keep the name under 60 characters.";
+  else if (!workspaceName(n)) e.name = `Keep the name to ${WORKSPACE_NAME_MAX} characters or fewer.`;
   else if (existing.some((x) => x.toLowerCase() === n.toLowerCase() && x !== editingName)) e.name = "You already have a workspace with that name.";
   const p = f.folder.trim();
   if (p && (p.includes("\0") || /[\r\n]/.test(p) || !/^(\/|~\/|[A-Za-z]:[\\/])/.test(p))) e.folder = "Use a full folder path, starting with / or ~/ .";

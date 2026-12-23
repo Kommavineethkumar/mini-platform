@@ -49,7 +49,7 @@ impl HostEnv for HostEnvImpl {
     }
 
     fn workspace_folder(&self, context: &Context) -> Option<PathBuf> {
-        if !context.workspace.starts_with("local:") {
+        if !mini_contract::is_personal_workspace_id(&context.workspace) {
             return None;
         }
         let ws = self.state.store.workspace_get(&context.workspace).ok().flatten()?;

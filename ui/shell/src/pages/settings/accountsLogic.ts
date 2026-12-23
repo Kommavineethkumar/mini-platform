@@ -1,4 +1,6 @@
 // Account connection helpers (pure, unit tested).
+import { PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
+
 export interface InviteParts { portalUrl?: string; token: string }
 
 /** Accept a bare token, an https invite link (?token=...), or a mini:// link (?portal=...&token=...). */
@@ -104,9 +106,6 @@ export function accountStatus(status: string): { label: string; kind: "ok" | "wa
 // ---------------------------------------------------------------- sign out everywhere else
 // `POST /me/sessions/revoke-others` on the account's portal (docs/PORTAL_API.md § Auth and me). Changing the password is
 // further down (`validatePasswordChange`), through the host's own endpoint.
-
-/** The account Mini signs in to by itself (`PERSONAL_ACCOUNT_ID`, crates/mini-store): its password is Mini's, kept in the vault. */
-const PERSONAL_ACCOUNT_ID = "acct_personal";
 
 /** Whether the person can end this account's other sessions from here: signed in, and not Mini's own account. */
 export const canChangeSessions = (a: { id: string; status?: string }): boolean =>
