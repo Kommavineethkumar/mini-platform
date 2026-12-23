@@ -6,6 +6,7 @@ import { Frame, Gate, hasOnboardingPage } from "./Frame";
 import { lazyComponent } from "./lazy";
 import { installUiInvoke } from "./uiInvoke";
 import { IntentChooser, installIntents } from "./IntentChooser";
+import { installAddOns } from "./addOnsBridge";
 import { Lasso } from "./Lasso";
 import { LassoCapture } from "./LassoCapture";
 import { TalkPointOverlay } from "./TalkPointOverlay";
@@ -33,6 +34,7 @@ export function installWindow() {
   installed = true;
   installUiInvoke();
   installIntents();
+  installAddOns();
   hooks.afterApps = (ids) => { void pushAllSettings(ids); };
   hooks.pushSettings = pushSettingsNow;
 }

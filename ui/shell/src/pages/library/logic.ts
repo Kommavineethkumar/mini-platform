@@ -7,6 +7,7 @@ import { badgeLabel } from "../../state/appList";
 import { capabilityInfo } from "../common/capabilities";
 import { bytes, clock } from "../common/format";
 import { engineBlock } from "@mini/types/kinds";
+import { extensionPointsOf } from "@mini/types/extensionPoints";
 
 export type LibTab = "apps" | "installed" | "updates";
 
@@ -130,6 +131,8 @@ export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manif
   if (actions.length) out.push(`${actions.length} ${actions.length === 1 ? "action" : "actions"} that people, agents and the CLI can call`);
   if (m.entry?.worker) out.push("A background worker");
   if (m.settings?.length) out.push(`${m.settings.length} ${m.settings.length === 1 ? "setting" : "settings"}`);
+  const open = extensionPointsOf(m);
+  if (open.length) out.push(`${open.length === 1 ? "A place" : `${open.length} places`} for add-ons: ${open.map((p) => p.title).join(", ")}`);
   for (const r of m.extends ?? []) out.push(`Adds to ${r.app} (${r.point})`);
   return out;
 }

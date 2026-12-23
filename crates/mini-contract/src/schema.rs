@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "iconLayers", "category", "entry", "views", "actions", "capabilities",
     "settings", "orgSettings", "roles", "needsComputer", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
-    "extends", "contributes", "webExtension", "pack", "background", "topbar", "intro", "devKeys",
+    "extends", "extensionPoints", "contributes", "webExtension", "pack", "background", "topbar", "intro", "devKeys",
 ];
 
 const SEMVER: &str = r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$";
@@ -211,6 +211,15 @@ pub fn manifest_json_schema() -> Value {
                     "range": { "type": "string", "description": "Host point versions this package works with, for example ^1.0.0." }
                 }
             } },
+            "extensionPoints": { "type": "array", "maxItems": crate::kinds::EXTENSION_POINTS_MAX, "description": "Apps: where add-ons may add something. An add-on names one of these points in its own extends.", "items": {
+                "type": "object", "required": ["id", "version", "title", "ui"],
+                "properties": {
+                    "id": { "type": "string", "pattern": LINK_ID, "maxLength": 64, "description": "For example editor.command." },
+                    "version": { "type": "string", "pattern": r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$" },
+                    "title": { "type": "string", "minLength": 1, "maxLength": crate::kinds::POINT_TITLE_MAX },
+                    "ui": { "type": "object", "required": ["slot"], "properties": { "slot": { "enum": crate::kinds::POINT_SLOTS } } }
+                }
+            } },
             "contributes": object("Plugins: what the package adds to each extension point, keyed by point id."),
             "webExtension": object("Extensions: the WebExtension that runs inside a browser engine."),
             "background": crate::background::json_schema(),
@@ -270,7 +279,7 @@ mod tests {
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, icon_layers: _, category: _, entry: _, views: _, actions: _,
             capabilities: _, settings: _, org_settings: _, roles: _, needs_computer: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
-            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _, dev_keys: _,
+            provides: _, consumes: _, retention: _, kind: _, extends: _, extension_points: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _, dev_keys: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -278,7 +287,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 40, "39 manifest fields plus $schema");
+        assert_eq!(known.len(), 41, "40 manifest fields plus $schema");
     }
 
     #[test]

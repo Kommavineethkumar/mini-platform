@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -555,6 +555,16 @@
       "title": "Save automatically",
       "description": "Saves a file a moment after you stop typing. A file that changed on disk since you opened it, or a draft with no file name yet, is left for you to save.",
       "default": false
+    }
+  ],
+  "extensionPoints": [
+    {
+      "id": "editor.command",
+      "version": "1.0.0",
+      "title": "Commands in the More menu",
+      "ui": {
+        "slot": "context-menu"
+      }
     }
   ],
   "roles": [

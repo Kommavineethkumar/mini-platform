@@ -61,7 +61,7 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
   let pointId = point ?? "";
   if (needsHost && !point) {
     const short = host.split(".").pop().replace(/[^a-z0-9-]/g, "");
-    pointId = `${/^[a-z]/.test(short) ? short : "host"}.extension`;
+    pointId = kc.points?.[host] ?? `${/^[a-z]/.test(short) ? short : "host"}.extension`; // `points`: what Mini's own apps declare
   }
 
   // --surfaces: `view` is always there for an app.

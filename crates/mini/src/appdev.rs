@@ -343,7 +343,8 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
                 .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
                 .collect();
             let short = if short.starts_with(|c: char| c.is_ascii_lowercase()) { short } else { "host".into() };
-            format!("{short}.extension")
+            // `points`: what Mini's own apps declare.
+            kc["points"][host.as_str()].as_str().map(str::to_string).unwrap_or_else(|| format!("{short}.extension"))
         }
         (None, false) => String::new(),
     };

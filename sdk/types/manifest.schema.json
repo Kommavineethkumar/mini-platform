@@ -402,6 +402,50 @@
       "maxItems": 16,
       "type": "array"
     },
+    "extensionPoints": {
+      "description": "Apps: where add-ons may add something. An add-on names one of these points in its own extends.",
+      "items": {
+        "properties": {
+          "id": {
+            "description": "For example editor.command.",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "ui": {
+            "properties": {
+              "slot": {
+                "enum": [
+                  "context-menu"
+                ]
+              }
+            },
+            "required": [
+              "slot"
+            ],
+            "type": "object"
+          },
+          "version": {
+            "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "title",
+          "ui"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
     "hostApi": {
       "description": "Supported Mini versions (Rust semver requirement).",
       "type": "string"

@@ -39,6 +39,8 @@ import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
+import type { AddOnMenuItem } from "@mini/types/extensionPoints";
+import { answerOf, COMMAND_POINT, inputFor, placed, ROWS_INLINE, rowsNow } from "./addOns";
 import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
 import { BarDryRunView, useBarDryRun, type KeptSource } from "./BarDryRun";
 import { dryTabMark } from "./barPreview";
@@ -189,6 +191,10 @@ export function App() {
   const [askMenu, setAskMenu] = useState<{ x: number; y: number } | null>(null);
   /** The path bar's More menu (the last control): Find in files, Go to line, New file, Pin. */
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
+  // Commands add-ons put in More (addOns.ts): read again each time the menu opens, and the last ones shown at once meanwhile.
+  const [addOnRows, setAddOnRows] = useState<AddOnMenuItem[]>([]);
+  const [addOnMenu, setAddOnMenu] = useState<{ x: number; y: number } | null>(null);
+  const addOnBusy = useRef(false);
   /** The file (its path, or null with none open) whose waiting notices were opened with "N more notices". */
   const [allNoticesFor, setAllNoticesFor] = useState<string | null | undefined>(undefined);
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
@@ -685,6 +691,40 @@ export function App() {
     if (!r.changed) { mini.ui.toast(`${t.name} is already formatted`); return; }
     core.replaceDocOnce(v, r.text);
     mini.ui.toast(`Formatted ${t.name}`);
+  };
+
+  const openMore = (at: { x: number; y: number }) => {
+    setMoreMenu(at);
+    void Promise.resolve(mini.addOns?.menu(COMMAND_POINT)).then((rows) => { if (rows) setAddOnRows(rows); }, () => {});
+  };
+
+  /**
+   * Run an add-on's command on the selection, or on the whole file with nothing selected (addOns.ts). The answer goes in as one
+   * undo step and nothing is written to disk. If the person typed or moved to another file meanwhile, the answer is for text that is
+   * no longer there, so it is left out and that is said.
+   */
+  const runAddOn = async (row: AddOnMenuItem) => {
+    const p = activeRef.current, v = view.current, core = loadedEditorCore();
+    const t = tabsRef.current.find((x) => x.path === p);
+    if (!p || !v || !core || !t || t.kind !== "text" || modeRef.current !== "edit") return;
+    if (addOnBusy.current) { mini.ui.toast("Another command is still running"); return; }
+    addOnBusy.current = true;
+    const doc = v.state.doc, { from, to } = v.state.selection.main, before = doc.toString();
+    const slow = setTimeout(() => mini.ui.toast(`${row.from} is working on ${t.name}…`), 1_000);
+    setError(null);
+    try {
+      const r = await mini.addOns.run(COMMAND_POINT, row.id, inputFor(before, { from, to }, t.name, t.lang));
+      if (!r.ok) { setError(`${row.title} did not run. ${r.error.message}`); return; }
+      const answer = answerOf(r.output);
+      if (!answer.ok) { setError(`${row.title} did not run. ${row.from}: ${answer.reason}`); return; }
+      const say = (own: string) => mini.ui.toast(answer.message ? `${row.from}: ${answer.message}` : own);
+      const next = answer.text === undefined ? before : placed(before, { from, to }, answer.text);
+      if (next === before) { say(`${row.title} changed nothing in ${t.name}`); return; }
+      if (activeRef.current !== p || view.current !== v || !v.state.doc.eq(doc)) { mini.ui.toast(`${t.name} changed while ${row.from} was working, so its answer was left out`); return; }
+      core.replaceDocOnce(v, next);
+      say(`${row.title}: changed ${t.name}`);
+    } catch (e) { setError(`${row.title} did not run. ${(e as Error).message}`); }
+    finally { clearTimeout(slow); addOnBusy.current = false; }
   };
 
   /**
@@ -1698,7 +1738,7 @@ export function App() {
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
-      setFind(null); setQuick(false); setAskMenu(null); setMoreMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
+      setFind(null); setQuick(false); setAskMenu(null); setMoreMenu(null); setAddOnMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
@@ -1826,6 +1866,8 @@ export function App() {
   const isMd = isText && isMarkdownPath(tab.name);
   const shown: Mode = !isText || (tab.unavailable && mode === "diff") ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
   const showEditor = isText && shown === "edit";
+  const picked = view.current?.state.selection.main;
+  const runnable = showEditor && (moreMenu || addOnMenu) ? rowsNow(addOnRows, !!picked && picked.to > picked.from) : [];
   const pinnedNow = !!tab && pins.has(tab.path);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.
   useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
@@ -2014,7 +2056,7 @@ export function App() {
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 250), y: r.bottom + 6 })); }} />}
           <IconButton icon="search" label="Quick open" shortcut="Mod+P" onClick={() => void openQuick()} />
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
-            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu((m) => (m ? null : { x: Math.max(8, r.right - 248), y: r.bottom + 6 })); }} />
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); if (moreMenu) setMoreMenu(null); else openMore({ x: Math.max(8, r.right - 248), y: r.bottom + 6 }); }} />
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
@@ -2157,6 +2199,15 @@ export function App() {
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
           </>}
+          {runnable.length > 0 && <MenuSep />}
+          {runnable.length > ROWS_INLINE
+            ? <MenuItem icon="plus" sub={String(runnable.length)} onClick={() => { setAddOnMenu(moreMenu); setMoreMenu(null); }}>Commands from add-ons…</MenuItem>
+            : runnable.map((r) => <MenuItem key={r.id} sub={r.from} onClick={() => { setMoreMenu(null); void runAddOn(r); }}>{r.title}</MenuItem>)}
+        </Popover>
+      )}
+      {addOnMenu && (
+        <Popover x={addOnMenu.x} y={addOnMenu.y} width={288} label="Commands from add-ons" onClose={() => setAddOnMenu(null)}>
+          {runnable.map((r) => <MenuItem key={r.id} sub={r.from} onClick={() => { setAddOnMenu(null); void runAddOn(r); }}>{r.title}</MenuItem>)}
         </Popover>
       )}
       {answer && (

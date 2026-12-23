@@ -24,6 +24,7 @@ import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { makeSurface } from "./oneSurface";
 import { type FrameRect, frameRect, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
+import { makeAddOns } from "./addOns";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
 import { makeActivities } from "./activities";
@@ -1114,10 +1115,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const actionDid = makeActionDid((type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; });
   const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
   const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
-  const intents = makeIntents(async (type, payload, timeoutMs) => {
+  const requestShell = async (type: string, payload: Record<string, unknown>, timeoutMs: number) => {
     const b = bridge ?? (() => { throw notReady(); })();
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
-  }, () => state?.view.params, () => seam.placeNow());
+  };
+  const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
+  const addOns = makeAddOns(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
     init: need,
@@ -1324,6 +1327,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     sidebar,
     /** Hand content to other apps: `mini.intents.send({intent: "share.url", data: {url}})`. CONTRACT § 3.8. */
     intents,
+    /** The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. */
+    addOns,
     /** One small item in the top band: `mini.status.set({icon: "download", text: "2"})`. CONTRACT § 5. */
     status,
     /** Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. */

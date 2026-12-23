@@ -102,6 +102,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.duplicate: MiniDuplicate` | Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
+| `mini.addOns: MiniAddOns` | The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. |
 | `mini.activities: MiniActivities` | Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. |
 | `mini.link: MiniLink` | Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. |
 | `mini.messages: MiniMessages` | Team chat, |
@@ -403,6 +404,7 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | Member | What it does |
 | --- | --- |
 | `mini.webview.create(opts: WebviewCreateOptions): Promise<Webview>` | Create a native web page (desktop) or an iframe fallback, placed over your view's rectangle. |
+| `mini.webview.attach(id: string): Webview` | A handle on a native page this app already has open (by id), for example one it adopted or created in an earlier frame. Nothing is sent to the host until an op is called; ops on a page the app does not own fail as the host says. |
 | `mini.webview.list(): Promise<WebviewInfo[]>` | The pages this app has open (`host.webview/list`). |
 <!-- sdk:end -->
 
@@ -418,6 +420,9 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `engine?` | `string` | `"system"` or an engine pack id (CONTRACT § 3.6); omit for the person's `browser.engine`. |
 | `scale?` | `number` | Pixel ratio for off-screen engines. |
 | `thirdPartyCookies?` | `"allow" \| "block"` |  |
+| `visible?` | `boolean` | Show the native view as soon as it exists. Omitted: the host's default (hidden until `show`). |
+| `project?` | `string` | The project whose storage the page uses (a project storage key, e.g. `local:<id>`). Omitted: the app's own store. |
+| `holdDownloads?` | `boolean` | Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. |
 <!-- sdk:end -->
 
 ## mini.ui
@@ -429,7 +434,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | --- | --- |
 | `mini.ui.setTitle(title: string, subtitle?: string): void` | Set the pane title and an optional subtitle (for example a count). |
 | `mini.ui.island(state: string, text: string, progress?: number): void` | Dynamic-island content: state is a short word ("working", "done", …). |
-| `mini.ui.toast(text: string, action?: string, secondAction?: string): void` | Show a toast. With `action`, the toast has a button; a click arrives as `command toast.action` with that label. `secondAction` adds a second button after it, only beside `action` and never with its label; its click arrives the same way with its own label (an older shell shows `action` alone). |
+| `mini.ui.toast(text: string, action?: string, secondAction?: string): void` | A toast with up to two buttons. A press sends this app `command toast.action {action}` with the label pressed. `secondAction` (shell 2026-12-16 or later; an older shell shows `action` alone) is drawn after `action`, only with one, and is left out when it has the same label. Neither is kept once the toast is gone. |
 | `mini.ui.toastError(text: string): void` | A toast for something that did not work ("Couldn't copy the link"): drawn with the failure icon and colour, not the neutral check mark. |
 | `mini.ui.openView(opts: OpenViewOptions): void` | Ask the shell to open a view (of this app, or another installed app). |
 | `mini.ui.close(): void` | Ask the shell to close this view (the one this document is), as the person's Close view would: a sheet another app opened, done once the person saved or cancelled. Only this app's own view; the shell decides (a view not on screen is left open). An older shell ignores it, so keep a way for the person to move on. |
@@ -441,6 +446,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.ui.askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" \| "locked" \| "error"; }>` | Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can turn it on; the app learns nothing else. |
 | `mini.ui.askInRoom(room: string, text: string, opts?: { fresh?: boolean; }): Promise<{ ok: true; } \| { ok: false; reason: RoomAskRefusal; }>` | Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows its own card naming the Room and the question; only the person's press there switches the window's Room and puts the question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}` (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes. `{fresh: true}` with an empty `text` is "Start fresh in <room>": nothing crosses, and the Agent there opens an empty new chat. |
 | `mini.ui.pasteRoom(text: string): Promise<RoomPasteAnswer>` | Customs (labs), a paste from another Room's pane (`room.paste`, CONTRACT § 5): ask the shell whether words pasted into the message box match text the person selected in a pane while the window was in another Room. Resolves `{room: {id, name}}` for that Room, `{here: true}` when they match text selected in this Room or the hallway, and `{}` when the shell knows nothing (also for an older shell, a slow answer or any app but the Agent). It never returns the selected words. |
+| `mini.ui.besideViews(): Promise<BesideView[]>` | What sits beside this view (`beside.list`, CONTRACT § 5): the web pages and notes open next to it on screen, by id and title only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`. The text of a page or a note is not here: read it with that app's own read action. |
 | `mini.ui.occlude(on: boolean): void` | Native pages (`mini.webview`, desktop only) are drawn above every HTML layer, including this app's own menus and popovers. Call `occlude(true)` while a menu, popover or suggestion list of yours may cover one of your pages, and `occlude(false)` when it closes: the shell swaps the pages for pictures in between. Harmless outside the desktop window. |
 | `mini.ui.liveOverlays(): boolean` | Whether this shell can keep a page live under your menu: when true, report the menu's boxes with `overlayRects` before `occlude(true)` and skip hiding your own page. False (or before the handshake): nothing changes, the pages are swapped for pictures as `occlude` says. The shell can take it back later (a window that cannot lift a page): see `onLiveOverlays`. |
 | `mini.ui.onLiveOverlays(cb: (live: boolean) => void): () => void` | `cb(live)` when `liveOverlays()` changes after the handshake (the shell says `overlay.live`). When it turns false while your menu is open, put your own page away and use `occlude(true)` as before. Returns the stop function. |
@@ -494,6 +500,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `kind` | `SidebarEntryKind` | `tab`, `task`, `session`, `chat`, `run` or `item`; decides where Mini files it. |
 | `title` | `string` | The first line. |
 | `subtitle?` | `string` | A second line. |
+| `accent?` | `string` | Pinned tab: the site's colour as `#rrggbb`, drawn as a soft tint and thin ring on the selected tile. Anything else is dropped; hidden on private rows. |
 | `badge?` | `string` | Engine label shown beside the row status. |
 | `ownerInstance?` | `string` | Mounted view instance that owns this entry. |
 | `icon?` | `string` | `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. |
@@ -505,13 +512,12 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
-| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, sharing (the page shares its screen), agent, unread, asks, badge. |
+| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone, which also covers a turn that ended while nobody looked. Absent: the app does not say. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
-| `accent?` | `string` | Pinned tabs: the site's colour as `#` and six hex digits. The shell shows a soft tint and a thin ring on the selected tile. Anything else is dropped; private rows do not carry it. |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Publish a stable order on tab rows to keep them in app order as focus moves. When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar with a Workspace toggle. An explicit lens choice takes precedence. |
 | `private?` | `boolean` | `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). |
-| `actions?` | `{ id: string; label: string; destructive?: boolean; hint?: string; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. `hint` is the key you already bind to the row, as text (up to 24 characters, for example "⌘D"); the menu draws it beside the label and never acts on it. |
+| `actions?` | `{ id: string; label: string; destructive?: boolean; hint?: string; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. `hint` (added 2026-12-18, additive): the key the app already binds to the row, as text of at most 24 characters (for example "⌘D"); the menu draws it beside the label and never acts on it. Blank or not text: dropped. |
 <!-- sdk:end -->
 
 ## mini.island
