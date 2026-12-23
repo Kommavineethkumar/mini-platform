@@ -8,7 +8,7 @@ import { Button, Icon, Select } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
-import { NEW_BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardPhase, boardPicks, boardWhy, pickKey, runLive, stripShows } from "./boardModel";
+import { BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardPhase, boardPicks, boardWhy, pickKey, runLive, stripShows } from "./boardModel";
 
 type MiniLike = { settings?: Record<string, unknown>; on?: (ev: string, fn: (v: unknown) => void) => unknown };
 const miniOf = (c: Controller): MiniLike | undefined => (c as Partial<Controller>).mini as MiniLike | undefined;
@@ -33,7 +33,7 @@ export function stripRun(s: UiState): Run | undefined {
   return last && !last.parentRunId ? last : undefined;
 }
 
-/** The board to use: the Agent's pick, or one of the workspaces' and projects' boards. */
+/** The board to use: this chat's own, or one of the workspaces' and projects' shared boards. */
 function BoardPicker({ c, s }: { c: Controller; s: UiState }) {
   const picks = boardPicks(s.contexts);
   if (picks.length < 2) return null;
@@ -44,7 +44,7 @@ function BoardPicker({ c, s }: { c: Controller; s: UiState }) {
       value={picks.some((p) => p.key === value) ? value : "auto"}
       options={picks.map((p) => ({ value: p.key, label: p.label }))}
       onChange={(key) => c.setBoardChoice({ board: picks.find((p) => p.key === key)?.board ?? {} })}
-      hint={NEW_BOARD_NOTE}
+      hint={BOARD_NOTE}
     />
   );
 }

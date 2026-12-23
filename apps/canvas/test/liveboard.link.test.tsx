@@ -39,7 +39,7 @@ import { boardPane } from "../../agent/src/ui/boardModel";
 import { ON, call, fakeCtx, say } from "../../agent/test/liveboardHost";
 import { LINK_APP, LINK_VIEW, linkIsHere, linkOfParams, resolveLink } from "../src/links";
 import type { Doc, Shape, ShapeId } from "../src/model";
-import { ASHA, joinHarness, tick, until } from "./liveboardJoin";
+import { SHARED, ASHA, joinHarness, tick, until } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 
@@ -52,7 +52,7 @@ describe("the link on a task's board", () => {
       const asha = await join.person(ASHA);
       const steps = [{ id: "a", text: "Gather", status: "doing" }, { id: "b", text: "Send", status: "todo" }];
       const host = fakeCtx((_args, n) => (n === 0 ? call("t1", "board_draw", { title: "Ship it", steps }) : say("Done.")), ON, join.kv, join.toCanvas);
-      const out = await worker["agent.ask.v1"]({ prompt: "ship it" } as never, host.ctx as never) as { status: string; runId: string };
+      const out = await worker["agent.ask.v1"]({ prompt: "ship it", conversationId: SHARED } as never, host.ctx as never) as { status: string; runId: string };
       await tick(200);
       expect(out.status).toBe("done");
       const run = join.run<Run>(out.runId);

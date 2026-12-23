@@ -39,7 +39,7 @@ import { ON, call, fakeCtx, say, type CapArgs, type Responder } from "../../agen
 import { EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, focusKey, writtenIds, type ReadOutput, type TaskEntry } from "../src/liveboard";
 import type { BoxShape, Connector, ShapeId } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
-import { ASHA, BEN, joinHarness, tick, until, type Delivery, type JoinPerson } from "./liveboardJoin";
+import { SHARED, ASHA, BEN, joinHarness, tick, until, type Delivery, type JoinPerson } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 
@@ -57,7 +57,7 @@ type Asked = { status: string; runId: string };
 /** A run of the real worker, started the way a headless task is; `done` settles when it ends. */
 function start(prompt: string, respond: Responder) {
   const host = fakeCtx(respond, ON, join.kv, join.toCanvas);
-  const done = worker["agent.ask.v1"]({ prompt } as never, host.ctx as never) as Promise<Asked>;
+  const done = worker["agent.ask.v1"]({ prompt, conversationId: `${SHARED}: ${prompt}` } as never, host.ctx as never) as Promise<Asked>;
   return { host, done };
 }
 /** "Continue from this board": what the Agent's window does (`liveBoardOptions` with `continueFrom`), on the same storage. */

@@ -66,7 +66,12 @@ export type BoardVerdict = "follow" | "decline" | "owner" | "later";
 export type ResolveVerdict = "seen" | "follow" | "decline" | "owner";
 export interface BoardResolve { edit: string; verdict: ResolveVerdict; note?: string }
 
-/** Which workspace's or project's board the frame goes on; absent: the task's own. */
+/** A chat's id, as Canvas takes it for the chat's own board (apps/canvas/src/chatBoard.ts reads the same pattern). */
+const CHAT_ID = /^conv_[a-z0-9-]{6,40}$/;
+/** The chat's own, private board; undefined for an id Canvas has no board for (the task then draws on the shared one). */
+export const chatTarget = (conversationId: string | undefined): BoardTarget | undefined =>
+  (conversationId && CHAT_ID.test(conversationId) ? { session: conversationId } : undefined);
+/** The board the frame goes on: a workspace's or project's shared board, or a chat's own. Absent: the shared board the task runs in. */
 export interface BoardTarget { ws?: string; prj?: string; /** The chat whose own, private board it is. */ session?: string }
 
 export interface ApplyInput { doc: LiveBoardDoc; resolve?: BoardResolve[]; board?: BoardTarget }

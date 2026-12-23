@@ -88,6 +88,9 @@ export const until = async (what: string, ok: () => boolean, ms = 8000) => {
   }
 };
 
+/** A chat whose id Canvas keeps no board for: its tasks are drawn on the team's shared board, as every task was before D82 changed. */
+export const SHARED = "chat on the shared board";
+
 export interface Person { id: string; name: string }
 export const ASHA: Person = { id: "usr_asha", name: "Asha" };
 export const BEN: Person = { id: "usr_ben", name: "Ben" };

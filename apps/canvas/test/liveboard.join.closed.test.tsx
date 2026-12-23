@@ -37,7 +37,7 @@ import type { Run } from "../../agent/src/core/types";
 import worker from "../../agent/src/worker";
 import { ON, call, fakeCtx, runIn, say, type CapArgs, type Invoke } from "../../agent/test/liveboardHost";
 import { APPLY_ACTION, STATUS_WORD, focusKey, type FocusEntry, type StepStatus } from "../src/liveboard";
-import { ASHA, SCHEMAS, joinHarness, tick, until, violations, type JoinPerson } from "./liveboardJoin";
+import { SHARED, ASHA, SCHEMAS, joinHarness, tick, until, violations, type JoinPerson } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 
@@ -130,7 +130,7 @@ function scenario() {
       return REPLIES[n] ?? say("Done.");
     };
     const host = fakeCtx(respond, ON, join.kv, invoke);
-    const out = await worker["agent.ask.v1"]({ prompt: "ship the report" } as never, host.ctx as never) as { status: string; runId: string };
+    const out = await worker["agent.ask.v1"]({ prompt: "ship the report", conversationId: SHARED } as never, host.ctx as never) as { status: string; runId: string };
     await tick(200);
     const run = join.kv.get(`run:${out.runId}`) as Run;
     return { out, run, host, shown, last: run.liveBoard?.lastApply };

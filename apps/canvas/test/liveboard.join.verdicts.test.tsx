@@ -32,7 +32,7 @@ import { ON, call, fakeCtx, say, type CapArgs } from "../../agent/test/liveboard
 import { READ_ACTION, type BoardEdit, type ReadOutput } from "../src/liveboard";
 import { isBox, isConnector, type BoxShape, type Connector, type Shape, type ShapeId } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
-import { ASHA, BEN, joinHarness, tick, until, type JoinPerson } from "./liveboardJoin";
+import { SHARED, ASHA, BEN, joinHarness, tick, until, type JoinPerson } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 
@@ -111,7 +111,7 @@ function scriptedRun(opts: {
 
 const run = async (respond: (a: CapArgs, n: number) => unknown) => {
   const host = fakeCtx(respond as never, ON, join.kv, join.toCanvas);
-  const out = await worker["agent.ask.v1"]({ prompt: "ship the report" } as never, host.ctx as never) as { status: string; runId: string };
+  const out = await worker["agent.ask.v1"]({ prompt: "ship the report", conversationId: SHARED } as never, host.ctx as never) as { status: string; runId: string };
   await tick(300);
   return out;
 };

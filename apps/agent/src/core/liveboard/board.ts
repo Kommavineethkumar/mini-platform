@@ -9,7 +9,7 @@ import { boardChangesBlock, holdReason, isRiskyClass, openEdits, ownerEdits, res
 import { readInbox } from "./inbox";
 import { applyPicture } from "./picture";
 import { boardSpecs } from "./tools";
-import { AUTO_MIN_STEPS, KEY_ID, MAX_FINISH_NUDGES, READ_ACTION, type BoardTarget, type LiveBoardOptions, type LiveBoardState, type TrackedEdit } from "./types";
+import { AUTO_MIN_STEPS, KEY_ID, MAX_FINISH_NUDGES, READ_ACTION, chatTarget, type BoardTarget, type LiveBoardOptions, type LiveBoardState, type TrackedEdit } from "./types";
 import { applyToCanvas, Coalescer } from "./writer";
 
 export interface BoardDeps {
@@ -68,6 +68,9 @@ export class LiveBoard {
       ? { ...prior, on: true, closed: false, startedBy: by }
       : { on: true, mode: this.options.mode, startedBy: by, doc: newDoc(run.id, title, this.options.owner), origin: {}, edits: [], resolves: [], held: [] };
     if (this.options.board && !state.board) state.board = this.options.board;
+    // A task is drawn on the board of the chat it runs in, unless the person chose a shared one (D82). A task
+    // that continues from a board without naming one continues on the shared board that one was left on.
+    if (!prior && !state.board && !this.options.continueFrom) { const own = chatTarget(run.conversationId); if (own) state.board = own; }
     run.liveBoard = state;
     this.refused = false;
     return state;

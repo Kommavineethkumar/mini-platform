@@ -39,7 +39,7 @@ import { action } from "../../agent/test/fake";
 import { ON, call, fakeCtx, runIn, say, type AskHost, type CapArgs } from "../../agent/test/liveboardHost";
 import type { BoxShape, ShapeId } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
-import { ASHA, joinHarness, tick, until } from "./liveboardJoin";
+import { SHARED, ASHA, joinHarness, tick, until } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 
@@ -133,7 +133,7 @@ async function scenario(owner: "nobody" | "follow" | "decline") {
     return owner === "nobody" ? { status: "expired" } : { status: "allowed", answer: { choiceId: owner } };
   };
   const host = fakeCtx(respond, ON, kv, join.toCanvas, ACTIONS, askHost);
-  const out = await worker["agent.ask.v1"]({ prompt: "ship the report" } as never, host.ctx as never) as { status: string; runId: string };
+  const out = await worker["agent.ask.v1"]({ prompt: "ship the report", conversationId: SHARED } as never, host.ctx as never) as { status: string; runId: string };
   await tick(QUIET_MS + 400);
   const step = at.step;
   if (!step || !snaps.verdict || !snaps.decision) throw new Error("the run never got as far as the owner's decision");

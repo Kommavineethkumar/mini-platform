@@ -14,6 +14,7 @@
 //
 // So a running task is two entries and a finished one is one, with its connectors, edits and pins dropped.
 
+import { chatBoard } from "./chatBoard";
 import { cardWords, type CardFace, type Cell, type Measure as CardMeasure } from "@mini/boardkit";
 import { COLLAB_LIMITS } from "@mini/types";
 import { approxCardMeasure, CARD_FIELDS, cardOf, fieldWords, type CardField } from "./cards";
@@ -73,7 +74,8 @@ export interface LiveBoardDoc {
 export const VERDICTS = ["seen", "follow", "decline", "owner"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 export interface Resolve { edit: string; verdict: Verdict; note?: string }
-export interface BoardRef { ws?: string; prj?: string }
+/** Which board a call is about: the shared board of a workspace or project, or with `session` (a chat's id) that chat's own. */
+export interface BoardRef { ws?: string; prj?: string; session?: string }
 export interface ApplyInput { doc: LiveBoardDoc; resolve?: Resolve[]; board?: BoardRef }
 export interface ApplyOutput { applied: boolean; frame?: string; link?: string }
 export interface ReadInput { task?: string; board?: BoardRef }
@@ -156,11 +158,17 @@ export function readResolves(value: unknown): Resolve[] {
     ? [{ edit: r.edit, verdict: r.verdict as Verdict, ...(isText(r.note) && r.note.trim() ? { note: r.note } : {}) }] : []));
 }
 
-/** Whether a call's `board` names the board this Canvas has open. Absent, or with nothing in it: yes. */
-export function boardIsHere(board: unknown, here: { workspace: string; project?: string | null }): boolean {
-  if (board === undefined || board === null) return true;
+/**
+ * Whether a call's `board` names the board that is open: `here.board` is the chat board on screen, absent or null for the
+ * shared one. Absent, or with nothing in it: the shared board. A chat's board is only ever meant by its chat's id.
+ */
+export function boardIsHere(board: unknown, here: { workspace: string; project?: string | null; board?: string | null }): boolean {
+  const shared = !here.board;
+  if (board === undefined || board === null) return shared;
   if (!isObj(board)) return false;
   if (board.ws !== undefined && board.ws !== here.workspace) return false;
+  if (board.session !== undefined) return !shared && chatBoard(board.session) === here.board;
+  if (!shared) return false;
   return board.prj === undefined || board.prj === (here.project ?? undefined);
 }
 

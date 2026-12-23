@@ -6,6 +6,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CollabRoom, MiniCollab, UiHandlerCtx } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
+import { chatBoard, chatBooks, isChatBoard } from "./chatBoard";
+import { ChatBoards } from "./chatBoards";
 import type { CanvasRoom } from "./collab";
 import type { EditConfirmation, EditRevision } from "./edits";
 import {
@@ -31,7 +33,7 @@ const GONE_MAX = 500;
 /** Less than the Agent's 4 s flush window; the original call is never retained for a future open. */
 const FINAL_OPEN_MS = 1800;
 
-/** The live board's room: same scope and members as the board, opened beside it. */
+/** The live board's room: same scope and members as the board, opened beside it. A chat's own board has its own books, on this device. */
 export function useLiveboardRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null, on: boolean): { room: LiveboardRoom | null; error: string | null } {
   const [room, setRoom] = useState<LiveboardRoom | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +41,8 @@ export function useLiveboardRoom(collab: MiniCollab | undefined, canvas: CanvasR
     setRoom(null); setError(null);
     if (!on || !collab || !canvas) return;
     let live = true, opened: LiveboardRoom | null = null;
-    collab.room<LiveEntry, never>(LIVEBOARD_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true }).then(
+    const chat = isChatBoard(canvas.name);
+    collab.room<LiveEntry, never>(chat ? chatBooks(canvas.name) : LIVEBOARD_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true, ...(chat ? { scope: "personal" as const } : {}) }).then(
       (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
       (e) => { if (live) setError(`The live board could not be opened: ${explain(e)}`); },
     );
@@ -57,6 +60,10 @@ export interface LiveboardHost {
   nextId: () => ShapeId;
   /** The workspace and project this board belongs to. */
   place: () => { workspace: string; project: string | null } | null;
+  /** The chat's board on screen, by name. Absent or null: another board. */
+  shows?: () => string | null;
+  /** The person at this device, for a board that keeps no names (a chat's own). */
+  me?: () => { id: string; name: string } | undefined;
   /** A freshly mounted, hidden handler, not a personal copy or a failed open. */
   openingHidden?: () => boolean;
   /** A link that opens the board on this frame. */
@@ -116,6 +123,9 @@ export class LiveboardEngine {
     }));
     this.off.push(canvas.subscribe("replaced", () => { this.boardGeneration++; }));
     this.off.push(room.subscribe("replaced", () => { this.bookGeneration++; }));
+    // On a chat's board there is one person, and it may have been drawn by another view that is gone since: whoever has it
+    // open tells the Agent. An edit told twice has one id, and the Agent takes it once.
+    if (isChatBoard(canvas.name)) for (const [task, t] of this.tasks()) if (t.status === "active") this.running.add(task);
   }
 
   close(): void {
@@ -123,6 +133,11 @@ export class LiveboardEngine {
     clearTimeout(this.quiet); clearTimeout(this.retry);
     for (const off of this.off.splice(0)) off();
   }
+
+  /** Whether this engine draws on the board of this name. */
+  draws(board: string): boolean { return !this.closed && this.canvas.name === board; }
+  /** Once everything asked for so far is done. */
+  async settled(): Promise<void> { await this.turn; }
 
   private now(): number { return this.host().now?.() ?? Date.now(); }
   private next<T>(job: () => Promise<T>): Promise<T> {
@@ -145,13 +160,18 @@ export class LiveboardEngine {
     return e && !e.pending ? { seq: e.seq, by: e.by, at: e.at } : undefined;
   };
   private name = (id: string): string => {
+    if (isChatBoard(this.canvas.name)) return this.host().me?.()?.name ?? "The owner";
     const self = this.canvas.scope.self;
     if (self?.id === id) return self.name;
     return this.canvas.presence().find((p) => p.id === id)?.name ?? "Someone";
   };
   private here(board: unknown): boolean {
-    const place = this.host().place();
+    const place = this.place();
     return !!place && boardIsHere(board, place);
+  }
+  private place(): { workspace: string; project: string | null; board: string | null } | null {
+    const place = this.host().place();
+    return place && { ...place, board: isChatBoard(this.canvas.name) ? this.canvas.name : null };
   }
   private async keep(id: string, value: LiveEntry | null): Promise<boolean> {
     if (this.closed || this.room.readOnly) return false;
@@ -189,7 +209,7 @@ export class LiveboardEngine {
     const problem = validDoc(raw?.doc);
     if (problem) return Promise.reject(new Error(`${APPLY_ACTION}: ${problem}`));
     const doc = input.doc, resolves = readResolves(raw?.resolve);
-    const place = this.host().place();
+    const place = this.place();
     if (!place || !boardIsHere(raw?.board, place)) return Promise.resolve({ applied: false });
     // An omitted target means this board at receipt, not whichever board is open after a queued turn or an awaited write.
     const { workspace, project } = place, generation = this.boardGeneration, bookGeneration = this.bookGeneration;
@@ -319,6 +339,19 @@ export interface Liveboard {
   /** Where the Agent is, for everyone on the board. */
   cursors: AgentCursor[];
   error: string | null;
+  /** Before a board is opened on screen: lets go of a chat's board this view was drawing off screen. */
+  makeWay: (board: string | null) => Promise<void>;
+}
+
+/** Waits until the board on screen can draw, for as long as a final apply may wait. */
+async function shown(engine: () => LiveboardEngine | null, board: string, still: () => boolean): Promise<LiveboardEngine | null> {
+  for (const end = performance.now() + FINAL_OPEN_MS; still();) {
+    const e = engine();
+    if (e?.draws(board)) return e;
+    if (performance.now() > end) return null;
+    await new Promise((go) => setTimeout(go, 50));
+  }
+  return null;
 }
 
 /**
@@ -340,6 +373,16 @@ export function useLiveboard(
   // before its two rooms. Hold only the original authorized final invocation, never a retry or a read.
   const first = useRef(true);
   const pending = useRef<((ready: LiveboardEngine | null) => void) | null>(null);
+  const chats = useRef<ChatBoards | null>(null);
+  const [makeWay] = useState(() => async (board: string | null) => { if (board) await chats.current?.release(board); });
+  useEffect(() => {
+    if (!collab) return;
+    const boards = new ChatBoards(collab, () => hostRef.current, (books, board, app) => new LiveboardEngine(books, board, app));
+    chats.current = boards;
+    // Another workspace has other chats, and storage that belongs to it.
+    const off = collab.onScope(() => { void boards.release(); });
+    return () => { off(); chats.current = null; void boards.release(); };
+  }, [collab]);
   const [cursors, setCursors] = useState<AgentCursor[]>([]);
   const [rev, setRev] = useState(0);
 
@@ -372,8 +415,18 @@ export function useLiveboard(
 
   useEffect(() => {
     if (!handle) return;
+    /** The engine for a chat's own board: the one on screen when that is the board, else rooms opened beside it. */
+    const chatEngine = async (session: unknown): Promise<LiveboardEngine | null> => {
+      const board = chatBoard(session);
+      if (!board || !hostRef.current.place()) return null;
+      const onScreen = () => hostRef.current.shows?.() === board;
+      const ready = onScreen() ? await shown(() => engine.current, board, onScreen) : null;
+      return ready ?? (onScreen() ? null : await chats.current?.engine(board) ?? null);
+    };
+    const sessionOf = (input: { board?: unknown } | null | undefined): unknown => (input?.board as { session?: unknown } | null | undefined)?.session;
     const apply = async (input: ApplyInput, ctx?: UiHandlerCtx) => {
       const no = { applied: false };
+      if (sessionOf(input) !== undefined) return await (await chatEngine(sessionOf(input)))?.apply(input) ?? no;
       if (pending.current) return no;
       if (engine.current) return engine.current.apply(input);
       const doc = input?.doc;
@@ -406,10 +459,12 @@ export function useLiveboard(
       handle(APPLY_ACTION, apply),
       // A cold completion is not readable until its receipts settle. The SDK can expose the
       // optimistic book row while the Portal is still deciding whether to accept that write.
-      handle(READ_ACTION, (input: ReadInput) => pending.current ? { frames: [] } : engine.current?.read(input) ?? { frames: [] }),
+      handle(READ_ACTION, (input: ReadInput) => sessionOf(input) !== undefined
+        ? chatEngine(sessionOf(input)).then((e) => e?.read(input) ?? { frames: [] })
+        : pending.current ? { frames: [] } : engine.current?.read(input) ?? { frames: [] }),
     ];
     return () => { pending.current?.(null); for (const off of offs) off(); };
   }, [handle, collab]);
 
-  return { cursors, error };
+  return { cursors, error, makeWay };
 }

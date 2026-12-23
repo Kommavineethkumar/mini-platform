@@ -8,7 +8,7 @@ import { APPLY_ACTION, READ_ACTION, boardInboxKey } from "../src/core/liveboard"
 import type { LiveBoardState } from "../src/core/liveboard/types";
 import type { Run } from "../src/core/types";
 import { BoardStrip, stripRun } from "../src/ui/BoardStrip";
-import { CONTINUE_TEXT, NEW_BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardName, boardNotes, boardPane, boardPhase, boardPicks, boardWhy, hasChoice, pickKey, stripShows } from "../src/ui/boardModel";
+import { CONTINUE_TEXT, BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardName, boardNotes, boardPane, boardPhase, boardPicks, boardWhy, hasChoice, pickKey, stripShows } from "../src/ui/boardModel";
 import { Controller } from "../src/ui/controller";
 
 const LINK = "mini://open?app=dev.mini.canvas&view=main&go=f1&ws=test";
@@ -91,10 +91,10 @@ describe("Live board: the picker and the pane", () => {
     expect(boardPicks(null).map((p) => p.key)).toEqual(["auto"]);
     const picks = boardPicks(contexts);
     expect(picks.map((p) => [p.key, p.board])).toEqual([["auto", undefined], ["ws:w1", { ws: "w1" }], ["prj:w1:p1", { ws: "w1", prj: "p1" }]]);
-    expect(picks[2]?.label).toBe("Design › Atlas: project board");
+    expect(picks[2]?.label).toBe("Design › Atlas: shared board");
     expect(pickKey(undefined)).toBe("auto");
     expect(pickKey({ ws: "w1", prj: "p1" })).toBe("prj:w1:p1");
-    expect(NEW_BOARD_NOTE).toMatch(/not possible yet/);
+    expect(BOARD_NOTE).toMatch(/only on this device/);
     expect(hasChoice({})).toBe(false);
     expect(hasChoice({ board: { ws: "w1" } })).toBe(true);
   });
@@ -253,7 +253,7 @@ describe("Live board: the Agent's view", () => {
     const el = await show(c);
     expect(el.textContent).toContain("Drawing this task on");
     expect(el.textContent).toContain("Started because your setting draws every task.");
-    expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test" } }]);
+    expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test", board: expect.stringMatching(/^canvas\.session\.[a-z0-9-]+$/) } }]);
     // The person closes the pane; the strip renders again as the run moves on and does not bring it back.
     render(null, el);
     await show(c);

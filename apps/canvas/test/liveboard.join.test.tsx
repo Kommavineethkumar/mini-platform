@@ -34,7 +34,7 @@ import { ON, call, fakeCtx, say, type CapArgs } from "../../agent/test/liveboard
 import { APPLY_ACTION, EDITS_ACTION } from "../src/liveboard";
 import type { ShapeId } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
-import { ASHA, SCHEMAS, joinHarness, tick, until, violations } from "./liveboardJoin";
+import { SHARED, ASHA, SCHEMAS, joinHarness, tick, until, violations } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 
@@ -86,7 +86,7 @@ describe("the Agent's run and the Canvas board, joined", () => {
       return say("Done.");
     };
     const host = fakeCtx(respond, ON, kv, toCanvas);
-    const out = await worker["agent.ask.v1"]({ prompt: "ship the report" } as never, host.ctx as never) as { status: string; runId: string };
+    const out = await worker["agent.ask.v1"]({ prompt: "ship the report", conversationId: SHARED } as never, host.ctx as never) as { status: string; runId: string };
     await tick(200);
     expect(out.status).toBe("done");
     const step = seenBy.step;

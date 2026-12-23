@@ -35,7 +35,7 @@ import { action } from "../../agent/test/fake";
 import { ON, call, fakeCtx, runIn, say, type CapArgs, type Invoke } from "../../agent/test/liveboardHost";
 import { QUIET_MS } from "../src/useLiveboard";
 import type { ShapeId } from "../src/model";
-import { ASHA, joinHarness, until, tick, type JoinPerson } from "./liveboardJoin";
+import { SHARED, ASHA, joinHarness, until, tick, type JoinPerson } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 
@@ -70,7 +70,7 @@ async function edits(p: JoinPerson, text = WITH_CHARTS, key = "b"): Promise<stri
 }
 const respondTo = (id: string, verdict: string, reason?: string) => call(`r_${verdict}`, "board_respond", { edit: id, verdict, ...(reason ? { reason } : {}) });
 const heldNow = () => { const id = runIn(join.kv); return id ? boardStatus(join.run<Run>(id))?.held ?? [] : []; };
-const startRun = (host: ReturnType<typeof fakeCtx>) => worker["agent.ask.v1"]({ prompt: "ship the report" } as never, host.ctx as never) as Promise<{ status: string; runId: string }>;
+const startRun = (host: ReturnType<typeof fakeCtx>) => worker["agent.ask.v1"]({ prompt: "ship the report", conversationId: SHARED } as never, host.ctx as never) as Promise<{ status: string; runId: string }>;
 const count = (hay: unknown, needle: string) => JSON.stringify(hay).split(needle).length - 1;
 
 describe("the hold rule, both sides real", () => {

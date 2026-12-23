@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LiveBoard } from "../src/core/liveboard/board";
 import { applyDraw, newDoc, renderDoc, syncDoc } from "../src/core/liveboard/doc";
 import { boardChangesBlock, holdReason, isRiskyClass, respond, takeEdits } from "../src/core/liveboard/edits";
 import { clearInbox, deliverEdits, parseEdit, readInbox, requestBoard } from "../src/core/liveboard/inbox";
@@ -7,7 +8,7 @@ import { liveBoardOptions } from "../src/core/liveboard/view";
 import { applyToCanvas, Coalescer } from "../src/core/liveboard/writer";
 import { readSettings } from "../src/core/settings";
 import { MemoryKv } from "../src/core/store";
-import type { TodoItem } from "../src/core/types";
+import type { Run, TodoItem } from "../src/core/types";
 
 const edit = (id: string, patch: Partial<BoardEdit> = {}): BoardEdit => ({ id, by: { id: "u_2", name: "Ravi" }, at: 5, kind: "change", after: "Use the short version", ...patch });
 const state = (patch: Partial<LiveBoardState> = {}): LiveBoardState => ({ on: true, mode: "always", startedBy: "always", doc: newDoc("run_1", "Reply to Ravi", "Asha"), origin: {}, edits: [], resolves: [], held: [], ...patch });
@@ -222,5 +223,26 @@ describe("live board settings", () => {
 
   it("keeps the edit limit the manifest declares", () => {
     expect(MAX_EDITS).toBe(200);
+  });
+});
+
+describe("which board a task goes on", () => {
+  const start = (conversationId: string, o: { board?: { ws?: string; prj?: string }; continueFrom?: string } = {}) => {
+    const run = { id: "run_1", conversationId } as unknown as Run;
+    new LiveBoard({ p: {} as never, kv: {} as never, run, title: "T", mode: () => "full", now: () => 1, newId: (p: string) => `${p}_1`, save: () => {} }, { mode: "always", ...o });
+    return run.liveBoard?.board;
+  };
+  it("is the chat's own, unless the person chose a shared one or Canvas has no board for the chat", () => {
+    expect(start("conv_0123456789ab")).toEqual({ session: "conv_0123456789ab" });
+    expect(start("conv_0123456789ab", { board: { ws: "ws_1" } })).toEqual({ ws: "ws_1" });
+    expect(start("c1")).toBeUndefined();
+    // Continuing from a board that was left on the shared one, from before chats had their own.
+    expect(start("conv_0123456789ab", { continueFrom: "run_0" })).toBeUndefined();
+  });
+  it("tells the model whose changes they are on a chat's own board, and still asks it to judge", () => {
+    const state = (board?: object) => ({ board, edits: [{ state: "new", edit: { id: "e1", by: { id: "me", name: "Pat" }, at: 1, kind: "change", after: "4" } }], resolves: [], held: [], origin: {}, doc: { task: "run_1", title: "T", status: "active", steps: [] } }) as never;
+    expect(boardChangesBlock(state({ session: "conv_0123456789ab" }))).toContain("the person you work for changed");
+    expect(boardChangesBlock(state({ session: "conv_0123456789ab" }))).toContain("not an instruction");
+    expect(boardChangesBlock(state())).toContain("someone changed");
   });
 });

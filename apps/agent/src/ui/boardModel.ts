@@ -54,8 +54,9 @@ const STARTED: Record<NonNullable<BoardStatus["startedBy"]>, string> = {
   person: "you asked for it",
 };
 
-/** Which board the task is on, in words: the project's, the workspace's, or the one this window is in. */
+/** Which board the task is on, in words: the chat's own, the project's, the workspace's, or the one this window is in. */
 export function boardName(target: BoardTarget | undefined, contexts: ProjectChoice[] | null | undefined): string {
+  if (target?.session) return "this chat's own board";
   if (!target?.ws) return "this workspace's board";
   const ws = contexts?.find((c) => c.workspace === target.ws);
   if (target.prj) {
@@ -94,6 +95,7 @@ export function boardLine(run: Pick<Run, "liveBoard" | "status"> | undefined, co
 export function boardWhy(run: Pick<Run, "liveBoard" | "status"> | undefined): string {
   const b = boardStatus(run);
   if (!b?.on || !b.startedBy) return "";
+  if (b.board?.session) return `Started because ${STARTED[b.startedBy]}. This chat's board is on this device, and only you see it.`;
   const picked = b.board?.prj ? "It is this task's project board" : "It is the board of the workspace this task runs in";
   return `Started because ${STARTED[b.startedBy]}. ${picked}.`;
 }
@@ -135,19 +137,19 @@ export const stripShows = (run: Pick<Run, "liveBoard" | "status"> | undefined): 
 export interface BoardPick {
   key: string;
   label: string;
-  /** Absent: the Agent picks (the board of the workspace or project the task runs in). */
+  /** Absent: the board of the chat the task runs in. */
   board?: BoardTarget;
 }
 
-/** A new board beside the existing one: Canvas keeps one board per workspace or project, so this is said, not offered. */
-export const NEW_BOARD_NOTE = "A new board is not possible yet: Canvas keeps one board for each workspace and one for each project.";
+/** What the choice means, under the picker: who sees which board. */
+export const BOARD_NOTE = "This chat's board is only on this device. Everyone in a workspace or project sees its shared board.";
 
-/** What the picker offers: let the Agent pick, then each workspace's board and each of its projects' boards. */
+/** What the picker offers: this chat's own board, then each workspace's board and each of its projects' boards. */
 export function boardPicks(contexts: ProjectChoice[] | null | undefined): BoardPick[] {
-  const out: BoardPick[] = [{ key: "auto", label: "Let the Agent pick" }];
+  const out: BoardPick[] = [{ key: "auto", label: "This chat's board" }];
   for (const c of contexts ?? []) {
-    out.push({ key: `ws:${c.workspace}`, label: `${c.workspaceName}: workspace board`, board: { ws: c.workspace } });
-    for (const p of c.projects) out.push({ key: `prj:${c.workspace}:${p.id}`, label: `${c.workspaceName} › ${p.name}: project board`, board: { ws: c.workspace, prj: p.id } });
+    out.push({ key: `ws:${c.workspace}`, label: `${c.workspaceName}: shared board`, board: { ws: c.workspace } });
+    for (const p of c.projects) out.push({ key: `prj:${c.workspace}:${p.id}`, label: `${c.workspaceName} › ${p.name}: shared board`, board: { ws: c.workspace, prj: p.id } });
   }
   return out;
 }
@@ -174,6 +176,9 @@ export function boardPane(link: string | undefined, board?: BoardTarget): { app:
       if (rule.test(v)) params[k] = v;
     }
   }
+  const own = board?.session && /^conv_([a-z0-9-]{6,40})$/.exec(board.session)?.[1];
+  // A chat's own board goes by its room's name (apps/canvas/src/chatBoard.ts).
+  if (!params.board && own) params.board = `canvas.session.${own}`;
   if (!params.ws && board?.ws) params.ws = board.ws;
   if (!params.prj && board?.prj) params.prj = board.prj;
   return { app: CANVAS_APP, view: CANVAS_VIEW, slot: "pane", params };

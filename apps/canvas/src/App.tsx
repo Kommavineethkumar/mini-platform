@@ -84,6 +84,7 @@ import { turnOf } from "./transform";
 import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
+import { isChatBoard } from "./chatBoard";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefusal, quoteStickyHeight, quoteStickyText, quoteUndoRefusal, seamShape, sourceChangedSeam, sourceSeams, SEAM_QUOTE, SEAM_UNDO, type QuoteBoardState } from "./seams";
 import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEAM_TAKE_MAX, SEAM_UPDATE, type WordsBoardNow, type WordsFollow } from "./seamWords";
@@ -479,8 +480,9 @@ export function App() {
   });
   // Someone moved, came or went: the overview paints again if what it shows changed (it checks).
   useEffect(() => { overview.paint(); }, [facesOn, rs.peers]);
+  const makeWay = useRef<(board: string | null) => Promise<void>>(async () => {});
   const { retryOpen, roomRef, legacy, converting, reread, convert, roomFor } = useBoardRoom({
-    copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
+    copyBoard, makeWay: (board) => makeWay.current(board), collabApi, explain, store, mode, selRef, history, gesture, frameReq,
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
     retirePresentation: () => retirePresentation.current(), invalidate: () => invalidate(),
   });
@@ -569,16 +571,19 @@ export function App() {
   const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
   const nextVersion = useNextVersion((action, input) => mini.call(action, input), room);
   // Live board (liveboard.ts): the Agent's plan for a task, drawn as a frame on the team board, and people's edits to it sent back.
-  const liveboard = useLiveboard(collab, team && !copyBoard && rs.status !== "loading" ? room : null, {
+  const liveboard = useLiveboard(collab, rs.status !== "loading" && (copyBoard ? isChatBoard(copyBoard) && room?.name === copyBoard : team) ? room : null, {
+    shows: () => (isChatBoard(copyBoard) ? copyBoard : null),
+    me: () => { try { return collab?.scope().self; } catch { return undefined; /* not hosted yet */ } },
     board: () => store.current.doc,
     commitConfirmed: (ops, revision) => (revision ? edits.current?.commitAtRevision(ops, revision) : edits.current?.commitConfirmed(ops))
       ?? Promise.resolve("not-started"),
     nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
     place: () => placeOf(contextNow()),
     openingHidden: () => mini.visible === false && copyBoard === null && !error,
-    link: (frame) => encodeLink([frame], null, placeOf(contextNow())),
+    link: (frame) => encodeLink([frame], copyBoard, placeOf(contextNow())),
     call: (action, input) => mini.call(action, input),
   }, handleAction, rs.entries);
+  makeWay.current = liveboard.makeWay;
 
   // Passing paper's Copy (duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of this
   // board; the copy is a new board on this device that nobody else sees. Only on their second press after Undo does the shell ask
@@ -586,7 +591,7 @@ export function App() {
   const dupDeps = useRef<DuplicateDeps | null>(null);
   dupDeps.current = {
     refusal: () => { const r = roomRef.current; return !r || r.status === "loading" ? "The board is still opening." : r.status === "closed" ? "The board is closed." : null; },
-    source: () => { const r = roomRef.current; return r ? { doc: readRoom(r).doc, label: copyBoard ? "the copy" : r.scope.label.project ?? r.scope.label.workspace } : null; },
+    source: () => { const r = roomRef.current; return r ? { doc: readRoom(r).doc, label: isChatBoard(copyBoard) ? "this chat's board" : copyBoard ? "the copy" : r.scope.label.project ?? r.scope.label.workspace } : null; },
     open: async (name) => {
       const c = collabApi();
       if (!c) throw new Error("This version of Mini cannot make a copy of the board.");
