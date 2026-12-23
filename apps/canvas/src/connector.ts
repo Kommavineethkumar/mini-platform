@@ -18,6 +18,8 @@ export interface ConnectorPath {
   mid: Pt;
   /** The box around the line, with room for arrowheads and the label. */
   bounds: Rect;
+  /** On a cable between two cards (cards.ts): the same line as an SVG path, with its round corners. */
+  d?: string;
 }
 /** A box shape as drawn: what an attached end needs to know about its shape. */
 export type BoxAt = (id: ShapeId) => { shape: BoxShape; m: Mat } | undefined;

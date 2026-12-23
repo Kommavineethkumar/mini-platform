@@ -16,6 +16,7 @@
     "eval:stellar:direct": "STELLAR_EVAL=1 vitest run test/harness-eval/stellar-live.test.ts"
   },
   "dependencies": {
+    "@mini/boardkit": "workspace:*",
     "preact": "10.29.8",
     "@mini/genui": "workspace:*",
     "@mini/kit": "workspace:*",

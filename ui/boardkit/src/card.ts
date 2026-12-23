@@ -21,6 +21,8 @@ export interface CardFace extends CardBase {
   answer?: string;
   /** On the goal: how the agent is doing. */
   mood?: Mood;
+  /** The fields a person changed since the agent last wrote the card, each with what it said before. Canvas sets it, never an agent. */
+  edited?: Record<string, string>;
 }
 export type Measure = (text: string, size: number, weight: number) => number;
 export interface Look {
@@ -59,7 +61,7 @@ class Words {
   constructor(readonly x: number, public y: number, readonly w: number, private readonly measure: Measure, private readonly font: string) {}
   line(t: string, x: number, y: number, size: number, weight: number, fill: string, end = false): void {
     const rtl = rightToLeft(t), at = rtl && !end ? x + this.w - 2 * (x - this.x) : x;
-    this.out.push(`<text data-w="1" x="${at.toFixed(1)}" y="${y.toFixed(1)}" font-family="${esc(this.font)}" font-size="${size}" font-weight="${weight}" fill="${fill}"${end ? ` text-anchor="${rtl ? "start" : "end"}"` : ""}${rtl ? ' direction="rtl"' : ""}>${esc(t)}</text>`);
+    this.out.push(`<text x="${at.toFixed(1)}" y="${y.toFixed(1)}" font-family="${esc(this.font)}" font-size="${size}" font-weight="${weight}" fill="${fill}"${end ? ` text-anchor="${rtl ? "start" : "end"}"` : ""}${rtl ? ' direction="rtl"' : ""}>${esc(t)}</text>`);
   }
   width(t: string, size: number, weight: number): number { return this.measure(t, size, weight); }
   wrap(t: string, size: number, weight: number, less = 0): string[] { return wrap(t, this.w - less, (s) => this.measure(s, size, weight)); }

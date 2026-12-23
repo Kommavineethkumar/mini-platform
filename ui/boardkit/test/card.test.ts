@@ -10,7 +10,7 @@ const look = { font: "Inter, sans-serif", dark: false, now: Date.UTC(2027, 2, 20
 const svg = (card: CardFace, w = 180) => cardSvg(card, { w }, measure, look);
 const un = (s: string): string => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 /** Every line of words on the card with where it starts and ends. The object's own letters are left out. */
-const lines = (s: string) => [...s.matchAll(/<text data-w="1" ([^>]*)>([^<]*)</g)].map((m) => {
+const lines = (s: string) => [...s.matchAll(/<text ([^>]*font-family="Inter, sans-serif"[^>]*)>([^<]*)</g)].map((m) => {
   const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1], x[2]])), t = un(m[2]), w = measure(t, Number(a["font-size"]), Number(a["font-weight"])), x = Number(a.x);
   const end = a["text-anchor"] === "end", rtl = a.direction === "rtl";
   return end !== rtl ? { t, x1: x - w, x2: x } : { t, x1: x, x2: x + w };

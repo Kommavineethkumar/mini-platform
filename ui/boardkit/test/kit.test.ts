@@ -48,6 +48,7 @@ const slips: Slip[] = [
   ["thirty parts too many", with_((b) => { for (let i = 0; i < 30; i++) b.picture.parts.push({ id: `z${i}`, kind: "part", title: "Z" }); }), /Keep it to 14/],
   ["positions", with_((b) => { b.picture.parts[0].x = 40; }), /isn't used here/],
   ["a day that does not exist", with_((b) => { b.steps[0].when = "2027-02-30"; }), /real date/],
+  ["an id with a space", with_((b) => { b.steps[0].id = "step one"; }), /no spaces/],
   ["a made-up state", with_((b) => { b.steps[0].state = "maybe"; }), /has the state/],
   ["a number out of range", with_((b) => { b.picture.parts.find((p: Loose) => p.object?.is === "ports").object.count = 99; }), /0 to 20/],
   ["a split with no shares", with_((b) => { b.picture.parts[0].object = { is: "split" }; }), /at least 2 facts/],

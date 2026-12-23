@@ -7,6 +7,9 @@ import { CHECK_WORDS, LINK_WORDS, MAX, STEP_WORDS, THOUGHTS } from "./words";
 type Obj = Record<string, unknown>;
 export const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 
+/** An id: up to 40 letters and digits of any script, with - _ or . inside. */
+export const isId = (v: unknown): v is string => typeof v === "string" && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_.-]{0,39}$/u.test(v);
+
 /** Words people use for an object that goes by another name here. */
 const ALSO: Readonly<Record<string, string>> = {
   database: "store", db: "store", cache: "store", folder: "store", queue: "belt", pipeline: "belt", limit: "ports", gauge: "dial", progress: "dial", server: "screen",
@@ -124,6 +127,7 @@ export function check(board: unknown): string[] {
   const cards = (v: unknown, max: number, plural: string, One: string): [Obj, string][] => list(v, max, plural).flatMap((x): [Obj, string][] => {
     if (!isObj(x)) { say(`${One} must be an object.`); return []; }
     if (typeof x.id !== "string" || !x.id) say(`A ${One.toLowerCase()} needs an id.`);
+    else if (!isId(x.id)) say(`The id "${x.id}" can't be used. Make it short, with letters, digits, "-" or "_" and no spaces.`);
     else if (ids.has(x.id)) say(`The id "${x.id}" is used twice.`);
     ids.add(x.id);
     return [[x, `${One} "${x.id}"`]];

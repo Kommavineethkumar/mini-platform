@@ -38,8 +38,8 @@ export const C = {
 export const FACES = { blue: C.blue, sun: C.sun, leaf: C.leaf, rose: C.rose, sky: C.sky, tom: C.tom, grape: C.grape, jet: C.ink, shell: C.shell, mute: C.mute } as const;
 /** The shares of a split, in the order of the card's facts. */
 export const SHARE: readonly string[] = [C.sun, C.rose, C.sky, C.white, C.leaf];
-/** A cable by what it stands for. */
-export const CABLES = { flow: C.blue, new: C.tom, side: C.rose, stop: C.ink, suggest: C.grape } as const;
+/** A cable by what it stands for. `step` joins the steps, and Mini draws it: an agent's links have the other five. */
+export const CABLES = { flow: C.blue, new: C.tom, side: C.rose, stop: C.ink, suggest: C.grape, step: C.steelLight } as const;
 /** A card's paper and words, by theme. The object on it stays the same in both. */
 export const PAPER = {
   light: { paper: "#ffffff", edge: "#d6d8e0", rim: "#000000", text: "#16171c", quiet: "#4c4f5b", why: ["#ffe9dc", "#8a3500"], dash: "#a9abb7" },
