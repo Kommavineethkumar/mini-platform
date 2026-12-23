@@ -438,7 +438,7 @@ export function LibraryPage(props: PageProps) {
     }
     if (tab === "updates") {
       const batchContext = !checkingContext && !catalog.loading && !catalog.error ? ctxKey : undefined;
-      return <UpdatesList key={ctxKey} entries={shown} tree={tree.data} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))}
+      return <UpdatesList key={ctxKey} entries={shown} tree={tree.data} onDetails={(e) => setSelected(catalogKey(e))}
         onDone={refresh} toast={props.toast} batchContext={batchContext} mayStartUpdate={mayStartUpdate} />;
     }
     // LIB-16: the Themes chip shows the theme packs as a shelf with previews in their own colours.
@@ -630,7 +630,7 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
           <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t"><Hit text={engine?.label ?? e.name} query={query} /></span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
-        {showUpdate && !updateButton && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} />}
+        {showUpdate && !updateButton && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} quiet="failure" />}
         {block ? <>
           <Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill>
           {block.update && <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>}

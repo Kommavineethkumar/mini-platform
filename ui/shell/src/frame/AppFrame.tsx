@@ -52,13 +52,14 @@ import { isTeamFrameReader } from "../state/teamFrameRoute";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { moltHeld } from "../state/molt";
 import { notePaneVersion } from "../state/moltShell";
+import { buildOf, mustSaveFirst, SAVE_MS } from "../state/updateHold";
 import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings, takePrefetchedSettings } from "./settingsPush";
 import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
 import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
-import { reportStarted } from "../state/probation";
+import { reportStarted, sayRolledBack } from "../state/probation";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
@@ -196,7 +197,23 @@ export function AppFrame(props: AppFrameProps) {
   // Keep a parked document's original { app, context } binding even while another workspace is active. Molt (labs.molt):
   // an app being updated keeps its running document too, until the veil over it is shut.
   const held = binding.current?.app.id === app.id && moltHeld.value.has(app.id);
-  if (!binding.current || (!isParked && !held)) {
+  // Any other change of version under an open pane: its running document saves first (state/updateHold.ts).
+  const next = buildOf(app);
+  const savedFor = useRef<string>();
+  const [, letGo] = useState(0);
+  if (held) savedFor.current = next; // Molt tells the app to save itself
+  const shown = binding.current && { id: binding.current.app.id, build: buildOf(binding.current.app) };
+  const saving = mustSaveFirst({ shown, next: { id: app.id, build: next }, savedFor: savedFor.current, held: held || !!isParked });
+  useLayoutEffect(() => {
+    if (!saving) return;
+    const go = () => { savedFor.current = next; letGo((n) => n + 1); };
+    const ctx = frameById(item.id);
+    if (!ctx?.ready) { go(); return; } // nothing is running that could save
+    post(ctx, { type: "lifecycle", state: "discarding" });
+    const t = setTimeout(go, SAVE_MS);
+    return () => clearTimeout(t);
+  }, [saving, next, item.id]);
+  if (!binding.current || (!isParked && !held && !saving)) {
     binding.current = { app, context: contextOverride ?? activeContext.value };
   }
   if (!binding.current || isTeamFrameReader(app.id, item.viewId)) return null;
@@ -611,7 +628,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const message = explain(e);
             setErr(message); setPhase("error");
             timer.finish(false);
-            void api.started(app, false, message).catch(() => {});
+            void sayRolledBack(app, api.started(app, false, message));
           }
           break;
         }

@@ -4,7 +4,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, Pill, textPx } from "@mini/kit";
-import { UpdateButton } from "../../frame/UpdateButton";
 import { activeContext } from "../../state/store";
 import { startUpdate, updatingApps } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
@@ -15,7 +14,7 @@ import { UpdateStatus } from "./UpdateStatus";
 import { updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "./installSteps";
 
 export function UpdatesList(props: {
-  entries: RichEntry[]; tree: ContextsTree | undefined; onUpdate: (e: RichEntry) => void; onDetails: (e: RichEntry) => void;
+  entries: RichEntry[]; tree: ContextsTree | undefined; onDetails: (e: RichEntry) => void;
   onDone: () => void; batchContext: string | undefined; mayStartUpdate?: (e: RichEntry) => boolean; toast: (text: string, action?: undefined, tone?: "error") => void;
 }) {
   const plan = updateAllPlan(props.entries);
@@ -39,7 +38,7 @@ export function UpdatesList(props: {
         if (!stillHere()) return;
         const offer = offerFromEntry(e);
         if (!offer || !canUpdate(e)) continue;
-        const outcome = await startUpdate(e.packageId, offer);
+        const outcome = await startUpdate(e.packageId, offer, { quiet: "all" });
         if (outcome === "review") { stopped = e.name; break; }
         if (outcome === "updated") updated.push(e.name);
         else if (outcome === "already-updating") alreadyUpdating.push(e.name);
@@ -56,6 +55,12 @@ export function UpdatesList(props: {
       updatingAll.current = false;
       setAll(false);
     }
+  };
+  // One press, the same update as the icon beside the app: the host opens the review when the new version asks for more.
+  const updateOne = async (e: RichEntry) => {
+    const offer = offerFromEntry(e);
+    if (!offer || !canUpdate(e)) return;
+    if (await startUpdate(e.packageId, offer, { quiet: "failure" }) === "updated") props.onDone();
   };
   return (
     <div class="lib-updates" data-testid="updates-list" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -89,8 +94,7 @@ export function UpdatesList(props: {
                 <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} mayStart={mayStart} />
               </div>
               <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", flex: "none" }}>
-                <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} mayStart={mayStart} />
-                <Button size="sm" label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => props.onUpdate(e)}>{busy ? "Updating…" : r.review ? "Review" : "Update"}</Button>
+                <Button size="sm" label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => void updateOne(e)}>{busy ? "Updating…" : r.review ? "Review" : "Update"}</Button>
               </span>
             </li>
           );

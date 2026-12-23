@@ -2,7 +2,7 @@
 import { signal } from "@preact/signals";
 import { api, explain, type InstallReview } from "../api/client";
 import { activeContext, claimInstallReview, eventTaps, toast } from "./store";
-import { parseOffers, type RecentUpdate, type UpdateOffer } from "./updatesModel";
+import { notUpdatedLine, parseOffers, updatedLine, type RecentUpdate, type UpdateOffer } from "./updatesModel";
 import { visibleInterval } from "./visibleInterval";
 import { wireAppUpdate } from "./appUpdate";
 import { parseProbation, probation } from "./probation";
@@ -62,8 +62,11 @@ const fail = (id: string, failure?: UpdateFailure) => { const f = { ...updateFai
 
 type UpdateAttempt = "updated" | "review" | "already-updating" | "unconfirmed" | "failed";
 
+/** `failure`: the caller shows a failed try itself, with Retry. `all`: it says the whole outcome itself (Update all). */
+export interface UpdateSay { quiet?: "failure" | "all" }
+
 /** Return what this invocation did; another update can already own the app. */
-export async function startUpdate(appId: string, offer: UpdateOffer): Promise<UpdateAttempt> {
+export async function startUpdate(appId: string, offer: UpdateOffer, say: UpdateSay = {}): Promise<UpdateAttempt> {
   if (updatingApps.value.has(appId)) return "already-updating";
   const key = attemptKey(offer);
   mark(appId, true);
@@ -86,12 +89,13 @@ export async function startUpdate(appId: string, offer: UpdateOffer): Promise<Up
       return "unconfirmed";
     }
     // The molt leaves its own note in the pane that changed.
-    if (molt) void molt.swap(); else toast(`${offer.name} updated`);
+    if (molt) void molt.swap(); else if (say.quiet !== "all") toast(updatedLine(offer.name, offer.to, offer.whatsNew), { icon: "check" });
     noteUpdated(appId, offer.to, offer.from);
     return "updated";
   } catch (e) {
     molt?.cancel();
     fail(appId, { key, message: explain(e) });
+    if (!say.quiet) toast(notUpdatedLine(offer, explain(e)), { icon: "warn", action: "Try again", onAction: () => void startUpdate(appId, offer) });
     return "failed";
   } finally {
     mark(appId, false);
@@ -101,7 +105,7 @@ export async function startUpdate(appId: string, offer: UpdateOffer): Promise<Up
 
 export function finishUpdateReview(done: boolean, name?: string, moved?: { appId: string; to: string; from?: string }) {
   updateReview.value = null;
-  if (done && name) toast(`${name} updated`);
+  if (done && name) toast(updatedLine(name, moved?.to), { icon: "check" });
   if (done && moved) noteUpdated(moved.appId, moved.to, moved.from);
   void refreshUpdates();
 }

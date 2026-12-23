@@ -277,7 +277,7 @@ describe("Library update accuracy", () => {
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     vi.spyOn(api, "catalogWithStatus").mockResolvedValueOnce({ ...verified, entries: [offer] }).mockResolvedValue({ ...verified, entries: [newer] });
     await show();
-    const button = must(root.querySelector<HTMLButtonElement>('button[data-app="dev.test.calendar"]'));
+    const button = must(root.querySelector<HTMLButtonElement>('button[aria-label="Update Calendar"]'));
     await act(async () => button.click());
     expect(update.mock.calls).toEqual([[offer.packageId, { version: "1.1.0", expectedSource: "portal:exact", expectedSha256: "a".repeat(64) }]]);
   });
@@ -316,7 +316,7 @@ describe("Library update accuracy", () => {
       expect(row.textContent).toContain("+ host.process");
       expect(row.textContent).not.toContain("Mirror notes");
       expect(root.textContent).not.toContain("2.0.0");
-      const icon = must(row.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]'));
+      const icon = must(row.querySelector<HTMLButtonElement>('button[aria-label="Review Browser"]'));
       await act(async () => { icon.click(); });
       expect(send.mock.calls).toEqual([["dev.mini.browser", {
         version: "1.1.0", expectedSource: "local", expectedSha256: "a".repeat(64),
@@ -368,7 +368,7 @@ describe("Library update accuracy", () => {
     const send = vi.spyOn(api, "updateApp").mockRejectedValue(new Error("Fixture stopped before install"));
     try {
       await show();
-      const icon = must(root.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]'));
+      const icon = must(root.querySelector<HTMLButtonElement>('button[aria-label="Review Browser"]'));
       expect(icon).not.toBeNull();
       await act(async () => { activate("local:fixture-b"); icon.click(); });
       await vi.waitFor(() => expect(reply).toBeTypeOf("function"));

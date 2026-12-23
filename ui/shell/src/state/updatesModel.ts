@@ -92,11 +92,24 @@ export type UpdateStatusView =
 export function updateStatus(o: {
   name: string; offer?: Pick<UpdateOffer, "from" | "to" | "error">; busy: boolean; failure?: string; recent?: RecentUpdate; now: number;
 }): UpdateStatusView | undefined {
-  if (o.busy && o.offer) return { state: "busy", text: "An update for this app is already running." };
+  if (o.busy && o.offer) return { state: "busy", text: `Updating ${o.name}…` };
   const why = (o.failure || o.offer?.error || "").trim();
   if (o.offer && why) return { state: "failed", pill: "Update failed · Retry", why, ...(o.offer.from ? { still: `You are still on ${o.offer.from}.` } : {}) };
   if (o.recent && o.now - o.recent.at < UPDATED_FOR_MS) return { state: "updated", badge: "Updated", text: o.recent.from ? `${o.recent.from} → ${o.recent.to}` : o.recent.to };
   return undefined;
+}
+
+/** How much of the release notes a toast carries. */
+const NOTE_MAX = 90;
+/** The toast after an update that worked: the version, and the first line of what is new. */
+export function updatedLine(name: string, to?: string, whatsNew?: string): string {
+  const line = (whatsNew ?? "").split("\n").map((l) => l.replace(/^[\s#*•-]+/, "").trim()).find(Boolean);
+  const head = to ? `${name} is now ${to}` : `${name} updated`;
+  return line ? `${head}: ${line.length > NOTE_MAX ? `${line.slice(0, NOTE_MAX - 1).trimEnd()}…` : line}` : head;
+}
+/** The toast after a try that failed: why, and that the version the person has still works. */
+export function notUpdatedLine(o: Pick<UpdateOffer, "name" | "from">, why: string): string {
+  return [`${o.name} did not update.`, why.trim(), o.from ? `You still have ${o.from}.` : ""].filter(Boolean).join(" ");
 }
 
 /** The sentence under the policy control. */
