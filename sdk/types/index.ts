@@ -126,9 +126,10 @@ export interface Manifest {
   /**
    * The app's own capabilities it cannot do its job without, for example `["host.pty"]` for a terminal. Each one is also listed in
    * `capabilities`. It grants nothing: the Library says before an install that this computer lacks one. List only what the app has
-   * no fallback for; use `missingHere(ids, await mini.capabilities())` for the rest. CONTRACT § 2 "Requires".
+   * no fallback for; use `missingHere(ids, await mini.capabilities())` for the rest.
+   * An older Mini refuses a package with a field it does not know, so set `minHost` too. CONTRACT § 2 "Requires".
    */
-  requires?: CapabilityId[];
+  requires?: string[];
   /** The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. */
   minHost?: string;
   /** The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. */
