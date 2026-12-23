@@ -13,7 +13,7 @@ import { activityFor } from "../src/session/provider";
 const scout: CallWith = { id: "b1", title: "Scout", kind: "bot" };
 const flush = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
 
-function rig(over: { settings?: Partial<VoiceSettings>; heard?: string[]; warm?: () => Promise<void>; ask?: Platform["ask"]; providers?: boolean } = {}) {
+function rig(over: { settings?: Partial<VoiceSettings>; heard?: string[]; warm?: () => Promise<void>; ask?: Platform["ask"]; providers?: boolean; leave?: Platform["leave"] } = {}) {
   let now = 1_000;
   const settings: VoiceSettings = { ...DEFAULTS, ...over.settings };
   const heard = [...(over.heard ?? [])];
@@ -36,7 +36,7 @@ function rig(over: { settings?: Partial<VoiceSettings>; heard?: string[]; warm?:
     getRun: async () => ({ status: "running" }),
     cancelRun: async (id) => { log.cancelled.push(id); },
     handOff: () => {}, notify: (t) => { log.notes.push(t); }, tts,
-    ...(over.warm ? { warm: over.warm } : {}),
+    ...(over.warm ? { warm: over.warm } : {}), ...(over.leave ? { leave: over.leave } : {}),
   };
   const ctl = new VoiceController(p);
   /** Talk for a moment and stop: two seconds of quiet send it, as on a real call. */
@@ -205,6 +205,57 @@ describe("on a call", () => {
     expect(r.ctl.s.n).toBe(n);
     await r.ctl.call({ id: "b2", title: "Writer", kind: "bot" }, "home");
     expect(r.ctl.s).toMatchObject({ n: n + 1, call: { title: "Writer" } });
+  });
+});
+
+describe("leaving a message", () => {
+  const box = () => { const kept: [string, string][] = []; return { kept, leave: async (to: CallWith, text: string) => { kept.push([to.id, text]); } }; };
+
+  it("listens through pauses until Send, keeps the words for the bot and asks nobody", async () => {
+    const b = box();
+    const r = rig({ heard: ["Look at the build when you can"], leave: b.leave, settings: { afterReply: "listen" } });
+    await r.ctl.leaveMessage(scout, "home");
+    await flush();
+    expect(copyFor(r.ctl.s, r.ctl.face, "listen").status).toBe("Message for Scout");
+    await r.talk();
+    expect(r.ctl.s.phase).toBe("listening");
+    r.ctl.done();
+    await flush(200);
+    expect(b.kept).toEqual([["b1", "Look at the build when you can"]]);
+    expect(r.log.asked).toEqual([]);
+    expect(r.log.spoken).toEqual(["Message left for Scout."]);
+    // Over, even with "keep listening" on: the next words would not be meant for the message.
+    expect(r.ctl.s).toMatchObject({ phase: "answering", leaving: null });
+    expect(r.log.recordings).toBe(1);
+  });
+
+  it("says when the message could not be kept", async () => {
+    const r = rig({ heard: ["Hello"], leave: async () => { throw new Error("The disk is full."); } });
+    await r.ctl.leaveMessage(scout, "home");
+    await flush();
+    r.ctl.done();
+    await flush(200);
+    expect(r.ctl.s).toMatchObject({ phase: "error", error: { message: "Could not keep that message: The disk is full." } });
+  });
+
+  it("keeps what is said to a busy bot as a message, on a call and off one", async () => {
+    const taken = async () => { throw Object.assign(new Error("no"), { reason: "chat_busy" }); };
+    const b = box();
+    const r = rig({ heard: ["One more thing"], ask: taken, leave: b.leave });
+    await r.ctl.call(scout, "home");
+    await flush();
+    await r.talk();
+    expect(b.kept).toEqual([["b1", "One more thing"]]);
+    expect(r.log.spoken).toContain(CALL_SAY.kept("Scout"));
+    expect(r.ctl.s).toMatchObject({ phase: "listening", call: { title: "Scout" } });
+
+    const c = box();
+    const one = rig({ heard: ["Tidy the list"], ask: taken, leave: c.leave });
+    await one.ctl.start("button");
+    await flush();
+    await one.talk();
+    expect(c.kept).toEqual([["b2", "Tidy the list"]]);
+    expect(one.ctl.s.phase).toBe("answering");
   });
 });
 

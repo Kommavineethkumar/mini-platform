@@ -6,7 +6,7 @@ import { isRecord } from "./protocol";
 export const VOICE_SESSION_LINK = "voice.session";
 export const VOICE_SESSION_VERSION = "1.0.0";
 /** What an Island can count on from Voice 1.x. Optional features are added to Voice's `features` and asked for in `consume`. */
-export const VOICE_SESSION_FEATURES = ["level-signal", "controls", "history", "calls"] as const;
+export const VOICE_SESSION_FEATURES = ["level-signal", "controls", "history", "calls", "messages"] as const;
 
 export type VoicePhase = "off" | "starting" | "ready" | "listening" | "thinking" | "answering" | "error";
 export type VoiceFace = VoicePhase | "muted";
@@ -87,7 +87,7 @@ export function parseVoiceSession(d: unknown): VoiceSessionState | null {
 }
 
 /** The calls a consumer may make with `link.call`. Voice answers `{ok:true}` (or, for `say`, `{spoken, reason?}`). */
-/** `start` may carry `{call: {id, title, kind: "bot" | "chat"}}` to call that bot or chat, or `{call: {}}` for the main Agent (feature `calls`). */
+/** `start` may carry `{call: {id, title, kind: "bot" | "chat"}}` to call that bot or chat, or `{call: {}}` for the main Agent (feature `calls`). `{message: ...}`, named the same way, leaves a voice message instead (feature `messages`). */
 /** `keep`: the person wants the open session to stay (the "Keep listening" of the closing countdown); it starts the silence clock again. */
 export const VOICE_CALLS = ["start", "press", "release", "orb", "done", "mute", "retry", "end", "stopSpeaking", "say", "keep"] as const;
 export type VoiceCall = (typeof VOICE_CALLS)[number];

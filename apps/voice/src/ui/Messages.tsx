@@ -1,0 +1,59 @@
+// Voice messages in Voice's Live view: what the person left for their bots with the answers, and what bots left for them. A dot
+// marks what has not been heard; Play says it through the same path as any reply (`say`), and hearing it takes the dot away.
+import { useEffect, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Button, IconButton, ago } from "@mini/kit";
+import type { VoiceCall } from "@mini/sdk/voice-session";
+import { changeMessage, messageLine, MESSAGES_KEY, readMessages, spokenOf, unheard, unheardCount, type VoiceMessage } from "../core/messages";
+import { replayMessage } from "../core/liveBits";
+
+/** The kept messages, read again whenever they change. */
+export function useMessages(): VoiceMessage[] {
+  const [list, setList] = useState<VoiceMessage[]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = () => void mini.kv.get(MESSAGES_KEY).then((raw) => { if (live) setList(readMessages(raw)); }, () => { /* keep what is shown */ });
+    read();
+    const off = mini.on("storage.changed", (e) => { if (e.key === MESSAGES_KEY) read(); });
+    return () => { live = false; off(); };
+  }, []);
+  return list;
+}
+
+export function MessageList({ list, call, busy }: { list: readonly VoiceMessage[]; call: (name: VoiceCall, args?: unknown) => Promise<unknown>; /** A session is on, so nothing can be played over it. */ busy: boolean }) {
+  const [msg, setMsg] = useState("");
+  if (list.length === 0) return null;
+  const n = unheardCount(list);
+  const change = (id: string, fn: (m: VoiceMessage) => VoiceMessage | null) => changeMessage(mini.kv, id, () => true, fn).catch(() => { setMsg("That did not work. Try again."); return false; });
+  const play = async (m: VoiceMessage) => {
+    setMsg("");
+    const r = (await call("say", { text: spokenOf(m) })) as { spoken?: boolean; reason?: string } | undefined;
+    // Without speech the words are on screen instead, which is hearing them too.
+    if (r?.spoken || r?.reason === "replies_off" || r?.reason === "unsupported") void change(m.id, (x) => ({ ...x, heard: true }));
+    if (!r?.spoken) setMsg(replayMessage(r));
+  };
+  const again = (m: VoiceMessage) => void change(m.id, ({ why: _w, tries: _t, next: _n, ...x }) => ({ ...x, at: Date.now(), state: "waiting" }));
+  return (
+    <>
+      <div class="hist-head"><span class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</span></div>
+      <ul class="history messages" aria-label="Voice messages">
+        {list.map((m) => {
+          const fresh = unheard(m);
+          return (
+            <li key={m.id} data-state={m.state}>
+              <div class="q">{fresh && <span class="msg-dot" role="img" aria-label="New" />}{m.state === "left" ? m.text : `To ${m.who}: ${m.text}`}</div>
+              {m.reply && <div class="msg-reply" tabIndex={0} role="group" aria-label={`Answer from ${m.who}`}>{m.reply}</div>}
+              <div class="meta">
+                <span class="faint">{messageLine(m)}</span><span class="faint num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span><span style={{ flex: 1 }} />
+                {spokenOf(m) && <Button size="sm" kind={fresh ? "" : "ghost"} icon="play" label={`Play message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} disabled={busy} onClick={() => void play(m)}>Play</Button>}
+                {m.state === "failed" && <Button size="sm" kind="ghost" icon="refresh" onClick={() => again(m)}>Send again</Button>}
+                <IconButton icon="trash" label={`Delete message “${m.text.slice(0, 60)}”`} onClick={() => void change(m.id, () => null)} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p class="hist-status faint" role="status" aria-live="polite">{msg}</p>
+    </>
+  );
+}
