@@ -1,5 +1,5 @@
 // The command palette (⌘K), the keyboard shortcuts sheet (⌘/) and the workspace's global shortcuts.
-import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName, type ExportOutcome } from "./export";
+import { chatFile, chatMarkdown, copyChatLink, copyMarkdown, downloadMarkdown, exportFileName, type ExportOutcome } from "./export";
 import { openFindInChat } from "./FindInChat";
 import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
@@ -159,6 +159,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
       out.push({ id: "chat.regenerate", label: "Regenerate the last answer", group: "This chat", icon: "sync", words: "retry again redo new answer rerun another version", run: () => { if (sameChat()) return c.regenerateAnswer(runId); } });
     }
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
+    out.push({ id: "chat.link.copy", label: "Copy link to this chat", group: "This chat", icon: "link", words: "url address share ai://", run: () => copyChatLink(c, conv.id) });
     out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "doc", words: "export download with steps", run: () => exportChat(c, "file") });
     out.push({ id: "chat.rename", label: "Rename this chat", group: "This chat", icon: "edit", run: () => c.startRename(conv.id) });
     out.push({ id: "chat.pin", label: conv.pinned ? "Unpin this chat" : "Pin this chat", group: "This chat", icon: "pin", run: () => pinChat(c, conv.id, !conv.pinned) });
