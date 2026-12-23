@@ -5,6 +5,7 @@
 // of typing read once it has gone quiet.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CollabRoom, MiniCollab, UiHandlerCtx } from "@mini/sdk";
+import type { Measure as CardMeasure } from "@mini/boardkit";
 import type { CollabScope } from "@mini/types";
 import { chatBoard, chatBooks, isChatBoard } from "./chatBoard";
 import { ChatBoards } from "./chatBoards";
@@ -16,7 +17,7 @@ import {
   type ApplyInput, type ApplyOutput, type FocusEntry, type LiveBoardDoc, type LiveEntry, type ReadInput, type ReadOutput,
   type Stamp, type TaskEntry,
 } from "./liveboard";
-import type { Doc, DocOp, ShapeId } from "./model";
+import { isBox, type Doc, type DocOp, type ShapeId } from "./model";
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -58,6 +59,8 @@ export interface LiveboardHost {
   /** One undoable change; confirms the exact requested writes, not an optimistic room snapshot. */
   commitConfirmed: (ops: DocOp[], revision?: EditRevision) => Promise<EditConfirmation>;
   nextId: () => ShapeId;
+  /** How wide a card's words are, in the board's own font. Absent: estimated. */
+  cardMeasure?: CardMeasure;
   /** The workspace and project this board belongs to. */
   place: () => { workspace: string; project: string | null } | null;
   /** The chat's board on screen, by name. Absent or null: another board. */
@@ -102,6 +105,8 @@ export class LiveboardEngine {
   private readonly running = new Set<string>();
   /** The doc last drawn for each: an edit's `before`. */
   private readonly docs = new Map<string, LiveBoardDoc>();
+  /** Where each card was when it was last drawn: tells a card that was moved and changed at once from one that was only changed. */
+  private readonly placed = new Map<ShapeId, { x: number; y: number }>();
   private readonly gone = new Map<ShapeId, { by: string; at: number }>();
   /** Edit ids on their way to the Agent, and how often each has failed. */
   private readonly sending = new Set<string>();
@@ -230,7 +235,7 @@ export class LiveboardEngine {
       if (!current()) return { applied: false };
       const host = this.host(), task = doc.task;
       const others = new Map(this.tasks().filter(([t]) => t !== task));
-      const plan = planApply(doc, resolves, { board: host.board(), entry: this.entry(task), others, nextId: host.nextId, now: this.now() });
+      const plan = planApply(doc, resolves, { board: host.board(), entry: this.entry(task), others, nextId: host.nextId, now: this.now(), ...(host.cardMeasure ? { cardMeasure: host.cardMeasure } : {}) });
       if (!plan.ok) return { applied: false };
       if (original) {
         // Only the label may change. No new frames, redrawing, layout changes, deletions or adoption.
@@ -259,6 +264,10 @@ export class LiveboardEngine {
       }
       if (!current()) return { applied: false };
       this.docs.set(task, doc);
+      for (const [id, seq] of [...Object.values(entry.steps), ...Object.values(entry.extra ?? {})]) {
+        const s = this.host().board().get(id);
+        if (isBox(s) && this.info(id)?.seq === seq) this.placed.set(id, { x: s.x, y: s.y });
+      }
       if (doc.status === "complete") { this.running.delete(task); this.docs.delete(task); } else this.running.add(task);
       void this.deliver(task, true);
       const link = host.link(plan.frame);
@@ -295,7 +304,7 @@ export class LiveboardEngine {
   private async look(task: string): Promise<void> {
     const entry = this.entry(task);
     if (!entry) return;
-    const d = detect(entry, { board: this.host().board(), info: this.info, gone: (id) => this.gone.get(id), name: this.name, last: this.docs.get(task), now: this.now() });
+    const d = detect(entry, { board: this.host().board(), info: this.info, gone: (id) => this.gone.get(id), name: this.name, placed: (id) => this.placed.get(id), last: this.docs.get(task), now: this.now() });
     if (d.changed) await this.keep(taskKey(task), d.entry);
   }
 

@@ -30,6 +30,8 @@ import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
 import type { EditConfirmation } from "./edits";
+import { cardWords } from "@mini/boardkit";
+import { cardName, cardOf } from "./cards";
 import { frameTitle, layerName, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
@@ -158,6 +160,8 @@ export interface BoardViewProps {
   draft: string;
   draftWorkspace: string;
   editShape: Rect | undefined;
+  /** The open card's fields (CardEditor.tsx), when one is being changed. */
+  cardEditor: ComponentChildren;
   editing: ShapeId | null;
   error: string | null;
   retryOpen?: () => void;
@@ -740,7 +744,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   });
   // The board's name for screen readers says what is on it. While a press is down (a drag, a box select, a draw) it
   // keeps the words it had, so it is not re-read on every move; it catches up once the press lifts.
-  const boardLabel = unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`;
+  const selectedCard = selection.length === 1 ? cardOf(store.current.doc.get(selection[0])) : undefined;
+  const boardLabel = unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}${selectedCard ? `. ${cardName(selectedCard)}, ${cardWords(selectedCard).replace(/\n+/g, ", ")}. Enter changes it` : ""}`;
   const [heldLabel, setHeldLabel] = useState<{ label: string | undefined } | null>(null);
   const pressEnd = () => setHeldLabel(null);
   // A press can lift off the board (outside the frame, or without pointer capture): let go of the words then too.
@@ -888,6 +893,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
+          {p.cardEditor}
           {editing && editShape && (
             <textarea class="text-edit" aria-label="Text" data-shape={editing} value={draft}
               placeholder={typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {

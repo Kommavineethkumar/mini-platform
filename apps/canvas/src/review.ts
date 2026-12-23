@@ -4,6 +4,7 @@
 //
 // Everything here is pure: what an Inspect edit may write, which frame holds a shape, and where comment markers sit.
 // Edits go through the canvas room like any other change, so they are undoable and everyone on the board sees them live.
+import { cardName, cardOf } from "./cards";
 import { kindName } from "./kinds";
 import { MAX_TEXT, FILLS, hasField, isKnown, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type Tree, textOf } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
@@ -19,6 +20,8 @@ export const FILL_LABEL: Record<Fill, string> = {
 /** A shape as a person would name it: its kind, and for text its first line. */
 export function shapeName(s: { kind: string; text?: unknown } | undefined): string {
   if (!s) return "a removed shape";
+  const card = cardOf(s as Shape);
+  if (card) return `${cardName(card)}: ${card.title.slice(0, 40)}`;
   const line = s.kind === "text" ? (textOf(s)?.trim().split("\n")[0] ?? "").slice(0, 40) : "";
   return line ? `Text: ${line}` : kindName(s.kind);
 }
@@ -49,9 +52,9 @@ export function layerName(s: { kind: string; text?: unknown; notInApp?: unknown 
   // Keeping the board in step (Labs): a part no longer in the app says so here too, not only in its colour.
   const gone = s.notInApp && isKnown(s) ? ", not in the app now" : "";
   if (!line) return `${kindName(s.kind)}${gone}`;
-  const chars = [...line];
-  const snippet = chars.length > LAYER_SNIPPET ? `${chars.slice(0, LAYER_SNIPPET).join("").trimEnd()}…` : line;
-  return `${kindName(s.kind)}: ${snippet}${gone}`;
+  const card = cardOf(s as Shape), chars = [...(card?.title ?? line)];
+  const snippet = chars.length > LAYER_SNIPPET ? `${chars.slice(0, LAYER_SNIPPET).join("").trimEnd()}…` : chars.join("");
+  return `${card ? cardName(card) : kindName(s.kind)}: ${snippet}${gone}`;
 }
 
 // ------------------------------------------------------------------ Inspect

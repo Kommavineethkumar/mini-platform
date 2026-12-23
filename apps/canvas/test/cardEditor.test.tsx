@@ -1,0 +1,93 @@
+// @vitest-environment happy-dom
+// Changing a card (CardEditor.tsx): its own fields, a slider for a number its picture shows, and nothing written until it is kept.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import type { CardFace } from "@mini/boardkit";
+import { CardEditor, besideCard } from "../src/CardEditor";
+import { slideOf, slideTo } from "../src/cards";
+
+const limit = (o: Partial<CardFace> = {}): CardFace => ({ as: "part", id: "reader", kind: "limit", title: "Reader", value: "At most 8 connections", object: { is: "ports", count: 8, max: 12 }, ...o });
+
+describe("a number the picture shows", () => {
+  it("slides a count of plugs, a dial's limit, or the dial's value when it has no limit", () => {
+    expect(slideOf(limit())).toEqual({ key: "count", now: 8, min: 0, max: 20, step: 1 });
+    expect(slideOf(limit({ object: { is: "dial", value: 54, limit: 60 } }))).toEqual({ key: "limit", now: 60, min: 0, max: 100, step: 1 });
+    expect(slideOf(limit({ object: { is: "dial", value: 5, max: 8 } }))).toMatchObject({ key: "value", now: 5, max: 8, step: 0.1 });
+    for (const object of [undefined, { is: "drum" }, { is: "dial", value: "high" }, { is: "ports" }]) expect(slideOf(limit({ object }))).toBeUndefined();
+  });
+  it("changes the same number in the card's value, and only a whole number of it", () => {
+    expect(slideTo(limit(), 4)).toEqual({ object: { is: "ports", count: 4, max: 12 }, value: "At most 4 connections" });
+    expect(slideTo(limit({ value: "At most 80 rows" }), 4)).toEqual({ object: { is: "ports", count: 4, max: 12 } });
+    expect(slideTo(limit({ value: "1.8 of 8" }), 4).value).toBe("1.8 of 4");
+    expect(slideTo(limit({ value: undefined }), 4)).toEqual({ object: { is: "ports", count: 4, max: 12 } });
+  });
+});
+
+let host: HTMLElement | undefined;
+afterEach(() => { if (host) { render(null, host); host.remove(); host = undefined; } });
+const open = (card: CardFace) => {
+  const onSave = vi.fn(), onClose = vi.fn();
+  host = document.createElement("div");
+  document.body.append(host);
+  const at = host;
+  void act(() => { render(<CardEditor card={card} style={{}} onSave={onSave} onClose={onClose} />, at); });
+  const field = (label: string) => {
+    const l = [...at.querySelectorAll("label")].find((x) => x.textContent === label);
+    const el = l && at.querySelector<HTMLInputElement>(`#${CSS.escape(l.htmlFor)}`);
+    if (!el) throw new Error(`no field ${label}: ${[...at.querySelectorAll("label")].map((x) => x.textContent).join(", ")}`);
+    return el;
+  };
+  const type = (label: string, v: string) => act(() => { const el = field(label); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  const press = (key: string, el: Element = at.querySelector("form") as Element) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  const click = (name: string) => act(() => { [...at.querySelectorAll("button")].find((b) => b.textContent === name)?.click(); });
+  const submit = () => act(() => { at.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  return { at, onSave, onClose, field, type, press, click, submit };
+};
+
+describe("CardEditor", () => {
+  it("keeps only what was changed, and moves the number in the words with the slider", async () => {
+    const e = open(limit({ note: "Reads by date" }));
+    expect(e.at.querySelector("form")?.getAttribute("aria-label")).toBe("Change Limit card");
+    await e.type("Number", "4");
+    expect(e.field("Value").value).toBe("At most 4 connections");
+    await e.submit();
+    expect(e.onSave).toHaveBeenCalledWith({ value: "At most 4 connections", object: { is: "ports", count: 4, max: 12 } });
+    expect(e.onClose).toHaveBeenCalledTimes(1);
+  });
+  it("writes nothing on Escape, on Cancel, or when nothing changed", async () => {
+    const e = open(limit());
+    await e.type("Value", "At most 2");
+    await e.press("Escape");
+    await e.click("Cancel");
+    expect(e.onClose).toHaveBeenCalledTimes(2);
+    const same = open(limit());
+    await same.submit();
+    expect([e.onSave, same.onSave].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+  });
+  it("keeps the change when the person presses somewhere else on the board", async () => {
+    const e = open(limit());
+    await e.type("Title", "Order reader");
+    await act(() => { e.field("Title").dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(e.onSave).not.toHaveBeenCalled();
+    await act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(e.onSave).toHaveBeenCalledWith({ title: "Order reader" });
+  });
+  it("offers a step its words only, facts by name, and holds text to what an agent may write", async () => {
+    const step = open({ as: "step", id: "s", title: "Send", state: "todo", n: 2 });
+    expect([...step.at.querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Title"]);
+    const e = open(limit({ facts: { Cost: "$20", Time: "2 days" } }));
+    expect(e.field("Value").maxLength).toBe(32);
+    await e.type("Cost", "$30");
+    await e.submit();
+    expect(e.onSave).toHaveBeenCalledWith({ facts: { Cost: "$30", Time: "2 days" } });
+  });
+});
+
+describe("where the editor goes", () => {
+  it("sits beside the card, on the side with room, and stays on the stage", () => {
+    expect(besideCard({ x: 100, y: 80, w: 180 }, { w: 900, h: 700 })).toEqual({ left: 292, top: 80 });
+    expect(besideCard({ x: 600, y: 80, w: 180 }, { w: 900, h: 700 })).toEqual({ left: 328, top: 80 });
+    expect(besideCard({ x: -400, y: 900, w: 180 }, { w: 300, h: 700 })).toEqual({ left: 8, top: 380 });
+  });
+});

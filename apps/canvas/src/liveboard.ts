@@ -797,6 +797,8 @@ export interface DetectContext {
   gone?: (id: ShapeId) => { by: string; at: number } | undefined;
   /** A person's name by their id. */
   name: (id: string) => string;
+  /** Where the live board last left a card, when this Canvas drew it. */
+  placed?: (id: ShapeId) => { x: number; y: number } | undefined;
   /** The doc last drawn for the task, when this Canvas drew it: gives an edit its `before`. */
   last?: LiveBoardDoc;
   now: number;
@@ -852,13 +854,15 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
     const keep = (pin: boolean): Wrote => (pin ? [id, now.seq, observed, 1] : [id, now.seq, observed]);
     // Still as written: it was only moved, and a box a person moved stays where they put it.
     if (observed === sum) return keep(!about.line || w[3] === 1);
+    // A card moved and changed between two looks stays where it was put too. Drawn by another Canvas, nobody here can tell: then it stays.
+    const left = ctx.placed?.(id), stays = w[3] === 1 || (isBox(s) && !!cardOf(s) && !(left && left.x === s.x && left.y === s.y));
     if (about.card) {
       // Each field on its own, so that the Agent can take one and not another. One it already has is not told again.
       const card = cardOf(s), told = (field: CardField | undefined, after: string) => Object.values(edits).some((p) => p.edit.shape === id && p.edit.field === field && p.edit.after === after);
       const fields = card?.edited ? CARD_FIELDS.filter((f) => card.edited?.[f] !== undefined) : [];
       for (const f of fields) { const after = text(card ? fieldWords(card, f) : "") ?? ""; if (!told(f, after)) add({ id: `change-${id}-${now.seq}-${f}`, ...who(now.by, now.at), kind: "change", shape: id, card: about.card, field: f, before: text(card?.edited?.[f]), after }); }
       if (!fields.length && !told(undefined, text(textOf(s)) ?? "")) add({ id: `change-${id}-${now.seq}`, ...who(now.by, now.at), kind: "change", shape: id, card: about.card, after: text(textOf(s) ?? "") });
-      return keep(w[3] === 1);
+      return keep(stays);
     }
     if (!about.quiet) {
       const step = about.step ? lastStep.get(about.step) : undefined;
@@ -867,7 +871,7 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
         ...(about.step ? { step: about.step } : {}), ...(step ? { before: text(step.text) } : {}), ...(isBox(s) ? { after: text(ownText(s.text ?? "", step)) } : {}),
         ...(near?.length ? { near } : {}) });
     }
-    return keep(w[3] === 1);
+    return keep(stays);
   };
   const each = (m: Record<string, Wrote> | undefined, about: (key: string) => Parameters<typeof look>[1]) =>
     (m ? Object.fromEntries(Object.entries(m).map(([k, w]) => [k, look(w, about(k))])) : undefined);

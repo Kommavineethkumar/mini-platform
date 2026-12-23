@@ -127,6 +127,18 @@ export function fieldWords(card: CardFace, field: CardField): string {
 /** An estimate for where there is no canvas to measure on. */
 export const approxCardMeasure: CardMeasure = (text, size, weight) => (approxMeasure(text) * size * (weight >= 600 ? 1.06 : 1)) / 16;
 
+const cardMeasures = new Map<string, CardMeasure>();
+/** The width of a card's words in `font`, as the board draws them; estimated where there is no canvas. */
+export function cardMeasureFor(font: string): CardMeasure {
+  let m = cardMeasures.get(font);
+  if (!m) {
+    const g = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+    m = g ? (text, size, weight) => { g.font = `${weight} ${size}px ${font}`; return g.measureText(text).width; } : approxCardMeasure;
+    cardMeasures.set(font, m);
+  }
+  return m;
+}
+
 /**
  * What a person's change to a card writes: the card with what each field said before (`edited`, so whoever reads the board knows what
  * changed), the same words in plain lines, and the height they need. An empty field is taken off the card.
@@ -154,4 +166,24 @@ export function cardName(card: CardFace): string {
   if (card.as === "step") return card.n ? `Step ${card.n}` : "Step";
   if (card.as === "part") { const tag = card.tag || (Object.hasOwn(KINDS, card.kind ?? "") ? KINDS[card.kind as string].tag : ""); return tag ? `${tag} card` : "Card"; }
   return { goal: "Goal", decision: "Decision", check: "Check", thought: "Thought" }[card.as];
+}
+
+/** The number a person can slide on a card: how many plugs are in use, or where a dial's limit, goal or needle is. */
+export interface Slide { key: "count" | "limit" | "target" | "value"; now: number; min: number; max: number; step: number }
+export function slideOf(card: CardFace): Slide | undefined {
+  const o = card.object, number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  if (o?.is === "ports" && number(o.count)) return { key: "count", now: Math.min(20, o.count), min: 0, max: 20, step: 1 };
+  if (o?.is !== "dial") return undefined;
+  const key = number(o.limit) ? "limit" : number(o.target) ? "target" : "value", now = o[key];
+  if (!number(now)) return undefined;
+  const max = Math.max(now, number(o.max) && o.max > 0 ? o.max : 100);
+  return { key, now, min: 0, max, step: max > 10 ? 1 : 0.1 };
+}
+/** The change that sliding to `n` makes: the picture's number, and the same number where the card's value says it. */
+export function slideTo(card: CardFace, n: number): CardChange {
+  const slide = slideOf(card);
+  if (!slide || !card.object) return {};
+  const said = new RegExp(`(?<![\\d.,])${String(slide.now).replace(".", "\\.")}(?![\\d]|[.,]\\d)`);
+  const value = card.value?.replace(said, String(n));
+  return { object: { ...card.object, [slide.key]: n }, ...(value !== undefined && value !== card.value ? { value } : {}) };
 }
