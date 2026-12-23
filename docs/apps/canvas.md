@@ -266,6 +266,7 @@ Each frame becomes one slide. With `Whole board`, the slides are the ones `Prese
 - What is in a frame arrives as shapes, text and lines you can still move and edit, in the colours of the theme you are using. It is not a picture.
 - The frame's name is the slide's title for the outline and for screen readers. It is not drawn, because it is not drawn when presenting either.
 - Speaker notes go with their slide.
+- In a team workspace, the organisation's logo sits small in the bottom right corner of every slide and its colour is the deck's first accent colour (both are set in the Portal app, under Organisation). The logo is on the slide master, so one change there moves or removes it.
 - Frames of one shape keep it. When frames differ in shape, each is fitted whole on a wide (16:9) slide.
 - An arrow goes out as a line: it does not follow its shapes when you move them in PowerPoint.
 - A shape that a clipping frame hides altogether is left out. One that is partly hidden goes out whole, because PowerPoint cannot cut a shape at a frame's edge.

@@ -3,8 +3,9 @@
 // Sidebar.tsx: it reaches Panes, which imports the frame registry. The environments and joining an organisation live in the
 // account menu (AccountMenu.tsx). A long list shows the open workspace and the next few, and the rest wait behind More….
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { contextFor, contexts, newWorkspaceOpen, switchContext } from "../../state/store";
+import { TeamMark } from "./TeamMark";
 import { WorkspaceMenuItem } from "./WorkspaceMosaic";
 import { keyFor, shortcutOs } from "../../state/shortcuts";
 import { formatChord, workspaceGoCommand, WORKSPACE_JUMPS } from "../../state/shortcutsModel";
@@ -65,7 +66,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
           <div class="sb-mh"><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && a.status !== "connected" && <span style={{ color: "var(--warn-ink)", fontWeight: "var(--fw-medium)" }}>{a.status}</span>}</div>
           {a.orgs.filter((o) => !fold || o.workspaces.some((w) => shows(w.id))).map((o) => (
             <div key={o.id}>
-              <div style={{ padding: "var(--sp-15) var(--sp-2) var(--sp-05)", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="org" size={13} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted">{o.role}</span></div>
+              <div style={{ padding: "var(--sp-15) var(--sp-2) var(--sp-05)", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><TeamMark org={o} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted">{o.role}</span></div>
               {o.workspaces.filter((w) => shows(w.id)).map((w) => (
                 <div key={w.id}>
                   <WorkspaceMenuItem seed={w.id} indent={10} shortcut={jumpKey(order, w.id)} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</WorkspaceMenuItem>

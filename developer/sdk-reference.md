@@ -61,6 +61,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string; }` | This view: `{id, instance, slot, params}`. `slot` is the slot at start; `params` came from `openView`. |
 | `mini.hostUrl: string` | The host's base URL, for example `http://127.0.0.1:7410`. |
 | `mini.context: Context` | The active context: `{account?, org?, workspace, project?}`. Updated when the person switches. |
+| `mini.team: TeamLook \| null` | The organisation this team workspace belongs to: its name, and its colour and logo when it chose them. Null in a personal workspace. For things that are the team's, like a report or slides; buttons and selections keep the person's accent. |
 | `mini.theme: Theme` | `"light"` or `"dark"`. The SDK also toggles the `dark` class on `<html>`. |
 | `mini.settings: Record<string, unknown>` | The person's saved settings merged over the manifest defaults. Secrets read as `{set: boolean}`. |
 | `mini.collab: MiniCollab` | Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. |
@@ -144,6 +145,7 @@ Local events come from the shell; any other name is a **host event** (see [Conce
 | --- | --- | --- |
 | `theme` | `Theme` | `"light"` or `"dark"`. |
 | `context` | `Context` | The new context after a switch. |
+| `team` | `TeamLook \| null` | The organisation of this team workspace changed its look, or the view moved to another workspace (CONTRACT § 5 `team`); `mini.team` has the current one. |
 | `visibility` | `boolean` | `false` when the view is hidden: stop timers and animation. |
 | `rect` | `FrameRect` | The iframe's rectangle in window coordinates (after `requestRect`). |
 | `settings` | `Record<string, unknown>` | Saved settings changed. |

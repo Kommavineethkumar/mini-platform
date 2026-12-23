@@ -31,6 +31,7 @@ import { postBatonTo } from "../state/baton";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
 import { roomFor, roomWire } from "./customsRoom";
+import { teamLook, teamWire } from "../state/teamLook";
 import { appearanceMessage, lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
@@ -501,6 +502,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let scopeSent = "";
     /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
     let roomSent = "";
+    /** The organisation this frame was last told it belongs to: "" while it was told none. */
+    let teamSent = "";
+    const teamNow = () => teamLook(reg.ctx.context, contexts.value);
     const scopePayload = () => frameCollabScopes(app.id, contexts.value, reg.ctx.context, appCollabMode.value[app.id]);
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
@@ -559,11 +563,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const audienceNow = audienceContext.value;
             const roomNow = roomFor(a.id);
             roomSent = roomWire(roomNow);
+            const team = teamNow();
+            teamSent = teamWire(team);
             liveTold = liftsAtRest();
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token: renewedToken ?? issued.token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
+              context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
                 look: lookMessages(a.id, resolvedTheme.value), appearance: appearanceMessage(), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow, off: getMotion() === "off",
                 sidebarVisible: sidebarNow, audience: audienceNow, eventsConnected: connectedNow,
@@ -885,6 +891,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (!on) { appOverlay = null; appHold?.set(null); }
       post(reg.ctx, { type: "overlay.live", on });
     });
+    // The organisation changed its name, colour or logo while the app is open.
+    const stopTeam = effect(() => {
+      const team = teamNow();
+      if (!reg.ctx.ready || teamWire(team) === teamSent) return;
+      teamSent = teamWire(team);
+      post(reg.ctx, { type: "team", team });
+    });
     // Customs (labs): the Agent hears when its window's Room changes, and `null` once it leaves one or the lab goes off.
     const stopRoom = effect(() => {
       const room = roomFor(app.id);
@@ -944,7 +957,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
-      stop(); stopScope(); stopLive(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
