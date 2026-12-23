@@ -64,6 +64,7 @@ body { overflow: hidden; background: var(--ground); }
 
 .notes .foot { flex: none; min-height: 28px; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-35); border-top: 1px solid var(--hair); background: var(--ground); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 .notes .foot .err { color: var(--danger-ink); }
+.notes .foot .agents-read { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .notes .foot .num { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink2); }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
 .notes .pad { padding: var(--sp-25); }

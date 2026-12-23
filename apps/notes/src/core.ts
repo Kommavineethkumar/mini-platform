@@ -48,6 +48,12 @@ export interface Note {
    * caller. Published as a `forked` link while that note is a pinned row here too, so the copy reads "Copied from Queue notes".
    */
   forkedFrom?: string;
+  /**
+   * "read": agents and other apps may read this note and never change it (D91). On the note, so it goes where the note goes
+   * and holds for every agent; absent means they may change it as the person's own rules allow. Only the person sets it,
+   * from Notes (`mayGuard`); the worker checks it on every change, by the actor the host stamped.
+   */
+  agentAccess?: "read";
 }
 
 /**
@@ -72,7 +78,7 @@ export type NotesActions = {
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
@@ -281,6 +287,31 @@ export function withKind<T extends { kind?: NoteKind }>(note: T, kind: NoteKind)
 }
 
 export const view = (n: Note): NoteView => ({ ...n, title: titleOf(n.text), kind: kindOf(n) });
+
+/** What agents and other apps may do with a note: change it as the person's own rules allow, or only read it. */
+export type AgentAccess = "read" | "change";
+
+export const agentsOnlyRead = (n: { agentAccess?: unknown } | null | undefined): boolean => n?.agentAccess === "read";
+
+/** `note` as it is stored with `access`: a note agents may change carries no key at all, as every note did before. */
+export function withAgentAccess<T extends { agentAccess?: "read" }>(note: T, access: AgentAccess): T {
+  if (access === "read") return { ...note, agentAccess: "read" };
+  const { agentAccess: _was, ...rest } = note;
+  return rest as T;
+}
+
+/**
+ * Whether a call comes from the person: themselves, or Notes' own window acting for them. Everyone else (Mini's Agent, an
+ * external agent, another app, which may run a model of its own) may not change a note marked read-only, nor set or
+ * clear the mark. The actor is the one the host stamped, never something the call says.
+ */
+export const fromPerson = (actor: unknown): boolean => {
+  const a = actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  return a?.kind === "user" || (a?.kind === "app" && a.appId === APP_ID);
+};
+
+/** Said to an agent or app that tried to change a note it may only read. It names what still works, so a run can go on. */
+export const AGENTS_ONLY_READ = "The person marked this note so that agents can only read it. Leave it as it is; to write something down, make a new note.";
 
 /** Whether a worker call comes from an agent (Mini's Agent or an external one), from its `ctx.actor`. Structural: no imports here. */
 export const byAgent = (actor: unknown): boolean => {

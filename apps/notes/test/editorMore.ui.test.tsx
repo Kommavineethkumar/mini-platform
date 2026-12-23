@@ -48,10 +48,10 @@ describe("the note editor's More menu", () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy as Markdown", "Export as Markdown", "Export as web page", "Import Markdown files…", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy as Markdown", "Export as Markdown", "Export as web page", "Import Markdown files…", "Agents can only read", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
-    expect(kids).toEqual(["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "separator", "menuitem"]);
+    expect(kids).toEqual(["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "separator", "menuitem"]);
     // Simple first: a menu stays within about ten rows.
     expect(rows().length).toBeLessThanOrEqual(10);
   });
@@ -90,5 +90,26 @@ describe("the note editor's More menu", () => {
     await tick();
     expect(writeText).toHaveBeenCalledWith(NOTE.text);
     expect(sdk.toast).toHaveBeenCalledWith("Copied");
+  });
+
+  it("Agents can only read marks the note, says so beside it, and the same row takes the mark off", async () => {
+    apiMocks.update.mockImplementation(async (_id: string, patch: { agentAccess?: string }) => ({ ...NOTE, ...(patch.agentAccess === "read" ? { agentAccess: "read" } : {}) }));
+    await mount();
+    expect(host.querySelector(".agents-read")).toBeNull();
+    await open();
+    expect(must(row("Agents can only read")).getAttribute("aria-current")).toBeNull();
+    await act(async () => { must(row("Agents can only read")).click(); });
+    await tick();
+    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { agentAccess: "read" }, "local:ws_1");
+    expect(must(host.querySelector(".foot .agents-read")).textContent).toContain("Agents can only read");
+    expect(host.querySelector('.item [role="img"][aria-label="Agents can only read"]')).toBeTruthy();
+    // The person still writes in it.
+    expect(must(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')).readOnly).toBe(false);
+    await open();
+    expect(must(row("Agents can only read")).getAttribute("aria-current")).toBe("true");
+    await act(async () => { must(row("Agents can only read")).click(); });
+    await tick();
+    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { agentAccess: "change" }, "local:ws_1");
+    expect(host.querySelector(".agents-read")).toBeNull();
   });
 });
