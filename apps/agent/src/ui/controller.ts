@@ -95,6 +95,7 @@ import { SetupActions } from "./controllerSetups";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import { prices, type PriceTable } from "../core/pricing";
 import { usageAdvice, usageQuestion, type UsageAdvice } from "../core/usage-advice";
+import type { Setup } from "../core/setups";
 import { SkillEditActions } from "./controllerSkillEdit";
 import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
@@ -234,7 +235,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string> };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -790,25 +791,28 @@ export class Controller {
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
-  private runOptions(conversationId?: string, reviewedModelRoute?: string) {
+  private runOptions(conversationId?: string, reviewedModelRoute?: string, away = !!conversationId && this.openId() !== conversationId) {
+    // A run in another chat starts from the person's own choices, not from a setup that is only for the chat on screen.
+    const picked = away ? { ...this.state, ...this.setups.around() } : this.state;
     const conv = conversationId
       ? (this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId))
       : this.state.conv;
-    const chosenModel = conv?.bot && conv.botModel ? conv.botModel : this.state.model;
+    const chosenModel = conv?.bot && conv.botModel ? conv.botModel : picked.model;
     const pm = parseModelKey(chosenModel);
     const cfg = readSettings(this.mini.settings);
     // Labs (Live board): with the switch on, each run is told the setting (Automatic, Always, Only when I ask); off adds nothing.
     const liveBoard = liveBoardOptions(cfg);
-    const mode = conv?.bot && conv.botMode ? stricterMode(this.state.mode, conv.botMode) : this.state.mode;
+    const mode = conv?.bot && conv.botMode ? stricterMode(picked.mode, conv.botMode) : picked.mode;
     // The chat's rules, pins and plan come from the open copy; a run in another chat reads its own from storage.
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
     const fallback = (full?.bot && full.botFallbackModel) || this.state.fallbackModel;
     const plan = full?.activePlan?.status === "approved" || full?.activePlan?.status === "executing" ? full.activePlan : undefined;
     const base = {
       mode,
+      ...(away ? {} : { modeOnScreen: true as const }),
       provider: pm.provider,
       model: pm.model,
-      research: this.state.research,
+      research: picked.research,
       labsStain: cfg.labsStain,
       // Labs (Stain, round one hundred and fifty-five): the run's keeps reaching storage tell an open memory sheet here.
       // Round one hundred and fifty-eight: and the Agent's other views of this origin hear it too (`stainKept`).
@@ -819,7 +823,7 @@ export class Controller {
       ...(liveBoard ? { liveBoard } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
-      thinking: this.state.thinking,
+      thinking: picked.thinking,
       contextWindow: reviewedModelRoute
         ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
         : windowFor(this.state.models, pm.provider, pm.model),
@@ -838,7 +842,7 @@ export class Controller {
       // Which view runs it, kept on the run's checkpoint: another view showing the chat names it ("in the side panel").
       ...(this.ownerView ? { ownerView: this.ownerView } : {}),
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
-      interactionMode: this.state.interactionMode,
+      interactionMode: picked.interactionMode,
       ...(fallback ? { fallbackModel: fallback } : {}),
       // The setup picked for a new chat; its first run keeps it on the chat, and every later run reads it there.
       ...(!conversationId && !this.state.conv && this.state.setup ? { setup: this.state.setup } : {}),
@@ -883,10 +887,16 @@ export class Controller {
     }
   }
 
+  /** Whether a session that began as a new chat is the one on screen: still the new chat, or the chat it became. */
+  private shows(sess: AgentSession): boolean {
+    const id = sess.snapshot.conversationId;
+    return id ? this.openId() === id : !this.openId() && this.draftSession === sess;
+  }
+
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute),
+      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute, !conversationId && !this.shows(sess)),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -3965,6 +3975,7 @@ export class Controller {
       if (expanded) { this.applyCommandOptions(expanded.template); return this.send(expanded.text, { ...opts, literal: true }); }
     }
     const sendMode = this.state.interactionMode;
+    if (!this.openId() && this.state.setup && !opts.setup) opts = { ...opts, setup: this.state.setup };
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
     // steer or queue behind it, and the store refuses a second run while it goes ("This chat already has a running
@@ -4160,7 +4171,7 @@ export class Controller {
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -7313,6 +7324,7 @@ export class Controller {
     if (this.state.sessions[id]?.running) throw new Error("Wait for the run to finish first.");
     const saved = await this.store.withBotLock(id, () => this.store.modifyConversation(id, fn), true);
     if (!saved) throw new Error("This chat no longer exists.");
+    this.chatCache.delete(id); // the copy kept for going back to the chat is from before this change
     if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved) });
     this.announce();
     return saved;
@@ -9648,7 +9660,8 @@ export class Controller {
     const queued = (Array.isArray(queuedRaw) ? queuedRaw : []).filter((q) => now - q.at < QUEUED_FRESH_MS);
     const top = runs.filter((r) => !r.parentRunId);
     const { days, totals } = usageLast7Days(top, now);
-    const advice = this.adviceFor(top, now);
+    // The whole list, sub-agents included: whether it is full is judged from it, and `usageAdvice` leaves them out itself.
+    const advice = this.adviceFor(runs, now);
     const listed = new Set(runs.map(r => r.id));
     // Recoverable work in a retained chat stays actionable even when it is no longer in recent activity.
     const older = await Promise.all(this.state.convs.filter(c => c.lastStatus === "interrupted" && c.lastRunId && !listed.has(c.lastRunId))

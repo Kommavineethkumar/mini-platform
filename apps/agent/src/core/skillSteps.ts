@@ -131,19 +131,36 @@ export const untouched = (plan: Pick<PlanArtifact, "steps">): boolean => plan.st
 
 const LEAVES: ReadonlySet<RiskClass> = new Set<RiskClass>(["write_external", "send_publish", "destructive", "credential"]);
 
+/** The skill whose text has a stop, among everything attached to a message: any one of them holds the run, not only the one it follows. */
+export function skillWithStop(attachments: readonly ContextAttachment[] | undefined): string | undefined {
+  return attachments?.find((a) => a.kind === "skill" && skillRunbook(a.text)?.steps.some((s) => s.stop))?.label;
+}
+
+/** The skill a plan came from, when the plan has a stop in it. */
+export const planWithStop = (plan: Pick<PlanArtifact, "skill" | "steps"> | undefined): string | undefined => (plan?.skill && plan.steps.some((s) => s.stop) ? plan.skill : undefined);
+
+/**
+ * Whether a skill's plan stays with the chat after its run. It does when the run ended at a stop, and when it failed or was
+ * stopped with one still to come: "continue" then keeps the hold instead of sending unasked.
+ */
+export function keepSkillPlan(plan: Pick<PlanArtifact, "steps">, finished: boolean): boolean {
+  if (!finished) return plan.steps.some((s) => s.stop && s.status !== "done");
+  return waitingAtStop(plan) && !untouched(plan);
+}
+
 /**
  * A skill with a stop holds what cannot be taken back for the whole run, whatever the chat's mode: the person approves each
  * send, publish and delete. It does not wait for the stop to be reached, because only the model says when that is.
  * `existing` runs first and its answer stands when it is stricter.
  */
-export function holdForStops(plan: Pick<PlanArtifact, "skill" | "steps">, existing?: AgentHooks): AgentHooks | undefined {
-  if (!plan.skill || !plan.steps.some((s) => s.stop)) return existing;
+export function holdForStops(skill: string | undefined, existing?: AgentHooks): AgentHooks | undefined {
+  if (!skill) return existing;
   return {
     ...existing,
     beforeToolCall: async (ctx) => {
       const first = await existing?.beforeToolCall?.(ctx);
       if (first?.decision === "deny" || !LEAVES.has(ctx.risk)) return first;
-      return { ...first, decision: "ask", hookId: "skill", reason: `/${plan.skill} checks with you before anything is sent, published or deleted.` };
+      return { ...first, decision: "ask", hookId: "skill", reason: `/${skill} checks with you before anything is sent, published or deleted.` };
     },
   };
 }

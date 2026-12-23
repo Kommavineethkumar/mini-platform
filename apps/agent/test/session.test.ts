@@ -41,6 +41,30 @@ describe("bot mentions", () => {
   });
 });
 
+describe("the setup a new chat was sent with", () => {
+  it("stays with that message, whatever is picked in another new chat before it starts", async () => {
+    const p = new FakePlatform({ script: [[text("one"), done()], [text("two"), done()]] });
+    let onScreen: { id: string; name: string } | undefined = { id: "a", name: "Mail only" };
+    const s = new AgentSession(p, () => opts({ setup: onScreen }));
+    s.send("first", undefined, "queue", { setup: onScreen });
+    onScreen = { id: "b", name: "Another" };
+    s.send("second");
+    await s.idle();
+    const chats = await new AgentStore(p.store).listConversations();
+    expect(chats).toHaveLength(1);
+    expect((await new AgentStore(p.store).getConversation(chats[0]!.id))?.setup?.id).toBe("a");
+  });
+
+  it("is not taken from the screen when the message had none", async () => {
+    const p = new FakePlatform({ script: [[text("one"), done()]] });
+    const s = new AgentSession(p, () => opts({ setup: { id: "b", name: "Another" } }));
+    s.send("first");
+    await s.idle();
+    const [chat] = await new AgentStore(p.store).listConversations();
+    expect((await new AgentStore(p.store).getConversation(chat!.id))?.setup).toBeUndefined();
+  });
+});
+
 describe("steer and queue (H2)", () => {
   it("keeps the send-time mode when the selected chat or mode changes before dispatch", async () => {
     const { p, gates } = held();

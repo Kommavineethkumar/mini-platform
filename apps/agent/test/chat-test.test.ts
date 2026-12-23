@@ -29,6 +29,10 @@ describe("which messages are run again", () => {
 
   it("counts a file read as no change", () => {
     expect(changedFiles(run("a", { steps: [{ id: "s", kind: "tool", title: "", status: "ok", action: "files.read.v1", risk: "read" } as Step] }))).toBe(false);
+    // An outside agent's own edits have no risk on them, and a command may still be running behind the answer.
+    const agentStep = (action: string) => run("a", { steps: [{ id: "s", kind: "agent", title: "", status: "ok", action } as Step] });
+    expect(["local_agent.edit", "local_agent.execute", "local_agent.read"].map((x) => changedFiles(agentStep(x)))).toEqual([true, true, false]);
+    expect(changedFiles(run("a", { bgTasks: [{}] as never }))).toBe(true);
   });
 
   it("refuses an outside agent on either side", () => {
