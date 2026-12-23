@@ -55,8 +55,9 @@ export function changedFiles(run: Pick<Run, "steps" | "changeSet">): boolean {
  * The messages a check runs again, newest last: the person's latest ones with a finished run of their own. A command or a
  * skill is left out (its text is read again as it is today), and so is a message whose run is gone.
  */
-export function checkMessages(conv: Pick<Conversation, "items" | "bot">, runs: Readonly<Record<string, Run | undefined>>, count: number = CHECK_LIMITS.default): { ok: true; messages: CheckMessage[] } | { ok: false; reason: NoCheck } {
-  if (conv.bot) return { ok: false, reason: "bot" };
+export function checkMessages(conv: Pick<Conversation, "items" | "bot" | "mailOf" | "workOf">, runs: Readonly<Record<string, Run | undefined>>, count: number = CHECK_LIMITS.default): { ok: true; messages: CheckMessage[] } | { ok: false; reason: NoCheck } {
+  // A mail or task chat is a bot's work under its owner's rules, wherever it shows.
+  if (conv.bot || conv.mailOf || conv.workOf) return { ok: false, reason: "bot" };
   const messages: CheckMessage[] = [];
   const most = Math.max(1, Math.min(CHECK_LIMITS.max, Math.floor(count)));
   for (let i = conv.items.length - 1; i > 0 && messages.length < most; i--) {
