@@ -29,8 +29,8 @@ export interface CardEditorProps {
   card: CardFace;
   /** Where it sits on the stage. */
   style: JSX.CSSProperties;
-  /** False when the card is gone, so nothing was kept: the editor then stays, with the words in it. */
-  onSave(change: CardChange): boolean | void;
+  /** False when the card is gone and nothing was kept: the editor then stays, with the words in it. */
+  onSave(change: CardChange): boolean;
   onClose(): void;
 }
 

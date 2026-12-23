@@ -1,5 +1,5 @@
 /* The fields of a card, beside it (CardEditor.tsx). */
-.canvas-app .card-edit { position: absolute; z-index: 6; box-sizing: border-box; width: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--ground); color: var(--ink); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
+.canvas-app .card-edit { position: absolute; z-index: 6; /* style-ok: over the board, under its bars, as the other notes on the stage */ box-sizing: border-box; width: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--ground); color: var(--ink); box-shadow: var(--pop-shadow); }
 .canvas-app .card-edit-name { color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .card-edit-row { display: grid; gap: var(--sp-05); }
 .canvas-app .card-edit-row label { font-size: var(--fs-sm); overflow-wrap: anywhere; }
