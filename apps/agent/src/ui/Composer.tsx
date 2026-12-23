@@ -317,6 +317,10 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
           </div>}
           <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
+          {!s.conv?.bot && !!s.conv?.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.openModelCheck(); }}>
+            <span class="l"><Icon name="columns" size={13} />Move to another model…</span>
+            <span class="s">Try your last messages on it before you switch.</span>
+          </button>}
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
             <span class="l"><Icon name="gear" size={13} />Model settings…</span>
           </button>

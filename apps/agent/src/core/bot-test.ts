@@ -62,7 +62,7 @@ export class SandboxKv implements KvStore {
 }
 
 /** A platform whose writes stay in `kv`, whose app writes are only simulated, and that shows and asks nothing. */
-function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform {
+export function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform {
   let catalog: Promise<ActionInfo[]> | undefined;
   const infoOf = async (id: string) => (await (catalog ??= p.listTools().catch(() => [] as ActionInfo[]))).find((a) => a.id === id);
   const overrides: Partial<Record<keyof AgentPlatform, unknown>> = {

@@ -13,6 +13,7 @@ import type { DigestDropped } from "../core/background-digest";
 import type { NoModelReason } from "../core/background-model";
 import type { BackgroundModelView } from "./backgroundWords";
 import type { Setup } from "../core/setups";
+import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
 import type { SkillDraft } from "../core/skillDraft";
 import type { SkillInput } from "../core/skillSteps";
 import type { BotRoutine, BotStatus } from "./bot";
@@ -63,6 +64,28 @@ export interface BackgroundViewState {
   options: BackgroundModelView[];
   preview?: BackgroundPreview;
   failed?: "save";
+}
+
+/** One message run again on both settings (core/chat-test.ts). */
+export interface ModelCheckRow { itemId: string; text: string; now?: CheckSide; next?: CheckSide; verdict?: CheckVerdict; skipped?: string }
+/** The "Move to another model" sheet (controllerModelCheck.ts). `uses` are the other places on the old model, `also` the ticked ones. */
+export interface ModelCheckState {
+  convId?: string;
+  now: { model: string; effort: EffortLevel };
+  next: { model: string; effort: EffortLevel };
+  phase: "choose" | "checking" | "compared" | "switching";
+  rows: ModelCheckRow[];
+  uses?: { kind: "default" | "bot"; id: string; name: string }[];
+  also: string[];
+  /** How many messages a check runs, and what it may cost. */
+  count?: number;
+  cost?: { usd: number; estimated: boolean };
+  /** Why this chat cannot be checked; `outside`: one of the two models is an outside agent. */
+  refused?: NoCheck;
+  outside?: boolean;
+  done?: number;
+  stopped?: boolean;
+  error?: string;
 }
 
 /**
@@ -626,6 +649,8 @@ export interface UiState {
   health?: HealthViewState;
   /** The Background AI block of the Issues tab, as last read. Absent until the tab first asks. */
   background?: BackgroundViewState;
+  /** The "Move to another model" sheet, while it is open. */
+  modelCheck?: ModelCheckState;
   /**
    * Dead letters an older version kept and not yet imported, over the whole workspace (every bot), counted on their own:
    * `deadLetters` is capped and may be one bot's, so it cannot say whether there is anything to import.

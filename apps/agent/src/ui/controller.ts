@@ -92,6 +92,7 @@ import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
+import type { ModelCheckActions } from "./controllerModelCheck";
 import { SkillEditActions } from "./controllerSkillEdit";
 import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
@@ -464,6 +465,8 @@ export class Controller {
   /** Background AI in the Issues tab (controllerBackground.ts), once loaded (`loadBackground`). */
   private backgroundLoaded: BackgroundActions | undefined;
   private backgroundLoading: Promise<BackgroundActions> | undefined;
+  /** "Move to another model" (controllerModelCheck.ts), once loaded. */
+  private modelCheckLoaded: ModelCheckActions | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
   private playbooksLoading: Promise<PlaybookActions> | undefined;
@@ -2727,6 +2730,31 @@ export class Controller {
     }, (e: unknown) => { this.backgroundLoading = undefined; throw e; });
     return this.backgroundLoading;
   }
+  /** Open "Move to another model" on the chat that is showing. */
+  async openModelCheck(): Promise<void> {
+    try {
+      const { ModelCheckActions } = await import("./controllerModelCheck");
+      if (this.disposed) return;
+      this.modelCheckLoaded ??= new ModelCheckActions({
+        platform: this.platform, mini: this.mini,
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+        getRun: (id) => this.store.getRun(id), getConversation: (id) => this.store.getConversation(id),
+        runOptions: () => this.runOptions(this.state.conv?.id),
+        setModel: (model) => this.setModel(model), setEffort: (effort) => this.setEffort(effort),
+        setBotModel: async (id, model) => {
+          const bot = await this.store.getConversation(id);
+          if (!bot?.bot) throw new Error("That bot no longer exists.");
+          await this.bots((b) => b.configureBot(id, bot.botRole ?? "", bot.botInstructions ?? "", { model }));
+        },
+      });
+      await this.modelCheckLoaded.open();
+    } catch (e) {
+      this.set({ error: `Could not open this: ${errMessage(e)}` });
+    }
+  }
+  modelCheckAct(act: (a: ModelCheckActions) => void | Promise<void>): void { if (this.modelCheckLoaded) void act(this.modelCheckLoaded); }
+  closeModelCheck(): void { this.modelCheckLoaded?.close(); }
+
   /** Run a bot action once the actions are loaded. */
   private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
     const bots = await this.loadBots();
