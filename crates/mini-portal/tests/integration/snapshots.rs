@@ -336,6 +336,27 @@ fn a_project_snapshot_is_pinned_to_its_project_home_by_its_sharer_or_a_manager()
     assert_eq!(actions.iter().filter(|a| *a == "snapshot.unpin").count(), 1);
 }
 
+#[test]
+fn the_list_is_narrowed_by_kind_place_and_author_and_read_a_page_at_a_time() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let share = |who: &str, b: Value| id_of(&p.ok(p.post(&snaps(org), who, b)));
+    let note = share(&c.rahul, json!({"title": "a", "kind": "note", "content": "c", "workspaceId": c.w.eng}));
+    let task = share(&c.priya, json!({"title": "b", "kind": "report", "content": "c", "projectId": c.w.project}));
+    let page = share(&c.rahul, page("c", "c"));
+    let ids = |q: &str| -> Vec<String> {
+        p.ok(p.get(&format!("{}?{q}", snaps(org)), &c.priya))["snapshots"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(ids("").len(), 3);
+    assert_eq!(ids("kind=page"), [page.clone()]);
+    assert_eq!(ids(&format!("project={}", c.w.project)), [task.clone()]);
+    assert_eq!(ids(&format!("kind=note&workspace={}", c.w.eng)), [note]);
+    assert_eq!(ids("mine=1"), [task]);
+    assert_eq!(ids("limit=1").len(), 1);
+    assert!(ids("before=1").is_empty());
+}
+
 // ---------------------------------------------------------------- organisation pages (D93)
 
 fn page(title: &str, content: &str) -> Value {

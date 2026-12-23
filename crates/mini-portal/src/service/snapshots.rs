@@ -519,20 +519,47 @@ pub fn read_answer_share(tx: &mut dyn Tx, user: &User, project_id: &str, attempt
     Ok(answer_receipt(&row, now_ms()))
 }
 
+/// What `GET /orgs/{org}/snapshots` narrows its list by. Each is optional; a page of the list is `limit` and `before`.
+#[derive(Debug, Default, Deserialize)]
+pub struct ListQuery {
+    pub kind: Option<String>,
+    pub workspace: Option<String>,
+    pub project: Option<String>,
+    /// `1`: only what the caller shared.
+    pub mine: Option<u8>,
+    pub limit: Option<usize>,
+    /// Only those shared before this time (a listed `createdAt`).
+    pub before: Option<i64>,
+}
+
+impl ListQuery {
+    fn takes(&self, s: &SnapshotRow, user: &User) -> bool {
+        let is = |want: &Option<String>, have: Option<&str>| want.as_deref().filter(|w| !w.is_empty()).is_none_or(|w| have == Some(w));
+        is(&self.kind, Some(&s.kind))
+            && is(&self.workspace, s.workspace_id.as_deref())
+            && is(&self.project, s.project_id.as_deref())
+            && (self.mine != Some(1) || s.created_by == user.id)
+            && self.before.is_none_or(|b| s.created_at < b)
+    }
+}
+
 /// Active snapshots of the org that `user` may see: their own, everything for org admins, and the others'
 /// whose workspace / project (if any) the user can see.
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: &ListQuery) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let now = now_ms();
     let mut out = Vec::new();
     for s in tx.snapshots_for_org(&org.id)? {
-        if !live(&s, now) {
+        if !live(&s, now) || !q.takes(&s, user) {
             continue;
         }
         if s.created_by == user.id || admin || scope_visible(tx, user, &s) {
             out.push(meta(tx, &s)?);
+            if q.limit.is_some_and(|n| out.len() >= n.clamp(1, 100)) {
+                break;
+            }
         }
     }
     Ok(json!({"snapshots": out}))

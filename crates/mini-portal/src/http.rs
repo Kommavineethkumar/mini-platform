@@ -5170,8 +5170,9 @@ async fn list_snapshots(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(org): Path<String>,
+    Q(q): Q<service::snapshots::ListQuery>,
 ) -> ApiResult {
-    read!(s, c, |tx, u| service::snapshots::list(tx, u, &org))
+    read!(s, c, |tx, u| service::snapshots::list(tx, u, &org, &q))
 }
 
 async fn create_snapshot(
