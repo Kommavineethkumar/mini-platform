@@ -130,6 +130,26 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect([...document.querySelectorAll('[role="menu"] .s')].at(-1)?.textContent).toBe("New chat with the history up to this answer");
   });
 
+  it("offers slides for an answer in sections, and saves them under the answer's own title", async () => {
+    const { c } = await setup();
+    const saved: string[] = [], said: string[] = [];
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:slides");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    c.mini.ui.toast = ((t: string) => { said.push(t); }) as never;
+    await seed(c, chat(), [run("r1", "3 vendors over budget."), run("r2", "# Q3 review\n\n## Over\n\n- Birch\n\n## Under\n\n- Cedar")]);
+    await show(c);
+    const answers = root.querySelectorAll('[aria-label="More actions for this answer"]');
+    await click(answers[0]);
+    expect(menuItems()).not.toContain("Save as slides");
+    await click(answers[1]);
+    expect(menuItems()).toEqual(["Quote in reply", "Save to Notes", "Save as slides", "Regenerate", "Fork from here"]);
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent === "Save as slides"));
+    await vi.waitFor(() => expect(saved).toEqual(["Q3 review.pptx"]));
+    await vi.waitFor(() => expect(said).toContain("Saved as Q3 review.pptx"));
+    vi.restoreAllMocks();
+  });
+
   it("Save to Notes on an answer opens Notes' sheet with the reply, citing this chat; a message has none", async () => {
     const { c, mini } = await setup();
     const views: unknown[] = [];

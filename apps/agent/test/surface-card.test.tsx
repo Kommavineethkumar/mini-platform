@@ -122,6 +122,7 @@ describe("SurfaceCard", () => {
     let outcome: SurfaceOutcome | undefined;
     void c.surfaceWaits.wait("trip").then((o) => { outcome = o; });
     await draw(c, r);
+    expect(root.querySelector('[aria-label="Save as slides"]')).toBeNull();   // it asks; it has nothing to show yet
     expect(root.textContent).toContain("Waiting for you.");
     await type("Oslo");
     await act(() => must(byText("Book it")).click());
@@ -217,6 +218,22 @@ describe("SurfaceCard", () => {
     expect(root.querySelector('[role="alert"]')?.textContent).toContain("That was not sent.");
     expect(c.state.runs.r1?.steps[0]?.surface?.acted).toBeUndefined();
     expect(must(root.querySelector("fieldset")).disabled).toBe(false);
+  });
+
+  it("saves as slides with what was typed, once nothing waits for the answer", async () => {
+    const r = run([step(shown({ wait: false, dataModel: { where: "Oslo" } }), { status: "done" })], { status: "done" });
+    const c = await setup(r);
+    let file: Blob | undefined, name = "";
+    vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { file = b as Blob; return "blob:slides"; });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { name = this.download; });
+    await draw(c, r);
+    await act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Save as slides"]')).click());
+    await vi.waitFor(() => expect(name).toBe("Trip.pptx"));
+    const bytes = await must(file).text();
+    expect(bytes).toContain("<a:t>Oslo</a:t>");
+    expect(bytes).not.toContain("Book it");
+    vi.restoreAllMocks();
   });
 
   it("a surface whose wait ended is read-only", async () => {
