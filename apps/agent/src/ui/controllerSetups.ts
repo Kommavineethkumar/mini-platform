@@ -1,0 +1,209 @@
+// Setups in the view (core/setups.ts): save what the message box has now under a name, pick one for a chat, change or delete it.
+// A setup belongs to the chat it was picked in. Opening another chat, or a new one, brings back the choices from before, so a
+// model or a looser mode picked for one kind of work never follows the person into the next chat.
+import { SETUPS_KEY, SETUP_LIMITS, readSetups, setupName, type Setup } from "../core/setups";
+import type { Conversation } from "../core/types";
+import { stricterMode } from "../core/guard";
+import { modelKey } from "../core/tools";
+import { thinkingFor } from "./effort";
+import type { UiState } from "./uiState";
+
+export interface SetupHost {
+  readonly kv: { get<T>(key: string): Promise<T | null | undefined>; set(key: string, value: unknown): Promise<unknown> };
+  getState(): UiState;
+  set(patch: Partial<UiState>): void;
+  isDisposed(): boolean;
+  editConv(fn: (c: Conversation) => void | false): Promise<unknown>;
+  /** The picker's own way to choose a model (it is then the person's explicit choice). */
+  setModel(model: string): void;
+  newId(): string;
+}
+
+type Choices = Pick<UiState, "model" | "effort" | "thinking" | "interactionMode" | "mode" | "research">;
+
+const RUNNING = "Wait for the task to finish, then choose a setup.";
+
+export class SetupActions {
+  /** The composer's choices from before a setup changed them. */
+  private before?: Choices;
+  /** The chat `state.setup` was last settled for (a new chat: none), so reading the same chat again changes nothing. */
+  private shownFor?: string;
+  private loaded?: Promise<void>;
+
+  constructor(private readonly host: SetupHost) {}
+
+  load(): Promise<void> {
+    this.loaded ??= Promise.resolve(this.host.kv.get<unknown>(SETUPS_KEY)).then((v) => {
+      if (!this.host.isDisposed()) this.host.set({ setups: readSetups(v) });
+    }, () => { this.loaded = undefined; });
+    return this.loaded;
+  }
+
+  async open(): Promise<void> {
+    this.host.set({ setupsSheet: { open: true } });
+    await this.load();
+  }
+
+  close(): void {
+    this.host.set({ setupsSheet: { open: false } });
+  }
+
+  private patch(p: Partial<UiState["setupsSheet"]>): void {
+    this.host.set({ setupsSheet: { ...this.host.getState().setupsSheet, ...p } });
+  }
+
+  /** What the message box has now, as a setup's fields. */
+  private now(): Pick<Setup, "model" | "effort" | "interactionMode" | "mode" | "research"> {
+    const s = this.host.getState();
+    return { ...(s.model ? { model: s.model } : {}), effort: s.effort, interactionMode: s.interactionMode ?? "act", mode: s.mode, research: !!s.research };
+  }
+
+  /** The editor on a new setup, filled in from the message box. Nothing is saved until Save. */
+  startNew(): void {
+    this.patch({ edit: { id: "", name: "", ...this.now() }, isNew: true, error: undefined, notice: undefined });
+  }
+
+  edit(id: string): void {
+    const setup = this.host.getState().setups.find((x) => x.id === id);
+    if (setup) this.patch({ edit: setup, isNew: false, error: undefined, notice: undefined });
+  }
+
+  cancelEdit(): void {
+    if (!this.host.getState().setupsSheet.saving) this.patch({ edit: undefined, isNew: undefined, error: undefined });
+  }
+
+  /** The editor's "Use this chat's choices": the message box's model, effort and modes, in place of the ones saved. */
+  takeNow(): void {
+    const { edit, saving } = this.host.getState().setupsSheet;
+    if (!edit || saving) return;
+    const { model: _m, effort: _e, interactionMode: _i, mode: _p, research: _r, ...rest } = edit;
+    this.patch({ edit: { ...rest, ...this.now() } });
+  }
+
+  /** Read again before each write, so a setup saved in another window is not lost. */
+  private async write(change: (list: Setup[]) => Setup[]): Promise<Setup[]> {
+    const list = change(readSetups(await this.host.kv.get<unknown>(SETUPS_KEY)));
+    await this.host.kv.set(SETUPS_KEY, list);
+    if (!this.host.isDisposed()) this.host.set({ setups: list });
+    return list;
+  }
+
+  /** Save the editor. A new setup is also used in this chat, unless a task is running in it. */
+  async save(typed: { name: string; maxSteps?: number; costBudgetUsd?: number; apps: readonly string[] }): Promise<void> {
+    const { edit, isNew, saving } = this.host.getState().setupsSheet;
+    if (!edit || saving) return;
+    const name = setupName(typed.name);
+    if (!name) { this.patch({ error: "Give the setup a name." }); return; }
+    const { maxSteps: _s, costBudgetUsd: _c, apps: _a, ...kept } = edit;
+    const setup: Setup = {
+      ...kept, id: edit.id || this.host.newId(), name,
+      ...(typed.maxSteps !== undefined ? { maxSteps: typed.maxSteps } : {}),
+      ...(typed.costBudgetUsd !== undefined ? { costBudgetUsd: typed.costBudgetUsd } : {}),
+      ...(typed.apps.length ? { apps: [...typed.apps] } : {}),
+    };
+    const clash = (list: Setup[]) => list.some((x) => x.id !== setup.id && x.name.toLowerCase() === name.toLowerCase());
+    this.patch({ saving: true, error: undefined });
+    try {
+      let refused = "";
+      await this.write((list) => {
+        if (clash(list)) refused = `You already have a setup called ${name}. Choose another name.`;
+        else if (isNew && list.length >= SETUP_LIMITS.count) refused = `You can keep ${SETUP_LIMITS.count} setups. Delete one first.`;
+        return refused ? list : list.some((x) => x.id === setup.id) ? list.map((x) => (x.id === setup.id ? setup : x)) : [...list, setup];
+      });
+      if (this.host.isDisposed()) return;
+      if (refused) { this.patch({ saving: false, error: refused }); return; }
+      this.patch({ saving: false, edit: undefined, isNew: undefined, notice: `${name} saved.` });
+      const s = this.host.getState();
+      if ((isNew || s.setup?.id === setup.id) && !s.session.running && !s.conv?.bot) await this.choose(setup.id);
+    } catch (e) {
+      this.patch({ saving: false, error: `Could not save this setup: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+
+  /** Delete it from the list. A chat that uses it keeps its limits until another choice is made there. */
+  async remove(id: string): Promise<void> {
+    const setup = this.host.getState().setups.find((x) => x.id === id);
+    if (!setup || this.host.getState().setupsSheet.saving) return;
+    this.patch({ saving: true, error: undefined });
+    try {
+      await this.write((list) => list.filter((x) => x.id !== id));
+      this.patch({ saving: false, edit: undefined, isNew: undefined, notice: `${setup.name} deleted. Chats that use it keep its limits.` });
+    } catch (e) {
+      this.patch({ saving: false, error: `Could not delete this setup: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+
+  /** Use a setup in the open chat (or the new one), or none. The chat keeps it, so it holds when the chat is opened again. */
+  async choose(id: string | undefined): Promise<boolean> {
+    const s = this.host.getState();
+    const setup = id === undefined ? undefined : s.setups.find((x) => x.id === id);
+    if ((id !== undefined && !setup) || s.conv?.bot) return false;
+    if (s.session.running) { this.host.set({ info: RUNNING }); return false; }
+    const conv = s.conv?.id;
+    if (conv) {
+      try {
+        await this.host.editConv((c) => {
+          if (setup) c.setup = setup;
+          else delete c.setup;
+          if (setup?.interactionMode) c.interactionMode = setup.interactionMode;
+        });
+      } catch (e) {
+        this.host.set({ error: `Could not change this chat's setup: ${e instanceof Error ? e.message : String(e)}` });
+        return false;
+      }
+      if (this.host.isDisposed() || this.host.getState().conv?.id !== conv) return true;
+    }
+    this.shownFor = conv;
+    this.leave();
+    if (setup) this.apply(setup, false);
+    return true;
+  }
+
+  /**
+   * A chat is on screen, or a new one: show the setup it has. Its own choices come back with it, except that it never makes the
+   * agent ask less than the person has it set to now.
+   */
+  follow(conv: Pick<Conversation, "id" | "bot" | "setup"> | undefined): void {
+    const s = this.host.getState();
+    const has = conv?.bot ? undefined : conv?.setup;
+    if (conv && this.shownFor === conv.id) return;
+    const same = has?.id === s.setup?.id;
+    this.shownFor = conv?.id;
+    if (same) return;
+    // The new chat became this chat: its first run saved the setup, and the choices on screen are already these.
+    this.leave();
+    if (has) this.apply(s.setups.find((x) => x.id === has.id) ?? has, true);
+  }
+
+  /** Put back the choices from before the setup; one the person changed since is theirs and stays. */
+  private leave(): void {
+    const { before } = this;
+    const s = this.host.getState();
+    this.before = undefined;
+    if (!s.setup) return;
+    const setup = s.setup;
+    this.host.set({ setup: undefined });
+    if (!before) return;
+    if (setup.model && s.model === setup.model && before.model !== s.model) this.host.setModel(before.model);
+    this.host.set({
+      ...(setup.effort && s.effort === setup.effort ? { effort: before.effort, thinking: before.thinking } : {}),
+      ...(setup.mode && s.mode === setup.mode ? { mode: before.mode } : {}),
+      ...(setup.research !== undefined && !!s.research === setup.research ? { research: before.research } : {}),
+    });
+  }
+
+  private apply(setup: Setup, opened: boolean): void {
+    const s = this.host.getState();
+    this.before = { model: s.model, effort: s.effort, thinking: s.thinking, interactionMode: s.interactionMode, mode: s.mode, research: s.research };
+    const known = !setup.model || !s.modelsLoaded || s.models.some((m) => modelKey(m) === setup.model);
+    if (setup.model && known) this.host.setModel(setup.model);
+    this.host.set({
+      setup,
+      ...(setup.effort ? { effort: setup.effort, thinking: thinkingFor(setup.effort) } : {}),
+      ...(setup.mode ? { mode: opened ? stricterMode(s.mode, setup.mode) : setup.mode } : {}),
+      ...(setup.research !== undefined ? { research: setup.research } : {}),
+      ...(!opened && setup.interactionMode ? { interactionMode: setup.interactionMode } : {}),
+      ...(known ? {} : { info: `The model in ${setup.name} is not available now, so this chat keeps its own.` }),
+    });
+  }
+}

@@ -91,6 +91,7 @@ import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
+import { SetupActions } from "./controllerSetups";
 import { SkillEditActions } from "./controllerSkillEdit";
 import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
@@ -492,6 +493,8 @@ export class Controller {
   private readonly skillEdit: SkillEditActions;
   /** Adding a skill from a file (`controllerSkillAdd.ts`). */
   private readonly skillAdd: SkillAddActions;
+  /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
+  readonly setups: SetupActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -664,6 +667,8 @@ export class Controller {
       compacting: false,
       memory: { open: false, loading: false, items: [], files: [], commits: [], personWide: false, ctx: {} },
       skillsSheet: { open: false, loading: false, usePage: true },
+      setups: [],
+      setupsSheet: { open: false },
       contexts: null,
       ensemble: false,
       interactionMode: cfg.interactionMode,
@@ -751,6 +756,14 @@ export class Controller {
       on: () => readSettings(this.mini.settings).runHealth,
       isDisposed: () => this.disposed,
     });
+    this.setups = new SetupActions({
+      kv: mini.kv,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      isDisposed: () => this.disposed,
+      editConv: (fn) => this.editConv(fn),
+      setModel: (model) => this.setModel(model),
+      newId: () => partId("su"),
+    });
     const skillHost = {
       platform,
       getState: () => this.state, set: (patch: Partial<UiState>) => this.set(patch),
@@ -822,6 +835,8 @@ export class Controller {
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: this.state.interactionMode,
       ...(fallback ? { fallbackModel: fallback } : {}),
+      // The setup picked for a new chat; its first run keeps it on the chat, and every later run reads it there.
+      ...(!conversationId && !this.state.conv && this.state.setup ? { setup: this.state.setup } : {}),
       ...(full?.permissionRules?.length ? { permissionRules: full.permissionRules } : {}),
       ...(full?.pinnedContext?.length ? { pinnedContext: full.pinnedContext } : {}),
       ...(plan ? { activePlan: plan } : {}),
@@ -1155,6 +1170,7 @@ export class Controller {
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
       this.loadTemplates(),
+      this.setups.load(),
       this.startSchedules(),
       this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
     ]);
@@ -2432,6 +2448,7 @@ export class Controller {
         ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
         ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
       });
+      this.setups.follow(cached.conv);
       if (skillContextChanged) void this.loadSkills();
       this.rememberConv(id);
       if (!this.seenInSession.has(id)) {
@@ -2547,6 +2564,7 @@ export class Controller {
       ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
+    this.setups.follow(conv);
     if (!historyUnreadable) this.cacheChat(id, conv, runs, fresh ? failedSend : undefined);
     if (skillContextChanged) void this.loadSkills();
     if (historyUnreadable) {
@@ -3011,6 +3029,7 @@ export class Controller {
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
       ...(skillContextChanged ? { skills: [] } : {}),
     });
+    this.setups.follow(undefined);
     if (skillContextChanged) void this.loadSkills();
     // A message kept aside (a new chat that never started, or one from before a reload) comes back now that a new chat
     // is empty: the oldest one, taken from storage first so two views never both restore it.

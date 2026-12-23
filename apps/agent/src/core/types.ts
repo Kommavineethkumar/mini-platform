@@ -552,6 +552,8 @@ export interface Conversation {
   goalRevision?: string;
   /** The mode the composer is in for this chat (absent: act). */
   interactionMode?: InteractionMode;
+  /** The setup chosen for this chat, as it was when it was last used here (core/setups.ts). Never on a bot's chat. */
+  setup?: import("./setups").Setup;
   /** The plan this chat is working from. */
   activePlan?: PlanArtifact;
   /** The same-project task graph this chat proposed (`task-graph:<id>`, core/task-graph.ts), shown in the Plan tab. */
@@ -1379,6 +1381,8 @@ export interface RunOptions {
   firstSite?: string;
   /** Act, plan or review (absent: act). */
   interactionMode?: InteractionMode;
+  /** The setup a new chat starts with (core/setups.ts). A chat that exists has its own (`Conversation.setup`). */
+  setup?: import("./setups").Setup;
   /** The chat is a worktree thread: work in this folder and branch (the system prompt says so). */
   worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
   /** The model to switch to when the run's own keeps failing. */
