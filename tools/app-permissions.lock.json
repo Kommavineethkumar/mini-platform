@@ -189,7 +189,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.7.0",
+    "version": "1.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -202,7 +202,9 @@
           "moldable.notebook.run.v1",
           "moldable.notebook.stop.v1",
           "moldable.notebook.runs.v1",
-          "recipes.note.schedule.v1"
+          "recipes.note.schedule.v1",
+          "portal.page.publish.v1",
+          "portal.page.takeDown.v1"
         ]
       },
       "shell.sidebar": {
