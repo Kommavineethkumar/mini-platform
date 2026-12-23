@@ -93,6 +93,8 @@ import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
 import type { ModelCheckActions } from "./controllerModelCheck";
+import { prices, type PriceTable } from "../core/pricing";
+import { usageAdvice, usageQuestion, type UsageAdvice } from "../core/usage-advice";
 import { SkillEditActions } from "./controllerSkillEdit";
 import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
@@ -9646,6 +9648,7 @@ export class Controller {
     const queued = (Array.isArray(queuedRaw) ? queuedRaw : []).filter((q) => now - q.at < QUEUED_FRESH_MS);
     const top = runs.filter((r) => !r.parentRunId);
     const { days, totals } = usageLast7Days(top, now);
+    const advice = this.adviceFor(top, now);
     const listed = new Set(runs.map(r => r.id));
     // Recoverable work in a retained chat stays actionable even when it is no longer in recent activity.
     const older = await Promise.all(this.state.convs.filter(c => c.lastStatus === "interrupted" && c.lastRunId && !listed.has(c.lastRunId))
@@ -9663,10 +9666,25 @@ export class Controller {
     const sorted = [...top, ...older.filter(r => r !== undefined)].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
     // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
     const pausing = this.state.tasks.pausing.filter((id) => sorted.some((r) => r.id === id && (r.status === "running" || r.status === "waiting") && !r.paused));
-    this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals, pausing, ...(!queue.ok ? { queueReadError: true } : {}) } });
+    this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals, pausing, ...(advice ? { advice } : {}), ...(!queue.ok ? { queueReadError: true } : {}) } });
     // A removed run whose message was sent, edited or dropped since can no longer be put back: its Undo goes.
     for (const r of this.state.queueRemoved ?? []) if (!this.canUndoRemoveWaiting(r.id)) this.forgetRemovedWaiting(r.id);
     this.schedulePoll();
+  }
+
+  /** What the week's runs say about tokens. A price table that cannot be read leaves the estimates; nothing here can fail the list. */
+  private adviceFor(runs: readonly RunSummary[], now: number): UsageAdvice | undefined {
+    let table: PriceTable = {};
+    try { table = prices(readSettings(this.mini.settings).modelPrices); } catch { /* estimates */ }
+    try { return usageAdvice(runs, this.state.convs, now, table); } catch { return undefined; }
+  }
+
+  /** "Ask the Agent" under the week's usage: a new chat with the numbers in the box. Nothing is sent until the person sends it. */
+  askAboutUsage(): void {
+    const advice = this.state.tasks.advice;
+    if (!advice) return;
+    this.newChat();
+    this.set({ prefill: { text: usageQuestion(advice), n: (this.state.prefill?.n ?? 0) + 1 } });
   }
 
   /**
