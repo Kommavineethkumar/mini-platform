@@ -692,6 +692,25 @@ async fn login_is_refused_with_a_foreign_origin() {
     t.running.stop().await.unwrap();
 }
 
+/// `mini setup`: the page asks who signs in only while nobody can, and only on a Mini at its own address.
+#[tokio::test]
+async fn the_page_offers_to_choose_who_signs_in_until_somebody_can() {
+    let (_dir, running, port) = started_direct_host(SIGNIN_ORIGIN).await;
+    let client = reqwest::Client::new();
+    let page = || async {
+        client.get(format!("http://127.0.0.1:{port}/")).header("Host", SIGNIN_HOST).send().await.unwrap().text().await.unwrap()
+    };
+    let html = page().await;
+    assert!(html.contains("SIGNIN='first'") && html.contains("id=\"account\" hidden") && !html.contains("__SIGNIN__"));
+    let portal = login::tests::portal().await;
+    login::tests::connect(&running.state, "acct_a", &portal.url, Some("owner@example.test"));
+    assert!(page().await.contains("SIGNIN='ready'"));
+    // Two accounts and none chosen: that is for the computer itself to settle.
+    login::tests::connect(&running.state, "acct_b", &portal.url, Some("other@example.test"));
+    assert!(page().await.contains("SIGNIN='unset'"));
+    running.stop().await.unwrap();
+}
+
 #[tokio::test]
 async fn login_get_is_405() {
     let t = signin_host().await;
