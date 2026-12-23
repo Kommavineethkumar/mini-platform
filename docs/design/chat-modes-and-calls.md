@@ -1,6 +1,6 @@
 # Chat, Work and Vibe, calls and voice messages
 
-Status: built 2026-12-23, not tried on a real microphone yet. The decisions are D86 onward in [`docs/DECISIONS.md`](../DECISIONS.md). This page says what each mode is for, what shows in it, and how talking hands-free fits the same picture.
+Status: built 2026-12-23, not tried on a real microphone yet. The decisions are D94 onward in [`docs/DECISIONS.md`](../DECISIONS.md). This page says what each mode is for, what shows in it, and how talking hands-free fits the same picture.
 
 ## The three modes
 
@@ -25,7 +25,7 @@ Goals, a request, a question, a plan to approve and a failed step are never fold
 
 A call is for talking back and forth without touching anything. Voice's own view calls whoever **Talk to** names; a Vibe chat has **Talk** in its message box and a bot has **Call** beside its name, both only while a Voice that can make calls is there.
 
-* **It rings while speech gets ready.** The first answer from speech on this computer is slow because its models are read from the disk. A press reads them ahead (`speech/warm`), and the ring, at most 4 s, is that wait made visible. Nothing stays running (D87).
+* **It rings while speech gets ready.** The first answer from speech on this computer is slow because its models are read from the disk. A press reads them ahead (`speech/warm`), and the ring, at most 4 s, is that wait made visible. Nothing stays running (D95).
 * **Every turn goes to one chat**, it listens again after each answer, and a cough is not an error. Three turns with nothing in them and it waits for a tap. Ninety seconds of silence end it, as they end any session.
 * **It waits longer than a glance.** Up to five minutes for an answer, with "Still working on it." after 25 s. Hanging up lets the work finish in the Agent.
 * **It may do what the chat may do, and no more than the person's default permission.** So a call from a Vibe chat still asks before it changes something, unless Make changes in Mini is the default. Nobody is looking at the screen on a call.
@@ -41,7 +41,7 @@ For when the bot is busy or the person does not want to wait.
 | the person, on a call or not | the bot is busy | what was said becomes a message instead of an error |
 | a bot or an agent | `voice.message.v1` | it is listed as new, and one line says it came; Play speaks it |
 
-* **Words, not recordings**, as everywhere in Voice (D88). At most 30, kept for the transcript period, deleted one by one from the list.
+* **Words, not recordings**, as everywhere in Voice (D96). At most 30, kept for the transcript period, deleted one by one from the list.
 * **Never sent twice.** Each step is a compare-and-swap on one stored list. A message that was with a bot when Mini closed is marked, and only the person sends it again.
 * **No pile-up.** An agent is refused after 10 messages the person has not heard.
 
