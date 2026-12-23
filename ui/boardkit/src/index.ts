@@ -1,0 +1,13 @@
+// The board kit: an agent describes a session board as data; this checks it, merges changes into it and draws its objects as SVG text.
+// Nothing here needs a page. Painting on a canvas is in paint.ts.
+export * from "./types";
+export { amount, day, shares } from "./amounts";
+export { PICTURES } from "./art";
+export { CATALOG, KINDS, picture } from "./catalog";
+export { check } from "./check";
+export { guide } from "./guide";
+export { merge } from "./merge";
+export { CABLES, FACES } from "./palette";
+export { schema } from "./schema";
+export { read, tidy } from "./tidy";
+export { CHECK_WORDS, LINK_WORDS, MAX, STEP_WORDS } from "./words";

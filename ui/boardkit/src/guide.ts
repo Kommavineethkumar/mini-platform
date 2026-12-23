@@ -1,0 +1,57 @@
+// What an agent reads before it draws. Made from the catalog and the limits, so the words and the drawing cannot drift apart.
+import { PICTURES } from "./art";
+import { CATALOG, KINDS, type ObjectSpec } from "./catalog";
+import { MAX, STEP_WORDS } from "./words";
+
+const values = (o: ObjectSpec): string => Object.entries(o.values)
+  .map(([name, v]) => `${name}${v.required ? "" : "?"}: ${v.type === "picture" ? "a picture name" : v.type}${v.about ? ` (${v.about})` : ""}`).join("; ");
+
+export const guide = (): string => `# Drawing a session board
+
+You describe the board as JSON. Mini checks it, places every card, and draws it. Never send positions, colors or drawings.
+
+{
+ "title": "short name",
+ "goal": "one sentence: what the person wants to end up with",
+ "decision": {"title": "the direction you chose", "note": "why", "object": {"is": "signpost"}},
+ "picture": {"title": "what the picture shows", "parts": [
+   {"id": "reader", "kind": "limit", "title": "Reader", "value": "At most 8 connections", "note": "Reads by date", "object": {"is": "ports", "count": 8}}],
+   "links": [["a", "b"], ["b", "c", "side"]]},
+ "checks": {"title": "what must be true", "items": [{"id": "load", "title": "Shop stays fast", "value": "At most 60% load", "note": "Now 54%", "state": "todo", "object": {"is": "dial", "value": 54, "limit": 60}}]},
+ "steps": [{"id": "s1", "title": "Read the table", "note": "84M rows", "state": "done"}],
+ "thinking": [{"id": "n1", "kind": "thought", "title": "Why 8?", "note": "It leaves room for the shop."}]
+}
+
+## How to choose
+- The picture is the work itself: the parts and how they connect, the suspects of a bug, the options side by side, the outline of a text. Use 3 to 7 parts, ${MAX.parts} at most.
+- Each part has a kind. It sets the color and the tag. Add "tag" to use your own word for it, in one or two words.
+${Object.entries(KINDS).map(([name, k]) => `  - ${name}: ${k.about}`).join("\n")}
+- Each part has an object. Pick the one whose meaning fits, and give it real values from the work. If nothing fits, use "sign". Never make up a value: leave it out. If the real number is more than the object can show, put it in "value".
+- "value" is for a number that must hold or that decides something, in words with its unit.
+- "facts" are up to ${MAX.facts} short pairs of name and value, for numbers side by side: {"Price": "$4,900", "Beds": "18"}. When you compare options, give every option the same names in the same order, and write "Not known" where you don't know. With the object split, they are the shares of the whole.
+- "when" is the day a card happens or is due, like "2027-03-14" or "2027-03-14 14:00". Mini writes it out and shows when it has passed. Without a date, use a few words or a time, like "After the trial" or "08:11 today". Don't repeat the date in the note.
+- "source" says where a fact comes from, when the person may want to check it: a file, a page, a person.
+- Links go in the direction things move. A third item sets the kind: flow (if left out), new for one you just added, side for a side path, stop where a failure or something blocking passes on, suggest from a suggestion. In a picture about who calls or needs whom, choose one direction and say in the picture's title what an arrow means. Link only what really passes from one part to the next: about one link per part reads best. Leave links out when options stand side by side.
+- A part can have a "state" while you work on it: ${Object.keys(STEP_WORDS).join(", ")}.
+- States of a step: todo, doing, done, wait (you need the person's yes or answer now), hold (an unanswered change stops you). For a yes you will need later, keep the step at todo and add "asks": true.
+- States of a check: todo (not run), run (running now), pass, fail, hold (it would fail as things stand). A small test that says little is still todo; say so in the note.
+- Kinds of thinking: thought, idea, noticed, question. A question is one only the person can answer; put its deadline in "when". Once it is answered, put the answer in "answer". Otherwise say what you weighed, what surprised you, and what you left alone.
+- Plain words, whole sentences. Limits in characters: goal ${MAX.goal}, title ${MAX.title}, note ${MAX.note}, value ${MAX.value}. At most ${MAX.checks} checks, ${MAX.steps} steps, ${MAX.thinking} thoughts.
+
+## Objects
+A name with ? can be left out.
+${Object.entries(CATALOG).map(([name, o]) => `- ${name}: ${o.for}${Object.keys(o.values).length ? `. ${values(o)}` : ""}`).join("\n")}
+Picture names: ${PICTURES.join(", ")}.
+
+## When something changes
+Send only what changed, in the same shape and with the same ids. Mini merges it. Any card can carry "why", up to ${MAX.why} characters: the reason it changed.
+- New cards go at the end. To take a card away send its id with "remove": true. Its links go with it.
+- Links you send are added to the ones there. To take one away send ["a", "b", "remove"].
+- Facts merge by name, like cards by id. To clear any field, send it as null.
+- To reorder parts, checks or steps, put "order": [ids in their new order] at the top level of the change. Name only the ones that change places, or all of them. A card keeps its state when it moves.
+- To change the kind of a link, send the link again with its new kind. To turn one around, remove it and send the new one.
+- When a suggestion is taken up, change its kind to what it now is. "by" stays, so people see whose idea it was.
+- "why" and new links are marks for the latest change. Mini clears them at the next one.
+- A different "is" replaces the whole object.
+{"picture": {"parts": [{"id": "reader", "value": "At most 4 connections", "object": {"count": 4}, "why": "Changed because you set it to 4"}]}, "steps": [{"id": "s2", "state": "done"}]}
+`;
