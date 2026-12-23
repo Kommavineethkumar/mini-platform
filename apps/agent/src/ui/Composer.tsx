@@ -11,6 +11,7 @@ import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import type { BotProposal } from "../core/bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
@@ -388,17 +389,20 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
   const draft = o.draft;
   const leave = () => { focusComposer?.(); c.cancelSkillOffer(); };
   return (
-    <section ref={card} class="req" aria-label="Turn this into a skill?" tabIndex={-1}>
-      <Icon name="wand" size={16} color="var(--agent-ink)" />
+    <section ref={card} class="req" aria-label={o.phase === "meet" || o.phase === "admitting" ? "Add this bot?" : "Turn this into a skill?"} tabIndex={-1}>
+      <Icon name={o.phase === "meet" || o.phase === "admitting" ? "agent" : "wand"} size={16} color="var(--agent-ink)" />
       <div style={{ flex: 1, minWidth: 0 }}>
         {o.phase === "offer" && <>
-          <div class="q" role="status">Turn this into a skill?</div>
-          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}</div>
+          <div class="q" role="status">{!o.bot ? "Turn this into a skill?" : o.bot.kind === "existing" ? `Ask ${o.bot.name} for this?` : "Have this done for you?"}</div>
+          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}{o.bot?.kind === "new" && ` A bot could do it ${lowerFirst(o.bot.when)}.`}{o.bot?.kind === "existing" && " That bot already does this kind of work."}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
             <Button size="sm" onClick={() => { focusComposer?.(); void c.dismissSkillOffer(); }}>Not now</Button>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptSkillOffer()}>Make a skill</Button>
+            {o.canSkill !== false && <Button size="sm" kind={o.bot ? undefined : "primary"} onClick={() => void c.acceptSkillOffer()}>Make a skill</Button>}
+            {o.bot?.kind === "new" && <Button size="sm" kind="primary" onClick={() => c.meetBot()}>Meet the bot</Button>}
+            {o.bot?.kind === "existing" && <Button size="sm" kind="primary" onClick={() => void c.askBotInstead()}>Ask {o.bot.name}</Button>}
           </div>
         </>}
+        {(o.phase === "meet" || o.phase === "admitting") && o.bot?.kind === "new" && <BotIntroduction c={c} o={o} bot={o.bot} onNotNow={() => { focusComposer?.(); void c.dismissSkillOffer(); }} />}
         {o.phase === "drafting" && <>
           <div class="q" role="status">Writing the skill…</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
@@ -459,6 +463,40 @@ export function SkillAskCard({ ask, onStart, onCancel }: { ask: SkillAsk; onStar
         </div>
       </div>
     </form>
+  );
+}
+
+const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
+/**
+ * A bot asks to be let in: what it would do, when, what it may touch and what each time costs. It does not exist yet; "Add this
+ * bot" makes it, and it still runs only when asked until its schedule is turned on in its own chat.
+ */
+function BotIntroduction({ c, o, bot, onNotNow }: { c: Controller; o: SkillOfferUi; bot: BotProposal; onNotNow: () => void }) {
+  const id = useFieldId("bot-offer");
+  const name = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const busy = o.phase === "admitting";
+  const admit = () => { if (!busy && !composing.current && name.current) void c.admitBot(name.current.value); };
+  return (
+    <>
+      <div class="q" role="status">Hello. I could do this for you {lowerFirst(bot.when)}.</div>
+      <label class="lbl" for={id}>My name</label>
+      <input ref={name} id={id} class="inp" defaultValue={bot.name} disabled={busy} aria-invalid={o.error ? true : undefined} aria-describedby={o.error ? `${id}-error` : undefined}
+        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); admit(); } }} />
+      <ul class="sub" style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-4)" }}>
+        <li>I'd be asked: “{bot.prompt.length > 160 ? `${bot.prompt.slice(0, 160)}…` : bot.prompt}”</li>
+        <li>{bot.uses.length ? `I'd read what you can, and ask you before I use: ${bot.uses.join(", ")}.` : "I'd only read. I couldn't change or send anything."}</li>
+        <li>Each time took about {kTokens(bot.tokens)} tokens so far.</li>
+        <li>I'd start on my own only after you turn that on in my chat.</li>
+      </ul>
+      {o.error && <div id={`${id}-error`} class="sub" role="alert">{o.error}</div>}
+      <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+        <Button size="sm" disabled={busy} onClick={onNotNow}>Not now</Button>
+        <Button size="sm" kind="primary" disabled={busy} onClick={admit}>{busy ? "Adding…" : "Add this bot"}</Button>
+      </div>
+    </>
   );
 }
 
