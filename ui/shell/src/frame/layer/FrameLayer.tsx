@@ -15,6 +15,7 @@ import type { ViewItem } from "../../state/layout";
 import { isFrameVisible } from "../../state/frameVisibility";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
 import { occluded } from "../../state/occlusion";
+import { innerIdOf, paneIdOf } from "../../state/otherWorkspaceModel";
 import { lockedPanes } from "../../state/paneLocks";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../../state/focusDimSignals";
 import { registerStageFocus } from "../../state/stageMode";
@@ -179,6 +180,7 @@ function menuOver(container: HTMLElement, r: { x: number; y: number; w: number; 
 
 /** Focus dims the world (labs.focusdim): a frame of a dimmed pane wears the scrim (frame/focusDim.css), the lit one does not. */
 function markFocus(id: string, div: HTMLElement): void {
+  id = paneIdOf(id);
   const lit = focusLit.peek();
   const on = paneDimmed(id, focusDimmed.peek(), lit, focusOnePane.peek(), focusDimActive.peek());
   if (on) div.dataset.focusDim = ""; else delete div.dataset.focusDim;
@@ -403,7 +405,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       if (visible !== host.visible) {
         host.visible = visible;
         if (visible) delete host.div.dataset.hidden; else host.div.dataset.hidden = "1";
-        host.div.inert = !visible || lockedPanes.peek().has(id);
+        host.div.inert = !visible || lockedPanes.peek().has(paneIdOf(id));
         markShown(id);
         if (visible) moved = true;
       }
@@ -504,7 +506,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       if (hasSidebarHost) requestPlace(160);
     }),
     // A view-only lend (Passing paper, state/paneLocks.ts): its frame takes no input while it shows.
-    effect(() => { const locked = lockedPanes.value; for (const [id, host] of hosts) host.div.inert = !host.visible || locked.has(id); }),
+    effect(() => { const locked = lockedPanes.value; for (const [id, host] of hosts) host.div.inert = !host.visible || locked.has(paneIdOf(id)); }),
     effect(() => { focusDimActive.value; focusDimmed.value; focusLit.value; focusOnePane.value; for (const [id, host] of hosts) markFocus(id, host.div); }),
     // The look reshapes the stage (Liquid Glass insets and rounds it) without always resizing a slot: re-read the corners.
     effect(() => { effectiveLook.value; radiusGen++; requestPlace(200); }),
@@ -547,7 +549,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     if (document.visibilityState !== "visible" || !document.hasFocus()) return;
     sync(true);
     const id = focused.peek()?.id;
-    const frame = id ? hosts.get(id)?.div.querySelector("iframe") : null;
+    const frame = id ? (hosts.get(id) ?? hosts.get(innerIdOf(id)))?.div.querySelector("iframe") : null;
     // Focus the embedding element while the shell still owns activation, before the app handles visibility.
     // Native browser pages keep their own keyboard owner; parked or covered frames must never take it.
     if (frame && !frame.hasAttribute("data-native") && !frame.closest("[inert]") && isFrameVisible(frame)) frame.focus({ preventScroll: true });

@@ -12,6 +12,7 @@ import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
+import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
 import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
 import { openLedgerLinkInPane } from "./PaneTouch";
@@ -627,7 +628,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "openView": {
           // `context` (checked by bridgeMsg): open it in that workspace; the store switches there first.
-          const routing = { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
+          // Shown from another workspace (D103): what it opens belongs to that workspace too, in this pane or one beside it.
+          const other = !msg.context && msg.app !== "core" ? otherPaneOf(layout.peek(), it.id) : null;
+          const routing = other ? { context: other.other.context, instance: it.id }
+            : { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
           // Kin: a hand-off names its sender's own entry (`kinFrom`); who the sender is comes from here, never from the app.
           const params = stampKinSource(msg.params, a.id);
           // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
@@ -635,7 +639,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // "Only if open" (CONTRACT § 5): new params for a view that is open, never an open or a focus change. Nothing open: nothing.
           if (msg.ifOpen) {
             const appId = msg.app ?? a.id;
-            if (appId === "core" || msg.context || msg.newInstance) break;
+            if (appId === "core" || msg.context || msg.newInstance || other) break;
             if (appId === a.id) { retargetOpenView(a.id, msg.view, params); break; }
             if (!expectQuietOpen(appId, msg.view)) break;
             void tokenR.then((initial) => {
@@ -653,7 +657,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // Round two hundred and fourteen (TRUST-SPEC.md 6.11): a link to one Trust line (a step's "Allowed by your yes"
             // mark) opens the ledger's sheet over the pane whose app the line reaches, with a split pane open, not Settings.
             else if (msg.view === "settings" && !msg.context && !msg.slot && !msg.newInstance && !msg.instance && openLedgerLinkInPane(params)) break;
-            else open({ appId: "core", viewId: msg.view, params, ...routing });
+            else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
@@ -680,7 +684,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "closeView":
           // An app may close only its own view, the one this frame shows, and only while it is on screen (a parked frame's
           // view is not in front of the person). Like Close view (Mod+W): the layout decides what fills the space.
-          if (!hid && findItem(layout.peek(), it.id)) closeViewGlided(it.id);
+          if (!hid && findItem(layout.peek(), paneIdOf(it.id))) closeViewGlided(paneIdOf(it.id));
           break;
         case "events.sub":
           reg.ctx.eventSubs = new Set(msg.types);
