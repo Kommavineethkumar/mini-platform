@@ -74,6 +74,33 @@ describe("using a setup", () => {
     expect(t.chats.get("one")!.setup).toBeUndefined();
   });
 
+  it("brings back Act, Plan or Review for a new chat and when it is taken off, not in a chat that has its own", async () => {
+    const t = setup();
+    await t.a.load();
+    t.show(t.chat("one", { interactionMode: "act" }));
+    await t.a.choose("deep");
+    expect(t.chats.get("one")!.interactionMode).toBe("plan");
+    await t.a.choose(undefined);
+    expect([t.s.interactionMode, t.chats.get("one")!.interactionMode]).toEqual(["act", "act"]);
+    await t.a.choose("deep");
+    t.set({ interactionMode: "plan" });
+    t.show(t.chat("two", { interactionMode: "plan" }));
+    expect(t.s.interactionMode).toBe("plan");
+    t.show(t.chats.get("one"));
+    t.show(undefined);
+    expect(t.s.setup).toBeUndefined();
+  });
+
+  it("says what the person's own choices are while it is on, for a run in another chat", async () => {
+    const t = setup();
+    await t.a.load();
+    t.show(t.chat("one"));
+    await t.a.choose("deep");
+    expect(t.a.around()).toEqual({ model: "p::small", effort: "medium", thinking: "on", interactionMode: "act", mode: "ask", research: false });
+    t.set({ mode: "read" });
+    expect(t.a.around().mode).toBe("read");
+  });
+
   it("keeps the setup picked for a new chat when that chat is made", async () => {
     const t = setup();
     await t.a.load();

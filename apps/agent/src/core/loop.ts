@@ -949,6 +949,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const parent = asked.parent;
   const isSub = !!parent;
   let conv = !isSub && input.conversationId ? await store.getConversation(input.conversationId) : undefined;
+  // The chat's setup: the one it already has, or the one a new chat starts with. Its limits hold from here on, resumed runs included.
+  const setup = setupOf(conv, asked);
   if (input.resume && !conv) throw new Error("The interrupted conversation no longer exists.");
   if (!conv) {
     const t = now();
@@ -961,8 +963,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     assertReviewedEdit(edit, conv);
     conv = { ...conv, ...structuredCopy(edit.prefix) };
   }
-  // The chat's setup: the one it starts with, or the one it already has. Its limits hold from here on, resumed runs included.
-  const setup = setupOf(conv, asked);
   if (setup) conv.setup = setup;
   const opts = withSetup(asked, setup);
   const maxSteps = effectiveMaxSteps(opts);

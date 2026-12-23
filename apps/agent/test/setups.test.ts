@@ -38,7 +38,10 @@ describe("which setup holds", () => {
     const conv = { setup: SUPPORT };
     const other = { id: "b", name: "B" };
     expect(setupOf(conv, {})).toBe(SUPPORT);
-    expect(setupOf(conv, { setup: other })).toBe(other);
+    // A chat that exists has its own, or none; what a new chat was sent with is only for a chat that did not exist.
+    expect(setupOf(conv, { setup: other })).toBe(SUPPORT);
+    expect(setupOf({}, { setup: other })).toBeUndefined();
+    expect(setupOf(undefined, { setup: other })).toBe(other);
     expect(setupOf(undefined, {})).toBeUndefined();
     expect(setupOf({ ...conv, bot: true }, { setup: other })).toBeUndefined();
     expect(setupOf(conv, { parent: {} as never })).toBeUndefined();
@@ -48,6 +51,20 @@ describe("which setup holds", () => {
     expect(withSetup(opts({ maxSteps: 25 }), SUPPORT)).toMatchObject({ maxSteps: 3, costBudgetUsd: 2 });
     const o = opts({ maxSteps: 25 });
     expect(withSetup(o, { id: "a", name: "A" })).toBe(o);
+  });
+
+  it("never raises the step limit of a bot that answers in the chat", () => {
+    const roleSpec = { maxSteps: 5 } as never;
+    expect(withSetup(opts({ maxSteps: 5, roleSpec }), { id: "a", name: "A", maxSteps: 200 }).maxSteps).toBe(5);
+    expect(withSetup(opts({ maxSteps: 5, roleSpec }), { id: "a", name: "A", maxSteps: 2 }).maxSteps).toBe(2);
+  });
+
+  it("makes a run asked for from elsewhere as strict as the setup, and never looser", () => {
+    const look: Setup = { id: "a", name: "A", mode: "read" };
+    expect(withSetup(opts({ mode: "full" }), look).mode).toBe("read");
+    expect(withSetup(opts({ mode: "ask" }), { ...look, mode: "full" }).mode).toBe("ask");
+    // What the person sees in the chat now is their own later choice.
+    expect(withSetup(opts({ mode: "full", modeOnScreen: true }), look).mode).toBe("full");
   });
 });
 
