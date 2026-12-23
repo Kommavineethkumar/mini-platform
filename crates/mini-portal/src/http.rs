@@ -34,13 +34,12 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 pub struct PortalState {
     pub store: Store,
     pub blobs: PathBuf,
-    pub public_url: Option<String>,
-    /// Anyone may register and create orgs. Off with `--closed` or `MINI_PORTAL_CLOSED=1`.
-    pub self_serve: bool,
     pub(crate) inner: Arc<Inner>,
 }
 
 pub(crate) struct Inner {
+    /// The address people reach the portal at and who may sign up, as they are now.
+    pub settings: crate::settings::Settings,
     pub gateway_admission: crate::gateway_proxy::Admission,
     /// PHC hash used to keep login timing uniform for unknown emails.
     pub dummy_hash: std::sync::OnceLock<String>,
@@ -61,6 +60,16 @@ pub(crate) struct Inner {
 }
 
 impl PortalState {
+    /// The address people reach this portal at (`--public-url`, or the operator's own setting).
+    pub fn public_url(&self) -> Option<String> {
+        self.inner.settings.public_url()
+    }
+
+    /// Anyone may register and create orgs. Off with `--closed`, `MINI_PORTAL_CLOSED=1` or the operator's own setting.
+    pub fn self_serve(&self) -> bool {
+        self.inner.settings.self_serve()
+    }
+
     /// Replaces the rate limits of the unauthenticated endpoints (and resets their counters). Tests use
     /// this for small, fast limits; operators use `MINI_PORTAL_RATE_LIMIT=off` / `MINI_PORTAL_TRUST_PROXY=1`.
     pub fn set_rate_limits(&self, limits: RateLimits) {
@@ -107,6 +116,7 @@ impl PortalState {
         // The knowledge folder sits next to the blob folder in the data folder.
         let knowledge_root = blobs.parent().map_or_else(|| blobs.join("knowledge"), |data| data.join("knowledge"));
         let inner = Inner {
+            settings: crate::settings::Settings::new(public_url, self_serve),
             dummy_hash: Default::default(),
             limiter: Default::default(),
             recovery_limiter: RateLimiter::new(RateLimits::default()),
@@ -120,8 +130,6 @@ impl PortalState {
         Self {
             store,
             blobs,
-            public_url,
-            self_serve,
             inner: Arc::new(inner),
         }
     }
@@ -353,14 +361,7 @@ async fn verify_password(password: String, hash: String) -> MiniResult<bool> {
 // ---------------------------------------------------------------- router
 
 pub fn router(state: PortalState) -> Router {
-    let public_origin = state.public_url.as_deref().and_then(|u| {
-        u.split('/')
-            .take(3)
-            .collect::<Vec<_>>()
-            .join("/")
-            .parse::<HeaderValue>()
-            .ok()
-    });
+    let settings = state.inner.clone();
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, parts: &Parts| {
             let path = parts.uri.path();
@@ -376,7 +377,7 @@ pub fn router(state: PortalState) -> Router {
             ]
             .iter()
             .any(|p| o == *p || (o.starts_with(p) && o.get(p.len()) == Some(&b':')));
-            local || public_origin.as_ref().map(|p| p == origin).unwrap_or(false)
+            local || settings.settings.is_public_origin(o)
         }))
         .allow_methods([
             Method::GET,
@@ -1007,6 +1008,8 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/board-templates/{id}/apply",
             post(apply_board_template),
         )
+        .route("/setup", get(crate::setup_page::status))
+        .route("/admin/settings", get(admin_settings).patch(admin_patch_settings))
         .route("/admin/orgs", get(admin_orgs))
         .route("/admin/stats", get(admin_stats))
         .route("/admin/health", get(admin_health))
@@ -1038,7 +1041,8 @@ pub fn router(state: PortalState) -> Router {
         .fallback(not_found);
 
     Router::new()
-        .route("/", get(crate::relay::landing))
+        .route("/", get(crate::setup_page::front))
+        .merge(crate::setup_page::routes())
         .route("/invite/{token}", get(crate::invite_page::landing)
             .route_layer(middleware::from_fn_with_state((state.clone(), Class::InvitePreview), rate_limit))
             .layer(middleware::map_response(crate::invite_page::private_response)))
@@ -1174,7 +1178,7 @@ struct RegisterIn {
 
 async fn register(State(s): State<PortalState>, JsonIn(b): JsonIn<RegisterIn>) -> ApiResult {
     let hash = hash_password(b.password).await?;
-    let closed = !s.self_serve;
+    let closed = !s.self_serve();
     let (user, token, accepted, device) = s
         .store
         .write(move |tx| {
@@ -1456,7 +1460,7 @@ async fn create_org(
     Auth(c): Auth,
     JsonIn(b): JsonIn<CreateOrgIn>,
 ) -> ApiResult {
-    let self_serve = s.self_serve;
+    let self_serve = s.self_serve();
     write!(s, c, |tx, u| {
         let o = orgs::create_org(tx, u, &b.name, b.slug.as_deref(), self_serve)?;
         orgs::get_org(tx, u, &o.id)
@@ -1601,7 +1605,7 @@ async fn create_invite(
     Path(org): Path<String>,
     JsonIn(b): JsonIn<orgs::InviteIn>,
 ) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     write!(s, c, |tx, u| orgs::create_invite(
         tx,
         u,
@@ -1623,7 +1627,7 @@ async fn get_invite_replacement(
 async fn replace_invite(
     State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Response> {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     let value = s.store.write(move |tx| orgs::replace_invite(tx, &c.user, &org, &id, url.as_deref())).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
 }
@@ -1800,7 +1804,7 @@ async fn import_project(
     Path(ws): Path<String>,
     JsonIn(b): JsonIn<service::project_transfer::ImportIn>,
 ) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     write!(s, c, |tx, u| service::project_transfer::import(
         tx,
         u,
@@ -3343,12 +3347,12 @@ async fn decide_access_review(State(s): State<PortalState>, Auth(c): Auth, Path(
 async fn close_access_review(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult { write!(s, c, |tx, u| service::access_reviews::close(tx, u, &id)) }
 
 async fn get_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     read!(s, c, |tx, u| service::oidc::get_sso(tx, u, &org, url.as_deref()))
 }
 
 async fn put_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     write!(s, c, |tx, u| service::oidc::put_sso(tx, u, &org, b, url.as_deref()))
 }
 
@@ -3500,6 +3504,14 @@ async fn read_backup_evidence(s: &PortalState) -> Option<service::restore_proof:
     let seen = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(taken);
     s.health().record_backup(taken, seen);
     serde_json::from_str::<service::restore_proof::BackupIdentity>(&text).ok().filter(|identity| identity.valid())
+}
+
+async fn admin_settings(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    Ok(Json(crate::settings::get(&s, c.user.clone()).await?))
+}
+
+async fn admin_patch_settings(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<crate::settings::SettingsPatch>) -> ApiResult {
+    Ok(Json(crate::settings::patch(&s, c.user.clone(), b).await?))
 }
 
 #[derive(Deserialize)]
@@ -5180,7 +5192,7 @@ async fn create_snapshot(
     Path(org): Path<String>,
     JsonIn(b): JsonIn<service::snapshots::SnapshotIn>,
 ) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     write!(s, c, |tx, u| service::snapshots::create(
         tx,
         u,

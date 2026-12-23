@@ -105,10 +105,22 @@ pub async fn issue_if_needed(store: &Store) -> MiniResult<Option<String>> {
 }
 
 /// The text printed once at start (and by `mini portal setup-code --rotate`).
-pub fn banner(code: &str, public_url: Option<&str>) -> String {
-    let at = public_url.map(|u| format!("Open {u} in Mini")).unwrap_or_else(|| "Connect to this portal from Mini".to_string());
+///
+/// The link carries the code after `#`, which a browser never sends, so it stays out of every request and proxy log.
+pub fn banner(code: &str, url: Option<&str>) -> String {
+    let open = match url {
+        Some(u) => {
+            let u = u.trim_end_matches('/');
+            // A loopback address opens only on this machine; say how to reach it from the person's own.
+            let from_elsewhere = u.strip_prefix("http://127.0.0.1:").filter(|p| p.bytes().all(|b| b.is_ascii_digit())).map(|port| {
+                format!("\n  From another computer, run `ssh -L {port}:127.0.0.1:{port} you@this-server` there first, then open the same link.")
+            });
+            format!("Open this link in a browser:\n\n    {u}/setup#code={code}\n{}", from_elsewhere.unwrap_or_default())
+        }
+        None => "Open this portal's address in a browser and enter the code there.".to_string(),
+    };
     format!(
-        "\nThis portal has no operator yet.\n  Setup code: {code}\n  {at}, choose Register, and enter this code with your email, name and password. The first account becomes the operator.\n  The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.\n"
+        "\nThis portal has no operator yet. {open}\n  Setup code: {code}\n  The first account you create runs the portal. The code works once and expires in 24 hours. It is shown only now; if you lose it, run `mini portal setup-code --rotate` on this server.\n"
     )
 }
 
@@ -122,6 +134,18 @@ mod tests {
         assert_eq!(c.len(), 29);
         assert_eq!(hash_code(&c), hash_code(&c.to_lowercase().replace('-', " ")));
         assert_ne!(generate(), generate());
+    }
+
+    #[test]
+    fn the_banner_leads_to_the_setup_page() {
+        let public = banner("ABCDE-FGHJK", Some("https://portal.example.com/"));
+        assert!(public.contains("    https://portal.example.com/setup#code=ABCDE-FGHJK\n"), "{public}");
+        assert!(!public.contains("ssh"), "{public}");
+        // The host that starts a portal on this computer reads the code from this line (`mini-host` local_portal.rs).
+        assert!(public.lines().any(|l| l.trim() == "Setup code: ABCDE-FGHJK"), "{public}");
+        let local = banner("ABCDE-FGHJK", Some("http://127.0.0.1:7420"));
+        assert!(local.contains("http://127.0.0.1:7420/setup#code=ABCDE-FGHJK") && local.contains("ssh -L 7420:127.0.0.1:7420"), "{local}");
+        assert!(!banner("ABCDE-FGHJK", None).contains("#code="));
     }
 
     #[test]
