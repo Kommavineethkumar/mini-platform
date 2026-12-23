@@ -75,7 +75,7 @@ export interface ModelCheckState {
   next: { model: string; effort: EffortLevel };
   phase: "choose" | "checking" | "compared" | "switching";
   rows: ModelCheckRow[];
-  uses?: { kind: "default" | "bot"; id: string; name: string }[];
+  uses?: { kind: "default" | "setup" | "bot"; id: string; name: string }[];
   also: string[];
   /** How many messages a check runs, and what it may cost. */
   count?: number;

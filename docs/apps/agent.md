@@ -34,7 +34,7 @@ A setup is the model, effort and mode for one kind of work, saved under a name: 
 
 ## Moving to another model
 
-`Move to another model…` in the model menu (and ⌘K) takes the same steps every time: choose, try, compare, switch. Trying runs the chat's last three messages again on both models in the Test Bench's sandbox, after showing the price: actions that change something are only simulated, and the chat is not touched. The answers sit side by side; the label counts problems only (it failed, gave no answer, went in circles). Switch changes this chat, plus new chats and bots on the old model when they are ticked. A chat that changes files, and an outside agent such as Claude Code, cannot be tried but can be switched to. The code is `apps/agent/src/core/chat-test.ts` and `src/ui/controllerModelCheck.ts`; the tests are `test/chat-test.test.ts`, `test/model-check.test.ts` and `test/model-check-ui.test.tsx`.
+`Move to another model…` in the model menu (and ⌘K) takes the same steps every time: choose, try, compare, switch. Trying runs the chat's last three messages again on both models in the Test Bench's sandbox, after showing the price: actions that change something are only simulated, and the chat is not touched. The answers sit side by side; the label counts problems only (it failed, gave no answer, went in circles). Switch changes this chat, plus new chats, setups and bots on the old model when they are ticked. A chat that changes files, and an outside agent such as Claude Code, cannot be tried but can be switched to. The code is `apps/agent/src/core/chat-test.ts` and `src/ui/controllerModelCheck.ts`; the tests are `test/chat-test.test.ts`, `test/model-check.test.ts` and `test/model-check-ui.test.tsx`.
 
 ## What the Agent lists in Notes
 

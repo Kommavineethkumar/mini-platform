@@ -2741,6 +2741,7 @@ export class Controller {
         getRun: (id) => this.store.getRun(id), getConversation: (id) => this.store.getConversation(id),
         runOptions: () => this.runOptions(this.state.conv?.id),
         setModel: (model) => this.setModel(model), setEffort: (effort) => this.setEffort(effort),
+        setSetupModel: (id, model) => this.setups.setModel(id, model),
         setBotModel: async (id, model) => {
           const bot = await this.store.getConversation(id);
           if (!bot?.bot) throw new Error("That bot no longer exists.");

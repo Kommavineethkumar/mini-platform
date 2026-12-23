@@ -19,13 +19,14 @@ async function setup(o: { script?: ModelChunk[][]; bots?: Partial<Conversation>[
     convs: (o.bots ?? []).map((b, i) => ({ id: `bot${i}`, title: `Bot ${i}`, bot: true, botModel: "p::old", ...b })),
   } as unknown as UiState;
   const setBotModel = vi.fn(async (_id: string, _m: string) => { if (o.failBot) throw new Error("no"); });
+  const setSetupModel = vi.fn(async (_id: string, _m: string) => {});
   const set = (x: Partial<UiState>) => { state = { ...state, ...x }; };
   const a = new ModelCheckActions({
     platform: p, mini: { settings, updateSettings: async (patch) => { Object.assign(settings, patch); } },
     getState: () => state, set, isDisposed: () => false, getRun: (id) => store.getRun(id), getConversation: (id) => store.getConversation(id),
-    runOptions: () => opts({ provider: "p", model: "old" }), setModel: (model) => set({ model }), setEffort: (effort) => set({ effort }), setBotModel,
+    runOptions: () => opts({ provider: "p", model: "old" }), setModel: (model) => set({ model }), setEffort: (effort) => set({ effort }), setBotModel, setSetupModel,
   });
-  return { a, p, store, settings, setBotModel, set, id: two.conversation.id, get s() { return state; } };
+  return { a, p, store, settings, setBotModel, setSetupModel, set, id: two.conversation.id, get s() { return state; } };
 }
 
 const answer = (t: string) => [text(t), done("end_turn", 10, 5)];
@@ -99,6 +100,17 @@ describe("moving a chat to another model", () => {
     expect(t.setBotModel.mock.calls).toEqual([["bot1", "p::new"]]);
     expect(t.settings.defaultModel).toBe("p::old");
     expect(t.s.info).toBe("Switched here and in 1 other place.");
+  });
+
+  it("moves a setup on the old model when it is ticked", async () => {
+    const t = await setup();
+    t.set({ setups: [{ id: "s1", name: "Support", model: "p::old" }, { id: "s2", name: "Other", model: "p::new" }] });
+    await t.a.open();
+    expect(t.s.modelCheck?.uses?.map((u) => u.name)).toEqual(["New chats", "Support"]);
+    t.a.choose({ model: "p::new" });
+    t.a.toggle("s1", true);
+    await t.a.apply();
+    expect(t.setSetupModel.mock.calls).toEqual([["s1", "p::new"]]);
   });
 
   it("names a place it could not change", async () => {

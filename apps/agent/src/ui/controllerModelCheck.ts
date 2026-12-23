@@ -23,6 +23,8 @@ export interface ModelCheckHost {
   setEffort(effort: UiState["effort"]): void;
   /** Save a bot's model as Bot Studio does, with a version that can be restored. */
   setBotModel(id: string, model: string): Promise<unknown>;
+  /** Save the model in a setup (core/setups.ts); chats that use it follow when they are next opened. */
+  setSetupModel(id: string, model: string): Promise<unknown>;
 }
 
 export const NO_CHECK: Record<NoCheck, string> = {
@@ -54,10 +56,11 @@ export class ModelCheckActions {
     this.abort?.abort();
     const now = { model: s.model, effort: s.effort };
     this.h.set({ modelCheck: { convId: s.conv?.id, now, next: { model: "", effort: s.effort }, phase: "choose", rows: [], also: [] } });
-    // What else runs on the old model: the choice for new chats, and each bot that names it.
+    // What else runs on the old model: the choice for new chats, and each setup and bot that names it.
     const settings = readSettings(this.h.mini.settings);
     const uses = [
       ...(settings.model && settings.model === now.model ? [{ kind: "default" as const, id: "default", name: "New chats" }] : []),
+      ...(s.setups ?? []).filter((x) => x.model === now.model).map((x) => ({ kind: "setup" as const, id: x.id, name: x.name })),
       ...s.convs.filter((c) => c.bot && !c.archived && c.botModel === now.model).map((c) => ({ kind: "bot" as const, id: c.id, name: c.title })),
     ];
     const conv = s.conv ? await this.h.getConversation(s.conv.id).catch(() => undefined) : undefined;
@@ -168,6 +171,7 @@ export class ModelCheckActions {
     for (const use of (cur.uses ?? []).filter((u) => cur.also.includes(u.id))) {
       try {
         if (use.kind === "bot") await this.h.setBotModel(use.id, cur.next.model);
+        else if (use.kind === "setup") await this.h.setSetupModel(use.id, cur.next.model);
         else {
           if (typeof this.h.mini.updateSettings !== "function") throw new Error("no settings here");
           await this.h.mini.updateSettings({ defaultModel: cur.next.model });

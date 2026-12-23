@@ -10,7 +10,8 @@ builds stage 6b of the approved run-health design (`2026-12-11-run-health-design
 1. **Choose** a model and effort.
 2. **Try it first.** The price, then the last 3 messages run on both. Nothing is sent, saved or changed.
 3. **Compare** the two answers side by side, with steps, tokens, cost, time, and whether one had more problems.
-4. **Switch** this chat, and tick what else should move: new chats, and each bot on the old model.
+4. **Switch** this chat, and tick what else should move: new chats, and each setup and bot on
+   the old model.
 
 Steps 2 and 3 can be skipped.
 
