@@ -3,6 +3,8 @@
 Date: 2026-12-11
 Status: approved design (behaviour). Architecture section is filled in from the code survey before implementation starts.
 
+Changed 2026-12-23: a task is drawn on the board of the chat it runs in, which is private to its owner, and a shared board is a choice (DECISIONS D82). The drawing can hold the whole picture of the work as cards (`doc.board`, `ui/boardkit`).
+
 ## 1. What it is
 
 While the Agent works on a task, the left pane shows the Agent and the right pane shows a Canvas board that the Agent draws on. The board is a working surface the Agent thinks on, and a status display second. The Agent sits on the board as a participant, with its own cursor and colour. Anyone on the board can edit it. The Agent sees those edits, weighs them the way a sensible teammate would, and either follows them or says on the board why it is not following them.

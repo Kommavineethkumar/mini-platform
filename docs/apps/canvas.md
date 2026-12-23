@@ -597,6 +597,30 @@ Board out to Mermaid:
 | Line style | Written. A dashed connector is written `-.->` and a thick one `==>`. |
 | Contents of a mind map | Written as plain boxes and connectors. The mind map direction, the sides, branch colours that equal the shape default, and the folded state are not written. Folded branches are copied like any other branch. |
 
+## Session boards
+
+With **Live board** on in Settings › Labs (off by default), the Agent draws what it is working on in Canvas while it works. Each chat has a board of its own.
+
+### Whose board it is
+
+A chat's own board is kept on this device and nobody else sees it, also in a team workspace. The pane's title says so. Before a task starts, the Agent's composer lets you pick a workspace's or project's shared board instead, and then everyone there sees the drawing. The Agent draws on a chat's board also while Canvas shows another one.
+
+### What is on it
+
+The drawing is made of cards: the goal, the parts of the work (stores, limits, services, people and so on), the checks that must hold, the steps, and what the Agent is thinking. Cables between the cards say what leads to what. The Agent describes the cards and Canvas places them, so a card keeps its place when others come and go. The look is the board kit's (`ui/boardkit`). A copy of Canvas from before cards shows the same words in plain boxes.
+
+### Changing a card
+
+Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays.
+
+The Agent hears of each change once the board has been still for about a second, and answers it on the card. When it follows, the card is drawn with your value and says what follows from it. When it does not, the card goes back and the reason stands beside it with your value. While it has not answered, your value stays on the card. A step that cannot be undone waits until every change is answered.
+
+You can move, add and remove cards as any shape. A card you moved stays where you put it. A card you changed is not taken away before your change is answered.
+
+### Limits
+
+A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat's board is not carried to your other devices, and deleting a chat does not delete its board.
+
 ## Mind maps
 
 A mind map is a tree of ideas drawn on the board: one central node called the root, with branches that grow outwards. In Canvas each node is a box and each branch line is a connector. Canvas keeps the tree tidy for you as you add, move, fold and delete nodes.

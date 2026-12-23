@@ -1715,12 +1715,12 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: AGENT_APP, key: "labsSpendPace" },
   },
   // Live board (docs/superpowers/specs/2026-12-11-live-board-design.md): while the Agent works on a task it draws the
-  // task's flow on a Canvas board, in a pane beside the chat, and takes edits made there as steering. Off: no board is
+  // task's flow on a Canvas board (the chat's own, on this device, unless a shared one is picked: D82), in a pane beside the chat, and takes edits made there as steering. Off: no board is
   // drawn and the Agent's view shows none of its controls (apps/agent/src/core/liveboard/, src/ui/BoardStrip.tsx).
   {
     id: "liveboard",
     name: "Live board",
-    sentence: "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, and it weighs the changes people make there. The board opens beside the chat. When a task gets one is the Agent's Live board setting: Automatic, Always, or Only when I ask.",
+    sentence: "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, with the parts, limits and checks of the work as cards you can change, and it weighs each change. Each chat has a board of its own that only you see, or you pick a shared one. The board opens beside the chat. When a task gets one is the Agent's Live board setting: Automatic, Always, or Only when I ask.",
     where: "Agent chats, with Canvas installed",
     switch: { kind: "app", app: AGENT_APP, key: "labsLiveBoard" },
   },

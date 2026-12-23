@@ -4478,7 +4478,7 @@
       "key": "labsLiveBoard",
       "type": "boolean",
       "title": "Labs: Live board",
-      "description": "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, and it weighs the changes people make there. Off by default.",
+      "description": "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, with the parts, limits and checks of the work as cards you can change, and it weighs each change. Each chat has a board of its own that only you see, or you pick a shared one. Off by default.",
       "default": false
     },
     {
