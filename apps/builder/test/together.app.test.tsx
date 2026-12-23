@@ -233,4 +233,34 @@ describe("Build together from Creative (Labs)", () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: { ...hst, together: rest } }), root); });
     expect(link.opts?.features).toEqual(["build", "stop"]);
   });
+
+  it("keeps two sessions' apps apart: a change from the first goes to the first one's app", async () => {
+    const link = fakeLink();
+    const model = gatedModel([reply("Packing list"), reply("Guest list"), reply("Packing list for two")]);
+    model.release(); model.release(); model.release();
+    const hst = host(link, { model });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: hst }), root); });
+    const send = async (turn: string, session: string, fresh: boolean) => {
+      await act(async () => { await link.call("build", { ...build(turn, "Make it", fresh), session }); });
+      await until(() => link.last()?.phase === "done" && link.last()?.turn === turn, `${turn} to be built`);
+      await wait(20);
+      return (hst.kept.at(-1) as { project: string }).project;
+    };
+    const first = await send(TURN1, "Spring launch", true);
+    const second = await send(TURN2, "Garden party", true);
+    expect(second).not.toBe(first);
+    expect(await send("turnEEEE4444ffff", "Spring launch", false)).toBe(first);
+  });
+
+  it("tells a session that its turn stopped when Builder was closed in the middle of it", async () => {
+    const link = fakeLink();
+    let kept: unknown = { v: 1, sessions: [{ session: "Spring launch", turn: TURN1, at: Date.now() - 60_000 }] };
+    const hst = host(link, { model: gatedModel([]) });
+    hst.together = { ...hst.together!, last: { get: async () => kept, set: async (v) => { kept = v; } } };
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: hst }), root); });
+    await until(() => link.last()?.phase === "stopped", "the stopped phase");
+    expect(link.last()?.turn).toBe(TURN1);
+    await wait(20);
+    expect(kept).toMatchObject({ sessions: [{ turn: TURN1, end: "stopped" }] });
+  });
 });

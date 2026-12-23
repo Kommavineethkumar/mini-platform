@@ -311,7 +311,11 @@ else (at most once a second).
 each at most 60 characters, words only, none twice; refused whole otherwise, never cut) and answers like `build`. Creative sends it
 only from the bench person's device, on that person's own press of Finish, and only when the provider's features (the link's
 `peer.features`) include `credit`: Creative's range stays `^1.0.0`, and a 1.0 Builder simply gets no credit. Builder keeps the
-names with the app the session built there last (on that device), and says them in one line on the app's working screen.
+names with the app that turn built (on that device), and says them in one line on the app's working screen.
+Builder keeps, on its device, which app each session builds (by the session's title, at most 12 sessions), so a change from one
+session never goes into another session's app; a session it does not know gets a new app. While the person at Builder has a yes to
+give, `doing` says "Waiting for a yes in Builder". A turn that was going when Builder closed or loaded again is published once as
+`stopped`, 15 seconds after it was last seen going, so the session does not wait on it.
 
 ## Adding an integration
 
