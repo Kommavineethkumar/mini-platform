@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: Gestures are set like keys (Settings › Shortcuts)
+
+The owner asked for assignable gestures and left the design to the builder ("do this unattended").
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D100 | What a gesture may do, and where | A gesture is one more way to run a command that already exists, as a key is: it adds no command and skips no question. Mini hears gestures only on its own sidebar, top bar and pane names; a gesture over an app or a web page stays the page's. Only the sidebar swipe does something by default (switch workspace, as before); the rest do nothing until they are assigned. | `ui/shell/src/state/gesturesModel.ts`, core setting `gestures`, `frame/useShellGestures.ts`. Not built: gestures over apps and pages, more than two fingers (the system has them), and recording a shape. |
+
 ## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
 
 A code audit on 2026-12-16 found basics missing that people expect from the tools Mini replaces. The owner approved closing all of them ("all of them"), one lane per owner path.
