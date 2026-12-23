@@ -51,6 +51,7 @@ import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./cus
 import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, storesCallStop, storesCustomsNote, storesWords, wallStoresOutput } from "./customs-stores";
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
+import { holdForStops, skillPlan, untouched, waitingAtStop } from "./skillSteps";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
@@ -1007,7 +1008,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const startCounts = { items: conv.items.length, history: conv.history.length };
   if (!isSub && opts.interactionMode) conv.interactionMode = interaction;
   const rawPlan = interaction === "act" && !isSub ? opts.activePlan ?? (conv.activePlan && (conv.activePlan.status === "approved" || conv.activePlan.status === "executing") ? conv.activePlan : undefined) : undefined;
-  const executingPlan = rawPlan?.status === "approved" ? { ...rawPlan, status: "executing" as const } : rawPlan;
+  // A skill used as a runbook brings its own steps (core/skillSteps.ts). A plan the person approved is not pushed aside for them.
+  const skillSteps = interaction === "act" && !isSub && !conv.bot && !input.resume && !input.contextReview && (!rawPlan || rawPlan.skill) ? skillPlan(input.attachments, startedAt, newId) : undefined;
+  const chosenPlan = skillSteps ?? rawPlan;
+  const executingPlan = chosenPlan?.status === "approved" ? { ...chosenPlan, status: "executing" as const } : chosenPlan;
   if (!isSub && executingPlan) conv.activePlan = executingPlan;
   const run: Run = input.resume ?? {
     id: runId,
@@ -1074,6 +1078,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   if (!isSub && !dryRun && !ephemeral) {
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
   }
+  if (executingPlan?.skill) opts.hooks = holdForStops(executingPlan, opts.hooks);
   // Lifecycle events observe and steer; a hook that fails or times out never breaks the run.
   const eventHook = async (event: import("./types").HookEvent, payload: Record<string, unknown>) => {
     try {
@@ -1788,6 +1793,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     conv!.updatedAt = run.endedAt;
     conv!.doneAt = run.endedAt;
     if (run.todo) conv!.todo = run.todo;
+    // A skill's steps belong to the run that followed them. They stay with the chat only when it stopped to check with the person.
+    if (executingPlan?.skill && conv!.activePlan?.id === executingPlan.id) {
+      if (untouched(executingPlan)) delete run.plan;
+      if (!waitingAtStop(executingPlan) || untouched(executingPlan)) delete conv!.activePlan;
+    }
     if (board?.on) {
       // The board's last picture: the flow as it ended, drawn before the run is saved as finished.
       syncBoard();

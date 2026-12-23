@@ -688,6 +688,8 @@ export interface PlanStep {
   files?: string[];
   /** How to tell the step worked. */
   verification?: string;
+  /** A skill's step where the run checks with the person before going on (core/skillSteps.ts). */
+  stop?: true;
 }
 
 export interface PlanArtifact {
@@ -699,6 +701,8 @@ export interface PlanArtifact {
   status: "draft" | "approved" | "executing" | "completed" | "revised";
   createdAt: number;
   approvedAt?: number;
+  /** The skill whose steps these are, by name (core/skillSteps.ts): its words are the skill's, so they never go in the system prompt. */
+  skill?: string;
 }
 /** Which published playbook revision a run follows: id, revision number and the content hash pinned at start. */
 export interface PlaybookRef {

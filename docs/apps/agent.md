@@ -24,6 +24,10 @@ They follow the same rule as the `@chat` chip (`core/chatBring.ts`): a bot, mail
 
 Drop a `SKILL.md`, or the folder it is in, on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
 
+## A skill as a runbook
+
+A skill's text can carry steps, stops and details. A list under `## Steps` is shown in the chat and ticked off as it is done. A step that starts with "Check with me" (or "Wait for my OK", "Ask me before…") stops the run there, and for the whole of that run every send, publish and delete asks first, whatever the chat's mode. `{{client}}` asks for a value before the skill starts; with a single one, `/skill Acme` fills it. The Skills sheet says what the text will do while it is edited. Nothing here gives a skill more access: its words stay guidance, outside the system prompt. The code is `apps/agent/src/core/skillSteps.ts`; the tests are `test/skill-runbook.test.ts` and `test/skill-ask.test.tsx`.
+
 ## What the Agent lists in Notes
 
 The Agent provides `kept.items` 1.1.0 (`list`, `about`, `item`) so Notes can show what it keeps, through three read-only worker actions, `agent.kept.list.v1`, `agent.kept.about.v1` and `agent.kept.item.v1`. Notes only shows the rows; each opens in the Agent. In Notes' main view, Agent › Memory in the sources rail is the memory as a view: grouped by where each note applies, with a filter by kind and a read-only detail. Everything that changes memory (edit, pin, move, forget, suggestions, tidy-ups) stays in the Memory sheet, which the detail's "Edit in Agent" opens at that note; the sheet's "Open in Notes" (and "Show memory in Notes" in the palette) goes the other way, to Notes' main view with `{ source: "dev.mini.agent/memory" }`.
