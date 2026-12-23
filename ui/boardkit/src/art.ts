@@ -2,7 +2,7 @@
 // Canvas paints them itself (paint.ts) and reads nothing else.
 import { C } from "./palette";
 
-export const esc = (s: unknown): string => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export const esc = (s: unknown): string => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 export const drum = (x: number, y: number, w: number, h: number, top: string, side: string, dark: string, rings = 2, r = 7): string =>
   `<ellipse cx="${x+w/2+7}" cy="${y+h+3}" rx="${w/2+3}" ry="${r}" fill="${C.black}" opacity=".2"/><path d="M${x} ${y}v${h}a${w/2} ${r} 0 0 0 ${w} 0v${-h}z" fill="${side}"/><path d="M${x+w*.64} ${y+r*.95}v${h}A${w/2} ${r} 0 0 0 ${x+w} ${y+h}V${y}A${w/2} ${r} 0 0 1 ${x+w*.64} ${y+r*.95}z" fill="${dark}"/>${Array.from({length:rings},(_,i)=>{const q=y+h*(i+1)/(rings+1);return`<path d="M${x} ${q}a${w/2} ${r} 0 0 0 ${w} 0" fill="none" stroke="${C.ink}" stroke-opacity=".35" stroke-width="1.6"/><circle cx="${x+w*.2}" cy="${q-2}" r="2.6" fill="${C.lamp}"/>`}).join("")}<ellipse cx="${x+w/2}" cy="${y}" rx="${w/2}" ry="${r}" fill="${top}"/>`;
 export const crate = (x: number, y: number, s: number, a: string = C.sun, b: string = C.sunDark): string =>
@@ -23,14 +23,14 @@ export const cross = (x: number, y: number): string => disc(x,y,C.tom,"M-5-5L5 5
 /** A round-ended line. */
 export const line = (d: string, w = 4, c: string = C.ink): string => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
 /** The largest letters that let `t` fit in `w`. */
-export const fit = (t: string, w: number, max: number): number => Math.min(max,Math.floor(w/Math.max(1,t.length)/.62));
+export const sizeFor = (t: string, w: number, max: number): number => Math.min(max,Math.floor(w/Math.max(1,t.length)/.62));
 // Small pictures that can sit inside a switch, a screen or a box.
 const GLYPHS: Record<string, (c: string) => string> = {
   chart: (c) => `<rect x="-13" y="0" width="7" height="12" rx="2" fill="${c}"/><rect x="-3.5" y="-6" width="7" height="18" rx="2" fill="${c}"/><rect x="6" y="-12" width="7" height="24" rx="2" fill="${c}"/>`,
-  search: (c) => line("M4 4l8 8",5,c)+`<circle cx="-2" cy="-2" r="8" fill="none" stroke="${c}" stroke-width="5"/>`,
-  clock: (c) => `<circle r="11" fill="none" stroke="${c}" stroke-width="4.5"/>`+line("M0-5v5l4 3",4,c),
-  lock: (c) => `<rect x="-10" y="-2" width="20" height="14" rx="3" fill="${c}"/>`+line("M-6-2v-4a6 6 0 0 1 12 0v4",4,c),
-  money: (c) => `<circle r="11" fill="none" stroke="${c}" stroke-width="4.5"/>`+line("M4-3.500q-4-3-7-.5t3.500 4 3 4.500-7.500-.5",3,c),
+  search: (c) => `${line("M4 4l8 8",5,c)}<circle cx="-2" cy="-2" r="8" fill="none" stroke="${c}" stroke-width="5"/>`,
+  clock: (c) => `<circle r="11" fill="none" stroke="${c}" stroke-width="4.5"/>${line("M0-5v5l4 3",4,c)}`,
+  lock: (c) => `<rect x="-10" y="-2" width="20" height="14" rx="3" fill="${c}"/>${line("M-6-2v-4a6 6 0 0 1 12 0v4",4,c)}`,
+  money: (c) => `<circle r="11" fill="none" stroke="${c}" stroke-width="4.5"/>${line("M4-3.500q-4-3-7-.5t3.500 4 3 4.500-7.500-.5",3,c)}`,
   people: (c) => `<circle cx="-5" cy="-6" r="5" fill="${c}"/><path d="M-14 12a9 9 0 0 1 18 0z" fill="${c}"/><circle cx="8" cy="-4" r="4" fill="${c}"/><path d="M7 12h8a8 8 0 0 0-9-9q3 4 1 9z" fill="${c}"/>`,
   star: (c) => `<path d="M0-13l3.800 8.300 9.200 1-6.900 6.100 2 9L0 7l-8.100 4.400 2-9L-13-3.700l9.200-1z" fill="${c}"/>`,
   bolt: (c) => `<path d="M3-13L-9 3h7l-3 11L9-3H2z" fill="${c}"/>`,
@@ -40,4 +40,4 @@ const GLYPHS: Record<string, (c: string) => string> = {
   pin: (c) => `<path d="M0 14C-16-4-8-14 0-14S16-4 0 14zM0-8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" fill="${c}" fill-rule="evenodd"/>`};
 export const PICTURES: readonly string[] = Object.keys(GLYPHS);
 export const glyph = (name: string, x: number, y: number, c: string, z = 1): string =>
-  `<g transform="translate(${x} ${y}) scale(${z})">${(Object.hasOwn(GLYPHS, name) ? GLYPHS[name]! : GLYPHS.text!)(c)}</g>`;
+  `<g transform="translate(${x} ${y}) scale(${z})">${(Object.hasOwn(GLYPHS, name) ? GLYPHS[name] : GLYPHS.text)(c)}</g>`;

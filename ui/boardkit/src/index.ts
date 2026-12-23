@@ -8,6 +8,8 @@ export { check } from "./check";
 export { guide } from "./guide";
 export { merge } from "./merge";
 export { CABLES, FACES } from "./palette";
+export { boxes, CARD_WIDTH, type Cell, type Cells, place } from "./place";
+export { type Cable, type Point, route } from "./route";
 export { schema } from "./schema";
 export { read, tidy } from "./tidy";
 export { CHECK_WORDS, LINK_WORDS, MAX, STEP_WORDS } from "./words";

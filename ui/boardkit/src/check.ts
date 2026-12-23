@@ -18,15 +18,15 @@ const ALSO: Readonly<Record<string, string>> = {
 function distance(a: string, b: string): number {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
-    let diagonal = row[0]!;
+    let diagonal = row[0];
     row[0] = i;
     for (let j = 1; j <= b.length; j++) {
-      const above = row[j]!;
-      row[j] = Math.min(above + 1, row[j - 1]! + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
+      const above = row[j];
+      row[j] = Math.min(above + 1, row[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
       diagonal = above;
     }
   }
-  return row[b.length]!;
+  return row[b.length];
 }
 /** The word in `list` that was most likely meant, when it is at most two letters away. */
 function near(word: unknown, list: readonly string[]): string | undefined {
@@ -71,12 +71,13 @@ export function check(board: unknown): string[] {
 
   const object = (o: unknown, where: string): void => {
     if (o == null) return;
-    if (!isObj(o)) return say(`${where}: the object must look like {"is": "store"}.`);
+    if (!isObj(o)) { say(`${where}: the object must look like {"is": "store"}.`); return; }
     if (!isObject(o.is)) {
       const n = near(o.is, [...Object.keys(CATALOG), ...Object.keys(ALSO)]);
-      return say(`${where}: there is no object called "${o.is}".${n ? ` Did you mean "${ALSO[n] ?? n}"?` : ' Use "sign" with a short word.'}`);
+      say(`${where}: there is no object called "${o.is}".${n ? ` Did you mean "${ALSO[n] ?? n}"?` : ' Use "sign" with a short word.'}`);
+      return;
     }
-    const { values } = CATALOG[o.is]!;
+    const { values } = CATALOG[o.is];
     for (const [name, spec] of Object.entries(values)) {
       const v = o[name], at = `${where}: ${o.is} ${name}`;
       if (v == null) { if (spec.required) say(`${where}: ${o.is} needs "${name}" (${spec.type}).`); continue; }
@@ -92,7 +93,7 @@ export function check(board: unknown): string[] {
   };
   const facts = (x: Obj, where: string): void => {
     const split = isObj(x.object) && x.object.is === "split";
-    if (x.facts != null && !isObj(x.facts)) return say(`${where} facts must look like {"Price": "$4,900"}.`);
+    if (x.facts != null && !isObj(x.facts)) { say(`${where} facts must look like {"Price": "$4,900"}.`); return; }
     const all = Object.entries((x.facts as Obj | undefined) ?? {});
     if (all.length > MAX.facts) say(`${where} has ${all.length} facts. Keep it to ${MAX.facts}.`);
     if (split && all.length < 2) say(`${where}: split needs at least 2 facts, one for each share.`);

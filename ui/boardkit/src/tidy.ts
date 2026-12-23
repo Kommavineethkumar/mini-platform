@@ -40,7 +40,7 @@ export function tidy(raw: unknown): { board: unknown; fixed: string[] } {
     for (const was of ["type", "kind", "name"]) rename(o, was, "is");
     if (typeof o.is === "string" && !isObject(o.is) && isObject(slug(o.is))) o.is = slug(o.is);
     if (!isObject(o.is)) return;
-    for (const [name, spec] of Object.entries(CATALOG[o.is]!.values)) {
+    for (const [name, spec] of Object.entries(CATALOG[o.is].values)) {
       const v = o[name];
       if (spec.type === "text" && typeof v === "number") o[name] = String(v);
       else if ((spec.type === "number" || /^\d+-\d+$/.test(spec.type)) && typeof v === "string" && /^[^\d-]{0,2}-?\d[\d,.]*\s*%?$/.test(v)) { o[name] = amount(v); fixed.add(`"${v}" was read as a number`); }

@@ -22,7 +22,7 @@ function value(v: ValueSpec): Json {
 export function schema(): Json {
   const objects = Object.entries(CATALOG).map(([name, o]) => ({
     description: o.for,
-    ...obj({ is: { const: name }, ...Object.fromEntries(Object.entries(o.values).map(([k, v]) => [k, value(v)])) }, ["is", ...Object.keys(o.values).filter((k) => o.values[k]!.required)]),
+    ...obj({ is: { const: name }, ...Object.fromEntries(Object.entries(o.values).map(([k, v]) => [k, value(v)])) }, ["is", ...Object.keys(o.values).filter((k) => o.values[k].required)]),
   }));
   const id = { type: "string" }, object = { $ref: "#/$defs/object" }, facts = { type: "object", maxProperties: MAX.facts, additionalProperties: text(MAX.factValue) };
   const card = { title: text(MAX.title), note: text(MAX.note), why: text(MAX.why), when: text(MAX.when), source: text(MAX.source) };

@@ -18,13 +18,15 @@ describe("check", () => {
 });
 
 /** [what went wrong, the text sent, what the answer must say; no third entry: put right without a word back] */
-type Slip = [string, (b: any) => unknown, RegExp?]; // biome-ignore lint/suspicious/noExplicitAny: a board with mistakes put into it on purpose
-const with_ = (f: (b: any) => void) => (b: any) => { f(b); return b; }; // biome-ignore lint/suspicious/noExplicitAny: as above
+// biome-ignore lint/suspicious/noExplicitAny: a board with mistakes put into it on purpose
+type Loose = any;
+type Slip = [string, (b: Loose) => unknown, RegExp?];
+const with_ = (f: (b: Loose) => void) => (b: Loose) => { f(b); return b; };
 const slips: Slip[] = [
   ["a code block around it", (b) => `Here is the board:\n\`\`\`json\n${JSON.stringify(b)}\n\`\`\`\nTell me if it helps.`],
   ["a comma too many", (b) => JSON.stringify(b).replace(/\}$/, ",}")],
-  ["a number as text", with_((b) => { const o = b.picture.parts.find((p: any) => p.object?.count).object; o.count = String(o.count); })],
-  ["a percentage as text", with_((b) => { const o = b.checks.items.find((c: any) => c.object?.is === "dial").object; o.value = `${o.value}%`; })],
+  ["a number as text", with_((b) => { const o = b.picture.parts.find((p: Loose) => p.object?.count).object; o.count = String(o.count); })],
+  ["a percentage as text", with_((b) => { const o = b.checks.items.find((c: Loose) => c.object?.is === "dial").object; o.value = `${o.value}%`; })],
   ["status for state", with_((b) => { for (const s of b.steps) { s.status = s.state; delete s.state; } })],
   ["In progress for doing", with_((b) => { b.steps[0].state = "In progress"; b.steps[1].state = "completed"; })],
   ["links as objects", with_((b) => { b.picture.links = b.picture.links.map((l: string[]) => ({ from: l[0], to: l[1] })); })],
@@ -47,7 +49,7 @@ const slips: Slip[] = [
   ["positions", with_((b) => { b.picture.parts[0].x = 40; }), /isn't used here/],
   ["a day that does not exist", with_((b) => { b.steps[0].when = "2027-02-30"; }), /real date/],
   ["a made-up state", with_((b) => { b.steps[0].state = "maybe"; }), /has the state/],
-  ["a number out of range", with_((b) => { b.picture.parts.find((p: any) => p.object?.is === "ports").object.count = 99; }), /0 to 20/],
+  ["a number out of range", with_((b) => { b.picture.parts.find((p: Loose) => p.object?.is === "ports").object.count = 99; }), /0 to 20/],
   ["a split with no shares", with_((b) => { b.picture.parts[0].object = { is: "split" }; }), /at least 2 facts/],
 ];
 describe("slips", () => {
@@ -65,14 +67,14 @@ describe("merge", () => {
   it("changes only what was sent, and clears the last change's marks", () => {
     const m = merge(board(), { picture: { parts: [{ id: "b", value: "4", why: "you asked" }] } });
     expect(m.picture.parts[1]).toEqual({ id: "b", kind: "part", title: "B", value: "4", why: "you asked" });
-    expect(m.picture.parts[0]!.why).toBeUndefined();
+    expect(m.picture.parts[0].why).toBeUndefined();
     expect(m.picture.links).toEqual([["a", "b"], ["b", "c"]]);
   });
-  it("merges facts by name, and null clears", () => { expect(merge(board(), { picture: { parts: [{ id: "a", facts: { Rows: "9", Size: null } }] } }).picture.parts[0]!.facts).toEqual({ Rows: "9" }); });
+  it("merges facts by name, and null clears", () => { expect(merge(board(), { picture: { parts: [{ id: "a", facts: { Rows: "9", Size: null } }] } }).picture.parts[0].facts).toEqual({ Rows: "9" }); });
   it("takes a card's links away with it", () => { const m = merge(board(), { picture: { parts: [{ id: "b", remove: true }] } }); expect(m.picture.parts.map((p) => p.id)).toEqual(["a", "c"]); expect(m.picture.links).toEqual([]); });
   it("reorders only the ones named, wherever the order was put", () => {
-    expect(merge(board(), { order: ["s3", "s2"] }).steps!.map((s) => s.id)).toEqual(["s1", "s3", "s2"]);
-    expect(merge(board(), { steps: { order: ["s3", "s2"] } }).steps!.map((s) => s.id)).toEqual(["s1", "s3", "s2"]);
+    expect(merge(board(), { order: ["s3", "s2"] }).steps?.map((s) => s.id)).toEqual(["s1", "s3", "s2"]);
+    expect(merge(board(), { steps: { order: ["s3", "s2"] } }).steps?.map((s) => s.id)).toEqual(["s1", "s3", "s2"]);
   });
   it("keeps a field it does not know on a stored card", () => { const b = board(); (b.picture.parts[0] as unknown as Record<string, unknown>).later = { replay: 3 }; expect(merge(b, { goal: "h" }).picture.parts[0]).toMatchObject({ later: { replay: 3 } }); });
   it("does not change the board it was given, or anything outside it", () => {
