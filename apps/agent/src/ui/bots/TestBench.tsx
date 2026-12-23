@@ -9,7 +9,7 @@ import type { BotTestCase, BotTestInput, BotTestOutput, Conversation } from "../
 import { kTokens, preciseDur } from "../common";
 import type { Controller, UiState } from "../controller";
 import { Confirm } from "./Confirm";
-import { errText, runSandbox, saveBotTestCases, testCaseOf } from "./actions";
+import { errText, runSandbox, saveBotTestCases, testCaseOf, untestable } from "./actions";
 import { parseList } from "./Workflow";
 
 export interface BenchSeed { n: number; input: Omit<BotTestInput, "botId">; note?: string }
@@ -267,10 +267,12 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     });
   };
   const picked = triggers.find((t) => t.id === triggerId);
+  const outside = untestable(s, conv);
   return (
     <div class="bsx-bench">
       <section class="bs-card" aria-label="Sandbox test bench">
         <div class="bs-card-title"><Icon name="shield" size={13} />Sandbox test bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
+        {outside && <div class="bsx-verdict warn" role="note"><Icon name="shield" size={13} /><span>{conv.title} runs on {outside.name ?? outside.id}, which works with its own tools. Mini can't hold those back in a test. Choose another model for {conv.title} to test it.</span></div>}
         <div class="bs-fields">
           <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { edit("triggerId", v); setError(""); }} />
           {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => edit("event", e.currentTarget.value)} /></label></div>}
@@ -280,7 +282,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         {payloadError && <div class="bs-error" role="alert">{payloadError}</div>}
         <textarea class="inp" rows={2} aria-label="Test prompt override" value={prompt} maxLength={BOT_LIMITS.triggerPrompt} placeholder={triggerId ? "Prompt override (optional). Given, it runs even when the trigger's filter would skip." : "What to tell the bot (needed without an event topic)"} onInput={(e) => { edit("prompt", e.currentTarget.value); setError(""); }} />
         <div class="bs-row">
-          <Button kind="primary" icon="play" disabled={busy || !!payloadError} onClick={run}>{busy ? "Testing…" : "Run sandbox test"}</Button>
+          <Button kind="primary" icon="play" disabled={busy || !!payloadError || !!outside} onClick={run}>{busy ? "Testing…" : "Run sandbox test"}</Button>
           <Button icon="stop" disabled={!busy || !abort.current} onClick={() => abort.current?.abort()}>Stop test</Button>
           {busy && <Spinner size={12} />}
         </div>
@@ -299,7 +301,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         </fieldset>
       </section>
       <section class="bs-card" aria-label="Test cases">
-        <div class="bs-card-title">Regression test cases{cases.length > 1 ? <Button size="sm" kind="ghost" icon="play" disabled={busy} onClick={() => void runAll()}>Run all cases</Button> : null}</div>
+        <div class="bs-card-title">Regression test cases{cases.length > 1 ? <Button size="sm" kind="ghost" icon="play" disabled={busy || !!outside} onClick={() => void runAll()}>Run all cases</Button> : null}</div>
         {cases.length ? (
           <ul class="bsx-list">
             {cases.map((t) => (
@@ -315,7 +317,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
                   ].filter(Boolean).join(" · ")}</span>
                 </span>
                 {t.id in results && <Chip tone={results[t.id] ? "ok" : "danger"}>{results[t.id] ? "Passed" : "Failed"}</Chip>}
-                <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void test(signal => runCase(t, signal))}>Run case</Button>
+                <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy || !!outside} onClick={() => void test(signal => runCase(t, signal))}>Run case</Button>
                 <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking({ botId: conv.id, test: t })} />
               </li>
             ))}
