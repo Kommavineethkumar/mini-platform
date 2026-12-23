@@ -1,8 +1,10 @@
 // A skill used as a runbook (`core/skillSteps.ts`): what counts as one, its inputs, its stops, and what a run does with them.
 import { describe, expect, it } from "vitest";
+import { Control } from "../src/core/control";
+import { prepareToolCall } from "../src/core/gate";
 import { runTurn } from "../src/core/loop";
 import { skillAttachment } from "../src/core/skills";
-import { fillSkillInputs, holdForStops, runbookWords, skillInputs, skillPlan, skillRunbook, untouched, waitingAtStop } from "../src/core/skillSteps";
+import { fillSkillInputs, holdForStops, keepSkillPlan, planWithStop, runbookWords, skillInputs, skillPlan, skillRunbook, skillWithStop, untouched, waitingAtStop } from "../src/core/skillSteps";
 import type { PlanStep, RiskClass, ToolHookContext } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
@@ -61,11 +63,24 @@ describe("a stop", () => {
 
   it("asks before anything leaves or is deleted, and never softens an answer already given", async () => {
     const plan = skillPlan([attach(DIGEST)], 1, (p) => `${p}_1`)!;
-    const ask = (risk: RiskClass, existing?: Parameters<typeof holdForStops>[1]) => holdForStops(plan, existing)?.beforeToolCall?.({ risk } as ToolHookContext);
+    const ask = (risk: RiskClass, existing?: Parameters<typeof holdForStops>[1]) => holdForStops(planWithStop(plan), existing)?.beforeToolCall?.({ risk } as ToolHookContext);
     for (const risk of ["write_external", "send_publish", "destructive", "credential"] as RiskClass[]) expect(await ask(risk), risk).toMatchObject({ decision: "ask" });
     expect(await ask("write_local")).toBeUndefined();
     expect(await ask("send_publish", { beforeToolCall: async () => ({ decision: "deny", reason: "no" }) })).toEqual({ decision: "deny", reason: "no" });
-    expect(holdForStops({ skill: "x", steps: steps(["pending"]).steps })).toBeUndefined();
+    expect(planWithStop({ skill: "x", steps: steps(["pending"]).steps })).toBeUndefined();
+    expect(holdForStops(undefined)).toBeUndefined();
+  });
+
+  it("holds for any skill on the message, not only the one it follows", () => {
+    expect(skillWithStop([attach("## Steps\n- One\n- Two"), attach("1. Write.\n2. Check with me.\n3. Send.")])).toBe("weekly");
+    expect(skillWithStop([attach("## Steps\n- One\n- Two")])).toBeUndefined();
+  });
+
+  it("stays with the chat after a failure while a stop is still to come", () => {
+    const p = steps(["done"], ["in_progress"], ["pending", true]);
+    expect(keepSkillPlan(p, false)).toBe(true);
+    expect(keepSkillPlan(p, true)).toBe(false);
+    expect(keepSkillPlan(steps(["done"], ["done", true], ["pending"]), false)).toBe(false);
   });
 });
 
@@ -92,5 +107,20 @@ describe("a run that follows one", () => {
     // The host is told to ask for this one call; it only ever lowers what the chat allows.
     expect(plain.modes).toEqual(["full"]);
     expect(held.modes).toEqual(["ask"]);
+  });
+
+  it("asks as well when the skill is steered into a run that is already going", async () => {
+    const control = new Control();
+    control.steer({ text: "/weekly", attachments: [attach("1. Write.\n2. Check with me.\n3. Send.")] });
+    const p = new FakePlatform({ actions: [action("mail.send.v1", "external")], script: [[tool("t1", "mail__send__v1", { to: "a" }), done("tool_use")], [text("Sent."), done()]], invoke: () => ({ status: "ok", output: {} }) });
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", control }) });
+    expect(p.modes).toEqual(["ask"]);
+    expect(r.run.heldBySkill).toBe("weekly");
+  });
+
+  it("holds a background command as the command it runs", async () => {
+    const call = (hooks?: ReturnType<typeof holdForStops>) => prepareToolCall({ action: "agent.bash_background.v1", input: { command: "git", args: ["push"] }, mode: "full", run: {} as never, hooks });
+    expect((await call()).call.requiresApproval).toBe(false);
+    expect(await call(holdForStops("weekly"))).toMatchObject({ kind: "ready", call: { requiresApproval: true, mode: "ask" } });
   });
 });

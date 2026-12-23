@@ -121,7 +121,11 @@ describe("moving a chat to another model", () => {
     t.a.toggle("bot0", true);
     await t.a.apply();
     expect(t.settings.defaultModel).toBe("p::new");
-    expect(t.s.modelCheck).toMatchObject({ error: "This chat has switched. Not changed: Bot 0." });
+    expect(t.s.modelCheck).toMatchObject({ error: "This chat has switched. Not changed: Bot 0.", next: { model: "p::new" }, now: { model: "p::old" }, also: ["bot0"] });
+    t.setBotModel.mockImplementation(async () => {});
+    await t.a.apply();
+    expect(t.setBotModel).toHaveBeenCalledTimes(2);
+    expect(t.s.modelCheck).toBeUndefined();
   });
 
   it("does not switch the chat the person has moved to since", async () => {

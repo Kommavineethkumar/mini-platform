@@ -46,9 +46,13 @@ export interface CheckMessage {
 }
 export type NoCheck = "bot" | "no_messages" | "changes_files" | "local_agent";
 
-/** Whether a finished run wrote files or ran commands: a replay of what came next would read files the check never changed. */
-export function changedFiles(run: Pick<Run, "steps" | "changeSet">): boolean {
-  return run.changeSet !== undefined || (run.steps ?? []).some((s) => s.status === "ok" && s.risk !== undefined && s.risk !== "read" && /^(?:files|editor|terminal|git|execution|local_agent)\./.test(s.action ?? ""));
+/**
+ * Whether a finished run wrote files or ran commands: a replay of what came next would read files the check never changed. An
+ * outside agent's own steps carry no risk, so its kind of tool says it.
+ */
+export function changedFiles(run: Pick<Run, "steps" | "changeSet" | "bgTasks">): boolean {
+  if (run.bgTasks?.length || (run.steps ?? []).some((s) => s.kind === "agent" && /^local_agent\.(?:edit|delete|move|execute)$/.test(s.action ?? ""))) return true;
+  return run.changeSet !== undefined || (run.steps ?? []).some((s) => s.status === "ok" && s.risk !== undefined && s.risk !== "read" && /^(?:files|editor|terminal|git|execution)\./.test(s.action ?? ""));
 }
 
 /**

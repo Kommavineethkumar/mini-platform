@@ -118,7 +118,7 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
     <Sheet title="Setups" sub="Saved choices for one kind of work. A setup stays with the chat you use it in." width={520} onClose={close} label="Setups"
       footer={sheet.edit ? undefined : <Button size="sm" kind={s.setups.length ? undefined : "primary"} onClick={() => c.setups.startNew()}>Save this chat's choices…</Button>}>
       {sheet.edit
-        ? <SetupEditor key={`${sheet.edit.id}:${sheet.edit.model}:${sheet.edit.effort}:${sheet.edit.mode}:${sheet.edit.interactionMode}:${sheet.edit.research}`} c={c} s={s} edit={sheet.edit} isNew={!!sheet.isNew} />
+        ? <SetupEditor key={sheet.edit.id || "new"} c={c} s={s} edit={sheet.edit} isNew={!!sheet.isNew} />
         : <>
           {sheet.notice && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{sheet.notice}</div>}
           {sheet.error && <ErrorNote error={sheet.error} />}

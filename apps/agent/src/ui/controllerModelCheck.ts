@@ -180,7 +180,8 @@ export class ModelCheckActions {
     }
     if (seq !== this.seq) return;
     if (failed.length) {
-      this.patch({ phase: "compared", now: cur.next, also: [], uses: (cur.uses ?? []).filter((u) => failed.includes(u.name)), error: `This chat has switched. Not changed: ${failed.join(", ")}.` });
+      // The step stays as it is, with only what failed still ticked, so pressing it again tries those.
+      this.patch({ phase: "compared", also: cur.also.filter((id) => (cur.uses ?? []).some((u) => u.id === id && failed.includes(u.name))), uses: (cur.uses ?? []).filter((u) => failed.includes(u.name)), error: `This chat has switched. Not changed: ${failed.join(", ")}.` });
       return;
     }
     const moved = cur.also.length;
