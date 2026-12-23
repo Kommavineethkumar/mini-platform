@@ -1817,6 +1817,8 @@ export interface BotPackV2 {
 
 // Background process state is stored with its owning run.
 export interface Run { bgTasks?: import("./bg-tasks").BgTask[] }
+/** The skill whose stop makes every send, publish and delete in this run ask (core/skillSteps.ts); kept so a resumed run asks too. */
+export interface Run { heldBySkill?: string }
 export interface AgentPlatform {
   bgStart?(input: import("./bg-tasks").BgStart, scope?: RunContext): Promise<{ taskId: string }>;
   bgStatus?(taskId: string): Promise<import("./bg-tasks").BgStatus>;
