@@ -58,7 +58,10 @@ export class SkillAddActions {
     const can = await (this.host.platform.canSaveSkills?.() ?? Promise.resolve(false)).catch(() => false);
     if (!can) return fail(this.host.inOrg() ? SKILL_ADD_WORDS.org : SKILL_ADD_WORDS.here);
     if (!current()) return;
+    // The names already taken have to be known before Save can say what it would write over.
     if (!was.open) void this.host.openSkills();
+    if (!this.host.getState().skills?.length) await this.host.loadSkills().catch(() => undefined);
+    if (!current() || !this.sheet().open) return;
     this.patch({ add: { phase: "preview", draft: read.draft, ignored: read.ignored, ...(found.others ? { others: true } : {}) } });
   }
 

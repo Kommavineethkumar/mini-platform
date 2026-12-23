@@ -19,7 +19,8 @@ The Mode button names the setup, because its limits are not visible anywhere els
 | One per chat, or for the whole Agent? | One per chat. Leaving the chat brings back the choices from before. | A looser mode or a costly model picked for one kind of work must not follow the person into the next chat. |
 | Can it loosen anything? | Its apps are an allowlist on top of every other one. Opening a chat again never lowers how much Mini asks below what it is set to now. | A setup is a convenience, never a permission. |
 | Where are the limits kept? | On the chat, and applied by the run loop. | They hold for a schedule or Remote message in that chat too, and after the setup is deleted. |
-| Bots and playbooks | Not used on a bot, which has these settings in Bot Studio. A playbook's mode and pinned tools still win. | Two places to set one thing would disagree. |
+| A run in a chat that is not on screen | It starts from the person's own choices, never from a setup another chat has on, and asks at least as often as its own chat's setup does. A message keeps the setup it was sent with. | Moving between chats while something waits must not change what it may do. |
+| Bots and playbooks | Not used on a bot, which has these settings in Bot Studio; one that answers in the chat keeps its own step limit. A playbook's mode and pinned tools still win. | Two places to set one thing would disagree. |
 | Chat, Work and Vibe | Left to the chat modes work. A mode says how you work together; a setup says what the work needs. Setups store the same fields, so a mode can be saved as part of one. | Asked for as separate ideas. |
 
 Changing a setup reaches a chat that uses it when that chat is next opened.

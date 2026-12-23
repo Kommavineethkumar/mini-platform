@@ -147,12 +147,14 @@ export class SetupActions {
     if ((id !== undefined && !setup) || s.conv?.bot) return false;
     if (s.session.running) { this.host.set({ info: RUNNING }); return false; }
     const conv = s.conv?.id;
+    const own = this.around().interactionMode;
     if (conv) {
       try {
         await this.host.editConv((c) => {
           if (setup) c.setup = setup;
           else delete c.setup;
-          if (setup?.interactionMode) c.interactionMode = setup.interactionMode;
+          const does = setup?.interactionMode ?? own;
+          if (does) c.interactionMode = does;
         });
       } catch (e) {
         this.host.set({ error: `Could not change this chat's setup: ${e instanceof Error ? e.message : String(e)}` });
@@ -161,7 +163,7 @@ export class SetupActions {
       if (this.host.isDisposed() || this.host.getState().conv?.id !== conv) return true;
     }
     this.shownFor = conv;
-    this.leave();
+    this.leave(true);
     if (setup) this.apply(setup, false);
     return true;
   }
@@ -178,25 +180,40 @@ export class SetupActions {
     this.shownFor = conv?.id;
     if (same) return;
     // The new chat became this chat: its first run saved the setup, and the choices on screen are already these.
-    this.leave();
+    // An opened chat has already brought its own Act, Plan or Review; a new one starts with the person's.
+    this.leave(!conv);
     if (has) this.apply(s.setups.find((x) => x.id === has.id) ?? has, true);
   }
 
-  /** Put back the choices from before the setup; one the person changed since is theirs and stays. */
-  private leave(): void {
-    const { before } = this;
+  /**
+   * The person's choices without the setup on screen: the ones from before it, except one they changed since, which is theirs.
+   * With no setup, what is on screen. A run in another chat starts from these too (`Controller.runOptions`).
+   */
+  around(): Choices {
     const s = this.host.getState();
-    this.before = undefined;
-    if (!s.setup) return;
+    const { before } = this;
+    const { model, effort, thinking, interactionMode, mode, research } = s;
+    const now: Choices = { model, effort, thinking, interactionMode, mode, research };
     const setup = s.setup;
+    if (!setup || !before) return now;
+    return {
+      model: setup.model && model === setup.model ? before.model : model,
+      ...(setup.effort && effort === setup.effort ? { effort: before.effort, thinking: before.thinking } : { effort, thinking }),
+      interactionMode: setup.interactionMode && interactionMode === setup.interactionMode ? before.interactionMode : interactionMode,
+      mode: setup.mode && mode === setup.mode ? before.mode : mode,
+      research: setup.research !== undefined && !!research === setup.research ? before.research : research,
+    };
+  }
+
+  /** Put the person's own choices back. `does`: Act, Plan or Review as well, unless the chat now on screen brought its own. */
+  private leave(does: boolean): void {
+    const s = this.host.getState();
+    if (!s.setup) { this.before = undefined; return; }
+    const { model, interactionMode, ...rest } = this.around();
+    this.before = undefined;
     this.host.set({ setup: undefined });
-    if (!before) return;
-    if (setup.model && s.model === setup.model && before.model !== s.model) this.host.setModel(before.model);
-    this.host.set({
-      ...(setup.effort && s.effort === setup.effort ? { effort: before.effort, thinking: before.thinking } : {}),
-      ...(setup.mode && s.mode === setup.mode ? { mode: before.mode } : {}),
-      ...(setup.research !== undefined && !!s.research === setup.research ? { research: before.research } : {}),
-    });
+    if (model !== s.model) this.host.setModel(model);
+    this.host.set({ ...rest, ...(does ? { interactionMode } : {}) });
   }
 
   private apply(setup: Setup, opened: boolean): void {

@@ -6,6 +6,7 @@
 // settings' for that chat, and its apps are an allowlist on top of whatever else holds. It never adds a permission. A bot keeps
 // its own settings, so a setup is never applied to a bot's chat. Pure; the UI is controllerSetups.ts and Setups.tsx.
 import { BOT_LIMITS, isBotScope } from "./bot-limits";
+import { stricterMode } from "./guard";
 import type { Conversation, InteractionMode, Mode, RunOptions } from "./types";
 
 export type SetupEffort = "low" | "medium" | "high" | "max";
@@ -77,14 +78,20 @@ export function readLimit(kind: "steps" | "cost", text: string): { ok: true; val
   return Number.isFinite(n) && n > 0 && n <= SETUP_LIMITS.cost ? { ok: true, value: n } : { ok: false, message: `The most to spend is an amount up to $${SETUP_LIMITS.cost}, like 2.50.` };
 }
 
-/** The setup a chat runs with: the one a new chat starts with, else the chat's own. */
+/** The setup a chat runs with: its own; a chat that does not exist yet starts with the one its first message was sent with. */
 export function setupOf(conv: Pick<Conversation, "bot" | "setup"> | undefined, opts: Pick<RunOptions, "setup" | "parent">): Setup | undefined {
   if (conv?.bot || opts.parent) return undefined;
-  return opts.setup ?? conv?.setup;
+  return conv ? conv.setup : opts.setup;
 }
 
-/** A run's options with the setup's limits in them. Its apps are applied where the chat's allowlist is (`scopeAllowed`). */
+/**
+ * A run's options with the setup's limits in them. Its apps are applied where the chat's allowlist is (`scopeAllowed`).
+ * A run whose mode was not picked on screen in this chat (a queued message, a schedule, Remote) never asks less than the setup
+ * does, and a bot that answers in the chat keeps its own step limit when that is lower.
+ */
 export function withSetup<T extends RunOptions>(opts: T, setup: Setup | undefined): T {
-  if (!setup || (setup.maxSteps === undefined && setup.costBudgetUsd === undefined)) return opts;
-  return { ...opts, ...(setup.maxSteps !== undefined ? { maxSteps: setup.maxSteps } : {}), ...(setup.costBudgetUsd !== undefined ? { costBudgetUsd: setup.costBudgetUsd } : {}) };
+  if (!setup) return opts;
+  const mode = setup.mode && !opts.modeOnScreen ? stricterMode(opts.mode, setup.mode) : opts.mode;
+  if (setup.maxSteps === undefined && setup.costBudgetUsd === undefined && mode === opts.mode) return opts;
+  return { ...opts, mode, ...(setup.maxSteps !== undefined ? { maxSteps: Math.min(setup.maxSteps, opts.roleSpec?.maxSteps || setup.maxSteps) } : {}), ...(setup.costBudgetUsd !== undefined ? { costBudgetUsd: setup.costBudgetUsd } : {}) };
 }

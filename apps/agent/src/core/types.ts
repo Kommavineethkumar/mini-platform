@@ -1383,6 +1383,8 @@ export interface RunOptions {
   interactionMode?: InteractionMode;
   /** The setup a new chat starts with (core/setups.ts). A chat that exists has its own (`Conversation.setup`). */
   setup?: import("./setups").Setup;
+  /** `mode` is what the person sees in this chat now, so it stands as it is; absent, the chat's setup can make it stricter. */
+  modeOnScreen?: true;
   /** The chat is a worktree thread: work in this folder and branch (the system prompt says so). */
   worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
   /** The model to switch to when the run's own keeps failing. */
@@ -1817,6 +1819,8 @@ export interface BotPackV2 {
 
 // Background process state is stored with its owning run.
 export interface Run { bgTasks?: import("./bg-tasks").BgTask[] }
+/** The skill whose stop makes every send, publish and delete in this run ask (core/skillSteps.ts); kept so a resumed run asks too. */
+export interface Run { heldBySkill?: string }
 export interface AgentPlatform {
   bgStart?(input: import("./bg-tasks").BgStart, scope?: RunContext): Promise<{ taskId: string }>;
   bgStatus?(taskId: string): Promise<import("./bg-tasks").BgStatus>;
