@@ -122,7 +122,10 @@ pub fn get_org(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
 pub struct OrgPatch {
     pub name: Option<String>,
     pub slug: Option<String>,
+    /// `null` removes the logo (or the colour); left out, it stays as it is.
+    #[serde(default, deserialize_with = "double_option")]
     pub logo_svg: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
     pub color: Option<Option<String>>,
     /// Colleagues see and assign each other's bots (`true`), or each person's bots are theirs alone (`false`); `null` follows
     /// the portal's default (`MINI_PORTAL_SHARED_BOTS`).

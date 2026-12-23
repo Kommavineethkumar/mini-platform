@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: Portal setup, servers, the company's look and slides
+
+Ideas 15, 17 and 35 of the owner's list of 2026-12-23. The owner asked for the existing features to be refined and finished without step-by-step approval; these are the builder's calls, for the owner to change.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D100 | Whose look it is | A name, a colour and a logo belong to the **organisation**. Every team workspace and project of it shows them; a personal workspace has none (the workspace model, D86). They mark things that are the team's: its invitation page, its row in Mini, its slides. They never replace the person's own accent, which stays one choice on the root (CONVENTIONS, "The accent is set on the root only"). | One place to set it (Portal > Organisation), from a picture file or pasted SVG. No separate look per workspace: two looks for one team would have to be kept in step. The invitation page shows it only while the invitation can still be used, so a spent link does not say whose it was. |
+
 ## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
 
 A code audit on 2026-12-16 found basics missing that people expect from the tools Mini replaces. The owner approved closing all of them ("all of them"), one lane per owner path.
