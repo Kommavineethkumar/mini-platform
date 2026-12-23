@@ -6,7 +6,7 @@ Decisions the owner made that shape the plan. Newest first. Each points to where
 
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
-| D89 | A voice message from a chat app is asked in words | A connected sender's voice message is turned into text by the person's own speech to text model and asked like a typed one (`channels/bridge.rs`). The allowlist, sizes and "a file decides nothing" rules of D64 hold as they are: a spoken "yes" allows nothing. The answer begins with what was heard. | The Agent still takes no audio, and the recording is kept nowhere. It needs a provider that can transcribe: speech on this computer reads WAV only and chat apps record Ogg, so with only that the chat is told what to set up, rather than the recording going to a provider nobody chose for it. |
+| D97 | A voice message from a chat app is asked in words | A connected sender's voice message is turned into text by the person's own speech to text model and asked like a typed one (`channels/bridge.rs`). The allowlist, sizes and "a file decides nothing" rules of D64 hold as they are: a spoken "yes" allows nothing. The answer begins with what was heard. | The Agent still takes no audio, and the recording is kept nowhere. It needs a provider that can transcribe: speech on this computer reads WAV only and chat apps record Ogg, so with only that the chat is told what to set up, rather than the recording going to a provider nobody chose for it. |
 
 ## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
 
