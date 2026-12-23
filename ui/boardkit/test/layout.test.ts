@@ -62,3 +62,15 @@ describe("layout", () => {
     expect(lay([], []).paths).toEqual([]);
   });
 });
+
+describe("more than a board holds", () => {
+  it("still draws every cable, quickly, when copies are pasted together or a frame is made to be slow", () => {
+    for (const n of [28, 60, 400]) {
+      const at = new Map(Array.from({ length: n }, (_, i): [string, Rect] => [`c${i}`, { x: (i % 20) * 240, y: Math.floor(i / 20) * 230, w: 180, h: 170 }]));
+      const links = Array.from({ length: n }, (_, i): Link => [`c${i}`, `c${(i * 7 + 3) % n}`, "flow"]).filter(([a, b]) => a !== b);
+      const t = performance.now(), out = route(links, at);
+      expect(out).toHaveLength(links.length);
+      expect(performance.now() - t, `${n} cards`).toBeLessThan(1500);
+    }
+  });
+});

@@ -2,7 +2,9 @@
 // Canvas paints them itself (paint.ts) and reads nothing else.
 import { C } from "./palette";
 
-export const esc = (s: unknown): string => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+/** Text as an SVG file holds it: escaped, and without the control characters that no such file may have. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the ones to take out
+export const esc = (s: unknown): string => String(s ?? "").replace(/\p{Surrogate}/gu, "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 export const drum = (x: number, y: number, w: number, h: number, top: string, side: string, dark: string, rings = 2, r = 7): string =>
   `<ellipse cx="${x+w/2+7}" cy="${y+h+3}" rx="${w/2+3}" ry="${r}" fill="${C.black}" opacity=".2"/><path d="M${x} ${y}v${h}a${w/2} ${r} 0 0 0 ${w} 0v${-h}z" fill="${side}"/><path d="M${x+w*.64} ${y+r*.95}v${h}A${w/2} ${r} 0 0 0 ${x+w} ${y+h}V${y}A${w/2} ${r} 0 0 1 ${x+w*.64} ${y+r*.95}z" fill="${dark}"/>${Array.from({length:rings},(_,i)=>{const q=y+h*(i+1)/(rings+1);return`<path d="M${x} ${q}a${w/2} ${r} 0 0 0 ${w} 0" fill="none" stroke="${C.ink}" stroke-opacity=".35" stroke-width="1.6"/><circle cx="${x+w*.2}" cy="${q-2}" r="2.6" fill="${C.lamp}"/>`}).join("")}<ellipse cx="${x+w/2}" cy="${y}" rx="${w/2}" ry="${r}" fill="${top}"/>`;
 export const crate = (x: number, y: number, s: number, a: string = C.sun, b: string = C.sunDark): string =>

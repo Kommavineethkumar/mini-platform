@@ -117,7 +117,8 @@ export const cableMarkup = (line: ConnectorPath, kind: CableKind): string => cab
 /** What a person can change on a card. `object` is the values its picture shows, such as how many connections. */
 export const CARD_FIELDS = ["title", "value", "note", "when", "facts", "object"] as const;
 export type CardField = (typeof CARD_FIELDS)[number];
-export type CardChange = Partial<Pick<CardFace, CardField>>;
+/** The fields a person changed. `facts` and `object` hold only the names whose value changed; an empty fact is taken off. */
+export type CardChange = Partial<Pick<CardFace, Exclude<CardField, "object">>> & { object?: Record<string, unknown> };
 /** A field in words, one line for each of several values: how an edit is told to an agent. */
 export function fieldWords(card: CardFace, field: CardField): string {
   const v = card[field];
@@ -149,9 +150,12 @@ export function editCard(s: BoxShape, change: CardChange, measure: CardMeasure =
   const card: CardFace = { ...was }, edited: Record<string, string> = { ...was.edited };
   for (const f of CARD_FIELDS) {
     if (!(f in change)) continue;
-    const next = { ...card, [f]: change[f] }, before = fieldWords(was, f), after = fieldWords(next, f);
+    // Facts and the picture's numbers are laid over the card's own by name, so one that was not touched keeps what it says now.
+    const over = (v: object | undefined) => Object.fromEntries(Object.entries({ ...v, ...(change[f] as object | undefined) }).filter(([, x]) => x !== ""));
+    const value = f === "facts" || f === "object" ? over(card[f]) : change[f];
+    const next = { ...card, [f]: value }, before = fieldWords(was, f), after = fieldWords(next, f);
     if (before === after || (f === "title" && !after.trim())) continue;
-    if (after) Object.assign(card, { [f]: change[f] }); else delete card[f];
+    if (after) Object.assign(card, { [f]: value }); else delete card[f];
     edited[f] ??= before;
     if (edited[f] === after) delete edited[f]; // put back as it was
   }
@@ -183,7 +187,9 @@ export function slideOf(card: CardFace): Slide | undefined {
 export function slideTo(card: CardFace, n: number): CardChange {
   const slide = slideOf(card);
   if (!slide || !card.object) return {};
-  const said = new RegExp(`(?<![\\d.,])${String(slide.now).replace(".", "\\.")}(?![\\d]|[.,]\\d)`);
-  const value = card.value?.replace(said, String(n));
-  return { object: { ...card.object, [slide.key]: n }, ...(value !== undefined && value !== card.value ? { value } : {}) };
+  // "1500" or "1,500", whichever the card says, and said the same way after.
+  const grouped = (v: number): string => String(v).replace(/^\d+/, (d) => d.replace(/\B(?=(\d{3})+$)/g, ","));
+  const forms = [String, grouped].map((say): [RegExp, string] => [new RegExp(`(?<![\\d.,])${say(slide.now).replace(".", "\\.")}(?![\\d]|[.,]\\d)`), say(n)]);
+  const [said, next] = forms.find(([r]) => r.test(card.value ?? "")) ?? forms[0], value = card.value?.replace(said, next);
+  return { object: { [slide.key]: n }, ...(value !== undefined && value !== card.value ? { value } : {}) };
 }

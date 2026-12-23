@@ -84,6 +84,17 @@ describe("a chat's own board", () => {
     expect(join.refused).toEqual([]);
   });
 
+  it("gives a bot's chat, and a chat with an id of its own kind, a private board too", { timeout: 30_000 }, async () => {
+    const ids = ["bot_11111111-aaaa-4bbb-8ccc-000000000001", "chat from another app", "conv_UPPER.case"];
+    for (const id of ids) {
+      const out = await ask(fakeCtx(draws(`For ${id}`), ON, join.kv, join.toCanvas), id);
+      expect(join.run<Run>(out.runId).liveBoard?.lastApply, id).toMatchObject({ applied: true });
+      expect(await words(board(id)), id).toContain(`For ${id}`);
+    }
+    expect(drawnForTeam()).toEqual([]);
+    expect(join.refused).toEqual([]);
+  });
+
   it("opens from the task on that chat's board, says whose board it is, and finds the drawing", { timeout: 30_000 }, async () => {
     const out = await ask(fakeCtx(draws("Ship the report"), ON, join.kv, join.toCanvas), ONE);
     const run = join.run<Run>(out.runId);
@@ -168,7 +179,7 @@ describe("a chat's own board", () => {
     expect((await read({ session: TWO })).frames).toEqual([]);
     expect((await read({})).frames).toEqual([]);
     const doc = { v: 1, task: "run_x", title: "T", status: "active", steps: [] };
-    for (const session of ["canvas", "conv_../x", "", "conv_", 7])
+    for (const session of ["", 7, null, {}, "x".repeat(300)])
       expect(await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { session } })).toEqual({ applied: false });
   });
 });

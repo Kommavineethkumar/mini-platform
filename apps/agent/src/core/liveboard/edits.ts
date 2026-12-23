@@ -3,7 +3,7 @@
 import { untrustedBlock } from "./untrusted";
 import { BOARD_RESPOND_TOOL as BOARD_RESPOND } from "../virtual-names";
 import { addNote, currentStep } from "./doc";
-import { aboutPicture, applyPicture, cardTitle } from "./picture";
+import { aboutPicture, applyPicture, cannotHold, cardTitle } from "./picture";
 import { BOARD_ACTION, MAX_EDITS, MAX_KEY, MAX_TEXT, type BoardEdit, type BoardResolve, type BoardVerdict, type EditState, type LiveBoardState, type TrackedEdit } from "./types";
 
 const VERDICTS: readonly BoardVerdict[] = ["follow", "decline", "owner", "later"];
@@ -31,6 +31,15 @@ export function takeEdits(state: LiveBoardState, delivered: readonly BoardEdit[]
     const ids = new Set(state.doc.steps.map((s) => s.id));
     const step = edit.step && ids.has(edit.step) ? edit.step : edit.near?.find((n) => ids.has(n)) ?? (aboutPicture(state.doc, edit) ? undefined : currentStep(state.doc));
     fresh.push({ edit, state: "new", ...(step ? { step } : {}) });
+  }
+  // A field changed again (or undone) before the first change was answered: only the newest is still a question.
+  const newest = new Map([...state.edits.filter((t) => OPEN.includes(t.state)), ...fresh].flatMap((t) => (t.edit.card && t.edit.field ? [[`${t.edit.card} ${t.edit.field}`, t.edit.id] as const] : [])));
+  const passed = (t: TrackedEdit): boolean => OPEN.includes(t.state) && !!t.edit.card && !!t.edit.field && newest.get(`${t.edit.card} ${t.edit.field}`) !== t.edit.id;
+  const gone = new Set([...state.edits, ...fresh].filter(passed).map((t) => t.edit.id));
+  if (gone.size) {
+    state.edits = state.edits.filter((t) => !gone.has(t.edit.id));
+    state.resolves = state.resolves.filter((r) => !gone.has(r.edit));
+    for (let i = fresh.length - 1; i >= 0; i--) if (gone.has(fresh[i].edit.id)) fresh.splice(i, 1);
   }
   if (fresh.length) state.edits = [...state.edits, ...fresh].slice(-MAX_EDITS);
   return fresh;
@@ -95,6 +104,11 @@ export function respond(state: LiveBoardState, raw: unknown, now: number, newId:
     tracked.state = "later";
     return { edit: tracked, verdict, text: `Edit ${e.id} is put off. It must be answered before the task finishes, and before any step that cannot be undone.` };
   }
+  // Said to be followed and then drawn back would be the worst answer: it stays open until the picture can hold it.
+  // Asked once: after that the model has had its chance to draw what comes closest.
+  const wrong = verdict === "follow" && !tracked.told ? cannotHold(state.doc, e) : [];
+  if (wrong.length) tracked.told = true;
+  if (wrong.length) return { error: `Edit ${e.id} cannot be drawn as it is:\n${wrong.slice(0, 5).map((w) => `- ${w}`).join("\n")}\nSend what comes closest with board_draw and then follow it, or decline it and say why.` };
   tracked.answeredAt = now;
   if (verdict === "decline") {
     settle(state, tracked, "decline", reason, newId);

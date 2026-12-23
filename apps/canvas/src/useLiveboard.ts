@@ -130,7 +130,10 @@ export class LiveboardEngine {
     this.off.push(room.subscribe("replaced", () => { this.bookGeneration++; }));
     // On a chat's board there is one person, and it may have been drawn by another view that is gone since: whoever has it
     // open tells the Agent. An edit told twice has one id, and the Agent takes it once.
-    if (isChatBoard(canvas.name)) for (const [task, t] of this.tasks()) if (t.status === "active") this.running.add(task);
+    if (isChatBoard(canvas.name)) {
+      for (const [task, t] of this.tasks()) if (t.status === "active") this.running.add(task);
+      this.changed(); // what was changed while nobody was listening
+    }
   }
 
   close(): void {
@@ -235,7 +238,7 @@ export class LiveboardEngine {
       if (!current()) return { applied: false };
       const host = this.host(), task = doc.task;
       const others = new Map(this.tasks().filter(([t]) => t !== task));
-      const plan = planApply(doc, resolves, { board: host.board(), entry: this.entry(task), others, nextId: host.nextId, now: this.now(), ...(host.cardMeasure ? { cardMeasure: host.cardMeasure } : {}) });
+      const plan = planApply(doc, resolves, { board: host.board(), entry: this.entry(task), others, nextId: host.nextId, now: this.now(), saving: (id) => this.canvas.get(id)?.pending === true, ...(host.cardMeasure ? { cardMeasure: host.cardMeasure } : {}) });
       if (!plan.ok) return { applied: false };
       if (original) {
         // Only the label may change. No new frames, redrawing, layout changes, deletions or adoption.
@@ -244,6 +247,9 @@ export class LiveboardEngine {
           op.id !== plan.frame || Object.keys(op.patch).some((key) => key !== "text")) return { applied: false };
       }
       // A refused or incomplete change may stop looking pending without ever reaching the whole board.
+      // The books first where shapes are made: a drawing that is cut short (the board is left, Canvas closes) is then found and
+      // finished by the next one, not drawn a second time beside itself.
+      if (!original && plan.ops.some((o) => o.op === "create") && !(await this.keep(taskKey(task), { ...plan.entry, status: "active", drawing: 1 }))) return { applied: false };
       if (!current() || (plan.ops.length && await host.commitConfirmed(plan.ops, original?.frame) !== "confirmed")) return { applied: false };
       const touched = new Set(plan.ops.map((o) => o.id));
       if (!current()) return { applied: false };
@@ -304,7 +310,7 @@ export class LiveboardEngine {
   private async look(task: string): Promise<void> {
     const entry = this.entry(task);
     if (!entry) return;
-    const d = detect(entry, { board: this.host().board(), info: this.info, gone: (id) => this.gone.get(id), name: this.name, placed: (id) => this.placed.get(id), last: this.docs.get(task), now: this.now() });
+    const d = detect(entry, { board: this.host().board(), info: this.info, gone: (id) => this.gone.get(id), name: this.name, sending: (id) => this.sending.has(id), placed: (id) => this.placed.get(id), last: this.docs.get(task), now: this.now() });
     if (d.changed) await this.keep(taskKey(task), d.entry);
   }
 

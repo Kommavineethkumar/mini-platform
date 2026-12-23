@@ -166,8 +166,9 @@ export function boardIsHere(board: unknown, here: { workspace: string; project?:
   const shared = !here.board;
   if (board === undefined || board === null) return shared;
   if (!isObj(board)) return false;
-  if (board.ws !== undefined && board.ws !== here.workspace) return false;
+  // With a chat, `ws` says nothing here: the Agent sends one that no Canvas from before chats had boards takes for its own (CONTRACT).
   if (board.session !== undefined) return !shared && chatBoard(board.session) === here.board;
+  if (board.ws !== undefined && board.ws !== here.workspace) return false;
   if (!shared) return false;
   return board.prj === undefined || board.prj === (here.project ?? undefined);
 }
@@ -199,6 +200,8 @@ export interface TaskEntry {
   pins?: Record<string, Pin>;
   /** Which column and row each part of the picture stands in, so that a change does not shuffle them. */
   cells?: Record<string, Cell>;
+  /** Set while a drawing is under way: what it says of a shape may not be on the board yet. */
+  drawing?: 1;
 }
 export interface FocusEntry { v: 1; kind: "focus"; step: string; at: number }
 export type LiveEntry = TaskEntry | FocusEntry;
@@ -348,6 +351,8 @@ export interface ApplyContext {
   measure?: Measure;
   /** The width of a card's words as this screen draws them. */
   cardMeasure?: CardMeasure;
+  /** A person's write to this shape is still being saved: nothing is written over it, and the next look reads it. */
+  saving?: (id: ShapeId) => boolean;
   now: number;
 }
 export interface ApplyPlan {
@@ -366,6 +371,7 @@ const HOLDS: ReadonlySet<EditKind> = new Set<EditKind>(["change", "remove", "dis
 
 interface Aside { key: string; text: string; color: GraphColor; step?: string; shape?: ShapeId; /** The same as a card, for a board with a picture. */ face?: Omit<CardFace, "id"> }
 /** What the Agent says beside a card that a person holds. */
+const UNANSWERED = "Changed, not answered before the task ended";
 const SUGGESTS = "The agent suggests: ", TAKES_AWAY = "The agent wants to take this away";
 
 /** Hands out positions in a parent of the board, each in front of the last. */
@@ -451,6 +457,10 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const pending = done ? [] : Object.entries(edits);
   const held = new Set<ShapeId>();
   for (const [, p] of pending) if (HOLDS.has(p.edit.kind) && isShapeId(p.edit.shape)) held.add(p.edit.shape);
+  if (ctx.saving) for (const id of mine) if (ctx.saving(id)) held.add(id);
+  // A task that ends with a change to a card unanswered leaves the card as the person has it, and says so.
+  const unanswered = new Set<ShapeId>();
+  if (done && doc.board) for (const p of Object.values(edits)) if (p.edit.card && HOLDS.has(p.edit.kind) && isShapeId(p.edit.shape) && board.has(p.edit.shape)) { held.add(p.edit.shape); unanswered.add(p.edit.shape); }
   // A peer can rewrite a held step while the look for edits is being saved. In that case even a colour
   // update would replace their author and sequence before the next look, so leave that shape alone.
   const heldSums = new Map<ShapeId, number>();
@@ -668,7 +678,8 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     const offer = fieldWords(next, field);
     if (offer && offer !== before && offer !== after) wanted.set(shape, `${SUGGESTS}${offer.replace(/\n/g, ", ")}`);
   }
-  if (!done) for (const [shape, text] of wanted) {
+  if (done) { wanted.clear(); for (const id of unanswered) wanted.set(id, UNANSWERED); }
+  for (const [shape, text] of wanted) {
     const t = board.get(shape);
     if (!isBox(t)) continue;
     const mid = extraId(`m:s:${shape}`), cur = board.get(mid), above = pending.filter(([, p]) => p.edit.shape === shape && p.mark !== "new").length + 1;
@@ -756,6 +767,8 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const entry: TaskEntry = {
     v: 1, kind: "task", frame: wrote(frameId, old?.frame), title: clip(doc.title, MAX_TITLE), ...(doc.owner?.trim() ? { owner: clip(doc.owner.trim(), MAX_TITLE) } : {}),
     status: doc.status, steps,
+    // Kept past the end, so that a last drawing sent twice leaves those cards alone both times.
+    ...(unanswered.size ? { edits: Object.fromEntries(Object.entries(edits).filter(([, p]) => isShapeId(p.edit.shape) && unanswered.has(p.edit.shape))) } : {}),
     ...(done ? {} : {
       ...(Object.keys(lines).length ? { lines } : {}),
       ...(knownNow.length ? { known: knownNow } : {}),
@@ -797,6 +810,8 @@ export interface DetectContext {
   gone?: (id: ShapeId) => { by: string; at: number } | undefined;
   /** A person's name by their id. */
   name: (id: string) => string;
+  /** Whether this edit is on its way to the Agent now. */
+  sending?: (id: string) => boolean;
   /** Where the live board last left a card, when this Canvas drew it. */
   placed?: (id: ShapeId) => { x: number; y: number } | undefined;
   /** The doc last drawn for the task, when this Canvas drew it: gives an edit its `before`. */
@@ -839,7 +854,7 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
   const look = (w: Wrote, about: { step?: string; card?: string; near?: string[]; line?: boolean; quiet?: boolean }): Wrote => {
     const [id, seq, sum] = w, s = board.get(id);
     if (!s) {
-      if (about.quiet) return w;
+      if (about.quiet || (entry.drawing && !seq)) return w; // a drawing that was cut short never got to it
       const g = ctx.gone?.(id), before = about.step ? lastStep.get(about.step)?.text : about.card ? lastCard(about.card) : undefined;
       add({ id: `${about.line ? "disconnect" : "remove"}-${id}`, ...who(g?.by, g?.at), kind: about.line ? "disconnect" : "remove", shape: id,
         ...(about.step ? { step: about.step } : {}), ...(about.card ? { card: about.card } : {}), ...(before !== undefined ? { before: text(before) } : {}), ...(about.near?.length ? { near: about.near } : {}) });
@@ -853,15 +868,27 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
     const observed = sumOf(s);
     const keep = (pin: boolean): Wrote => (pin ? [id, now.seq, observed, 1] : [id, now.seq, observed]);
     // Still as written: it was only moved, and a box a person moved stays where they put it.
-    if (observed === sum) return keep(!about.line || w[3] === 1);
+    if (observed === sum) return keep(w[3] === 1 || (!about.line && !entry.drawing));
     // A card moved and changed between two looks stays where it was put too. Drawn by another Canvas, nobody here can tell: then it stays.
     const left = ctx.placed?.(id), stays = w[3] === 1 || (isBox(s) && !!cardOf(s) && !(left && left.x === s.x && left.y === s.y));
     if (about.card) {
       // Each field on its own, so that the Agent can take one and not another. One it already has is not told again.
+      let undone = false;
       const card = cardOf(s), told = (field: CardField | undefined, after: string) => Object.values(edits).some((p) => p.edit.shape === id && p.edit.field === field && p.edit.after === after);
       const fields = card?.edited ? CARD_FIELDS.filter((f) => card.edited?.[f] !== undefined) : [];
       for (const f of fields) { const after = text(card ? fieldWords(card, f) : "") ?? ""; if (!told(f, after)) add({ id: `change-${id}-${now.seq}-${f}`, ...who(now.by, now.at), kind: "change", shape: id, card: about.card, field: f, before: text(card?.edited?.[f]), after }); }
-      if (!fields.length && !told(undefined, text(textOf(s)) ?? "")) add({ id: `change-${id}-${now.seq}`, ...who(now.by, now.at), kind: "change", shape: id, card: about.card, after: text(textOf(s) ?? "") });
+      // One change to a field at a time: a newer one, or the person's own undo, takes the place of what was told before.
+      const now1 = new Set<string>(fields);
+      for (const p of Object.values(edits)) {
+        const f = p.edit.field, after = f && text(card ? fieldWords(card, f) : "");
+        if (p.edit.shape !== id || !f || p.edit.id.startsWith(`change-${id}-${now.seq}-`) || p.edit.after === after) continue;
+        delete edits[p.edit.id];
+        changed = true;
+        // Undone after the Agent heard of it: it is told, as a change back.
+        if (!now1.has(f) && (p.sent || ctx.sending?.(p.edit.id))) add({ id: `change-${id}-${now.seq}-${f}`, ...who(now.by, now.at), kind: "change", shape: id, card: about.card, field: f, before: p.edit.after, after: after ?? "" });
+        else if (!now1.has(f)) undone = true;
+      }
+      if (!fields.length && !undone && !Object.values(edits).some((p) => p.edit.shape === id && p.edit.field) && !told(undefined, text(textOf(s)) ?? "")) add({ id: `change-${id}-${now.seq}`, ...who(now.by, now.at), kind: "change", shape: id, card: about.card, after: text(textOf(s) ?? "") });
       return keep(stays);
     }
     if (!about.quiet) {

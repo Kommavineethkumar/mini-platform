@@ -32,6 +32,18 @@ const marks = (b: Board): string[] => b.boxes().filter((s) => s.kind === "text")
 /** A person's change to a card, as the card editor writes it. */
 const edits = (b: Board, id: string, change: Parameters<typeof editCard>[1]): void => { b.write([{ op: "update", id: cardId(b, id), patch: editCard(card(b, id), change) }], ANA); };
 
+describe("a task that ends", () => {
+  it("leaves a card with an unanswered change as the person has it, and says so beside it", () => {
+    const b = new Board(); b.apply(whole());
+    edits(b, "reader", { value: "At most 4" });
+    b.look();
+    b.apply(whole({}, { status: "complete" }));
+    expect(said(b, "reader").value).toBe("At most 4");
+    expect(marks(b)).toContain("Changed, not answered before the task ended");
+    expect(b.apply(whole({}, { status: "complete" })).ops).toEqual([]);
+  });
+});
+
 describe("drawing a description", () => {
   it("draws every card once, in one change, and nothing the second time", () => {
     const b = new Board(), plan = b.apply(whole());

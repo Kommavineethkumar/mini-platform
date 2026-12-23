@@ -160,7 +160,7 @@ const THOUGHT_ART: Readonly<Record<ThoughtKind, string>> = {
 /** What the painter needs of a card's object: a split takes its shares from the card's facts, and a card with no object gets a sign. */
 const artOf = (card: CardFace, fallback: string, square = false): string => {
   const o = card.object;
-  return picture(o ? (o.is === "split" ? { ...o, facts: card.facts } : o) : fallback ? { is: fallback } : { is: "sign", text: card.title.slice(0, 6) }, square);
+  return picture(o ? (o.is === "split" ? { ...o, facts: card.facts } : o) : fallback ? { is: fallback } : { is: "sign", text: [...card.title].slice(0, 6).join("") }, square);
 };
 
 /** Draws `card` with its corner at 0, 0. `size.h` is how tall it is on the board; it is never drawn shorter than its words. */

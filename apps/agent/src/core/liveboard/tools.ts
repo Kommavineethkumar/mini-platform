@@ -14,7 +14,7 @@ export function boardSpecs(o: { respond: boolean }): ToolSpec[] {
     {
       name: BOARD_DRAW_TOOL,
       description:
-        "Draw your thinking on the task's board, where the person and their teammates watch and can edit it. Send only what changes. board: the whole picture of the work as cards (goal, parts, links, checks, thinking), or only what changed in it. Steps of your plan or checklist are drawn for you and follow those tools; use this to add steps of your own, expand a step with what you did or found (detail), reorder, mark why a step changed (changed), put the cursor on the step you are on (focus), post an idea beside the flow (ideas), record something outside the task (noticed), or link a step to another task's board (links). Never put secrets on the board.",
+        "Draw your thinking on the task's board, where the person (and on a shared board their teammates) watch and can edit it. Send only what changes. board: the whole picture of the work as cards (goal, parts, links, checks, thinking), or only what changed in it. Steps of your plan or checklist are drawn for you and follow those tools; use this to add steps of your own, expand a step with what you did or found (detail), reorder, mark why a step changed (changed), put the cursor on the step you are on (focus), post an idea beside the flow (ideas), record something outside the task (noticed), or link a step to another task's board (links). Never put secrets on the board.",
       inputSchema: {
         type: "object",
         properties: {

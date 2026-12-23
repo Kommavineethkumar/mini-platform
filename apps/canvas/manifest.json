@@ -57,7 +57,7 @@
             "required": ["v", "task", "title", "status", "steps"]
           },
           "resolve": { "type": "array", "items": { "type": "object", "properties": { "edit": { "type": "string", "maxLength": 256 }, "verdict": { "type": "string", "enum": ["seen", "follow", "decline", "owner"] }, "note": { "type": "string", "maxLength": 4000 } }, "required": ["edit", "verdict"] }, "maxItems": 200 },
-          "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" }, "session": { "type": "string", "maxLength": 64 } } }
+          "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" }, "session": { "type": "string", "maxLength": 200 } } }
         },
         "required": ["doc"]
       },
@@ -69,7 +69,7 @@
       "id": "canvas.liveboard.read.v1",
       "title": "Read the tasks on the board",
       "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",
-      "input": { "type": "object", "properties": { "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" }, "session": { "type": "string", "maxLength": 64 } } } } },
+      "input": { "type": "object", "properties": { "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" }, "session": { "type": "string", "maxLength": 200 } } } } },
       "output": { "type": "object", "properties": { "frames": { "type": "array", "items": { "type": "object", "properties": { "task": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "string" }, "outline": { "type": "string" } }, "required": ["task", "title", "status", "outline"] } } }, "required": ["frames"] },
       "sideEffect": "none",
       "handler": "ui"

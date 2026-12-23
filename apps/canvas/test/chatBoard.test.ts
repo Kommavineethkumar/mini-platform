@@ -17,8 +17,15 @@ describe("chatBoard", () => {
       expect(isChatBoard(board)).toBe(true);
     }
   });
-  it("gives no board for an id that could name another room or two chats", () => {
-    for (const id of ["", "conv_", "canvas", "conv_ABC123456", "conv_a.b.c.d.e", "conv_../../x", `conv_${"a".repeat(41)}`, null, 3]) expect(chatBoard(id)).toBeNull();
-    for (const b of [null, "canvas", "canvas.copy.1", "canvas.session.", "canvas.session.A B"]) expect(isChatBoard(b)).toBe(false);
+  it("gives a bot's chat a board of its own, and any other id one that no id of another kind can reach", () => {
+    const ids = ["bot_11111111-aaaa-4bbb-8ccc-000000000001", "conv_11111111-aaaa-4bbb-8ccc-000000000001", "conv_bot-1111111", "conv_ABC123456", "conv_../../x", "canvas", "canvas.copy.1", "x y", `conv_${"a".repeat(41)}`];
+    const boards = ids.map((i) => chatBoard(i) as string);
+    expect(new Set(boards).size).toBe(ids.length);
+    for (const b of boards) { for (const n of [b, chatBooks(b), historyRoomName(b)]) expect(n).toMatch(COLLAB_ROOM_NAME); expect(boardOf({ board: b })).toBe(b); }
+    expect(boards[0]).toBe("canvas.session.bot.11111111-aaaa-4bbb-8ccc-000000000001");
+  });
+  it("gives no board for what is no id, and opens no other name as one", () => {
+    for (const id of ["", null, 3, "a".repeat(201)]) expect(chatBoard(id)).toBeNull();
+    for (const b of [null, "canvas", "canvas.copy.1", "canvas.session.", "canvas.session.A B", "canvas.session.no.such.kind"]) expect(isChatBoard(b)).toBe(false);
   });
 });

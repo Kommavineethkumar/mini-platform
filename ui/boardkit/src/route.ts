@@ -152,12 +152,18 @@ class Grid {
   }
 }
 
+/** The most cards, or cables, that are laid with care. */
+const MANY = 40;
+/** How much looking for a better way a board gets, counted in steps so that every device stops at the same one. A full board stays under it. */
+const PATIENCE = 8_000_000;
 const TRIES: readonly Point[] = [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]];
 
 export function route(links: readonly Link[], at: ReadonlyMap<string, Rect>): Cable[] {
   const cards: Box[] = [...at].map(([id, b]) => ({ id, ...b }));
   const edges = links.flatMap((l, i): Edge[] => { const p = at.get(l[0]), q = at.get(l[1]); return p && q && l[0] !== l[1] ? [{ i, from: l[0], to: l[1], kind: l[2] ?? "flow", p, q }] : []; });
   if (!edges.length) return [];
+  // More than any board an agent can send (pasted copies, or a frame made to be slow) is not worth a long search: straight there.
+  if (edges.length > MANY || cards.length > MANY) return edges.map((e) => { const { pts, d } = curve(e.p, e.q, 0, 0); return { i: e.i, pts, d }; });
   const grid = new Grid(cards), laid = new Map<Edge, Way>();
   const share = (a: Edge, b: Edge): boolean => (a.from === b.from || a.to === b.to) && a.kind === b.kind;
 
@@ -168,8 +174,10 @@ export function route(links: readonly Link[], at: ReadonlyMap<string, Rect>): Ca
       if (id === card && Math.abs(end[0] - x) < 30 && Math.abs(end[1] - y) < 20) sum += out === leaving && o.kind === e.kind ? 4 : 70;
     return sum;
   };
+  let work = 0;
   const pieces = (e: Edge, pts: Point[]): number => {
     let sum = 0;
+    work += pts.length * (cards.length + laid.size * 3);
     for (let i = 1; i < pts.length; i++) {
       const p = pts[i - 1], q = pts[i];
       sum += Math.hypot(q[0] - p[0], q[1] - p[1]) * PER_UNIT;
@@ -188,6 +196,7 @@ export function route(links: readonly Link[], at: ReadonlyMap<string, Rect>): Ca
       const first = Math.min(n, to), key = first * 2 + (Math.abs(n - to) === 1 ? 1 : 0), had = known.get(key);
       if (had !== undefined) return had;
       const p = grid.at(first), q = grid.at(Math.max(n, to));
+      work += cards.length + others.length * 3;
       let sum = (Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1])) * (cards.some((b) => hits(p, q, b, 11)) ? 0.2 : PER_UNIT); // keep some air
       for (const [o, way] of others) sum += clash(p, q, way.pts, share(e, o));
       known.set(key, sum);
@@ -209,6 +218,7 @@ export function route(links: readonly Link[], at: ReadonlyMap<string, Rect>): Ca
     let low = Number.POSITIVE_INFINITY, end = -1, reached: Port | undefined;
     while (queue.size) {
       const [cost, key] = queue.pop();
+      work += 1;
       if (cost >= low) break;
       if (cost > best[key]) continue;
       const n = key >> 2, dir = key & 3;
@@ -246,7 +256,7 @@ export function route(links: readonly Link[], at: ReadonlyMap<string, Rect>): Ca
   const lay = (e: Edge): string => {
     let way: Way | undefined, low = Number.POSITIVE_INFINITY;
     for (const [i, j] of TRIES) { const c = curve(e.p, e.q, i, j), sum = price(e, c) + (Math.abs(i) + Math.abs(j)) * 6; if (sum < low - 1e-6) { low = sum; way = c; } }
-    if (low > length(e) * PER_UNIT + 45) { const round = seek(e); if (round && price(e, round) < low) way = round; }
+    if (work < PATIENCE && low > length(e) * PER_UNIT + 45) { const round = seek(e); if (round && price(e, round) < low) way = round; }
     laid.set(e, way as Way);
     return (way as Way).d;
   };
@@ -259,7 +269,7 @@ export function route(links: readonly Link[], at: ReadonlyMap<string, Rect>): Ca
     low = sum; best = new Map(laid);
     return true;
   };
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 3 && (!pass || work < PATIENCE); pass++) {
     let same = true;
     for (const e of order) { const was = laid.get(e)?.d; laid.delete(e); if (lay(e) !== was) same = false; }
     better();
@@ -270,7 +280,7 @@ export function route(links: readonly Link[], at: ReadonlyMap<string, Rect>): Ca
   for (let n = 0, again = true; again && n < 2; n++) {
     again = false;
     for (const a of order) for (const b of order) {
-      if (a === b || !inTheWay(a, b)) continue;
+      if (work > PATIENCE || a === b || !inTheWay(a, b)) continue;
       laid.clear();
       for (const [e, way] of best) laid.set(e, way);
       laid.delete(a); laid.delete(b);

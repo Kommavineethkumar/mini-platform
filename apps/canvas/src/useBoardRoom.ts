@@ -128,8 +128,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       h.selRef.current = []; h.setSelectionState([]); h.setEditing(null);
       h.invalidate();
       try {
-        await h.makeWay?.(copyBoard);
-        if (gen !== openGen.current) return;
+        if (h.makeWay && copyBoard) { await h.makeWay(copyBoard); if (gen !== openGen.current) return; }
         // A copy board is the person's own room on this device, whatever scope the pane is in.
         const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, copyBoard ? { validate: validShape, scope: "personal" } : { validate: validShape });
         if (gen !== openGen.current) { r.close(); return; }

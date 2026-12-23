@@ -101,3 +101,12 @@ describe("painting a card on a canvas", () => {
   });
   it("gives words back as they were written", () => { const p = page(); paint(p.g, svg(part({ title: `a<b & "c"` })).svg, Path as unknown as typeof Path2D); expect(p.said.join(" ")).toContain(`a<b & "c"`); });
 });
+
+describe("text that came from somewhere else", () => {
+  it("drops characters an exported file cannot hold, and never half an emoji", () => {
+    const svg = cardSvg({ as: "part", id: "a", kind: "part", title: "Ship \u{1F680} now", note: "a\u0007b\u0000c" }, { w: 180 }, (t, s) => t.length * s * 0.5, { font: "sans" }).svg;
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the ones looked for
+    expect(svg).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
+    expect(svg).not.toMatch(/\p{Surrogate}/u);
+  });
+});

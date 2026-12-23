@@ -66,11 +66,13 @@ export type BoardVerdict = "follow" | "decline" | "owner" | "later";
 export type ResolveVerdict = "seen" | "follow" | "decline" | "owner";
 export interface BoardResolve { edit: string; verdict: ResolveVerdict; note?: string }
 
-/** A chat's id, as Canvas takes it for the chat's own board (apps/canvas/src/chatBoard.ts reads the same pattern). */
-const CHAT_ID = /^conv_[a-z0-9-]{6,40}$/;
-/** The chat's own, private board; undefined for an id Canvas has no board for (the task then draws on the shared one). */
-export const chatTarget = (conversationId: string | undefined): BoardTarget | undefined =>
-  (conversationId && CHAT_ID.test(conversationId) ? { session: conversationId } : undefined);
+/** The longest chat id Canvas takes for a board (its manifest says so). */
+export const MAX_CHAT = 200;
+/** The chat's own, private board. Every chat has one: a task never goes on a shared board unless the person chose it. */
+export const chatTarget = (conversationId: string): BoardTarget => ({ session: conversationId.slice(0, MAX_CHAT) });
+/** A board as a call names it. A Canvas from before chats had boards does not know `session` and would draw on the shared board: no
+ *  workspace is called "-", so that one refuses. */
+export const boardOnWire = (board: BoardTarget): BoardTarget => (board.session === undefined ? board : { ...board, ws: "-" });
 /** The board the frame goes on: a workspace's or project's shared board, or a chat's own. Absent: the shared board the task runs in. */
 export interface BoardTarget { ws?: string; prj?: string; /** The chat whose own, private board it is. */ session?: string }
 
@@ -95,6 +97,8 @@ export interface TrackedEdit {
   /** The step the edit is about, as the Agent resolved it (the edit's own, or the one it was working on). */
   step?: string;
   answeredAt?: number;
+  /** The model has been told that the picture cannot hold this edit as it is. */
+  told?: true;
 }
 
 export interface ApplyResult {

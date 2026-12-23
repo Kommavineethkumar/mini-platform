@@ -745,7 +745,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // The board's name for screen readers says what is on it. While a press is down (a drag, a box select, a draw) it
   // keeps the words it had, so it is not re-read on every move; it catches up once the press lifts.
   const selectedCard = selection.length === 1 ? cardOf(store.current.doc.get(selection[0])) : undefined;
-  const boardLabel = unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}${selectedCard ? `. ${cardName(selectedCard)}, ${cardWords(selectedCard).replace(/\n+/g, ", ")}. Enter changes it` : ""}`;
+  const boardLabel = unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}${selectedCard ? `. ${cardName(selectedCard)}, ${cardWords(selectedCard).replace(/\n+/g, ", ")}${readOnly ? "" : ". Enter changes it"}` : ""}`;
   const [heldLabel, setHeldLabel] = useState<{ label: string | undefined } | null>(null);
   const pressEnd = () => setHeldLabel(null);
   // A press can lift off the board (outside the frame, or without pointer capture): let go of the words then too.

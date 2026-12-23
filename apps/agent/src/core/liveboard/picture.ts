@@ -56,7 +56,7 @@ export function drawPicture(doc: LiveBoardDoc, raw: unknown, by: Drawer): { fixe
 }
 
 /** "Rows: 9" lines as names and values. */
-const pairs = (text: string): [string, string][] => text.split("\n").flatMap((l): [string, string][] => { const i = l.indexOf(": "); return i > 0 ? [[l.slice(0, i).trim(), l.slice(i + 2).trim()]] : []; });
+const pairs = (text: string, known: readonly string[]): [string, string][] => text.split("\n").flatMap((l): [string, string][] => { const name = known.find((k) => l.startsWith(`${k}: `)), i = name?.length ?? l.indexOf(": "); return i > 0 ? [[l.slice(0, i).trim(), l.slice(i + 2).trim()]] : []; });
 
 /** The change to the description that a person's edit stands for, or undefined when it does not name one. */
 function changeOf(p: LivePicture, e: BoardEdit): Obj | undefined {
@@ -76,19 +76,26 @@ function changeOf(p: LivePicture, e: BoardEdit): Obj | undefined {
   if (e.kind !== "change" || !e.field) return undefined;
   if (e.after === undefined) return e.field === "title" ? undefined : at({ [e.field]: null, why: who });
   if (e.field !== "facts" && e.field !== "object") return at({ [e.field]: e.after, why: who });
-  const old = cardsOf(p).find((c) => c.id === e.card)?.[e.field] ?? {}, sent = pairs(e.after), names = new Set(sent.map(([k]) => k));
+  const old = cardsOf(p).find((c) => c.id === e.card)?.[e.field] ?? {}, sent = pairs(e.after, Object.keys(old)), names = new Set(sent.map(([k]) => k));
   const gone = Object.keys(old).filter((k) => k !== "is" && !names.has(k)).map((k): [string, null] => [k, null]);
   const value = (t: string): unknown => { if (e.field === "facts") return t; try { return JSON.parse(t); } catch { return t; } };
   return at({ [e.field]: Object.fromEntries([...gone, ...sent.map(([k, v]): [string, unknown] => [k, value(v)])]), why: who });
 }
 
+/** The description with a person's edit in it, and what is wrong with it then. Undefined when the edit names nothing there. */
+function taken(doc: LiveBoardDoc, e: BoardEdit): { next: LivePicture; wrong: string[] } | undefined {
+  const change = doc.board && changeOf(doc.board, e);
+  if (!doc.board || !change) return undefined;
+  const { title: _title, steps: _steps, ...next } = merge(whole(doc.title, doc.board), change);
+  return { next, wrong: problems(doc.title, next) };
+}
+/** Why the picture cannot hold a person's edit as it is, in words; nothing when it can, or when the edit is not about it. */
+export const cannotHold = (doc: LiveBoardDoc, e: BoardEdit): string[] => taken(doc, e)?.wrong ?? [];
 /** Takes a person's edit into the description, as it stands. False when it names nothing there, or would not make a sound picture. */
 export function applyPicture(doc: LiveBoardDoc, e: BoardEdit): boolean {
-  const change = doc.board && changeOf(doc.board, e);
-  if (!doc.board || !change) return false;
-  const { title: _title, steps: _steps, ...next } = merge(whole(doc.title, doc.board), change);
-  if (problems(doc.title, next).length) return false;
-  doc.board = next;
+  const t = taken(doc, e);
+  if (!t || t.wrong.length) return false;
+  doc.board = t.next;
   return true;
 }
 

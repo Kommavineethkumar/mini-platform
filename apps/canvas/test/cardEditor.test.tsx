@@ -5,7 +5,9 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { CardFace } from "@mini/boardkit";
 import { CardEditor, besideCard } from "../src/CardEditor";
-import { slideOf, slideTo } from "../src/cards";
+import { editCard, slideOf, slideTo } from "../src/cards";
+import type { BoxShape } from "../src/model";
+import { rect } from "./fixtures/boards";
 
 const limit = (o: Partial<CardFace> = {}): CardFace => ({ as: "part", id: "reader", kind: "limit", title: "Reader", value: "At most 8 connections", object: { is: "ports", count: 8, max: 12 }, ...o });
 
@@ -17,10 +19,11 @@ describe("a number the picture shows", () => {
     for (const object of [undefined, { is: "drum" }, { is: "dial", value: "high" }, { is: "ports" }]) expect(slideOf(limit({ object }))).toBeUndefined();
   });
   it("changes the same number in the card's value, and only a whole number of it", () => {
-    expect(slideTo(limit(), 4)).toEqual({ object: { is: "ports", count: 4, max: 12 }, value: "At most 4 connections" });
-    expect(slideTo(limit({ value: "At most 80 rows" }), 4)).toEqual({ object: { is: "ports", count: 4, max: 12 } });
+    expect(slideTo(limit(), 4)).toEqual({ object: { count: 4 }, value: "At most 4 connections" });
+    expect(slideTo(limit({ value: "At most 80 rows" }), 4)).toEqual({ object: { count: 4 } });
+    expect(slideTo(limit({ value: "At most 1,500 ms", object: { is: "dial", value: 900, limit: 1500, max: 2000 } }), 1400).value).toBe("At most 1,400 ms");
     expect(slideTo(limit({ value: "1.8 of 8" }), 4).value).toBe("1.8 of 4");
-    expect(slideTo(limit({ value: undefined }), 4)).toEqual({ object: { is: "ports", count: 4, max: 12 } });
+    expect(slideTo(limit({ value: undefined }), 4)).toEqual({ object: { count: 4 } });
   });
 });
 
@@ -52,7 +55,7 @@ describe("CardEditor", () => {
     await e.type("Number", "4");
     expect(e.field("Value").value).toBe("At most 4 connections");
     await e.submit();
-    expect(e.onSave).toHaveBeenCalledWith({ value: "At most 4 connections", object: { is: "ports", count: 4, max: 12 } });
+    expect(e.onSave).toHaveBeenCalledWith({ value: "At most 4 connections", object: { count: 4 } });
     expect(e.onClose).toHaveBeenCalledTimes(1);
   });
   it("writes nothing on Escape, on Cancel, or when nothing changed", async () => {
@@ -80,14 +83,34 @@ describe("CardEditor", () => {
     expect(e.field("Value").maxLength).toBe(32);
     await e.type("Cost", "$30");
     await e.submit();
-    expect(e.onSave).toHaveBeenCalledWith({ facts: { Cost: "$30", Time: "2 days" } });
+    expect(e.onSave).toHaveBeenCalledWith({ facts: { Cost: "$30" } });
+  });
+  it("lays a change over the card as it is by then, so what the Agent wrote meanwhile stays", () => {
+    const now = { ...rect({ w: 180, h: 200 }), card: limit({ facts: { Cost: "$7", Time: "2 days" }, object: { is: "ports", count: 8, max: 10 } }) } as BoxShape;
+    const card = editCard(now, { facts: { Time: "3 days" }, object: { count: 4 } }).card as CardFace;
+    expect(card).toMatchObject({ facts: { Cost: "$7", Time: "3 days" }, object: { is: "ports", count: 4, max: 10 } });
+    expect((editCard(now, { facts: { Cost: "" } }).card as CardFace).facts).toEqual({ Time: "2 days" });
+  });
+  it("lets a step or an idea that is longer than a card's title be edited", async () => {
+    const long = "Read the orders table and list every column that the monthly report uses";
+    expect(open({ as: "step", id: "s", title: long, state: "todo" }).field("Title").maxLength).toBe(300);
+    expect(open({ as: "thought", id: "t", kind: "idea", title: "Cache it", note: long }).field("Note").maxLength).toBe(300);
+  });
+  it("stays open with the words when the card is gone, and says so", async () => {
+    const e = open(limit());
+    e.onSave.mockReturnValue(false);
+    await e.type("Value", "At most 2");
+    await e.submit();
+    expect(e.onClose).not.toHaveBeenCalled();
+    expect(e.at.querySelector('[role="alert"]')?.textContent).toContain("no longer on the board");
+    expect(e.field("Value").value).toBe("At most 2");
   });
 });
 
 describe("where the editor goes", () => {
   it("sits beside the card, on the side with room, and stays on the stage", () => {
-    expect(besideCard({ x: 100, y: 80, w: 180 }, { w: 900, h: 700 })).toEqual({ left: 292, top: 80 });
-    expect(besideCard({ x: 600, y: 80, w: 180 }, { w: 900, h: 700 })).toEqual({ left: 328, top: 80 });
-    expect(besideCard({ x: -400, y: 900, w: 180 }, { w: 300, h: 700 })).toEqual({ left: 8, top: 380 });
+    expect(besideCard({ x: 100, y: 80, w: 180 }, { w: 900, h: 700 })).toEqual({ left: 292, top: 80, maxHeight: 612 });
+    expect(besideCard({ x: 600, y: 80, w: 180 }, { w: 900, h: 700 })).toEqual({ left: 328, top: 80, maxHeight: 612 });
+    expect(besideCard({ x: -400, y: 900, w: 180 }, { w: 300, h: 700 })).toEqual({ left: 8, top: 380, maxHeight: 312 });
   });
 });

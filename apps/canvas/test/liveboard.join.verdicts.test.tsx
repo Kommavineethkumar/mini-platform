@@ -10,6 +10,11 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (input: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
+// These tasks go on the team's shared board, as when the person picks it. A task's own board: liveboard.session.test.tsx.
+vi.mock("../../agent/src/core/liveboard/view", async (actual) => {
+  const real = await actual<typeof import("../../agent/src/core/liveboard/view")>();
+  return { ...real, liveBoardOptions: ((s, o = {}) => real.liveBoardOptions(s, { board: {}, ...o })) satisfies typeof real.liveBoardOptions };
+});
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = (action: string, fn: (input: unknown) => unknown) => {
@@ -32,7 +37,7 @@ import { ON, call, fakeCtx, say, type CapArgs } from "../../agent/test/liveboard
 import { READ_ACTION, type BoardEdit, type ReadOutput } from "../src/liveboard";
 import { isBox, isConnector, type BoxShape, type Connector, type Shape, type ShapeId } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
-import { SHARED, ASHA, BEN, joinHarness, tick, until, type JoinPerson } from "./liveboardJoin";
+import { ASHA, BEN, joinHarness, tick, until, type JoinPerson } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 
@@ -111,7 +116,7 @@ function scriptedRun(opts: {
 
 const run = async (respond: (a: CapArgs, n: number) => unknown) => {
   const host = fakeCtx(respond as never, ON, join.kv, join.toCanvas);
-  const out = await worker["agent.ask.v1"]({ prompt: "ship the report", conversationId: SHARED } as never, host.ctx as never) as { status: string; runId: string };
+  const out = await worker["agent.ask.v1"]({ prompt: "ship the report" } as never, host.ctx as never) as { status: string; runId: string };
   await tick(300);
   return out;
 };

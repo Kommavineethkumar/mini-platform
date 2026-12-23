@@ -16,17 +16,21 @@ const OFFERED: Readonly<Record<CardFace["as"], readonly TextField[]>> = {
 };
 
 const WIDTH = 260, GAP = 12, EDGE = 8, ROOM = 320;
+/** A step, an idea or a note comes from the plan, where its words may be this long. */
+const PLAN_TEXT = 300;
 /** Where the editor goes: beside the card, on the side with room for it, and always on the stage. */
-export function besideCard(card: { x: number; y: number; w: number }, stage: { w: number; h: number }): { left: number; top: number } {
+export function besideCard(card: { x: number; y: number; w: number }, stage: { w: number; h: number }): { left: number; top: number; maxHeight: number } {
   const right = card.x + card.w + GAP, left = right + WIDTH + EDGE <= stage.w ? right : card.x - GAP - WIDTH;
-  return { left: Math.max(EDGE, Math.min(left, stage.w - WIDTH - EDGE)), top: Math.max(EDGE, Math.min(card.y, stage.h - ROOM)) };
+  const top = Math.max(EDGE, Math.min(card.y, stage.h - ROOM));
+  return { left: Math.max(EDGE, Math.min(left, stage.w - WIDTH - EDGE)), top, maxHeight: Math.max(120, stage.h - top - EDGE) };
 }
 
 export interface CardEditorProps {
   card: CardFace;
   /** Where it sits on the stage. */
   style: JSX.CSSProperties;
-  onSave(change: CardChange): void;
+  /** False when the card is gone, so nothing was kept: the editor then stays, with the words in it. */
+  onSave(change: CardChange): boolean | void;
   onClose(): void;
 }
 
@@ -36,12 +40,24 @@ export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
   const [change, setChange] = useState<CardChange>({});
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
-  const now: CardFace = { ...was, ...change };
+  const [gone, setGone] = useState(false);
+  const now = { ...was, ...change, ...(change.facts ? { facts: { ...was.facts, ...change.facts } } : {}), ...(change.object ? { object: { ...was.object, ...change.object } } : {}) } as CardFace;
   const slide = slideOf(now);
   const set = (next: CardChange) => setChange((c) => ({ ...c, ...next }));
 
-  const kept = (): CardChange => Object.fromEntries(Object.entries(change).filter(([k, v]) => JSON.stringify(v || undefined) !== JSON.stringify(was[k as keyof CardFace])));
-  const save = () => { const c = kept(); if (Object.keys(c).length) onSave(c); onClose(); };
+  const differs = (a: unknown, b: unknown) => JSON.stringify(a || undefined) !== JSON.stringify(b);
+  const kept = (): CardChange => Object.fromEntries(Object.entries(change).flatMap(([k, v]): [string, unknown][] => {
+    const before = was[k as keyof CardFace];
+    if (typeof v !== "object" || v === null) return differs(v, before) ? [[k, v]] : [];
+    const changed = Object.entries(v).filter(([name, x]) => (x ?? "") !== ((before as Record<string, unknown> | undefined)?.[name] ?? ""));
+    return changed.length ? [[k, Object.fromEntries(changed)]] : [];
+  }));
+  const save = () => {
+    const c = kept();
+    if (Object.keys(c).length && onSave(c) === false) setGone(true);
+    else onClose();
+  };
+  const most = (f: TextField): number => Math.max(was.as === "step" || was.as === "thought" ? PLAN_TEXT : f === "title" && was.as === "goal" ? MAX.goal : MAX[f], was[f]?.length ?? 0);
   const latest = useRef(save);
   latest.current = save;
   useEffect(() => {
@@ -66,8 +82,8 @@ export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
         <div key={f} class="card-edit-row">
           <label for={`${id}-${f}`}>{LABEL[f]}</label>
           {f === "note" || (f === "title" && was.as === "goal")
-            ? <textarea id={`${id}-${f}`} class="inp" data-field={f} rows={2} maxLength={f === "note" ? MAX.note : MAX.goal} value={now[f] ?? ""} onInput={(e) => set({ [f]: e.currentTarget.value })} />
-            : <input id={`${id}-${f}`} class="inp" data-field={f} maxLength={MAX[f]} value={now[f] ?? ""} onInput={(e) => set({ [f]: e.currentTarget.value })} />}
+            ? <textarea id={`${id}-${f}`} class="inp" data-field={f} rows={2} maxLength={most(f)} value={now[f] ?? ""} onInput={(e) => set({ [f]: e.currentTarget.value })} />
+            : <input id={`${id}-${f}`} class="inp" data-field={f} maxLength={most(f)} value={now[f] ?? ""} onInput={(e) => set({ [f]: e.currentTarget.value })} />}
         </div>
       ))}
       {slide && (
@@ -84,9 +100,10 @@ export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
       {was.as !== "step" && Object.entries(now.facts ?? {}).map(([k, v]) => (
         <div key={k} class="card-edit-row">
           <label for={`${id}-fact-${k}`}>{k}</label>
-          <input id={`${id}-fact-${k}`} class="inp" maxLength={MAX.factValue} value={v} onInput={(e) => set({ facts: { ...now.facts, [k]: e.currentTarget.value } })} />
+          <input id={`${id}-fact-${k}`} class="inp" maxLength={MAX.factValue} value={v} onInput={(e) => set({ facts: { ...change.facts, [k]: e.currentTarget.value } })} />
         </div>
       ))}
+      {gone && <div class="card-edit-gone" role="alert">This card is no longer on the board, so the change was not kept. Copy what you need, then press Cancel.</div>}
       <div class="card-edit-acts">
         <Button size="sm" kind="ghost" type="button" onClick={onClose}>Cancel</Button>
         <Button size="sm" kind="primary" type="submit">Keep</Button>

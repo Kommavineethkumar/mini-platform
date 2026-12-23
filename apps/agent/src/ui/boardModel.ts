@@ -176,9 +176,9 @@ export function boardPane(link: string | undefined, board?: BoardTarget): { app:
       if (rule.test(v)) params[k] = v;
     }
   }
-  const own = board?.session && /^conv_([a-z0-9-]{6,40})$/.exec(board.session)?.[1];
-  // A chat's own board goes by its room's name (apps/canvas/src/chatBoard.ts).
-  if (!params.board && own) params.board = `canvas.session.${own}`;
+  // A chat's own board goes by its room's name (apps/canvas/src/chatBoard.ts), which Canvas's link gives; it can be told without one for most chats.
+  const own = board?.session ? /^(conv|bot)_([a-z0-9-]{6,40})$/.exec(board.session) : null;
+  if (!params.board && own) params.board = `canvas.session.${own[1] === "bot" ? "bot." : ""}${own[2]}`;
   if (!params.ws && board?.ws) params.ws = board.ws;
   if (!params.prj && board?.prj) params.prj = board.prj;
   return { app: CANVAS_APP, view: CANVAS_VIEW, slot: "pane", params };

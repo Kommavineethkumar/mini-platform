@@ -214,7 +214,7 @@ export function App() {
   const [selection, setSelectionState] = useState<ShapeId[]>([]);
   const [editing, setEditing] = useState<ShapeId | null>(null);
   /** The session board card whose fields are open (CardEditor.tsx). */
-  const [cardEdit, setCardEdit] = useState<ShapeId | null>(null);
+  const [cardEdit, setCardEdit] = useState<{ id: ShapeId; card: CardFace; room: CanvasRoom } | null>(null);
   const [draft, setDraft] = useState("");
   const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "unconfirmed" }[]>([]);
   const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
@@ -1014,8 +1014,9 @@ export function App() {
       setToast("The shapes or their frames changed while dragging. Drag again from where they are now.");
     },
     editCard: (id) => {
-      if (!cardOf(store.current.doc.get(id))) return false;
-      if (!roomRef.current?.readOnly) setCardEdit(id);
+      const card = cardOf(store.current.doc.get(id)), on = roomRef.current;
+      if (!card) return false;
+      if (on && !on.readOnly) setCardEdit({ id, card, room: on });
       return true;
     },
     keepConflictingText: (text, reason) => {
@@ -1459,16 +1460,21 @@ export function App() {
   const count = rs.entries.length, cap = capacity(count);
   const status = STATUS[rs.status] ?? STATUS_LOADING;
   const editShape = editing ? store.current.textRect(editing) : undefined;
-  const cardOpen = cardEdit && !readOnly ? cardOf(store.current.doc.get(cardEdit)) : undefined;
+  // The editor belongs to the board it was opened on. There it stays until it is closed, also when its card is taken away meanwhile.
+  const cardOpen = cardEdit?.room === room && !readOnly ? cardEdit : null;
+  const lastPlace = useRef<{ x: number; y: number; w: number }>({ x: 0, y: 0, w: 0 });
   const cardEditorPlace = () => {
-    const b = cardEdit ? store.current.bounds(cardEdit) : undefined, stage = stageRef.current;
-    return b && stage ? besideCard({ x: (b.x - vp.x) * vp.zoom, y: (b.y - vp.y) * vp.zoom, w: b.w * vp.zoom }, { w: stage.clientWidth, h: stage.clientHeight }) : {};
+    const stage = stageRef.current;
+    lastPlace.current = (cardOpen && store.current.bounds(cardOpen.id)) || lastPlace.current;
+    const b = lastPlace.current;
+    return stage ? besideCard({ x: (b.x - vp.x) * vp.zoom, y: (b.y - vp.y) * vp.zoom, w: b.w * vp.zoom }, { w: stage.clientWidth, h: stage.clientHeight }) : {};
   };
   const saveCard = (change: CardChange) => {
-    const s = cardEdit ? store.current.doc.get(cardEdit) : undefined;
-    if (!cardEdit || !cardOf(s)) { setToast("That card is no longer on the board, so the change was not kept."); return; }
+    const s = cardOpen ? store.current.doc.get(cardOpen.id) : undefined;
+    if (!cardOpen || !cardOf(s)) return false;
     const patch = editCard(s as BoxShape, change, cardMeasureFor(fontOf(canvasRef.current)));
-    if (commit([{ op: "update", id: cardEdit, patch }])) tell(`${cardName(cardOf(s) as CardFace)} changed`);
+    if (commit([{ op: "update", id: cardOpen.id, patch }])) tell(`${cardName(cardOpen.card)} changed`);
+    return true;
   };
   const hasSel = selection.length > 0 && !readOnly;
   // What is on the canvas, back to front: an element this build cannot draw is in the document but not in this list.
@@ -1542,7 +1548,7 @@ export function App() {
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
     place: () => placeOf(contextNow()), boardOnDevice: (board) => boardOnDevice(collabApi(), board), openBoard: setCopyBoard,
     linkCopyTarget: readableCopyTarget,
-    inlineLinkHold: editing !== null ? "editing"
+    inlineLinkHold: editing !== null || cardOpen ? "editing"
       : inlineTextWrites.some(write => write.room === room && write.epoch === boardEpoch.current) ? "saving"
       : conflictingTexts.some(copy => copy.room === room && copy.epoch === boardEpoch.current) ? "recovery" : null,
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
@@ -2382,7 +2388,7 @@ export function App() {
           here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
       }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
-      cardEditor={cardOpen && cardEdit && !past.open ? <CardEditor key={cardEdit} card={cardOpen} style={cardEditorPlace()} onSave={saveCard}
+      cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
         onClose={() => { setCardEdit(null); canvasRef.current?.focus(); }} /> : null}
       madeMarks={<>
         {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}

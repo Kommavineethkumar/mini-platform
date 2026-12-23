@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { applyDraw, newDoc, renderDoc, syncDoc } from "../src/core/liveboard/doc";
 import { boardPrompt } from "../src/core/liveboard/board";
-import { boardChangesBlock, respond, takeEdits } from "../src/core/liveboard/edits";
+import { boardChangesBlock, openEdits, respond, takeEdits } from "../src/core/liveboard/edits";
 import { parseEdit } from "../src/core/liveboard/inbox";
 import { applyPicture } from "../src/core/liveboard/picture";
 import { boardSpecs } from "../src/core/liveboard/tools";
@@ -107,8 +107,10 @@ describe("a person's change to a card", () => {
     takeEdits(s, [edit(patch)]); respond(s, { edit: "e1", verdict: "follow" }, 9, newId);
     expect(read(s)).toEqual(want);
   });
-  it("leaves the description alone when what the person wrote does not fit it, and asks for a redraw", () => {
+  it("leaves the description alone when what the person wrote does not fit it, says why once, and then takes the answer with a redraw", () => {
     const s = state(); draw(s, board()); takeEdits(s, [edit({ after: "x".repeat(300) })]);
+    const first = respond(s, { edit: "e1", verdict: "follow" }, 9, newId);
+    expect("error" in first && first.error).toMatch(/reader/);
     const out = respond(s, { edit: "e1", verdict: "follow" }, 9, newId);
     expect("text" in out && out.text).toMatch(/Redraw/);
     expect(parts(s)[1].value).toBe("At most 8");
@@ -123,5 +125,37 @@ describe("a person's change to a card", () => {
     const s = state(); draw(s, board());
     for (const card of ["__proto__", "constructor", "nope"]) expect(applyPicture(s.doc, edit({ card }))).toBe(false);
     expect(({} as Record<string, unknown>).value).toBeUndefined();
+  });
+});
+
+describe("what a person changes again, or cannot have", () => {
+  const change = (id: string, o: Partial<BoardEdit>): BoardEdit => ({ id, by: { id: "me", name: "Pat" }, at: 1, kind: "change", card: "reader", field: "value", ...o });
+  const drawn = (): LiveBoardState => {
+    const s: LiveBoardState = { on: true, mode: "always", startedBy: "always", doc: newDoc("run_1", "Move orders"), origin: {}, edits: [], resolves: [], held: [] };
+    const res = applyDraw(s, { board: { goal: "Move the orders", picture: { parts: [{ id: "reader", kind: "limit", title: "Reader", value: "At most 8" }, { id: "cost", kind: "part", title: "Cost", object: { is: "split" }, facts: { Staff: "$40", Rent: "$60" } }], links: [["reader", "cost"]] } } }, (p) => `${p}_1`, { run: "run_1", now: 1 });
+    if ("error" in res) throw new Error(res.error);
+    return s;
+  };
+  it("keeps only the newest change to a field open", () => {
+    const s = drawn();
+    takeEdits(s, [change("e1", { before: "At most 8", after: "At most 4" }), change("e2", { field: "title", after: "Order reader" })]);
+    takeEdits(s, [change("e3", { before: "At most 4", after: "At most 8" })]);
+    expect(openEdits(s).map((e) => e.edit.id)).toEqual(["e2", "e3"]);
+  });
+  it("does not call a change followed when the picture cannot hold it: the model is told why, and the change stays open", () => {
+    const s = drawn();
+    takeEdits(s, [change("e1", { card: "cost", field: "facts", after: "Rent: none\nStaff: none" })]);
+    const out = respond(s, { edit: "e1", verdict: "follow" }, 1, (p) => `${p}_1`);
+    expect("error" in out && out.error).toMatch(/cost/);
+    expect(openEdits(s).map((e) => e.edit.id)).toEqual(["e1"]);
+    expect(s.resolves).toEqual([]);
+    expect(respond(s, { edit: "e1", verdict: "decline", reason: "A split needs shares." }, 1, (p) => `${p}_1`)).not.toHaveProperty("error");
+  });
+  it("takes back a fact whose name has a colon in it under that name", () => {
+    const s = drawn();
+    applyDraw(s, { board: { picture: { parts: [{ id: "reader", facts: { "Opens at: day": "9" } }] } } }, (p) => `${p}_1`, { run: "run_1", now: 1 });
+    takeEdits(s, [change("e1", { field: "facts", after: "Opens at: day: 10" })]);
+    respond(s, { edit: "e1", verdict: "follow" }, 1, (p) => `${p}_1`);
+    expect(s.doc.board?.picture.parts.find((p) => p.id === "reader")?.facts).toEqual({ "Opens at: day": "10" });
   });
 });

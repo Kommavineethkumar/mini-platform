@@ -232,10 +232,10 @@ describe("which board a task goes on", () => {
     new LiveBoard({ p: {} as never, kv: {} as never, run, title: "T", mode: () => "full", now: () => 1, newId: (p: string) => `${p}_1`, save: () => {} }, { mode: "always", ...o });
     return run.liveBoard?.board;
   };
-  it("is the chat's own, unless the person chose a shared one or Canvas has no board for the chat", () => {
+  it("is the chat's own, whatever the chat is called, unless the person chose a shared one", () => {
     expect(start("conv_0123456789ab")).toEqual({ session: "conv_0123456789ab" });
     expect(start("conv_0123456789ab", { board: { ws: "ws_1" } })).toEqual({ ws: "ws_1" });
-    expect(start("c1")).toBeUndefined();
+    for (const id of ["c1", "bot_0123456789ab", "a chat of another app"]) expect(start(id)).toEqual({ session: id });
     // Continuing from a board that was left on the shared one, from before chats had their own.
     expect(start("conv_0123456789ab", { continueFrom: "run_0" })).toBeUndefined();
   });

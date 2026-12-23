@@ -14,6 +14,11 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (input: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
+// These tasks go on the team's shared board, as when the person picks it. A task's own board: liveboard.session.test.tsx.
+vi.mock("../../agent/src/core/liveboard/view", async (actual) => {
+  const real = await actual<typeof import("../../agent/src/core/liveboard/view")>();
+  return { ...real, liveBoardOptions: ((s, o = {}) => real.liveBoardOptions(s, { board: {}, ...o })) satisfies typeof real.liveBoardOptions };
+});
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = (action: string, fn: (input: unknown) => unknown) => {
@@ -39,7 +44,7 @@ import { action } from "../../agent/test/fake";
 import { ON, call, fakeCtx, runIn, say, type AskHost, type CapArgs } from "../../agent/test/liveboardHost";
 import type { BoxShape, ShapeId } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
-import { SHARED, ASHA, joinHarness, tick, until } from "./liveboardJoin";
+import { ASHA, joinHarness, tick, until } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 
@@ -133,7 +138,7 @@ async function scenario(owner: "nobody" | "follow" | "decline") {
     return owner === "nobody" ? { status: "expired" } : { status: "allowed", answer: { choiceId: owner } };
   };
   const host = fakeCtx(respond, ON, kv, join.toCanvas, ACTIONS, askHost);
-  const out = await worker["agent.ask.v1"]({ prompt: "ship the report", conversationId: SHARED } as never, host.ctx as never) as { status: string; runId: string };
+  const out = await worker["agent.ask.v1"]({ prompt: "ship the report" } as never, host.ctx as never) as { status: string; runId: string };
   await tick(QUIET_MS + 400);
   const step = at.step;
   if (!step || !snaps.verdict || !snaps.decision) throw new Error("the run never got as far as the owner's decision");
