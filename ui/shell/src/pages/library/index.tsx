@@ -10,6 +10,8 @@ import { scopeLabel } from "../common/scopes";
 import { AppIcon, Body, Chips, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { apps as appsSignal, catalogVersion } from "../../state";
+import { status as hostStatus } from "../../state/store";
+import { appTags, missingFor, missingLine } from "./appTags";
 import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
 import { agentInstalled, openAgentToBuild } from "../../state/builderHook";
@@ -348,7 +350,7 @@ export function LibraryPage(props: PageProps) {
     if (e.savedAt) { props.toast(`${e.name} can’t be installed while ${sourceLabel(e.source, tree.data)} is offline.`, undefined, "error"); return; }
     getNow(e);
   };
-  const getNow = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e),
+  const getNow = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e), missing: missingLine(missingFor(e, hostStatus.value?.capabilityAvailability)),
     ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }) }) });
   const update = (e: RichEntry) => {
     if (catalog.error || !mayStartUpdate(e)) return;
@@ -618,6 +620,7 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
   // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Get.
   const block = labLibBlocked.value && !dev ? blockLine(e, installedApp) : undefined;
   const can = canSummary(e);
+  const tags = appTags(e, hostStatus.value?.capabilityAvailability);
   // One update control per card: when the "Update" button (review flow) shows, the one-click icon steps aside.
   // It is still on the launcher tile, the sidebar and the Updates tab rows; UpdateStatus below still shows progress and retry.
   const updateButton = block ? !!block.update : !dev && !!e.updateAvailable;
@@ -653,7 +656,9 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
       <span style={{ flex: 1 }} />
       <div class="lib-tags">
         {/* Tags say only what is not the usual: a plain app built into Mini needs neither. The detail sheet and settings still say both. */}
-        {kindOf(e) !== "app" && <Pill>{kindLabel(e)}</Pill>}
+        {tags.map((t) => <span key={t.id} data-tag={t.id} title={t.title}><Pill kind={t.kind}>{t.label}</Pill></span>)}
+        {/* A service is the kind that works in the background, so that tag already says it in plain words. */}
+        {kindOf(e) !== "app" && !(kindOf(e) === "service" && tags.some((t) => t.id === "background")) && <Pill>{kindLabel(e)}</Pill>}
         {!(sources.length === 1 && sources[0] === "local") && sources.map((s) => <span key={s} class="lib-src" data-source={s} title={s === e.source ? (e.savedAt ? `Saved from ${sourceLabel(s, tree)}` : `From ${sourceLabel(s, tree)}`) : `Also offered by ${sourceLabel(s, tree)}`}><Pill>{sourceLabel(s, tree)}</Pill></span>)}
         {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
       </div>

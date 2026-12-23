@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "iconLayers", "category", "entry", "views", "actions", "capabilities",
-    "settings", "orgSettings", "roles", "needsComputer", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
+    "settings", "orgSettings", "roles", "needsComputer", "requires", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
     "extends", "extensionPoints", "contributes", "webExtension", "pack", "background", "topbar", "intro", "devKeys",
 ];
 
@@ -117,6 +117,7 @@ pub fn manifest_json_schema() -> Value {
             "orgSettings": { "type": "array", "description": "Settings organisation admins configure for the app." },
             "roles": { "type": "array", "items": { "enum": ["desktop", "server"] } },
             "needsComputer": { "type": "boolean", "description": "The app only makes sense on a computer, not in the phone shell." },
+            "requires": { "type": "array", "uniqueItems": true, "items": { "enum": CAPABILITIES }, "description": "The app's own capabilities it cannot do its job without, for example host.pty. Each one is also listed in capabilities. The Library says so before an install when this computer does not offer one." },
             "minHost": { "type": "string", "pattern": SEMVER, "description": "The oldest Mini this app works with (inclusive)." },
             "maxHost": { "type": "string", "pattern": SEMVER, "description": "The newest Mini this app works with (inclusive)." },
             "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused." },
@@ -278,7 +279,7 @@ mod tests {
         // Adding a field to `Manifest` breaks this destructuring on purpose: add it to the schema and KNOWN_FIELDS too.
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, icon_layers: _, category: _, entry: _, views: _, actions: _,
-            capabilities: _, settings: _, org_settings: _, roles: _, needs_computer: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
+            capabilities: _, settings: _, org_settings: _, roles: _, needs_computer: _, requires: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
             provides: _, consumes: _, retention: _, kind: _, extends: _, extension_points: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _, dev_keys: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
@@ -287,7 +288,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 41, "40 manifest fields plus $schema");
+        assert_eq!(known.len(), 42, "41 manifest fields plus $schema");
     }
 
     #[test]

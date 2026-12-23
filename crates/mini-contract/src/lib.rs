@@ -189,6 +189,10 @@ pub struct Manifest {
     /// `true` counts; any other value reads as false so a malformed value never refuses an install.
     #[serde(default, deserialize_with = "lenient_true", skip_serializing_if = "std::ops::Not::not")]
     pub needs_computer: bool,
+    /// The app's own capabilities it cannot do its job without (CONTRACT § 2 "Requires"). Every id is one the manifest also
+    /// declares; it grants nothing. The Library says so before an install when this computer does not offer one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_host: Option<String>,
     /// The newest Mini this app works with (inclusive, plain semver); see `min_host`.
@@ -781,6 +785,14 @@ impl Manifest {
             }
             if a.handler == Handler::Worker && self.entry.worker.is_none() {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
+            }
+        }
+        for (i, id) in self.requires.iter().enumerate() {
+            if self.declares(id).is_none() {
+                return Err(MiniError::invalid(format!("requires names {id}, which is not one of this app's capabilities: add it to capabilities, or take it out of requires")));
+            }
+            if self.requires[..i].contains(id) {
+                return Err(MiniError::invalid(format!("requires lists {id} twice")));
             }
         }
         for c in &self.capabilities {
@@ -1804,6 +1816,23 @@ mod tests {
         assert_eq!(m.declares("net.fetch").unwrap().constraints["hosts"][0], "a.example.com");
         let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
         assert_eq!(back, m);
+    }
+
+    #[test]
+    fn requires_names_only_declared_capabilities_once() {
+        let with = |v: Value| {
+            let mut raw = serde_json::to_value(sample()).unwrap();
+            raw["requires"] = v;
+            serde_json::from_value::<Manifest>(raw)
+        };
+        let declared = sample().capabilities[0].id.clone();
+        let ok = with(serde_json::json!([declared])).unwrap();
+        ok.validate().unwrap();
+        assert_eq!(serde_json::to_value(&ok).unwrap()["requires"], serde_json::json!([declared]));
+        assert!(serde_json::to_value(sample()).unwrap().get("requires").is_none(), "left out when empty");
+        assert!(with(serde_json::json!(["host.desktop"])).unwrap().validate().unwrap_err().to_string().contains("requires names host.desktop"));
+        assert!(with(serde_json::json!([declared, declared])).unwrap().validate().unwrap_err().to_string().contains("twice"));
+        assert!(with(serde_json::json!("host.pty")).is_err(), "a list, not one id");
     }
 
     #[test]
