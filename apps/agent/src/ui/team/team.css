@@ -38,6 +38,8 @@
 .tc-stands small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .tc-stands li.stuck small { color: var(--warn-ink); }
 .tc-stands li.done { color: var(--muted); }
+.tc-part { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-sm); }
+.tc-stands .tc-part small { display: inline; color: var(--muted); }
 .tc-box { box-sizing: border-box; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; margin-top: var(--sp-05); border: var(--bw-md) solid var(--hair3); border-radius: var(--r-round); }
 .tc-stands li.done .tc-box { border-color: transparent; background: var(--ok-fill); background-clip: border-box; color: var(--on-accent); }
 .tc-stands li.now .tc-box { border-color: var(--agent); }

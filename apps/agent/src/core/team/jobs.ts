@@ -8,6 +8,7 @@ import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, MAX_
 import { checkGuide, GUIDE_CHARS, GUIDE_ID, type Guide, guideOf } from "./guide";
 import { checkNext, type Next, staleNext } from "./next";
 import { checkDoing, type Doing, type DoingState, staleDoing } from "./now";
+import { checkPart, type Part, partId, partsIn, staleParts } from "./parts";
 import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
 
@@ -193,7 +194,7 @@ const waitingTip = (room: ListRoom, id: string) => {
 };
 
 /** Suggest a message for a teammate's shared chat. Its owner decides; nothing here reaches their agent. */
-export async function suggest(desk: Desk, room: ListRoom, chatId: string, words: string): Promise<void> {
+export async function suggest(desk: Desk, room: ListRoom, chatId: string, words: string): Promise<Tip> {
   must(desk);
   must(desk, room);
   const text = cleanText(words);
@@ -205,6 +206,7 @@ export async function suggest(desk: Desk, room: ListRoom, chatId: string, words:
   const id = `t${newToken()}`, value: Tip = { v: 1, id, chat: chatId, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk), text };
   try { await add(room, id, value); }
   catch (e) { throw codeOf(e) === "collab_too_large" ? new ShareProblem("There is no room for more suggestions here right now.") : e; }
+  return value;
 }
 
 /** The owner used it: whoever suggested it can see that. */
@@ -296,6 +298,53 @@ export async function unfollow(room: ListRoom, ids: readonly string[]): Promise<
 export async function sweepNext(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   await unfollow(room, staleNext(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id)).catch(() => {});
+}
+
+// ------------------------------------------------------------------ who does which part
+
+const FIRST = "Someone took this a moment ago.";
+const partAt = (room: ListRoom, id: string) => { const row = room.get(id); return row && checkPart(id, row.value) === null ? row : undefined; };
+
+/** Take one line of a teammate's checklist on. The first to say so has it. */
+export async function takePart(desk: Desk, room: ListRoom, chatId: string, text: string): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (listed(desk, chatId).by.id === desk.me.id) throw new ShareProblem("This is your own chat, so its parts are yours already.");
+  const id = partId(chatId, text);
+  if (partAt(room, id)) throw new ShareProblem(FIRST);
+  const value: Part = { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk), is: "on" };
+  try { await add(room, id, value, "new"); }
+  catch (e) { throw codeOf(e) === "collab_conflict" ? new ShareProblem(FIRST) : codeOf(e) === "collab_too_large" ? new ShareProblem("There is no room for more here right now.") : e; }
+}
+
+/** Whoever has it gives it back, or the chat's owner clears it, so that someone else can take it. */
+export async function givePart(desk: Desk, room: ListRoom, part: Part): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (part.by.id !== desk.me.id && listed(desk, part.id.slice(0, part.id.indexOf("-"))).by.id !== desk.me.id) throw new ShareProblem("Only the person who took this, or the chat's owner, can change this.");
+  const row = partAt(room, part.id);
+  if (row) await change(desk, { op: "del", id: part.id, ifSeq: row.seq ?? 0 }, room);
+}
+
+/** Say that a part is done, and what came of it, to the chat's owner: a suggestion they can put in their own message box. */
+export async function finishPart(desk: Desk, room: ListRoom, tips: ListRoom, part: Part, text: string, note: string): Promise<void> {
+  must(desk);
+  must(desk, room);
+  const row = partAt(room, part.id);
+  if (!row || row.by !== desk.me.id) throw new ShareProblem("You no longer have this part.");
+  const tip = await suggest(desk, tips, part.id.slice(0, part.id.indexOf("-")), `“${text}” is done.${note.trim() ? `\n\n${note.trim()}` : ""}`);
+  const value: Part = { v: 1, id: part.id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk), is: "done" };
+  try { await change(desk, { op: "set", id: part.id, value, ifSeq: row.seq ?? 0 }, room); }
+  catch (e) { await dropTip(desk, tips, tip).catch(() => {}); throw e; }
+}
+export async function clearParts(room: ListRoom, chatId: string): Promise<void> {
+  const ids = partsIn(room.entries(), chatId);
+  for (let i = 0; i < ids.length; i += 50) await room.batch(ids.slice(i, i + 50).map((id) => ({ op: "del" as const, id }))).catch(() => {});
+}
+export async function sweepParts(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  const old = staleParts(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id).slice(0, 50);
+  if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
 }
 
 // ------------------------------------------------------------------ prompts a team shares
