@@ -14,17 +14,20 @@ The week of your workspace or project, shared with your team: meetings, brainsto
 | [Find open times on my schedule](#find-open-times-on-my-schedule) | The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM, local time), soonest first, at most one before noon and one after it each day. | Reads |
 | [Read your working hours](#read-your-working-hours) | The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. | Reads |
 | [List the pages your events link to](#list-the-pages-your-events-link-to) | For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. | Reads |
+| [List events made from an app's own things](#list-events-made-from-an-apps-own-things) | The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. | Reads |
 | [List private events with someone](#list-private-events-with-someone) | The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. | Reads |
 | [Read your day](#read-your-day) | The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. | Reads |
 | [Join a meeting](#join-a-meeting) | Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. | Changes |
 | [Add an event to my schedule](#add-an-event-to-my-schedule) | Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). | Changes |
 | [Add an event from one line](#add-an-event-from-one-line) | Adds one event to the person's Schedule from one line they typed, such as "Lunch with Sam tomorrow 1pm" or "Standup every weekday 9:30 15 min". | Changes |
 | [Take back an event that was just added](#take-back-an-event-that-was-just-added) | Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. | Changes |
+| [Move or change an event of mine](#move-or-change-an-event-of-mine) | Moves or renames one of the person's own Only me events, by its id: from the answer that added it, from schedule.events.list.v1, or from schedule.origin.events.v1 for the event of a thing in another app. | Changes |
 | [Save a day plan](#save-a-day-plan) | Puts a plan from schedule.day.plan.v1 on the person's Schedule, once they agreed to it: adds its new blocks, moves the ones that change and takes off the ones in remove, as one change with one Undo in Schedule. | Changes |
 | [Free the time of a task that is done](#free-the-time-of-a-task-that-is-done) | Takes the named Only me events off the schedule, for Board when one of its tasks is done and the person presses Free it. | Changes |
 | [Put back time that was just freed](#put-back-time-that-was-just-freed) | Puts back exactly the events one schedule.about.free.v1 took off, once and within five minutes. | Changes |
 | [Add a point to a meeting's shared list](#add-a-point-to-a-meetings-shared-list) | Puts one line, in the person's own name, on What to talk about of one time of a team event that is not over. | Sends |
 | [Take a point off a meeting's shared list](#take-a-point-off-a-meetings-shared-list) | Takes back the line that schedule.meeting.point.add.v1 added, only while it is as it was added and nobody has ticked it off. | Sends |
+| [Take an event of mine off](#take-an-event-of-mine-off) | Takes one of the person's own Only me events off their Schedule, by its id. | Deletes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `show.event` (Open the event), `create.event` (Add to Schedule), `share.text` (Add to Schedule), `share.url` (Add to Schedule) and `pick.dates` (Add to Schedule).
 
@@ -64,7 +67,7 @@ const out = await ctx.invoke("schedule.events.list.v1", {});
 | `events[].host` | string |  |
 | `events[].notes` | string |  |
 | `events[].link` | string |  |
-| `events[].answers` | object | names by what they answered: coming, maybe, cannot, noAnswer. Left out when not known. |
+| `events[].answers` | object | names by what they answered: coming, maybe, cannot, noAnswer, and late with how long when somebody said so. Left out when not known. |
 | `events[].leads` | string | name of the person whose turn it is to lead this date of a repeating event. Left out when nobody takes turns or it is not known. |
 | `events[].busy` | boolean | true for a private event. |
 | `events[].yours` | boolean | whether the person hosts it or was asked to it; left out when Schedule does not know. |
@@ -403,6 +406,40 @@ It takes nothing.
 | `items` | list of objects |  |
 | `more` | boolean |  |
 
+## List events made from an app's own things
+
+`schedule.origin.events.v1`
+
+The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered to that app itself, to the person, and to an assistant at work for them, which hears when an event is but not the title of one only the person can see.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("schedule.origin.events.v1", { app: "…", params: {} });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `app` (needed) | string | The id of the app whose thing it is; an app asks about its own only. |
+| `params` (needed) | object | What the way back of the thing holds, 1 to 4 short texts, such as a session's id. An event whose way back holds all of them is found. |
+| `ids` | list of strings | Optional. Events on a shared schedule that the app heard of from teammates, by their ids, at most 50. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `events` | list of objects |  |
+| `events[].id` | string |  |
+| `events[].start` | number | ms time. |
+| `events[].end` | number | ms time. |
+| `events[].title` | string |  |
+| `events[].repeats` | boolean |  |
+| `events[].private` | boolean | true for an Only me event. |
+| `events[].params` | object | The texts of the way back it was made with. Left out for an event only its id was known of. |
+| `incomplete` | boolean | true when not every event could be read or listed, or this device has not heard of one that was named. |
+
 ## List private events with someone
 
 `schedule.with.person.v1`
@@ -505,12 +542,12 @@ const out = await ctx.invoke("schedule.event.join.v1", {});
 
 `schedule.event.create.v1`
 
-Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour). minutes is the length: default 30, at least 5 (use 5 for a reminder). Optional notes and an https link. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.
+Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour); minutes is the length: default 30, at least 5 (use 5 for a reminder). For whole days, like a trip or a day off, give the last day as until and no time. Optional notes, an https link, and from: the thing in another app it is for. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
 ```js
-const out = await ctx.invoke("schedule.event.create.v1", { title: "Call the plumber", date: "2026-12-28", time: "…" });
+const out = await ctx.invoke("schedule.event.create.v1", { title: "Call the plumber", date: "2026-12-28" });
 ```
 
 **What it takes**
@@ -519,10 +556,16 @@ const out = await ctx.invoke("schedule.event.create.v1", { title: "Call the plum
 | --- | --- | --- |
 | `title` (needed) | string | The name of the event, up to 120 characters. |
 | `date` (needed) | string | The day, like 2026-12-24 (YYYY-MM-DD, local time). |
-| `time` (needed) | string | The time it starts, like 14:30 (HH:mm, 24-hour, local time). |
+| `time` | string | The time it starts, like 14:30 (HH:mm, 24-hour, local time). Left out for whole days. |
+| `until` | string | For whole days: the last one, like 2026-12-28 (YYYY-MM-DD), or the same day for one. At most 14 days. |
 | `minutes` | number | How long it lasts, at least 5 minutes. 30 when left out. |
 | `notes` | string | Anything to keep with the event, up to 2000 characters. |
 | `link` | string | A web address to join it at, starting with https, for a call somewhere outside Mini. |
+| `from` | object | Optional: the thing in another app this event is for, such as a trip, so that the event leads back to it and can be moved along with it (schedule.origin.events.v1 finds it again). |
+| `from.app` | string | The app's id, like dev.mini.trips. |
+| `from.title` | string | What the thing is called there. |
+| `from.view` | string | The app's view that opens it. |
+| `from.params` | object | The ids that open it there, such as a trip's id. |
 | `about` | object | Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there, the task's title and, for Board, the id of the project it is in (empty for the workspace's own board). Refused from anyone else. |
 | `about.app` | string |  |
 | `about.task` | string |  |
@@ -538,6 +581,7 @@ const out = await ctx.invoke("schedule.event.create.v1", { title: "Call the plum
 | `title` | string |  |
 | `start` | string |  |
 | `end` | string |  |
+| `until` | string | For whole days: the last of them. |
 | `where` | string |  |
 | `reminders` | string |  |
 | `version` | number |  |
@@ -580,7 +624,7 @@ const out = await ctx.invoke("schedule.event.type.v1", { line: "…" });
 
 `schedule.event.undo.v1`
 
-Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.
+Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. Also puts back an event that schedule.event.change.v1 or schedule.event.remove.v1 just changed or took off, with the id and version from their undo. An event that was moved or edited since is left alone. No other event can be named.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
@@ -601,6 +645,43 @@ const out = await ctx.invoke("schedule.event.undo.v1", { id: "<its id>", version
 | --- | --- | --- |
 | `removed` | boolean |  |
 | `message` | string |  |
+
+## Move or change an event of mine
+
+`schedule.event.change.v1`
+
+Moves or renames one of the person's own Only me events, by its id: from the answer that added it, from schedule.events.list.v1, or from schedule.origin.events.v1 for the event of a thing in another app. Give only what changes: a new date keeps the time and the length. Refused for an event other people are on or that repeats: the person changes those in Schedule. Needs Schedule to be open; Mini opens it.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("schedule.event.change.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The event's id. |
+| `date` | string | The new day, or the first of its whole days, YYYY-MM-DD, local. |
+| `until` | string | For whole days: the last one, YYYY-MM-DD. Left out, it stays as many days as it was. |
+| `time` | string | The time it starts, HH:mm, 24-hour, local. |
+| `minutes` | number | How long it lasts, at least 5. |
+| `title` | string | A new name, up to 120 characters. |
+| `notes` | string | New notes in place of the old ones. Empty takes them away. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `changed` | boolean |  |
+| `id` | string |  |
+| `title` | string | Left out for an event the asker may not read. |
+| `start` | string | local time, YYYY-MM-DDTHH:mm. |
+| `end` | string | local time, YYYY-MM-DDTHH:mm. |
+| `until` | string | For whole days: the last of them. |
+| `undo` | object | How to put it back as it was. |
+| `message` | string | Why it was not changed, in plain words. |
 
 ## Save a day plan
 
@@ -754,3 +835,30 @@ const out = await ctx.invoke("schedule.meeting.point.undo.v1", { id: "<its id>" 
 | --- | --- | --- |
 | `removed` | boolean |  |
 | `message` | string | Why it stays, when it does. |
+
+## Take an event of mine off
+
+`schedule.event.remove.v1`
+
+Takes one of the person's own Only me events off their Schedule, by its id. Use it only when they ask, or when the thing it was for is off, like a trip they dropped. Refused for an event other people are on or that repeats. The answer says how to put it back. Needs Schedule to be open; Mini opens it.
+
+**Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("schedule.event.remove.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The event's id. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | boolean |  |
+| `id` | string |  |
+| `undo` | object | How to put it back. |
+| `message` | string | Why it was not taken off, in plain words. |
