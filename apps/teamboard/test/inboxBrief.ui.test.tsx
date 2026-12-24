@@ -459,6 +459,7 @@ describe("a line given to a bot (Labs)", () => {
     expect(made[0]?.[2]).toBe("workspaces/ws1/tasks");
     expect(made[0]?.[3]).toMatchObject({ title: "Draft a reply: Can we move the tasting to 28 December?", assignee: SCOUT });
     expect(made[0]?.[3]).not.toHaveProperty("via");
+    expect((made[0]?.[3] as { notes: string }).notes).toMatch(/^From message c1\/[\w-]+:\d+$/m);
     expect(host.querySelector(".brief-given")?.textContent).toBe("Scout is on it");
     expect(host.querySelector(".brief-bot")?.textContent).toContain("Working on it");
     expect(fake.sent).toEqual([]);
@@ -472,5 +473,13 @@ describe("a line given to a bot (Labs)", () => {
     expect(host.querySelector(".brief-could-acts")).toBeNull();
     await open("c1");
     expect([...host.querySelectorAll(".brief-give")].every((b) => b.textContent === "Give to Scout")).toBe(true);
+  });
+
+  it("shows what was given in Portal's Messages", async () => {
+    const notes = `From message c1/${fake.hist.c1?.at(-2)?.id}:0`;
+    const task = { id: "t9", title: "Draft a reply: Can we move it?", notes, assignee: SCOUT, createdAt: Date.now(), createdBy: { id: ME.slice(5), name: "Me" }, via: null, work: { state: "waiting_owner", wait: "approval" } };
+    fake.portal = { ...fake.portal, "/orgs/org1/bots/members": { bots: [{ address: SCOUT, name: "Scout", mine: true, acceptsFrom: "owner" }] }, "/orgs/org1/tasks": { tasks: [task] }, "/tasks/t9": { task, comments: [] } };
+    await mount(TEAM);
+    expect(host.querySelector('[data-conversation="c1"] .brief-turn')?.textContent).toBe("Scout needs you");
   });
 });
