@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.30.0",
+  "version": "1.32.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2752,6 +2752,78 @@
       "handler": "ui"
     },
     {
+      "id": "browser.checks.record.v1",
+      "title": "Record a page check",
+      "description": "Starts recording what the person does on the page in the front tab, to run again later as a check. Private tabs, agents' tabs and pages that are not on the web are refused. Only the person and Mini's own apps for them can start it, never an agent.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "recording": { "type": "boolean" } } },
+      "preview": { "kind": "text", "template": "Records what you do on this page, to check it again later" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.checks.list.v1",
+      "title": "List page checks",
+      "description": "The person's saved page checks: name, the site each starts on, how many steps, the blanks it can be given and how its last run went. Agents and outside assistants are refused.",
+      "input": { "type": "object", "properties": {} },
+      "output": {
+        "type": "object",
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "startHost": { "type": "string" },
+                "steps": { "type": "number" },
+                "inputs": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "default": { "type": "string" } }, "required": ["name"] } },
+                "last": { "type": "object", "properties": { "ok": { "type": "boolean" }, "at": { "type": "number" }, "ms": { "type": "number" }, "said": { "type": "string" } } }
+              },
+              "required": ["id", "name", "startHost", "steps", "inputs"]
+            }
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.checks.run.v1",
+      "title": "Run a page check",
+      "description": "Runs one saved page check in a tab of its own and says whether it passed, step by step. No model is used. A step that needs a password waits for the person. Agents and outside assistants are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "The page check's id, from the list of page checks" },
+          "values": { "type": "object", "description": "A text for each blank to fill, by its name", "additionalProperties": { "type": "string" } }
+        },
+        "required": ["id"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "ms": { "type": "number" },
+          "said": { "type": "string" },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "say": { "type": "string" }, "state": { "type": "string", "enum": ["passed", "failed", "skipped"] }, "ms": { "type": "number" }, "note": { "type": "string" } },
+              "required": ["say", "state", "ms"]
+            }
+          },
+          "kept": { "type": "object", "additionalProperties": { "type": "string" } },
+          "hasPicture": { "type": "boolean" }
+        }
+      },
+      "sideEffect": "external",
+      "handler": "ui",
+      "timeoutMs": 600000
+    },
+    {
       "id": "browser.page.copyMarkdownLink.v1",
       "title": "Copy page link as Markdown",
       "description": "Copies the front tab's title and address as a Markdown link. Private tabs and pages that can't be linked are refused. Only a person can run this, from the command bar.",
@@ -4040,6 +4112,13 @@
       "type": "boolean",
       "title": "Labs: This site does not allow embedding",
       "description": "When the Browser shows pages in a frame (Mini opened in a web browser, or preview mode), a site that refuses to be embedded shows a note with Open in a new tab instead of a blank page. Some browsers hide a refusal, so the note can't always appear. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageChecks",
+      "type": "boolean",
+      "title": "Labs: Page checks",
+      "description": "Record what you do on a page and run it again whenever you like. Each run says pass or fail in one sentence, with a picture of the step that failed. Passwords, cards and codes are never recorded, private tabs never are, and no model is used. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

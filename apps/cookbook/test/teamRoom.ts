@@ -51,6 +51,7 @@ export function createTeam() {
     say: (s: CollabScope) => { state.scope = s; for (const cb of [...heard]) cb(s); },
     all: (name: string) => [...at(`${KEY}#${name}`).values()],
     put: (name: string, by: string, id: string, value: unknown) => apply(`${KEY}#${name}`, { op: "set", id, value }, by),
+    drop: (name: string, id: string) => apply(`${KEY}#${name}`, { op: "del", id }, "asha"),
     setStatus: (s: string) => { state.status = s; for (const r of [...rooms]) r.emit("status", { status: s }); },
     reset: () => { kept.clear(); rooms.clear(); heard.clear(); Object.assign(state, { scope: undefined, opened: [], refuse: undefined, status: "live", unreachable: false }); },
   };

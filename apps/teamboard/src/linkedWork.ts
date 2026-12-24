@@ -97,12 +97,13 @@ export const withSeen = (v: unknown, id: string): string[] => [...readSeen(v).fi
  * What makes two links the same thing: the note, the session (whatever it is called now), or the shapes in any order on that
  * board. So one thing is one link on a task, on every device, even when two people add it at once.
  */
-function sameThing(w: Work): string {
+function sameThing(w: Pick<Work, "back">): string {
   const b = w.back;
   if ("noteId" in b) return `notes ${b.noteId}`;
   if ("session" in b) return `creative ${b.session}`;
   return `canvas ${b.board ?? ""} ${[...new Set((b.go ?? "").split(","))].sort().join(",")}`;
 }
+export const isSameWork = (a: Pick<Work, "back">, b: Pick<Work, "back">): boolean => sameThing(a) === sameThing(b);
 export const workKey = (task: string, w: Work): string => `w:${task}:${sha256Hex(sameThing(w)).slice(0, 16)}`;
 
 /** The entry to keep, with its key; null when the task's id cannot be part of one. */

@@ -23,9 +23,13 @@ export interface Labs {
   fitTasks: boolean;
   /** "Plans that move with the day" (planShift.ts). */
   plansMove: boolean;
+  /** "Repeat a week" (repeatWeek.ts). */
+  repeatWeek: boolean;
+  /** "Where the week went" (weekWent.ts). */
+  weekWent: boolean;
 }
 
-export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false, fitTasks: false, plansMove: false };
+export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false, fitTasks: false, plansMove: false, repeatWeek: false, weekWent: false };
 
 export function labsOf(settings: unknown): Labs {
   const s = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>) : {};
@@ -34,5 +38,6 @@ export function labsOf(settings: unknown): Labs {
     typeEvent: s.labsTypeEvent === true, dayLoad: s.labsDayLoad === true, endEarly: s.labsEndEarly === true,
     shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true, noteTodos: s.labsNoteTodos === true, fitTasks: s.labsFitTasks === true,
     plansMove: s.labsPlansMove === true,
+    repeatWeek: s.labsRepeatWeek === true, weekWent: s.labsWeekWent === true,
   };
 }

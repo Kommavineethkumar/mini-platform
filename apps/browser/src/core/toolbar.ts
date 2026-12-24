@@ -35,6 +35,8 @@ export interface ToolbarInput {
   url: string;
   title: string;
   color?: string;
+  /** No page answers at this address (yet, or at all), so nobody knows what its connection is. */
+  noConnection?: boolean;
   isPrivate: boolean;
   agentHeld: boolean;
   agentDriving: boolean;
@@ -73,6 +75,8 @@ export interface ToolbarInput {
   translate?: boolean;
   /** Labs, Practice copy: the page can be copied to build an action on (core/practice.ts). */
   practice?: boolean;
+  /** Labs, Page checks (pagecheck/): the list is offered everywhere, recording only on a page of the person's own. */
+  pageChecks?: "list" | "record";
   /** Labs, Compare pages: two pages or more are open to set side by side (compareOpen.ts). */
   comparePages?: boolean;
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
@@ -138,6 +142,8 @@ const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop 
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
+const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page checks", icon: "list" };
+const MENU_RECORD_CHECK: ToolbarMenuEntry = { id: "menu:recordCheck", label: "Record a page check", icon: "play" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_TRANSLATE: ToolbarMenuEntry = { id: "menu:translate", label: "Translate page", icon: "globe" };
@@ -261,6 +267,8 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
   if (i.web && !i.standalone && i.liveCard) m.push(MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
+  if (!i.standalone && i.pageChecks) m.push(MENU_PAGE_CHECKS);
+  if (i.web && !i.standalone && i.pageChecks === "record") m.push(MENU_RECORD_CHECK);
   if (i.comparePages) m.push(MENU_COMPARE);
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web && !i.standalone && i.markPage) m.push(MENU_MARK_PAGE);
@@ -304,7 +312,7 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
     v: 1,
     url: i.url,
     text: blank ? "" : fieldText(i.url),
-    security: i.url ? securityOf(i.url) : "none",
+    security: i.url && !i.noConnection ? securityOf(i.url) : "none",
     web: i.web,
     private: i.isPrivate,
     agent: i.agentDriving,
