@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The Reminders page: add with a sentence, change, take off with Undo, and what it says when it cannot work.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
@@ -9,6 +9,7 @@ import { invalidateLoadCache } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import * as reminderOpen from "../../state/reminderOpen";
 import { RemindersPage } from "../reminders";
+import { putOffTimes } from "../reminders/logic";
 
 let root: HTMLElement, list: { id: string; text: string; when: string; nextAt: number | null }[];
 const calls: { action: string; input: any }[] = [], navigate = vi.fn();
@@ -183,4 +184,38 @@ it("starts a timer in one press, and keeps the stopwatch here with every lap", a
   await press("Stop");
   expect(watch()).toBeNull();
   expect(toasts.value.at(-1)).toMatchObject({ action: "Copy" });
+});
+describe("putting one off", () => {
+  const noon = new Date(2026, 5, 10, 12).getTime(), at = (day: number, hour: number, min = 0) => new Date(2026, 5, day, hour, min).getTime();
+  const one = (when: number | null, more: object = {}) => ({ id: "a", text: "Call Sam", repeat: null, at: when, ...more });
+  it("offers only times later than its own, and the evening only while it is ahead", () => {
+    const labels = (r: Parameters<typeof putOffTimes>[0], now = noon) => putOffTimes(r, now).map((t) => t.label);
+    expect(putOffTimes(one(at(10, 12, 10)), noon)).toEqual([{ id: "hour", label: "In 1 hour", at: at(10, 13) }, { id: "evening", label: "This evening", at: at(10, 18) }, { id: "morning", label: "Tomorrow morning", at: at(11, 9) }]);
+    expect(labels(one(at(10, 15)))).toEqual(["This evening", "Tomorrow morning"]);
+    expect(labels(one(at(10, 19, 30)), at(10, 19))).toEqual(["In 1 hour", "Tomorrow morning"]);
+    expect(labels(one(at(12, 9)))).toEqual([]);
+  });
+  it("leaves out one that repeats, and a timer with no name", () => {
+    expect(putOffTimes(one(at(10, 13), { repeat: "Every 2 hours", every: "2h" }), noon)).toEqual([]);
+    expect(putOffTimes(one(at(10, 12, 5), { text: "5-minute timer is up" }), noon)).toEqual([]);
+  });
+  it("puts it off from its row, keeps what it is about, and Undo gives it its time back", async () => {
+    const about = { app: "dev.mini.notes", params: { noteId: "n1" } }, was = Date.now() + 10 * 60_000;
+    list = [{ id: "sam", text: "Call Sam", when: "Once", nextAt: was, about }, list[1]!] as never;
+    await mount();
+    expect(button("Put off Drink water")).toBeUndefined();
+    await press("Put off Call Sam");
+    expect(button("Put off Call Sam").getAttribute("aria-expanded")).toBe("true");
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows.at(-1)!.textContent).toMatch(/^(Tomorrow morning|In 1 hour)/);
+    const morning = rows.find((r) => r.textContent!.startsWith("Tomorrow morning"))!, due = new Date(); due.setDate(due.getDate() + 1); due.setHours(9, 0, 0, 0);
+    act(() => morning.click());
+    await settle();
+    expect(calls.at(-1)).toEqual({ action: "platform.reminder.set.v1", input: { id: "sam", text: "Call Sam", at: due.toISOString(), about } });
+    const notice = toasts.value.find((t) => t.action === "Undo")!;
+    expect(notice.text).toMatch(/^Put off until tomorrow, 9:00.AM$/);
+    act(() => { notice.onAction!(); });
+    await settle();
+    expect(calls.at(-1)?.input).toEqual({ id: "sam", text: "Call Sam", at: new Date(was).toISOString(), about });
+  });
 });

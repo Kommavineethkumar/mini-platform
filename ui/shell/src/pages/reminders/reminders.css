@@ -25,7 +25,9 @@
 .rem-when { font-size: var(--fs-sm); }
 .rem-left { flex: none; font-size: var(--fs-head); font-weight: var(--fw-medium); color: var(--ink); }
 .rem-acts { flex: none; display: flex; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
-.rem-row:is(:hover, :focus-within, [data-here]) .rem-acts { opacity: 1; }
+.rem-row:is(:hover, :focus-within, [data-here]) .rem-acts,
+/* While its menu is open the keyboard is in the menu, not in the row. */
+.rem-acts:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none) { .rem-acts { opacity: 1; } }
 .rem-edit { flex: 1; min-width: 0; display: grid; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .rem-edit-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

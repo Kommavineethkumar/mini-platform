@@ -4,8 +4,8 @@ import type { ActionInfo } from "@mini/types";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { readDays, readRepeats, type Repeats } from "@mini/types/reminderDays";
 import { quickOf, quickRow, type QuickRow } from "../../frame/palette/quickAdd";
-import { parseQuickAdd, type DateOrder } from "../../state/quickAdd";
-import { NEAR_MS, REMINDER_SET } from "../../state/reminderTimersModel";
+import { addDays, atMinute, parseQuickAdd, startOfDay, type DateOrder } from "../../state/quickAdd";
+import { HOUR_MS, NEAR_MS, REMINDER_SET } from "../../state/reminderTimersModel";
 
 export interface Reminder { id: string; text: string; /** One-time, or the host's words for how it repeats. */ repeat: string | null; at: number | null; /** How it repeats, as setting it again takes it. Absent on one set before Mini kept it: that one can only be taken off. */ every?: string; daily?: string; /** With `daily`: only on these days of the week, 0 is Sunday. */ days?: number[]; /** From `at` on, every month or year, on this day of the month. */ repeats?: Repeats; day?: number; about?: ReminderAbout }
 export type Group = "Now" | "Today" | "Tomorrow" | "Later" | "Repeating";
@@ -48,6 +48,21 @@ export const grouped = (all: readonly Reminder[], now: number): { name: Group; r
 
 /** True while its last hour runs, so the row shows a clock that moves. */
 export const counting = (r: Reminder, now: number): boolean => !r.repeat && r.at !== null && r.at > now && r.at - now <= NEAR_MS;
+
+/**
+ * The times a reminder can be put off to, soonest first, each later than the one it has: from its row it only ever moves on. One that
+ * repeats comes again by itself, and a timer with no name is a length of time, so neither is put off.
+ */
+export function putOffTimes(r: Reminder, now: number): { id: "hour" | "evening" | "morning"; label: string; at: number }[] {
+  if (r.repeat || r.at === null || / timer is up$/.test(r.text)) return [];
+  const today = startOfDay(now), evening = atMinute(today, 18 * 60), from = Math.max(r.at, now);
+  return [
+    { id: "hour" as const, label: "In 1 hour", at: now + HOUR_MS },
+    // Within the hour it would come before "In 1 hour" does.
+    ...(evening - now > HOUR_MS ? [{ id: "evening" as const, label: "This evening", at: evening }] : []),
+    { id: "morning" as const, label: "Tomorrow morning", at: atMinute(addDays(today, 1), 9 * 60) },
+  ].filter((t) => t.at > from).sort((a, b) => a.at - b.at);
+}
 
 const SET: ActionInfo = { id: REMINDER_SET, appName: "Mini", title: "", input: { type: "object", properties: { at: {} } } } as unknown as ActionInfo;
 /**

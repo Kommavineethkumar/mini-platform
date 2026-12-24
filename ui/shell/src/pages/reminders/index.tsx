@@ -1,7 +1,7 @@
 // Reminders: every reminder and timer Mini keeps, soonest first, with a field that takes a plain sentence. A row counts down in its
-// last hour. Taking one off can be undone; changing one keeps its id, so its timer moves with it.
+// last hour. Taking one off or putting it off can be undone; changing one keeps its id, so its timer moves with it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, IconButton, PageHead, Select } from "@mini/kit";
+import { Button, Empty, Icon, IconButton, MenuItem, PageHead, Popover, Select } from "@mini/kit";
 import { formatRemaining } from "@mini/sdk/activities";
 import { dayKept, readDays, repeatSaid, wallAt } from "@mini/types/reminderDays";
 import { api, explain } from "../../api/client";
@@ -17,7 +17,7 @@ import { useLoad, useNow, useRowMotion } from "../common/hooks";
 import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
-import { EVERY, EXAMPLES, counting, groupOf, grouped, previewOf, readReminders, readTyped, setInput, type Reminder } from "./logic";
+import { EVERY, EXAMPLES, counting, groupOf, grouped, previewOf, putOffTimes, readReminders, readTyped, setInput, type Reminder } from "./logic";
 import { StopwatchCard, TimerStarts } from "./Timers";
 import "./reminders.css";
 
@@ -71,17 +71,22 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
   };
 
   const [editing, setEditing] = useState<string | null>(null);
+  /** Says what was done to `r`, with Undo where Mini knows how it was set. */
+  const said = (text: string, icon: "check" | "clock", r: Reminder) => {
+    const back = setInput(r);
+    if (!back) { toast(text, { icon }); return; }
+    toast(text, { icon, action: "Undo", undo: true, private: true, onAction: () => {
+      if (!r.repeat && r.at !== null && r.at <= Date.now()) toast("Its time has passed.", { icon: "info" });
+      else void call(REMINDER_SET, back).then(() => list.reload(), failed);
+    } });
+  };
   const take = async (r: Reminder) => {
-    try {
-      await call(REMINDER_REMOVE, { id: r.id });
-      void list.reload();
-      const back = setInput(r);
-      if (!back) { toast("Reminder taken off", { icon: "check" }); return; }
-      toast("Reminder taken off", { icon: "check", action: "Undo", undo: true, private: true, onAction: () => {
-        if (!r.repeat && r.at !== null && r.at <= Date.now()) toast("Its time has passed.", { icon: "info" });
-        else void call(REMINDER_SET, back).then(() => list.reload(), failed);
-      } });
-    } catch (e) { failed(e); }
+    try { await call(REMINDER_REMOVE, { id: r.id }); void list.reload(); said("Reminder taken off", "check", r); } catch (e) { failed(e); }
+  };
+  const putOff = async (r: Reminder, at: number) => {
+    const next = setInput({ ...r, at });
+    if (!next) return;
+    try { await call(REMINDER_SET, next); void list.reload(); said(`Put off until ${nextSaid(at, Date.now())}`, "clock", r); } catch (e) { failed(e); }
   };
 
   const groups = grouped(all, now);
@@ -122,7 +127,7 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
                       <li key={r.id} data-row={r.id} class="rem-row" tabIndex={r.id === at ? -1 : undefined} data-here={r.id === at ? "" : undefined} data-editing={editing === r.id ? "" : undefined}>
                         {editing === r.id
                           ? <EditRow r={r} onDone={(changed) => { setEditing(null); if (changed) void list.reload(); }} />
-                          : <Row r={r} now={now} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} />}
+                          : <Row r={r} now={now} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} onPutOff={(to) => void putOff(r, to)} />}
                       </li>
                     ))}
                   </ul>
@@ -141,7 +146,21 @@ const nextSaid = (at: number, now: number): string => {
   return `${g === "Tomorrow" ? "tomorrow, " : g === "Later" ? `${daySaid(at, now)}, ` : ""}${timeSaid(at)}`;
 };
 
-function Row({ r, now, onEdit, onTake }: { r: Reminder; now: number; onEdit: () => void; onTake: () => void }) {
+/** "Put off" on a row: a few later times, each with its clock time beside it. */
+function PutOff({ r, now, name, onPick }: { r: Reminder; now: number; name: string; onPick: (at: number) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const times = putOffTimes(r, now), width = 240;
+  if (!times.length) return null;
+  return <>
+    <IconButton icon="clock" label={`Put off ${name}`} title="Put off" haspopup="menu" expanded={!!at}
+      onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, b.right - width), y: b.bottom + 4 }); }} />
+    {at && <Popover x={at.x} y={at.y} width={width} label={`Put off ${name}`} onClose={() => setAt(null)}>
+      {times.map((t) => <MenuItem key={t.id} sub={timeSaid(t.at)} onClick={() => { setAt(null); onPick(t.at); }}>{t.label}</MenuItem>)}
+    </Popover>}
+  </>;
+}
+
+function Row({ r, now, onEdit, onTake, onPutOff }: { r: Reminder; now: number; onEdit: () => void; onTake: () => void; onPutOff: (at: number) => void }) {
   const live = counting(r, now), name = timerName(r.text);
   // Daily in the host's words or the reminder's own; one on chosen days also says which comes next.
   const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, r.at, timeSaid) : null;
@@ -152,6 +171,7 @@ function Row({ r, now, onEdit, onTake }: { r: Reminder; now: number; onEdit: () 
     <span class="rem-text"><span class="rem-name">{name}</span><span class="muted rem-when">{when}</span></span>
     <span class="rem-acts">
       {r.about && <IconButton icon="right" label={`Open what ${name} is about`} title="Open it" onClick={() => openAbout(r.about!)} />}
+      <PutOff r={r} now={now} name={name} onPick={onPutOff} />
       {setInput(r) && <IconButton icon="edit" label={`Change ${name}`} title="Change" onClick={onEdit} />}
       <IconButton icon="trash" label={`Take off ${name}`} title="Take off" onClick={onTake} />
     </span>
