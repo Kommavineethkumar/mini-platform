@@ -236,6 +236,9 @@ export function App() {
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
   const add = (starter?: Starter) => setDialog({ kind: "add", ...(starter ? { starter } : {}) });
   const main = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), beside = useRef<HTMLDivElement>(null);
+  // The page opens after the whole list, so a bill opened with the keyboard takes it along; Escape brings it back.
+  const aside = useRef<HTMLElement>(null), along = useRef(false);
+  useEffect(() => { if (along.current) aside.current?.focus(); along.current = false; }, [openId]);
   const way: Tab = onTeam ? "team" : running && tab !== "team" ? tab : "list";
   useShown(main, !list ? "" : all.length || onTeam ? "bills" : "none");
   useShown(panel, !list ? "" : way);
@@ -252,7 +255,7 @@ export function App() {
     <main class="mini-root bills" data-beside={wide && shown ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!list ? (error ? <EmptyPanel kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
-        : <div ref={main} class="bi-main">
+        : <div ref={main} class="bi-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {/* The tabs stay where they were pressed: on top while there are no bills of one's own, below the sum when there are. */}
           {onTeam ? <>{all.length === 0 && tabs}<TeamHead subs={subs} onAdd={onSub.onAdd} onRemind={() => setDialog({ kind: "remind" })} />{all.length > 0 && tabs}<div ref={panel}><TeamList subs={subs} today={today} openKey={wide ? openSubKey : null} {...onSub} /></div></> : all.length === 0 ? <>{tabs}
@@ -282,7 +285,7 @@ export function App() {
         </div>}
       {wide && shown && (
         // Escape puts the bill away, as it does the sheet a narrow pane shows it in.
-        <aside class="bi-beside" aria-label={shownName} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
+        <aside ref={aside} tabIndex={-1} class="bi-beside" aria-label={shownName} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
           <div ref={beside} class="bi-beside-card"><header class="bi-beside-head"><h2>{shownName}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
           {shown}</div>
         </aside>
