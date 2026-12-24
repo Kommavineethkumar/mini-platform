@@ -6,6 +6,7 @@ import {
   changeCallId, keptChange, notAllMade, parseTogether, planTogether, putGroupBack, saysNotDone, takesFrom, withValues,
   type MadeChange, type PlannedChange, type Together, type TogetherChange,
 } from "./together";
+import { fileRecord } from "./files";
 import { snapshotRefs, type SnapshotRecorder } from "./snapshots";
 import { stepTitle } from "./prompt";
 import type { ActionInfo, AgentPlatform, ContentBlock, Mode, Run, RunContext, Step, WaitResult } from "./types";
@@ -77,8 +78,11 @@ async function takeBack(g: GroupRun, step: Step, load: (i: number) => Promise<Ma
     onBack: async (i) => {
       const child = g.run.steps.find((s) => s.id === together.changes[i]?.stepId);
       if (child) child.takenBack = true;
-      const files = loaded.get(i)?.files ?? [];
-      const made = files.filter((f) => !f.existed);
+      const back = loaded.get(i), files = back?.files ?? [];
+      const made: { path?: string; id?: string }[] = files.filter((f) => !f.existed);
+      // One that an app keeps, such as an event, has no copy: its answer names it.
+      const item = back && fileRecord({ id: back.action, appId: "", title: "" }, undefined, back.output, [], 0);
+      if (item && !item.existed) made.push(item);
       if (made.length) g.run.files = g.run.files?.filter((r) => !made.some((f) => (f.path ? f.path === r.path : !!f.id && f.id === r.id)));
       await g.recorder.forget(files);
       await g.save();
