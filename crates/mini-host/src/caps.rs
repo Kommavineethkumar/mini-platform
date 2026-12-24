@@ -153,7 +153,6 @@ async fn call_as(
     if cap == "host.git" && state.role == "mobile" {
         return Err(MiniError::new(ErrorCode::UnsupportedRole, "Git is only available where Mini runs on a computer."));
     }
-    let rule_id = format!("cap:{cap}.{op}");
     // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
     // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
     // the person gave on an earlier request; a deny rule blocks it.
@@ -219,6 +218,7 @@ async fn call_as(
     // (the dispatcher's own log below runs only for calls that get past this point).
     if cap == "skills.write" && matches!(op, "check" | "save" | "update" | "reset" | "remove") {
         if let Err(e) = crate::skills::check_caller_context(&app, &actor, &ctx, relay_session.is_some()) {
+            let rule_id = format!("cap:{cap}.{op}");
             state.log(&actor, Some(&app.id), "capability.call", Some(&rule_id), format!("Refused skills.write.{op}"), "error", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
         }
@@ -228,6 +228,7 @@ async fn call_as(
     if matches!(cap, "net.fetch" | mini_caps::listen::CAPABILITY) {
         let refused = if cap == "net.fetch" { crate::net_ask::refuse_agents(&actor, &args) } else { refuse_listen(&actor, &app.id, relay_session.is_some(), view.is_some()) };
         if let Err(e) = refused {
+            let rule_id = format!("cap:{cap}.{op}");
             state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Refused {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
         }
@@ -242,17 +243,19 @@ async fn call_as(
     // asking again for that nested write would double every approval, so it is not gated here.
     let own_storage = matches!(cap, "storage.kv" | "storage.docs");
     let gated = !per_use_vault && !per_use_desktop && !own_storage && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
+    let mut rule_id_cache: Option<String> = None;
     if gated {
+        let rule_id = rule_id_cache.get_or_insert_with(|| format!("cap:{cap}.{op}")).as_str();
         let target = dispatch::where_target(&args);
-        match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
+        match dispatch::evaluate(state, &actor, rule_id, side, target.as_deref(), &ctx)? {
             Verdict::Allow => {}
             Verdict::Deny(e) => {
-                state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
+                state.log(&actor, Some(&app.id), "capability.denied", Some(rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
                 return Err(e);
             }
             Verdict::Ask => {
                 let hash = dispatch::input_hash(&args);
-                if !dispatch::has_allowance(state, &actor, &rule_id, task_of(&actor), Some(&hash))? {
+                if !dispatch::has_allowance(state, &actor, rule_id, task_of(&actor), Some(&hash))? {
                     ask_for_capability(state, &actor, &app, cap, op, &args, RequestKind::Capability).await?;
                 }
             }
@@ -316,6 +319,7 @@ async fn call_as(
     if actor.is_agentic() {
         // SQLite's writer can block. Await the audit write to keep it and its event ahead of the reply.
         let state = state.clone();
+        let rule_id = rule_id_cache.unwrap_or_else(|| format!("cap:{cap}.{op}"));
         let summary = format!("{} used {cap}.{op}", actor.label());
         let (status, detail) = match &result {
             Ok(_) => ("ok", json!({})),

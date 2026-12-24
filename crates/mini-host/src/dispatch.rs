@@ -374,14 +374,14 @@ fn mode_rank(m: &str) -> u8 {
 /// Pre-indexed live rules cache. See [`live_rules`].
 pub(crate) fn live_rule_index(state: &HostState) -> MiniResult<Arc<crate::rule_index::RuleIndex>> {
     let rev = state.store.rules_revision();
-    let now = now_ms();
     if let Ok(g) = state.caches.rules.read() {
         if let Some((r, ref idx, exp)) = *g {
-            if r == rev && exp.is_none_or(|e| now < e) {
+            if r == rev && exp.is_none_or(|e| now_ms() < e) {
                 return Ok(idx.clone());
             }
         }
     }
+    let now = now_ms();
     let mut rules = state.store.rule_list()?;
     let (dead, live): (Vec<Rule>, Vec<Rule>) = rules.drain(..).partition(|r| r.expires_at.is_some_and(|at| at <= now));
     rules = live;
@@ -1293,8 +1293,11 @@ pub fn canonical_json(v: &Value) -> String {
 /// `privateKey`. One rule for what an approval request may keep and show, for an action's input and a capability's
 /// arguments alike.
 pub fn secret_key(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    ["password", "secret", "token", "key"].iter().any(|part| name.ends_with(part))
+    let nb = name.as_bytes();
+    ["password", "secret", "token", "key"].iter().any(|part| {
+        let pb = part.as_bytes();
+        nb.len() >= pb.len() && nb[nb.len() - pb.len()..].eq_ignore_ascii_case(pb)
+    })
 }
 
 /// What a request shows in place of a value it must not keep.
@@ -1340,9 +1343,39 @@ fn restore_secrets(shown: &Value, sent: &Value) -> Value {
     }
 }
 
+struct ShaWriter(sha2::Sha256);
+
+impl std::io::Write for ShaWriter {
+    #[inline]
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        use sha2::Digest;
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+    #[inline]
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// The hash an `allow_once` approval is bound to: SHA-256 of the canonical JSON of the input.
 pub fn input_hash(v: &Value) -> String {
-    crate::state::sha256_hex(canonical_json(v).as_bytes())
+    use sha2::Digest;
+    let mut w = ShaWriter(sha2::Sha256::new());
+    match v {
+        Value::Null => w.0.update(b"{}"),
+        other => {
+            let _ = mini_contract::write_canonical_json(other, &mut w);
+        }
+    }
+    let digest = w.0.finalize();
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
 
 /// Approved requests that cover this call: an unconsumed `allow_once` for exactly this input
@@ -1491,17 +1524,31 @@ pub fn ask_question(state: &HostState, actor: &Actor, args: &Value) -> MiniResul
 
 // ---------------------------------------------------------------- invoke
 
-/// The app that declares `action` here. Installs refuse action ids another app already declares;
-/// if two visible apps still declare the same id (installed before that check), nothing runs.
-pub fn find_action(state: &HostState, ctx: &Context, action: &str) -> MiniResult<(InstalledApp, ActionDef)> {
-    // The context's action index (rebuilt after any app change) answers without a scan; only the app that answers is copied.
+/// Borrowed view over a resolved `(InstalledApp, ActionDef)` avoiding deep-cloning 80–135 KB manifests
+/// on every `dispatch::invoke` call.
+pub(crate) enum FoundAction {
+    Indexed(Arc<crate::state::ActionIndex>, usize, usize),
+    Synthetic(Box<(InstalledApp, ActionDef)>),
+}
+
+impl FoundAction {
+    #[inline]
+    pub(crate) fn as_refs(&self) -> (&InstalledApp, &ActionDef) {
+        match self {
+            FoundAction::Indexed(index, app_i, act_i) => {
+                let app = &index.apps[*app_i];
+                (app, &app.manifest.actions[*act_i])
+            }
+            FoundAction::Synthetic(pair) => (&pair.0, &pair.1),
+        }
+    }
+}
+
+/// Zero-clone action resolution backed by the cached [`ActionIndex`].
+pub(crate) fn find_action_ref(state: &HostState, ctx: &Context, action: &str) -> MiniResult<FoundAction> {
     let index = state.action_index(ctx)?;
     match index.actions.get(action) {
-        // An enabled winner passed the namespace guard, so its stored copy is the guarded one `visible_apps` returns.
-        Some(&ActionSlot::One(i, k)) => {
-            let app = &index.apps[i];
-            return Ok((app.clone(), app.manifest.actions[k].clone()));
-        }
+        Some(&ActionSlot::One(i, k)) => return Ok(FoundAction::Indexed(index, i, k)),
         Some(&ActionSlot::Conflict(first, second)) => {
             let (first, second) = (&index.apps[first].manifest.name, &index.apps[second].manifest.name);
             return Err(MiniError::new(ErrorCode::Conflict, format!("Both {first} and {second} declare {action}. Remove one of them to use it.")));
@@ -1510,10 +1557,22 @@ pub fn find_action(state: &HostState, ctx: &Context, action: &str) -> MiniResult
     }
     if action.starts_with("mcp.") {
         if let Some((cfg, _, def)) = state.mcp.lookup(state, action) {
-            return Ok((crate::mcp_client::McpHub::synthetic_app(&cfg.name), def));
+            return Ok(FoundAction::Synthetic(Box::new((crate::mcp_client::McpHub::synthetic_app(&cfg.name), def))));
         }
     }
     Err(MiniError::not_found(format!("No installed app provides {action} here.")))
+}
+
+/// The app that declares `action` here. Installs refuse action ids another app already declares;
+/// if two visible apps still declare the same id (installed before that check), nothing runs.
+pub fn find_action(state: &HostState, ctx: &Context, action: &str) -> MiniResult<(InstalledApp, ActionDef)> {
+    match find_action_ref(state, ctx, action)? {
+        FoundAction::Indexed(index, i, k) => {
+            let app = &index.apps[i];
+            Ok((app.clone(), app.manifest.actions[k].clone()))
+        }
+        FoundAction::Synthetic(pair) => Ok(*pair),
+    }
 }
 
 /// `ctx` if it names a context the person has (a local workspace, or a workspace/project in a
@@ -1527,7 +1586,7 @@ pub fn known_context(state: &HostState, ctx: &Context) -> MiniResult<Option<Cont
         if ctx.account.as_deref().is_some_and(|x| x != a.id) {
             continue;
         }
-        let Some(raw) = ctx.workspace.strip_prefix(&format!("{}/", a.id)) else { continue };
+        let Some(raw) = ctx.workspace.strip_prefix(a.id.as_str()).and_then(|s| s.strip_prefix('/')) else { continue };
         for o in a.me["orgs"].as_array().into_iter().flatten() {
             for w in o["workspaces"].as_array().into_iter().flatten() {
                 if w["id"].as_str() != Some(raw) {
@@ -1750,7 +1809,7 @@ pub(crate) fn effective_actor(state: &HostState, actor: Actor, task: Option<&str
     if let (Actor::App { app_id }, Some(task)) = (&actor, task) {
         let allowed = match caller.filter(|app| &app.id == app_id) {
             Some(app) => may_act_as_agent(state, app),
-            None => apps::find_app(state, app_id)?.as_ref().is_some_and(|app| may_act_as_agent(state, app)),
+            None => apps::find_app_arc(state, app_id)?.as_deref().is_some_and(|app| may_act_as_agent(state, app)),
         };
         if allowed {
             return Ok(Actor::Agent { run_id: task.to_string(), app_id: app_id.clone() });
@@ -1927,7 +1986,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             return Ok(InvokeResponse::Pending { request: r.id, expires_at: r.expires_at, invocation });
         }
     }
-    let (app, def) = find_action(state, &ctx, &req.action)?;
+    let found_action = find_action_ref(state, &ctx, &req.action)?;
+    let (app, def) = found_action.as_refs();
     let task = req.task.as_deref();
     if let Some(t) = task {
         claim_task(state, &actor, t);
@@ -1959,7 +2019,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let caller = match caller.filter(|app| &app.id == app_id) {
                 Some(c) => c,
                 None => {
-                    found = apps::find_app(state, app_id)?.ok_or_else(|| MiniError::forbidden("Calling app is not installed."))?;
+                    found = apps::find_app_arc(state, app_id)?.ok_or_else(|| MiniError::forbidden("Calling app is not installed."))?;
                     &found
                 }
             };
@@ -1968,8 +2028,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
     crate::release::check_window_only(&def.id, &actor, via)?;
-    validate_input(&def, &req.input)?;
-    check_undeclared(&def, &req.input, &actor)?;
+    validate_input(def, &req.input)?;
+    check_undeclared(def, &req.input, &actor)?;
     // Trust (TRUST-HOST.md Part 2): a stained call carries text from other sites; it is never covered by a rule or a task yes.
     let mut stain = match req.stain.as_ref() {
         Some(v) => Some(Stain::parse(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })))?),
@@ -1997,7 +2057,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     if def.side_effect == SideEffect::External {
         // A link followed exactly as the page wrote it (a navigation) and text going back to its own site are no stain,
         // as the Agent's own check has it (`stainFlag` in apps/agent/src/core/stain.ts).
-        let site = site_for_action(&def, &req.input);
+        let site = site_for_action(def, &req.input);
         // Its declared amount (`card.cost.money`) is read as an amount field, beside `amount` and `price`.
         let money = def.card.as_ref().and_then(|c| c.cost.as_ref()).and_then(|c| c.money.as_ref());
         let links_ok = def.id.starts_with("browser.navigate.");
@@ -2019,7 +2079,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     }
                 }
                 None => {
-                    let to = site_for_action(&def, &req.input).or_else(|| where_for_action(&def, &req.input)).filter(|h| mini_contract::card::is_lower_host(h));
+                    let to = site_for_action(def, &req.input).or_else(|| where_for_action(def, &req.input)).filter(|h| mini_contract::card::is_lower_host(h));
                     let values = (!found.values.is_empty()).then_some(found.values);
                     let more = (values.is_some() && found.more > 0).then_some(found.more);
                     stain = Some(Stain { from: found.sites, to, washed: None, vouched: None, found_by: Some(mini_contract::STAIN_FOUND_BY_HOST.into()), values, more });
@@ -2031,8 +2091,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     if let (Some(_), Some(t)) = (&stain, task) {
         crate::leash::flag_run(state, t);
     }
-    let target = where_for_action(&def, &req.input);
-    let facts = CallFacts { recipients: recipients_for_action(&def, &req.input), money: crate::card::money_of(&def, &req.input) };
+    let target = where_for_action(def, &req.input);
+    let facts = CallFacts { recipients: recipients_for_action(def, &req.input), money: crate::card::money_of(def, &req.input) };
     let must_ask = mode.as_deref() == Some(CONFIRM);
     let mode_cap = if must_ask { Some("ask") } else { mode.as_deref() };
     let (mut verdict, allowed_by_rule) = evaluate_call(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode_cap, &facts)?;
@@ -2042,7 +2102,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     // Org policy `agent.highRisk` & `agent.domains`: fetch effective policy once per invoke.
     let mut routed: Option<(Value, String)> = None;
     let org_eff = if ctx.org.is_some() && actor.is_agentic() {
-        Some(crate::policy::effective(state, &ctx))
+        Some(crate::policy::effective_arc(state, &ctx))
     } else {
         None
     };
@@ -2082,7 +2142,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         let eff = match &org_eff {
             Some(e) => e,
             None => {
-                own_eff = crate::policy::effective(state, &ctx);
+                own_eff = crate::policy::effective_arc(state, &ctx);
                 &own_eff
             }
         };
@@ -2112,7 +2172,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     // for navigations an agent tab makes on its own (apps/browser/src/orgPolicy.ts).
     if let Some(eff) = &org_eff {
         if !matches!(verdict, Verdict::Deny(_)) {
-            if let Some(site) = site_for_action(&def, &req.input) {
+            if let Some(site) = site_for_action(def, &req.input) {
                 if let Some(list) = crate::policy::agent_domains(eff) {
                     if !crate::policy::domain_listed(&list, &site, false) {
                         verdict = Verdict::Deny(
@@ -2130,8 +2190,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     // Data protection (D7): sealed content reaches the CLI, MCP and other apps only after an approval.
     let via = crate::release::effective_via(via, &actor, &app.id);
     if let Some(v) = via {
-        if crate::release::reads_sealed(&def) {
-            verdict = crate::release::gate(state, v, &actor, &def, target.as_deref(), &ctx, verdict)?;
+        if crate::release::reads_sealed(def) {
+            verdict = crate::release::gate(state, v, &actor, def, target.as_deref(), &ctx, verdict)?;
         }
     }
     // A stained call, or one a check of the person's wants a yes for, asks whatever a rule or the mode says (the person's
@@ -2167,7 +2227,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     };
     if let (Some((caller, key, new)), false) = (&receipt, matches!(verdict, Verdict::Deny(_))) {
         if let Some(found) = crate::receipts::find(state, caller, key)? {
-            return Ok(replayed(state, &actor, &app, &def, crate::receipts::replay(state, caller, key, found, new), task, log_ctx));
+            return Ok(replayed(state, &actor, app, def, crate::receipts::replay(state, caller, key, found, new), task, log_ctx));
         }
     }
     match verdict {
@@ -2178,7 +2238,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 Some(&app.id),
                 "action.denied",
                 Some(&def.id),
-                format!("Blocked: {}", app_words::wants(state, &app, &def, &actor)),
+                format!("Blocked: {}", app_words::wants(state, app, def, &actor)),
                 "denied",
                 json!({ "invocation": invocation, "error": error, "sideEffect": side_effect_str(def.side_effect) }),
                 task,
@@ -2188,10 +2248,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
         Verdict::Ask => {
             let hash = asked.as_ref().map_or_else(|| input_hash(&req.input), |a| a.hash(&req.input));
-            let site = site_for_action(&def, &req.input);
+            let site = site_for_action(def, &req.input);
             let routed_to = routed.as_ref().map_or_else(|| "user".into(), |(_, org)| format!("org:{org}"));
             let scope = ActionApprovalScope { context: &ctx, app_id: &app.id, routed_to: &routed_to, side_effect: side_effect_str(def.side_effect) };
-            let bind = bind_for_action(&def, &req.input);
+            let bind = bind_for_action(def, &req.input);
             // The call's place, also for a call routed to the org's admins: an admin's "Allow for this task, {place} only"
             // (TRUST-SPEC.md 5.11) covers only that place. Only a yes the org gave covers a routed call (`scope.routed_to`).
             let place = bind.as_ref().map(|(kind, value)| CallPlace { kind, value });
@@ -2225,7 +2285,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let Some(k) = def.card.as_ref().and_then(|c| c.kind) {
                     detail["cardKind"] = json!(k);
                 }
-                let held_in = stain.is_none() && private.is_none() && held_in_check(state, &app.id, &def, &req.input).await;
+                let held_in = stain.is_none() && private.is_none() && held_in_check(state, &app.id, def, &req.input).await;
                 if held_in {
                     detail["heldIn"] = json!(true);
                 }
@@ -2255,9 +2315,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let (Some(r), Some(level)) = (&asking, leash_level) {
                     detail["leash"] = json!({ "line": format!("rule:{}", r.id), "level": level });
                 }
-                let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, app_words::wants(state, &app, &def, &actor), detail, risk, task);
+                let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, app_words::wants(state, app, def, &actor), detail, risk, task);
                 if let Some(v) = via {
-                    crate::release::mark_request(&mut nr, v, crate::release::reads_sealed(&def));
+                    crate::release::mark_request(&mut nr, v, crate::release::reads_sealed(def));
                 }
                 if let Some((policy_detail, _)) = &routed {
                     let sla = policy_detail["slaMinutes"].as_i64().unwrap_or(30).clamp(1, 24 * 60);
@@ -2277,7 +2337,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 // The names behind the ids in the input, for the card's words. Not on a card that goes to the organization's admins:
                 // it says what the call says and nothing the agent read beside it.
                 let known = routed.is_none().then(|| crate::item_names::known(state, &actor, &ctx, &def.id, &req.input));
-                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), asker: Some(&asker), stain: stain.as_ref(), private: shown_private, own: Some(&own), agent_id, known: known.as_ref() });
+                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(app), def: Some(def), asker: Some(&asker), stain: stain.as_ref(), private: shown_private, own: Some(&own), agent_id, known: known.as_ref() });
                 if leash_level == Some(2) {
                     crate::leash::narrow_to_task(&mut nr);
                 }
@@ -2349,7 +2409,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let running = match &receipt {
         Some((caller, key, new)) => match crate::receipts::claim(state, caller, key, new)? {
             Ok(in_flight) => Some(in_flight),
-            Err(found) => return Ok(replayed(state, &actor, &app, &def, crate::receipts::replay(state, caller, key, found, new), task, log_ctx)),
+            Err(found) => return Ok(replayed(state, &actor, app, def, crate::receipts::replay(state, caller, key, found, new), task, log_ctx)),
         },
         None => None,
     };
@@ -2357,8 +2417,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let input = asked.as_ref().map_or_else(|| req.input.clone(), |a| a.input_for_run(&req.input));
     // The person asked the Agent something that needs a contact: People may read its own store for that (personscope.rs).
     let window = calling.filter(|c| c.window).map(|c| c.app);
-    let lend = crate::personscope::lend(state.dev, window, &actor, task, &app, &def, &req.input);
-    let work = execute(state, &app, &def, input, actor.clone(), ctx.clone(), req.task.clone(), &invocation, lend, asked.as_ref().map(|a| a.servers.clone()));
+    let lend = crate::personscope::lend(state.dev, window, &actor, task, app, def, &req.input);
+    let work = execute(state, app, def, input, actor.clone(), ctx.clone(), req.task.clone(), &invocation, lend, asked.as_ref().map(|a| a.servers.clone()));
     // A background run that reads from another app: that app answers with its own permissions, as it does for an open one.
     let result = if crate::surfaces::reads_another_app_in_background(&app.id, def.side_effect == SideEffect::None) {
         crate::surfaces::without_claim(work).await
@@ -2431,7 +2491,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 };
             if !own_quiet_read && !channel_quiet_read && !choices_quiet_read && !repeated_cross_read {
                 let summary = format!("{}: {}", actor.label(), def.title);
-                log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
+                log_invoke(state, InvokeLog { actor, app_id: app.id.clone(), action: def.id.clone(), summary, result: "ok", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
             }
             Ok(InvokeResponse::Ok { output, invocation })
         }
@@ -2439,7 +2499,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let mut detail = detail;
             detail["error"] = json!(e);
             let summary = format!("{}: {} failed", actor.label(), def.title);
-            log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "error", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
+            log_invoke(state, InvokeLog { actor, app_id: app.id.clone(), action: def.id.clone(), summary, result: "error", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
             Err(e)
         }
     }

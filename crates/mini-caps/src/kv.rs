@@ -162,16 +162,64 @@ impl Capability for KvCap {
         }
     }
     fn call(&self, mut call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
-        // Every op is a synchronous store call: run it off the async threads.
-        Box::pin(blocking(move || {
-            if call.op.ends_with("Guarded") && call.args.get("expectedWorkspace").is_none() {
-                return Err(MiniError::invalid("storage.kv requires expectedWorkspace"));
+        // Validate workspace guard synchronously before any cache probe or thread-pool hop.
+        if call.op.ends_with("Guarded") && call.args.get("expectedWorkspace").is_none() {
+            return Box::pin(std::future::ready(Err(MiniError::invalid(
+                "storage.kv requires expectedWorkspace",
+            ))));
+        }
+        if let Some(expected) = call.args.get("expectedWorkspace") {
+            if expected.as_str() != Some(call.context.workspace.as_str()) {
+                return Box::pin(std::future::ready(Err(MiniError::invalid(
+                    "storage.kv workspace changed; retry in the original workspace",
+                ))));
             }
-            if let Some(expected) = call.args.get("expectedWorkspace") {
-                if expected.as_str() != Some(call.context.workspace.as_str()) {
-                    return Err(MiniError::invalid("storage.kv workspace changed; retry in the original workspace"));
+        }
+        // Non-blocking fast path for warm cache hits (`get`, `getGuarded`, `getMany`): answers directly
+        // on the caller thread without a `tokio::task::spawn_blocking` thread-pool hop.
+        match call.op.as_str() {
+            "get" | "getGuarded" => {
+                if let (Ok(ns), Ok(key)) = (namespace(&call), key_of(&call.args)) {
+                    if let Some(hit) = call.env.try_kv_get_cached(&ns, key) {
+                        return Box::pin(std::future::ready(json(json!({
+                            "value": hit.unwrap_or(Value::Null)
+                        }))));
+                    }
                 }
             }
+            "getMany" => {
+                if let (Ok(ns), Some(arr)) = (
+                    namespace(&call),
+                    call.args.get("keys").and_then(Value::as_array),
+                ) {
+                    if arr.len() <= MAX_BATCH_KEYS {
+                        let mut key_refs: Vec<&str> = Vec::with_capacity(arr.len());
+                        let mut valid = true;
+                        for item in arr {
+                            match item.as_str() {
+                                Some(k) if !k.is_empty() && k.len() <= MAX_KEY_BYTES => {
+                                    key_refs.push(k);
+                                }
+                                _ => {
+                                    valid = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if valid {
+                            if let Some(values) = call.env.try_kv_get_many_cached(&ns, &key_refs) {
+                                let mut out = serde_json::Map::with_capacity(1);
+                                out.insert("values".to_string(), Value::Object(values));
+                                return Box::pin(std::future::ready(json(Value::Object(out))));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        // Cache miss or mutating/scanning op: run synchronous SQLite call off the async threads.
+        Box::pin(blocking(move || {
             let ns = namespace(&call)?;
             let env = &call.env;
             let app = app_id_of(&call.app_id, &call.actor)?;
