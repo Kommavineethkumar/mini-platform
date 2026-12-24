@@ -37,8 +37,8 @@ An empty board shows a card in the middle titled `Start your board`, with one ma
 | Layout | What it adds |
 | --- | --- |
 | `Brainstorm` | A `Brainstorm` title and six sticky notes in a grid. |
-| `Retro` | Three frames, `Went well`, `To improve` and `Next steps`, with two sticky notes in each. |
-| `Flow` | A short flowchart: `Start`, `First step`, `Decision`, `Next step` and `Done`, joined by arrows. |
+| `Look back` | Three frames, `Went well`, `To improve` and `Next steps`, with two sticky notes in each. |
+| `Flow chart` | A short flowchart: `Start`, `First step`, `Decision`, `Next step` and `Done`, joined by arrows. |
 | `User journey` | Four stage headings (`Discover`, `Try`, `Buy`, `Use`) over three lanes (`Doing`, `Thinking`, `Feeling`), with a sticky note for each stage in each lane. |
 
 A layout goes in the middle of the view, or beside what is already there when the middle is taken, in front of everything else. It is added as one step (one `Undo` takes all of it away), it is shared with everyone on the board like anything drawn by hand, and its shapes are selected and brought into view once it is in. A layout that would take the board past its limit is refused whole with the board's usual message. Under the cards, a quiet line lists the keys for `Sticky note`, `Rectangle`, `Text` and the command menu.
@@ -368,8 +368,8 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Copy selection` (`Mod+C`) | Something is selected. |
 | `Cut selection` (`Mod+X`) | You can edit and something is selected. |
 | `Paste` (`Mod+V`) | You can edit the board. |
-| `Select all` (`Mod+A`) | The board has shapes. |
-| `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Retro`, `Add layout: Flow`, `Add layout: User journey` | You can edit the board. |
+| `Select all` (`Mod+A`), `Select the next shape` (`Page Down`), `Select the previous shape` (`Page Up`) | The board has shapes. |
+| `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Look back`, `Add layout: Flow chart`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
 | `Make an app from this`, `Start a session about this`, `Ask the Agent about this`, `Send to…` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
 | `Save to Notes` | The board has shapes (not while presenting). |
@@ -1333,6 +1333,7 @@ Dot vote is a Labs feature and is off by default. Turn it on in Settings › Lab
 
 - Open the command menu (`/`) and choose `Start a dot vote`. A note at the top of the board says the vote is on, for you and, on a shared board, for everyone in the room with the switch on.
 - Everyone has three dots. While the vote is on, click a sticky note or shape to give it one of your dots, in your colour, and click it again to take the dot back. You can give each shape one dot. Frames, connectors and the empty board still select and pan as usual.
+- Without a mouse, select a shape (`Page Down` goes from one to the next) and press `.`, or choose `Give the selected shape a dot` in the command menu. The same key, or `Take my dot back from the selected shape`, takes it back. A screen reader hears which shape it was and how many dots you have left, and, going from shape to shape, which ones have your dot; once the votes are shown, how many dots each has. It also hears when someone else starts or ends a vote.
 - Until the votes are shown, each person sees only their own dots, so nobody follows the crowd. The note says how many dots you have left and how many people have voted.
 - Whoever started the vote chooses `Show votes` on the note, or `Show the votes` in the command menu: every dot appears at once, with a count on each shape, and the shapes with the most dots are marked in the accent colour. A screen reader hears the leaders and their counts.
 - `End` on the note, or `End the vote`, takes the vote down for everyone. Nothing is written to the board: the vote travels with its starter's presence, so it also ends if they leave. `Take back my dots` clears yours while the vote is on.
@@ -1433,6 +1434,8 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `C` | With the Labs setting `Labs: Comments to the Agent` on, edit access and exactly one shape selected, opens the comment box for that shape. Otherwise it does nothing: `C` is not a tool key. |
 | `Mod+Z` | Undo. |
 | `Mod+Shift+Z` or `Mod+Y` | Redo. |
+| `Page Down`, `Page Up` | Select the next shape, or the one before, in the order the board is read. See the notes. Works on a view-only canvas. |
+| `.` | While a dot vote takes dots, give the selected shape one of yours, or take it back. See Dot vote. |
 | `Mod+A` | Select every shape and connector. Works on a view-only canvas. |
 | `Mod+C` | Copy the selected shapes, and their words. Works on a view-only canvas. |
 | `Mod+X` | Cut the selected shapes. Does nothing on a view-only canvas. |
@@ -1462,6 +1465,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 
 Notes on these keys:
 
+- `Page Down` and `Page Up` go through what the board shows, rows top to bottom and each row left to right. A frame comes before what is in it, and a connector right after the shape it starts from. With nothing selected they start at the first shape or the last, and they stop at either end. A shape out of sight is brought into view at the zoom you have. A screen reader hears its name, where it is and how far through the board it is, such as `Sticky note: Ship it, in Frame: Plan. 3 of 12.` They work on a mind map node too, act only while the focus is on the board itself, and are also in the command menu as `Select the next shape` and `Select the previous shape`. `Tab` still leaves the board.
 - The letter keys are not case sensitive. They are ignored while `Mod` or `Alt` is held, while a text field has focus, while a drag or drawing is in progress, and on a view-only canvas.
 - After one shape or one connector has been drawn the tool goes back to `Select`.
 - `Mod+Z`, `Mod+Shift+Z` and `Mod+Y` work from anywhere on the page except a text field, only when no drag is in progress, and not on a view-only canvas. Inside a text box, `Mod+Z` undoes your typing instead of the board.

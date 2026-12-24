@@ -9,6 +9,7 @@ import { tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { shareTeamGroup, teamGroupAsk } from "../teamGroups";
 import { teamGroups, teamPlace } from "../teamPages";
+import { useFocusBack } from "./focusFell";
 import "./TeamPages.css";
 
 export function TeamGroupDialog() {
@@ -42,6 +43,7 @@ function Ask({ groupId, shown }: NonNullable<typeof teamGroupAsk.value>) {
   // A page whose address may let anybody in, or that likely opens for nobody else, waits for the person to tick it.
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(was.offers.filter((o) => !o.code && !o.nearby).map((o) => o.url)));
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const pressed = useRef(false);
   const close = () => { if (!pressed.current) teamGroupAsk.value = null; };

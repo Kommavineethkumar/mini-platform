@@ -123,7 +123,7 @@ export function TidySheet({ folder, onTidy, onClose }: {
     : groups.length ? "Nothing is ticked, so nothing would move." : "";
   return <Sheet title={`Tidy ${here}`} sub="Puts the loose files in this folder into folders. Folders, hidden files and blocked files stay as they are." width={520} scrim onClose={onClose}
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => { if (ready) setRefused(onTidy(moves, { way, asPlanned: !names.size && !out.size && !looksLikeCode(entries ?? []) }) ?? ""); }}>{moveWords(moves)}</Button></>}>
-    <div class="tidy-way"><Segmented label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>
+    <div class="tidy-way"><Segmented kind="choice" label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}
     {!entries && !failed && <p class="tidy-wait" role="status"><Spinner /> Reading {here}…</p>}
