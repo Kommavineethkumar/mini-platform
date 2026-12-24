@@ -9,7 +9,7 @@ import { sitesWords, type TeamGroupRow } from "../core/teamGroups";
 import { teamPageName } from "../core/teamPages";
 import { groupPickWords, pickCount, pickedWords } from "../core/teamPicks";
 import { useOcclusion } from "../tabActions";
-import { askTeamGroup, followed, openTeamGroup, openTeamGroupPage, removeTeamGroupPage, seeTeamGroups, shareGroupRows, stopTeamGroup } from "../teamGroups";
+import { askTeamGroup, followed, lookIntoGroups, openTeamGroup, openTeamGroupPage, removeTeamGroupPage, seeTeamGroups, shareGroupRows, stopTeamGroup, teamGroupAdded } from "../teamGroups";
 import { teamGroups, teamPicks, teamPlace } from "../teamPages";
 import { choosePage, pickPage } from "../teamPicks";
 import { Found, SiteTile, placeOf } from "./common";
@@ -46,7 +46,15 @@ export function TeamGroups({ viewerId, heading, rows, only, words }: { viewerId?
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const asked = words.join(" ");
   useEffect(() => setFolded(new Set()), [asked]);
-  const fold = (id: string) => (only?.has(id) ? setFolded : setOpen)((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
+  // What was added since the person last looked into a group. Looking into it settles that, and the pages keep their mark until it is folded.
+  const added = teamGroupAdded.value, marked = useRef(new Map<string, Set<string>>());
+  const news = (id: string): ReadonlySet<string> => new Set([...(marked.current.get(id) ?? []), ...(added.find((a) => a.row.id === id)?.pages.map((p) => p.id) ?? [])]);
+  useEffect(() => {
+    const into = added.filter((a) => open.has(a.row.id) && !only?.has(a.row.id));
+    for (const { row } of into) marked.current.set(row.id, new Set(news(row.id)));
+    if (into.length) lookIntoGroups(into.map((a) => a.row));
+  }, [added, open, only]);
+  const fold = (id: string) => (only?.has(id) ? setFolded : setOpen)((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); else if (!only?.has(id)) marked.current.delete(id); return next; });
   const rowKey = (e: KeyboardEvent) => {
     if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
     const links = [...(list.current?.querySelectorAll<HTMLElement>(".lnk") ?? [])], at = links.indexOf(e.currentTarget as HTMLElement);
@@ -62,7 +70,7 @@ export function TeamGroups({ viewerId, heading, rows, only, words }: { viewerId?
       {problem && <p role="alert">{problem}</p>}
       <ul ref={list} class="hist-rows">
         {rows.map((x) => {
-          const hits = only?.get(x.id), shown = hits ? !folded.has(x.id) : open.has(x.id), pages = hits ? x.pages.filter((p) => hits.has(p.id)) : x.pages, here = !!followed(x.id), more = shareGroupRows.value.get(x.id), picked = picks[x.id], chosen = picked?.chosen;
+          const hits = only?.get(x.id), shown = hits ? !folded.has(x.id) : open.has(x.id), pages = hits ? x.pages.filter((p) => hits.has(p.id)) : x.pages, here = !!followed(x.id), more = shareGroupRows.value.get(x.id), picked = picks[x.id], chosen = picked?.chosen, fresh = news(x.id), left = x.pages.filter((p) => fresh.has(p.id)).length;
           const about = [addedWords(x, now), hits ? `${hits.size} of ${count(x.pages.length)}` : count(x.pages.length), groupPickWords(x, picked), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ");
           return (
             <li key={x.id} data-flip-key={x.id} class="tg-item">
@@ -70,7 +78,7 @@ export function TeamGroups({ viewerId, heading, rows, only, words }: { viewerId?
                 <span class={`tg-fold${shown ? " open" : ""}`} aria-hidden="true"><Icon name="right" size={12} /></span>
                 <button type="button" class="lnk" aria-expanded={shown} onKeyDown={rowKey} onClick={() => fold(x.id)} title={sitesWords(x.pages)}>
                   <span class="ti" dir="auto"><Found text={x.name} words={words} /></span>
-                  <span class="ho">{about}</span>
+                  <span class="ho">{left > 0 && <><span class="tg-new">{`${left} new`}</span>{" · "}</>}{about}</span>
                 </button>
                 <span class="row-acts rl-done"><Button size="sm" label={here ? `Go to the tabs of ${x.name}` : `Open ${x.name} as a tab group`} title={here ? "This group is among your tabs" : "Open as a tab group"} disabled={!x.pages.length} onClick={() => void openTeamGroup(x, viewerId)}>{here ? "Go to tabs" : "Open"}</Button></span>
               </div>
@@ -85,6 +93,7 @@ export function TeamGroups({ viewerId, heading, rows, only, words }: { viewerId?
                           <button type="button" class="lnk tg-lnk" onKeyDown={rowKey} title={[p.url, p.quote && `“${p.quote}”`, `Shared by ${p.mine ? "you" : p.by.name || "a teammate"}`, chosenBy, pickedWords(at)].filter(Boolean).join("\n")} onClick={() => void openTeamGroupPage(x, p)}>
                             <SiteTile url={p.url} title={name} />
                             <span class="ti" dir="auto"><Found text={name} words={words} />{p.quote && <span class="tg-quote">{`“${p.quote}”`}</span>}</span>
+                            {fresh.has(p.id) && <span class="tg-new">New</span>}
                             {isChosen && <span class="tg-mark"><Icon name="check" size={12} />{chosenBy}</span>}
                             <span class="ho">{[pickedWords(at) || (p.mine ? "You" : p.by.name || "A teammate"), placeOf(p.url, name)].filter(Boolean).join(" · ")}</span>
                           </button>
