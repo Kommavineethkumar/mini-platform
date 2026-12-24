@@ -344,3 +344,113 @@ it("shows a cell taken back even where a condition has left its row out", async 
   expect(await desk.undo()).toMatchObject({ row: 1 });
   expect(desk.view()?.rows).toEqual([0, 1]);
 });
+
+describe("rows and columns of a file", () => {
+  const rows = () => desk.view()?.rows.map((r) => cell(r, 0));
+
+  it("are taken out, put in and renamed, saved, and taken back", async () => {
+    await desk.open("a.csv");
+    expect(await desk.removeRows([0, 2])).toBe(true);
+    expect([rows(), left(), said()]).toEqual([["fig"], 2, "Removed 2 rows"]);
+    const at = await desk.insertRow(0, false);
+    desk.type(at as number, 0, "kiwi");
+    await desk.renameColumn(1, " Price ");
+    const c = await desk.addColumn();
+    desk.type(1, c as number, "x");
+    expect(await desk.save()).toBe(true);
+    expect(host.text("a.csv")).toBe("Item,Price,Column 3\nkiwi,,\nfig,9,x\n");
+    for (let i = 0; i < 6; i++) await desk.undo();
+    expect(await desk.save()).toBe(true);
+    expect(host.text("a.csv")).toBe(CSV);
+  });
+
+  it("stay beside the row they were asked at in a table that is in another order", async () => {
+    await desk.open("a.csv");
+    desk.setSort({ column: 1, down: true });
+    const at = await desk.insertRow(0, true); // below pear, which is the second of three here
+    desk.type(at as number, 0, "new");
+    expect(rows()).toEqual(["apple", "pear", "new", "fig"]);
+  });
+
+  it("take the question, the conditions and the order along when a column goes", async () => {
+    await desk.open("a.csv");
+    desk.setSort({ column: 1, down: true });
+    desk.start({ measure: { of: "sum", column: 1 }, only: [] });
+    await desk.removeColumn(0);
+    expect([desk.view()?.sort, desk.view()?.asked?.measure, desk.view()?.answer?.all.shown]).toEqual([{ column: 0, down: true }, { of: "sum", column: 0 }, "119"]);
+    await desk.undo();
+    expect(desk.view()?.asked?.measure).toEqual({ of: "sum", column: 1 });
+    await desk.removeColumn(1);
+    expect([desk.view()?.asked, desk.view()?.sort, rows()?.length]).toEqual([null, null, 3]);
+  });
+
+  it("come back when they were not saved, and only into a file that is still the same", async () => {
+    await desk.open("a.csv");
+    await desk.removeRows([1]); await desk.renameColumn(0, "Fruit"); desk.type(1, 1, "101");
+    desk.close();
+    await settle();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect([rows(), desk.view()?.shown.columns[0].name, cell(1, 1), desk.front?.notice]).toEqual([["pear", "apple"], "Fruit", "101", { kind: "back", cells: 3 }]);
+    desk.close();
+    await settle();
+    host.put("a.csv", `${CSV}more,1\n`);
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(desk.front?.notice).toEqual({ kind: "aside", cells: 3 });
+    await desk.putBack();
+    expect([rows()?.length, said()]).toEqual([4, "Those changes no longer fit this file, so nothing was changed."]);
+  });
+
+  it("say why a workbook cannot, and go on in a CSV copy", async () => {
+    await desk.open("b.xlsx");
+    const f = desk.front;
+    if (!f?.table) throw new Error("not open");
+    f.table.refuses = async () => "A formula uses it.";
+    expect(await desk.removeRows([0])).toBe(false);
+    expect([f.refused, rows(), left()]).toEqual([{ words: "A formula uses it.", copy: true }, ["1"], 0]);
+    await desk.copyAsCsv();
+    expect([desk.front?.path, host.text("b, One.csv"), rows()]).toEqual(["b, One.csv", "x,y\r\n1,2\r\n", ["1"]]);
+  });
+});
+
+describe("a table that is no file yet", () => {
+  it("is typed from nothing, kept on this device, and saved under a name", async () => {
+    await desk.begin();
+    expect([left(), desk.view()?.shown.rows, desk.view()?.shown.columns.map((c) => c.unnamed)]).toEqual([0, 5, [true, true, true]]);
+    desk.type(0, 0, "Tea"); desk.type(0, 1, "4.50"); await desk.renameColumn(0, "Item");
+    desk.close();
+    await settle();
+    desk = fresh();
+    const [kept] = await new Keep(host.mini.kv, "ws-a").made();
+    expect([kept.name, kept.columns]).toEqual(["New table", ["Item", "", ""]]);
+    await desk.make(kept);
+    expect([left() > 0, cell(0, 1), desk.view()?.shown.columns[1].kind]).toEqual([true, "4.50", "number"]);
+    expect(await desk.saveMade("a.csv")).toEqual({ ok: false, words: "There is already a file called a.csv there. Choose another name." });
+    expect(await desk.saveMade("Tea.csv")).toEqual({ ok: true, path: "Tea.csv" });
+    await settle();
+    expect([host.text("Tea.csv"), desk.front?.path, left(), await new Keep(host.mini.kv, "ws-a").made()]).toEqual(["Item,Column 2\r\nTea,4.50\r\n", "Tea.csv", 0, []]);
+  });
+
+  it("leaves nothing behind when nothing was typed", async () => {
+    await desk.begin();
+    desk.close();
+    await settle();
+    expect([desk.files, await new Keep(host.mini.kv, "ws-a").made()]).toEqual([[], []]);
+  });
+
+  it("takes a pasted table with its names, also one wider than it is", async () => {
+    await desk.begin();
+    const lines = [["Name", "Cost", "Day", "Shop"], ["Tea", "4", "2026-01-02", "Corner"], ["Cake", "5", "2026-01-03", "Market"]];
+    desk.typeAll(lines.flatMap((l, row) => l.map((text, col) => ({ row, col, text }))));
+    expect([desk.view()?.shown.columns.map((c) => c.name), cell(1, 3)]).toEqual([lines[0], "Market"]);
+    await desk.undo();
+    expect(left()).toBe(0);
+  });
+
+  it("writes what a page said as text, never as a formula", async () => {
+    await desk.make({ name: "Prices", columns: ["Item", "Note"], rows: [["Tea", "=HYPERLINK(\"http://x\")"], ["-5", "+cmd|x"]] });
+    await desk.saveMade("Prices.csv");
+    expect(host.text("Prices.csv")).toBe("Item,Note\r\nTea,\"'=HYPERLINK(\"\"http://x\"\")\"\r\n-5,'+cmd|x\r\n");
+  });
+});

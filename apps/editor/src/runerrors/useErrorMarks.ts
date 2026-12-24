@@ -25,7 +25,7 @@ export interface KnownErrors { id: string; errors: readonly RunError[]; read: nu
 
 const NONE: ReadonlySet<number> = new Set();
 /** Host times come in seconds or milliseconds. */
-const ms = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
+export const hostMs = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
 type Core = NonNullable<ReturnType<typeof loadedEditorCore>>;
 
 export interface ErrorMarks {
@@ -84,7 +84,7 @@ export function useErrorMarks(d: ErrorMarksDeps, on: boolean, known: KnownErrors
     if (f.shown(v) === known.id && !(was?.id === known.id && was.mtime !== file.mtime)) return;
     const disk = d.saved(path), doc = v.state.doc, marks: RunMark[] = [], changed: number[] = [];
     // Written since the run began: the run read another text, and which of its lines are still there is not known.
-    const sure = !!disk && !file.external && !file.unavailable && ms(file.mtime) <= known.read;
+    const sure = !!disk && !file.external && !file.unavailable && hostMs(file.mtime) <= known.read;
     const before = disk && !disk.eq(doc) ? disk.toString() : null, after = before === null ? "" : doc.toString();
     for (const { e, i } of mine) {
       const line = before === null || !sure ? e.line : lineNow(before, after, e.line);

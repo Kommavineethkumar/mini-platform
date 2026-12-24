@@ -440,6 +440,8 @@
 /* Technical details, folded: at the foot of an app's details and of an install review. */
 .lib-tech { font-size: var(--fs-sm); }
 .lib-tech > :not(summary) { padding-block: var(--sp-1); }
+/* The installed screen: what the app is good for reads first, at body size. */
+.lib-ready-about { font-size: var(--fs-body); line-height: var(--lh); }
 .lib-sha { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 
 /* Screenshots: large enough to read, level with the text beside them, with an edge that shows on a white picture. */

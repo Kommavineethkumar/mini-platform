@@ -332,7 +332,8 @@ download link instead of failing silently.
   (`target/<triple>/<profile>/build/webview2-com-sys-*/out/x64/WebView2Loader.dll`) next to `mini.exe`.
 * **Verified:** `cargo check -p mini --target x86_64-pc-windows-msvc` (with a C compiler stub), a real
   `cargo build -p mini --target x86_64-pc-windows-gnu`, `cargo clippy` for windows-gnu, and the platform-neutral unit
-  tests. Nothing has run on Windows.
+  tests. Nothing has run on Windows. The picture of the screen (`screen_picture/win.rs`) alone has run under Wine 9: the whole
+  screen, a drawn part, a window and Escape. It waits in Labs, off (`labs.winpicture`).
 
 Environment variables: `MINI_WINDOWS_BACKDROP` (`none` | `mica` | `acrylic`), `MINI_KEEP_CONSOLE`.
 

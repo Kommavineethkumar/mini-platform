@@ -9,9 +9,10 @@ import type { LinkConsumer } from "@mini/sdk/link";
 import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { fsx } from "../files";
 import { useLabSwitch } from "../labSwitch";
+import { testResults } from "../testresults/results";
 import { aboutHere, askFiles, type DeskRun, errorsIn, rootOf, runAsk, type RunError, whoseRun } from "./model";
 import type { ErrorField } from "./errorField";
-import { type ErrorMarks, type ErrorMarksDeps, useErrorMarks } from "./useErrorMarks";
+import { type ErrorMarks, type ErrorMarksDeps, hostMs, useErrorMarks } from "./useErrorMarks";
 
 export interface RunErrorsDeps extends ErrorMarksDeps {
   /** Run and fix (../run), when it is in use: the run that finished last is the one to show, its own or Terminal's. */
@@ -70,19 +71,24 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
       const mine = ++turn;
       if (run) root.current = await rootOf(run, ((p) => mini.fs.stat(p)) as FolderStat, root.current).catch(() => null);
       if (dead || mine !== turn) return;
+      testResults.hear(run, root.current);
       const errors = run ? errorsIn(run, root.current) : [];
       const next = run && aboutHere(run, root.current, errors) ? { run, errors } : null;
       if (now.current.told?.run.id !== next?.run.id) restart();
       setKnown(next);
     };
     let heard: LastRun | null = null;
+    testResults.disk = (path) => {
+      const { d } = now.current, file = d.files.find((f) => f.path === path), text = d.saved(path);
+      return file && text && !file.draft && !file.external && !file.unavailable ? { text, mtime: hostMs(file.mtime) } : null;
+    };
     const offs = [
       c.on("status", (s) => setUp(s.state === "up")),
       c.on("state", (v) => { heard = parseLastRun(v); void hear(heard); }),
       // Another workspace is another folder: the same run may be about it, or not.
-      mini.on("context", () => { root.current = null; setKnown(null); void hear(heard); }),
+      mini.on("context", () => { testResults.clear(); root.current = null; setKnown(null); void hear(heard); }),
     ];
-    return () => { dead = true; for (const off of offs) off(); c.close(); link.current = null; setUp(false); setKnown(null); };
+    return () => { dead = true; for (const off of offs) off(); c.close(); link.current = null; testResults.clear(); setUp(false); setKnown(null); };
   }, [on, restart]);
 
   // ---- the two buttons of the list

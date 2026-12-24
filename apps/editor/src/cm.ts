@@ -7,6 +7,7 @@ import { Compartment, EditorState, type Extension, Prec, type Text } from "@code
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
+import { conflictsSlot } from "./conflicts/slot";
 import { guidesSlot } from "./guides/slot";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
 import { editKeys } from "./keys/editKeys";
@@ -211,6 +212,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     runErrorsSlot.of([]),
     siteErrorsSlot.of([]),
     guidesSlot.of([]),
+    conflictsSlot.of([]),
     runSlot.of([]),
     namesSlot.of([]),
     langCompartment.of([]),

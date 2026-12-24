@@ -22,8 +22,8 @@
 //!   `prompt_cache_key`. Cache reads are reported as `usage.cachedInputTokens`, cache writes as
 //!   `usage.cacheWriteInputTokens`; `usage.inputTokens` is the whole prompt either way.
 //! * `tail?: string`: text that changes every turn (goal state, a correction). It is sent after the whole
-//!   conversation and after the cache breakpoint (a text block at the end of the last user message, or a user
-//!   message of its own), so it never changes the system prompt or the cached prefix.
+//!   conversation and after the cache breakpoint: at the end of the last message when the person wrote it, else (after
+//!   tool results) as a text of its own. So it never changes the system prompt or the cached prefix.
 //! * Retries (PAR8): a request that gets 408, 429, 5xx (529 `overloaded` included), a dropped connection or an
 //!   `overloaded` / rate-limit error before any output is tried again after 2, 6 and 15 s, or the provider's
 //!   `Retry-After` when longer (not beyond 60 s). The wait ends at once when the caller goes away.
@@ -817,7 +817,7 @@ pub fn collect(chunks: Vec<Value>) -> MiniResult<Value> {
 
 /// The request as a turn for a local agent: the whole conversation as one prompt, and the same
 /// conversation message by message under the request's cache key, which names the conversation.
-fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
+pub(crate) fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
     let mut prompt = Vec::new();
     if let Some(system) = &request.system {
         prompt.push(json!({"role": "system", "content": system}));
@@ -838,8 +838,16 @@ fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
         messages.push((message.role.clone(), said.join("\n\n")));
     }
     if let Some(tail) = &request.tail {
-        prompt.push(json!({"role": "user", "content": tail}));
-        messages.push(("user".to_string(), tail.clone()));
+        // Beside the person's own words, not as a message after them: an agent answers the final message, and a kept one
+        // finds its place by how many messages it was sent (`Place` in mini-host's acp_session.rs).
+        match prompt.last_mut().filter(|m| m["role"] == "user") {
+            Some(last) => last["content"] = json!(wire::with_tail(last["content"].as_str().unwrap_or_default(), tail)),
+            None => prompt.push(json!({"role": "user", "content": tail})),
+        }
+        match messages.last_mut().filter(|(role, _)| role == "user") {
+            Some((_, said)) => *said = wire::with_tail(said, tail),
+            None => messages.push(("user".to_string(), tail.clone())),
+        }
     }
     Ok(LocalTurn {
         prompt: format!(

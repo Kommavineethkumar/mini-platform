@@ -1,10 +1,11 @@
 // Where the person last worked, per workspace: the line of the last edit, and when the Editor was last used. The project widget
-// begins with it, and "Where you left off in the code" (Labs, ./leftoff) speaks of it after a break. Where each file was left is
-// leftAt.ts; which ones were open, session.ts.
+// begins with it, and "Where you left off in the code" (Labs, ./leftoff) speaks of it after a break. With "Files for each branch"
+// (Labs, ./branchfiles) also what was open on each git branch. Where each file was left is leftAt.ts; which ones are open, session.ts.
 //
 // Kept in the host key-value store (storage.kv, already scoped to app and workspace): a path, numbers and times, never a file's
 // text. Best effort: a refused read or write is logged and nothing more. A write reads first and adds to what is there, so two
 // Editor panes both keep theirs; on the way out (the page hides) there is no time for that, so what this pane knows is sent in one call.
+import { type BranchSet, readSets, setsTogether } from "./branchfiles/sets";
 import { maySecret } from "./gitchanges/secrets";
 import { lineHash, type Spot } from "./sameLine";
 import { movedPath } from "./kinMoves";
@@ -19,6 +20,8 @@ export interface LastWork {
   told?: number;
   /** The files Editor views were opened for (`askMark`), newest first: Mini keeps that with a view and says it again after a restart. */
   asked?: string[];
+  /** What was open on each git branch, newest first (./branchfiles). */
+  branches?: BranchSet[];
 }
 
 export const WORK_PREFIX = "editor.lastwork.v1:";
@@ -48,17 +51,19 @@ const short = (s: unknown): s is string => typeof s === "string" && s.length > 0
 export function readWork(raw: unknown): LastWork {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>, e = (v.edit && typeof v.edit === "object" ? v.edit : {}) as Record<string, unknown>;
   const line = whole(e.line), at = time(e.at), used = time(v.used), told = time(v.told), asked = Array.isArray(v.asked) ? v.asked.filter(short).slice(0, MAX_ASKED) : [];
+  const branches = readSets(v.branches);
   return {
     ...(isPath(e.path) && line && at ? { edit: { path: e.path, line, column: whole(e.column) ?? 1, at, ...(short(e.hash) ? { hash: e.hash } : {}) } } : {}),
-    ...(used ? { used } : {}), ...(told ? { told } : {}), ...(asked.length ? { asked } : {}),
+    ...(used ? { used } : {}), ...(told ? { told } : {}), ...(asked.length ? { asked } : {}), ...(branches.length ? { branches } : {}),
   };
 }
 
-/** Both together: the newer edit, the later times; what `b` was asked for first. */
+/** Both together: the newer edit, the later times, of each branch the newer set; what `b` was asked for first. */
 export function together(a: LastWork, b: LastWork): LastWork {
   const edit = a.edit && b.edit ? (b.edit.at >= a.edit.at ? b.edit : a.edit) : a.edit ?? b.edit;
   const used = Math.max(a.used ?? 0, b.used ?? 0), told = Math.max(a.told ?? 0, b.told ?? 0), asked = [...new Set([...(b.asked ?? []), ...(a.asked ?? [])])].slice(0, MAX_ASKED);
-  return { ...(edit ? { edit } : {}), ...(used ? { used } : {}), ...(told ? { told } : {}), ...(asked.length ? { asked } : {}) };
+  const branches = setsTogether(a.branches ?? [], b.branches ?? []);
+  return { ...(edit ? { edit } : {}), ...(used ? { used } : {}), ...(told ? { told } : {}), ...(asked.length ? { asked } : {}), ...(branches.length ? { branches } : {}) };
 }
 
 /** After `from` became `to`. */
@@ -77,6 +82,8 @@ export class LastWorkStore {
   private dirty = false;
   private written = 0;
   private moves: [string, string][] = [];
+  /** Branches that are gone, until what is stored has lost them too. */
+  private lost = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private writing: Promise<void> = Promise.resolve();
   private before = 0;
@@ -97,7 +104,7 @@ export class LastWorkStore {
   open(workspace: string, after?: Promise<unknown>): Promise<void> {
     if (workspace === this.ws && (this.loaded || !this.kv)) return this.ready;
     this.flush();
-    this.ws = workspace; this.work = {}; this.loaded = this.dirty = false; this.before = 0; this.moves = [];
+    this.ws = workspace; this.work = {}; this.loaded = this.dirty = false; this.before = 0; this.moves = []; this.lost.clear();
     const kv = this.kv;
     if (!kv) return this.ready;
     this.ready = (async () => {
@@ -147,9 +154,25 @@ export class LastWorkStore {
   /** "Where you left off" was shown: not again today. */
   told(): void { this.change({ told: this.now() }); }
 
+  /** What is open on a branch. `later`: only the cursor moved, so it goes with the next write or on the way out. */
+  branch(set: BranchSet, later = false): void {
+    this.lost.delete(set.name);
+    this.work.branches = setsTogether(this.work.branches ?? [], [set]);
+    if (!later) this.change({}); else if (this.kv) this.dirty = true;
+  }
+  /** The repository no longer has these branches. */
+  branchesGone(names: readonly string[]): void {
+    if (!names.length) return;
+    for (const n of names) this.lost.add(n);
+    this.change({ branches: (this.work.branches ?? []).filter((s) => !this.lost.has(s.name)) });
+  }
+
+  /** What is kept for the workspace has been read, or can't be. */
+  get read(): Promise<void> { return this.ready; }
+
   /** What is known now. `before`: when the Editor was last used in this workspace before this view opened it. */
-  get facts(): { edit?: LastEdit; told?: number; before: number; used: number } {
-    return { edit: this.work.edit, told: this.work.told, before: this.before, used: Math.max(this.before, this.work.used ?? 0) };
+  get facts(): { edit?: LastEdit; told?: number; before: number; used: number; branches: readonly BranchSet[] } {
+    return { branches: this.work.branches ?? [], edit: this.work.edit, told: this.work.told, before: this.before, used: Math.max(this.before, this.work.used ?? 0) };
   }
 
   private change(what: LastWork): void {
@@ -165,13 +188,16 @@ export class LastWorkStore {
     if (!kv || !this.dirty || !this.may()) return;
     this.writing = this.writing.then(async () => {
       if (ws !== this.ws || !this.dirty) return;
-      const moves = this.moves.splice(0), key = workKey(ws);
+      const moves = this.moves.splice(0), lost = new Set(this.lost), key = workKey(ws);
+      this.lost.clear();
       this.dirty = false;
       try {
         for (let i = 0; i < TRIES; i++) {
           const raw = await kv.get(key, ws);
           if (ws !== this.ws) return;
-          this.work = together(moves.reduce((k, [from, to]) => workMoved(k, from, to), readWork(raw)), this.work);
+          const stored = moves.reduce((k, [from, to]) => workMoved(k, from, to), readWork(raw));
+          if (lost.size && stored.branches) stored.branches = stored.branches.filter((s) => !lost.has(s.name));
+          this.work = together(stored, this.work);
           const swapped = kv.compareExchange ? await kv.compareExchange(key, raw ?? undefined, this.work, ws) : undefined;
           if (swapped === undefined) await kv.set(key, this.work, ws);
           if (swapped !== false) return;
@@ -185,7 +211,7 @@ export class LastWorkStore {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     const kv = this.kv, ws = this.ws, { work } = this;
     if (!kv || !this.loaded || !this.may() || (!this.dirty && (work.used ?? 0) <= Math.max(this.before, this.written))) return;
-    this.dirty = false; this.moves = []; this.written = work.used ?? 0;
+    this.dirty = false; this.moves = []; this.lost.clear(); this.written = work.used ?? 0;
     void (async () => kv.set(workKey(ws), work, ws))().catch((e) => this.log("could not keep where you last worked", e));
   }
 }

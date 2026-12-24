@@ -15,6 +15,7 @@ export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";
 export { toggleLink, toggleMark } from "./textMarks";
 export { defaultIndent, detectIndent } from "./indent/detect";
+export { conflictsSlot } from "./conflicts/slot";
 export { guidesSlot } from "./guides/slot";
 export { indentExtension } from "./indent/indentField";
 export { keepIndents } from "./indent/keep";

@@ -29,6 +29,10 @@ export interface AgentSettings {
   tokenBudget: number;
   costBudgetUsd?: number;
   modelPrices?: unknown;
+  /** Summaries, the tidy of memory and look-ups run on a cheaper model (core/easy-steps.ts). Off only for an explicit false. */
+  easySteps: boolean;
+  /** The model for those, `provider::model` or an id; "": Mini picks one. */
+  easyModel: string;
   memory: boolean;
   rememberTasks: boolean;
   suggestSkills: boolean;
@@ -123,6 +127,8 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     tokenBudget: Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : DEFAULT_TOKEN_BUDGET,
     costBudgetUsd: Number.isFinite(num(s.costBudgetUsd)) && num(s.costBudgetUsd) >= 0 ? num(s.costBudgetUsd) : undefined,
     modelPrices: s.modelPrices,
+    easySteps: s.easySteps !== false,
+    easyModel: typeof s.easyModel === "string" ? s.easyModel.trim() : "",
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
     suggestSkills: s.suggestSkills !== false,
@@ -160,3 +166,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsCompare: compareOn(s),
   };
 }
+
+/** The easy-steps settings as a run takes them (`RunOptions.easySteps`). */
+export const easyOptions = (s: Pick<AgentSettings, "easySteps" | "easyModel">): { easySteps?: { model?: string } } =>
+  s.easySteps ? { easySteps: s.easyModel ? { model: s.easyModel } : {} } : {};
