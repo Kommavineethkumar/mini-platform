@@ -31,7 +31,7 @@ import { handedWords, inTurn, type Handed } from "../state/sendSeveral";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import { focusAppView } from "./focusReturn";
 import { wayElsewhere } from "./sendElsewhere";
-import { type Choice, intentAsk, queueFull, showAsk } from "./intentAsk";
+import { type Choice, type Several, intentAsk, queueFull, showAsk } from "./intentAsk";
 import { IntentDialog } from "./IntentDialog";
 import { undoOf } from "./palette/barUndo";
 import { onLinkOpen, onLinksOf } from "./wentToOpen";
@@ -96,10 +96,10 @@ async function undoSent(h: IntentHandler, output: unknown): Promise<(() => void)
 }
 
 /** What the host answers the shell alone: `open` is what opens the thing the action made (CONTRACT § 3.8, `result`). */
-type Delivered = Result & { open?: { appId: string; view: string; params: Record<string, unknown> } };
+type Delivered = Result & { /** Its request, while it waits for the person's approval. */ request?: string; open?: { appId: string; view: string; params: Record<string, unknown> } };
 
 /** Hand it to `h` through the host. Says nothing and never throws: `deliver` and `toSeveral` tell the person. */
-async function hand(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, fromItem?: string, place?: SeamPlace): Promise<Delivered> {
+export async function hand(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, fromItem?: string, place?: SeamPlace): Promise<Delivered> {
   try {
     const r = await hostFetch<Delivered>("POST", "/api/v1/intents/deliver", { from, intent, data, handler: h.id });
     // Living seams (labs): the crossing's ends and kinds only, never `data`, and where in the sending app it was made (ids
@@ -206,10 +206,16 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
   return note(one, await deliver(appId, intent, data, one, false, fromItem, place, started, arrive));
 }
 
+/** The apps that take `intent` here and can now, for "Send to…" on several things (palette/groupSend.ts). `from`: the one app they are from, left out. */
+export async function handlersFor(intent: string, from?: string): Promise<IntentHandler[]> {
+  const q = new URLSearchParams({ intent, ...(from ? { from } : {}), context: "current" });
+  return ready((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? []);
+}
+
 /** Ask the person which app, and keep "Always use this" when they turned it on. Several when they picked several, none when they chose none. */
-async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[], choose: boolean, everyTime = false, elsewhere?: () => void): Promise<IntentHandler[]> {
+export async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[], choose: boolean, everyTime = false, elsewhere?: () => void, several?: Several): Promise<IntentHandler[]> {
   const key = defaultKey(intent, data), last = (everyTime ? rememberedChoice(await readDefaults(), intent, data, handlers)?.id : undefined) ?? lastHandler(key);
-  const choice = await new Promise<Choice | null>((done) => showAsk({ intent, data, from, ...ranked(handlers, last, usedHandlers(key)), last, choose, doing: choiceDoing(intent, data), everyTime, ...(elsewhere ? { elsewhere } : {}), done }));
+  const choice = await new Promise<Choice | null>((done) => showAsk({ intent, data, from, ...ranked(handlers, last, usedHandlers(key)), last, choose, doing: choiceDoing(intent, data), everyTime, ...(elsewhere ? { elsewhere } : {}), ...(several ? { several } : {}), done }));
   const picked = choice?.handlers ?? [];
   if (choice?.always && picked[0]) await saveDefault(key, picked[0].id);
   return picked;

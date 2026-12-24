@@ -1,0 +1,202 @@
+// Storage: `setup` (units, rest), `exercises` and `plans` (small lists), `current` (the workout under way), one key per month of
+// workouts (`month:2026-12`), `used` (for each month, the last day of each exercise in it: what "last time" and an exercise's
+// page read, so they open only the months they need) and `trash` (deleted lately, for undo). Every change reads what it touches
+// and is written in one step only if nothing else changed it meanwhile; otherwise it starts again.
+import type { WorkerCtx } from "@mini/sdk/worker";
+import { isDay, isMonth, monthOf } from "./days";
+import { type Exercise, EXERCISES_MAX, readExercises } from "./exercises";
+import { guessUnits, type SetVals, type Units } from "./sets";
+import { keepPlan, keepUnderWay, keepWorkout, MONTH_MAX, newestFirst, type Plan, type PlanItem, readMonth, readPlans, readUnderWay, type UnderWay, type Workout } from "./workout";
+
+const MONTH = "month:";
+const SMALL = ["setup", "exercises", "plans", "current", "used", "trash"] as const;
+const TRASH_MAX = 40, TRASH_MS = 7 * 86_400_000, TRIES = 6, STEP = 24;
+
+export const refuse = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
+
+type Values = Record<string, unknown>;
+const isObj = (v: unknown): v is Values => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** `rest`: seconds, 0 for no rest timer. `decided`: the units were chosen, by the person or from their place. */
+export interface Setup { units: Units; rest: number; decided: boolean }
+export const REST_MAX = 900;
+
+function readSetup(v: unknown): Setup {
+  const s = isObj(v) ? v : {}, decided = (s.weight === "kg" || s.weight === "lb") && (s.distance === "km" || s.distance === "mi");
+  let zone: string | undefined;
+  try { zone = new Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* no zone: the usual units */ }
+  return { units: decided ? { weight: s.weight as Units["weight"], distance: s.distance as Units["distance"] } : guessUnits([], zone), decided, rest: typeof s.rest === "number" && s.rest > 0 && s.rest <= REST_MAX ? Math.round(s.rest) : 0 };
+}
+
+/** month → exercise → its last day in that month */
+type Used = Record<string, Record<string, string>>;
+const daysUsed = (workouts: readonly Workout[]): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const w of workouts) for (const i of w.items) if (!out[i.ex] || w.date > (out[i.ex] ?? "")) out[i.ex] = w.date;
+  return out;
+};
+/** Null when it cannot be read: it is then made again from the months. */
+function readUsed(v: unknown): Used | null {
+  if (!isObj(v) || !isObj(v.months)) return null;
+  const out: Used = {};
+  for (const [m, days] of Object.entries(v.months)) if (isMonth(m) && isObj(days)) out[m] = Object.fromEntries(Object.entries(days).filter((d): d is [string, string] => isDay(d[1])));
+  return out;
+}
+
+export type Trashed = { id: string; at: number } & (
+  | { kind: "workout"; workout: Workout } | { kind: "plan"; plan: Plan; index: number } | { kind: "current"; current: UnderWay }
+  | { kind: "exercise"; exercise: Exercise; /** A workout that went whole, or the sets taken out of one that stayed. */ gone: Workout[]; taken: { workout: string; date: string; index: number; sets: SetVals[] }[]; plans: { id: string; index: number; item: PlanItem }[]; current?: UnderWay }
+);
+const readTrash = (v: unknown): Trashed[] => (isObj(v) && Array.isArray(v.items) ? v.items.filter((t): t is Trashed => isObj(t) && typeof t.id === "string" && typeof t.at === "number" && typeof t.kind === "string" && isObj(t[t.kind])) : []);
+
+async function getMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Values> {
+  return (await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys: [...keys] })).values ?? {};
+}
+/** The months that have workouts, newest first. */
+export async function listMonths(ctx: WorkerCtx): Promise<string[]> {
+  const r = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: MONTH });
+  return (r.keys ?? []).map((k) => k.slice(MONTH.length)).filter(isMonth).sort().reverse();
+}
+/** Goes through months, newest first, until `see` answers true: "done". */
+export async function eachMonth(ctx: WorkerCtx, months: readonly string[], see: (month: string, workouts: Workout[]) => unknown, step = STEP): Promise<void> {
+  for (let i = 0; i < months.length; i += step) {
+    const part = months.slice(i, i + step), values = await getMany(ctx, part.map((m) => MONTH + m));
+    for (const m of part) if (see(m, readMonth(values[MONTH + m], m)) === true) return;
+  }
+}
+async function usedFrom(ctx: WorkerCtx, kept: unknown): Promise<Used> {
+  const read = readUsed(kept);
+  if (read) return read;
+  const out: Used = {};
+  await eachMonth(ctx, await listMonths(ctx), (m, workouts) => { out[m] = daysUsed(workouts); });
+  return out;
+}
+
+/** What a change works on. A month that was not asked for is refused, so nothing is written unread. */
+export class Draft {
+  setup: Setup;
+  exercises: Exercise[];
+  plans: Plan[];
+  current: UnderWay | null;
+  trash: Trashed[];
+  readonly months = new Map<string, Workout[]>();
+  private readonly touched = new Set<string>();
+
+  constructor(private readonly before: Values, months: readonly string[], private readonly used: Used, readonly now: number) {
+    this.setup = readSetup(before.setup);
+    this.exercises = readExercises(before.exercises);
+    this.plans = readPlans(before.plans);
+    this.current = readUnderWay(before.current);
+    this.trash = readTrash(before.trash);
+    for (const m of months) this.months.set(m, readMonth(before[MONTH + m], m));
+  }
+
+  private month(date: string): Workout[] {
+    const workouts = this.months.get(monthOf(date));
+    if (!workouts) throw refuse("That month was not opened for the change. Try again.", "internal");
+    this.touched.add(monthOf(date));
+    return workouts;
+  }
+  find(id: string): Workout | undefined {
+    for (const workouts of this.months.values()) { const w = workouts.find((x) => x.id === id); if (w) return w; }
+    return undefined;
+  }
+  put(w: Workout): void {
+    const workouts = this.month(w.date);
+    if (workouts.length >= MONTH_MAX) throw refuse(`That month is full: it holds up to ${MONTH_MAX} workouts.`, "conflict");
+    workouts.push(w);
+  }
+  take(w: Workout): void { const workouts = this.month(w.date); workouts.splice(workouts.indexOf(w), 1); }
+  /** `w` stands where the workout with its id stood, perhaps on another day. */
+  replace(was: Workout, w: Workout): void { this.take(was); this.put(w); }
+
+  exercise(id: string): Exercise | undefined { return this.exercises.find((e) => e.id === id); }
+  addExercise(e: Exercise): void {
+    if (this.exercises.length >= EXERCISES_MAX) throw refuse(`There can be up to ${EXERCISES_MAX} exercises. Delete one you do not use.`, "conflict");
+    this.exercises.push(e);
+  }
+  bin(t: Trashed): void { this.trash = [t, ...this.trash.filter((x) => x.id !== t.id && x.at > this.now - TRASH_MS)].slice(0, TRASH_MAX); }
+  fromTrash(id: string): Trashed | undefined { const t = this.trash.find((x) => x.id === id); this.trash = this.trash.filter((x) => x !== t); return t; }
+
+  /** The write, holding only what changed. */
+  batch(): Values {
+    const checks: Values = {}, entries: Values = {}, deleteKeys: string[] = [];
+    const set = (key: string, value: unknown, none: boolean): void => {
+      if (none) { if (Object.hasOwn(this.before, key)) deleteKeys.push(key); } else if (JSON.stringify(this.before[key]) !== JSON.stringify(value)) entries[key] = value;
+    };
+    for (const key of [...SMALL, ...[...this.months.keys()].map((m) => MONTH + m)]) checks[key] = Object.hasOwn(this.before, key) ? { present: true, value: this.before[key] } : { present: false };
+    set("setup", { v: 1, ...(this.setup.decided ? this.setup.units : {}), rest: this.setup.rest }, !this.setup.decided && !this.setup.rest);
+    set("exercises", { v: 1, items: this.exercises }, !this.exercises.length);
+    set("plans", { v: 1, items: this.plans.map(keepPlan) }, !this.plans.length);
+    set("current", this.current && keepUnderWay(this.current), !this.current);
+    set("trash", { v: 1, items: this.trash }, !this.trash.length);
+    const used: Used = { ...this.used };
+    for (const m of this.touched) {
+      const workouts = (this.months.get(m) ?? []).sort(newestFirst);
+      set(MONTH + m, { v: 1, items: workouts.map(keepWorkout) }, !workouts.length);
+      if (workouts.length) used[m] = daysUsed(workouts); else delete used[m];
+    }
+    set("used", { v: 1, months: used }, !Object.keys(used).length);
+    return { checks, entries, deleteKeys };
+  }
+}
+
+/** The small lists, to look at. */
+export interface Kept { setup: Setup; exercises: Exercise[]; plans: Plan[]; current: UnderWay | null; used: Used; trash: Trashed[] }
+export async function read(ctx: WorkerCtx): Promise<Kept> {
+  const v = await getMany(ctx, SMALL);
+  return { setup: readSetup(v.setup), exercises: readExercises(v.exercises), plans: readPlans(v.plans), current: readUnderWay(v.current), used: await usedFrom(ctx, v.used), trash: readTrash(v.trash) };
+}
+
+/** Runs `work` and writes the result in one step. It may run again, so it must not keep anything outside. */
+export async function change<T>(ctx: WorkerCtx, months: readonly string[], work: (d: Draft) => T): Promise<T> {
+  const wanted = [...new Set(months)];
+  for (let i = 0; i < TRIES; i++) {
+    const before = await getMany(ctx, [...SMALL, ...wanted.map((m) => MONTH + m)]), draft = new Draft(before, wanted, await usedFrom(ctx, before.used), Date.now());
+    const out = work(draft);
+    if ((await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", draft.batch())).swapped) return out;
+  }
+  throw refuse("Your workouts were changed from another place at the same moment. Try again.", "conflict");
+}
+
+/** The workout under way is saved with every number typed, so that write touches nothing else. */
+export async function changeCurrent(ctx: WorkerCtx, work: (now: UnderWay | null, exercises: readonly Exercise[]) => UnderWay): Promise<UnderWay> {
+  for (let i = 0; i < TRIES; i++) {
+    const before = await getMany(ctx, ["current", "exercises"]), next = work(readUnderWay(before.current), readExercises(before.exercises));
+    const checks = { current: Object.hasOwn(before, "current") ? { present: true, value: before.current } : { present: false } };
+    if ((await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: { current: keepUnderWay(next) }, deleteKeys: [] })).swapped) return next;
+  }
+  throw refuse("This workout was changed from another place at the same moment. Try again.", "conflict");
+}
+
+/** The months an exercise is in, newest first. */
+export const monthsWith = (used: Used, ex: string): string[] => Object.keys(used).filter((m) => used[m]?.[ex]).sort().reverse();
+/** The last day of each exercise. */
+export function lastDays(used: Used): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of Object.keys(used).sort()) for (const [ex, day] of Object.entries(used[m] ?? {})) out.set(ex, day);
+  return out;
+}
+
+/** The workout with this id. The newest months are looked through first: that is where people open and change things. */
+export async function lookFor(ctx: WorkerCtx, id: string): Promise<Workout | undefined> {
+  let found: Workout | undefined;
+  await eachMonth(ctx, await listMonths(ctx), (_m, workouts) => { found = workouts.find((w) => w.id === id); return !!found; }, 12);
+  return found;
+}
+
+/** The last time each of these exercises was done: up to a day, and not in the workout `except`. */
+export async function lastTimes(ctx: WorkerCtx, used: Used, wanted: readonly string[], upTo?: string, except?: string): Promise<Map<string, { date: string; sets: SetVals[] }>> {
+  const out = new Map<string, { date: string; sets: SetVals[] }>(), open = new Set(wanted);
+  const months = Object.keys(used).filter((m) => !upTo || m <= monthOf(upTo)).sort().reverse();
+  while (open.size) {
+    // Only the newest month of each that is still looked for is opened.
+    const next = [...new Set([...open].flatMap((ex) => months.find((m) => used[m]?.[ex]) ?? []))].sort().reverse();
+    if (!next.length) break;
+    await eachMonth(ctx, next, (m, workouts) => {
+      for (const w of workouts) if (w.id !== except && (!upTo || w.date <= upTo)) for (const i of w.items) if (open.has(i.ex)) { out.set(i.ex, { date: w.date, sets: i.sets }); open.delete(i.ex); }
+      months.splice(months.indexOf(m), 1);
+    });
+  }
+  return out;
+}
