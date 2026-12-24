@@ -1,8 +1,9 @@
 // What the parts of the view share: the calls to the worker, and what App does for them.
 import { mini } from "@mini/sdk";
 import type { DishOut } from "./answers";
+import type { Planned, PlannedWeek } from "./dinners";
 import type { GroupId } from "./food";
-import type { Actions, ListOut, Undo } from "./worker";
+import type { Actions, ListOut, NeededMeal, Undo } from "./worker";
 
 const actions = mini.typed<Actions>();
 export const call = actions.call;
@@ -28,6 +29,23 @@ export interface ShopList {
   remove: (what: { ids: string[] } | { ticked: true } | { everything: true }) => Promise<Done>;
 }
 
+/** Seven days the page can draw and change: the person's own, or those of the team in front. */
+export interface WeekPlan {
+  week: PlannedWeek;
+  mayWrite: boolean;
+  /** `dish`: one of the person's own dishes or, on the shared week, one of the team's. */
+  plan: (date: string, what: { dish: string; servings?: number } | { text: string }) => Promise<Done>;
+  change: (m: Planned, to: { date?: string; servings?: number }) => Promise<Done>;
+  remove: (m: Planned) => Promise<Done>;
+  open: (m: Planned) => void;
+  cook: (m: Planned) => void;
+  /** "I'll cook", and letting go of it. Only on the shared week. */
+  takeOn?: (m: Planned, on: boolean) => Promise<Done>;
+  /** What of these days could go on the shopping list. */
+  needs: () => Promise<{ meals: NeededMeal[]; leftOut: string[] }>;
+  shop: (meals: string[]) => Promise<Done>;
+}
+
 export interface ToastExtra { label: string; run: () => void }
 /** What a part of the view asks App for. */
 export interface Desk {
@@ -41,6 +59,8 @@ export interface Desk {
   /** Asks for a day and a number of people, then plans the dish. */
   planDish: (dish: { id: string; name: string; serves: number }) => void;
   shopFor: (dish: { id: string; name: string }, servings?: number) => Promise<void>;
+  /** Asks before one of the person's own dishes goes to the team. Not there where nothing can be shared. */
+  shareDish?: (dish: { id: string; name: string }) => void;
   deleteDish: (dish: { id: string; name: string }) => Promise<void>;
   editDish: (id: string) => void;
   cook: (id: string, servings?: number) => void;

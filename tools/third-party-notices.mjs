@@ -489,6 +489,8 @@ const VENDORED_ACK = {
 // Mini's own shell capture (record-demo.mjs, commit 6b755bdf2). Review fresh footage before
 // updating either digest. A replacement or another video still triggers the binary asset check.
 const MINI_RECORDINGS = new Map([
+  // Made for the Browser's player test page: one plain colour and a quiet tone, drawn by ffmpeg (test-pages/player/README.md).
+  ["apps/browser/test-pages/player/film.webm", "57ad82363bd86e722849e8ef7e92e7c6899062f98a2919ded84ffef33779dc1e"],
   ["tools/site-web/public/vendor/demo/hero.mp4", "e137b0e6251a7ec89aedaafe344b40deeb2638005d6b21af8c26ea76dd2d3b94"],
   ["tools/site-web/public/vendor/demo/hero.webm", "b03881b8417678290b3cb2542019958da31531002b062f1139e20efea5105f8a"],
 ]);

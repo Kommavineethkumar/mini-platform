@@ -1,5 +1,5 @@
 // What other parts of Mini show of the bills: the "Upcoming bills" widget and the launcher's screen. Data only: Mini draws it. Pure.
-import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
+import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetItem } from "@mini/types";
 import { type BillOut, billsWord, capital, groups, type Overview, rowAmount, type Say, toComeText } from "./outlook";
 
 const APP = "dev.mini.bills";
@@ -14,21 +14,27 @@ export function upcomingWidget(o: Overview, say: Say): WidgetData {
   if (!rows.length) return { kind: "empty", title: "Bills", empty: { text: o.bills.length ? "No bills are running now." : "No bills yet. Open Bills to add the first one." }, glance };
   const more = rows.length - WIDGET_ROWS;
   return {
-    kind: "list", title: "Bills", subtitle: toComeText(o, say), glance,
+    kind: "list", title: "Bills", subtitle: toComeText(o, say), unit: rows.length === 1 ? "bill" : "bills", glance,
     items: rows.slice(0, WIDGET_ROWS).map((b) => ({
       id: b.id, title: b.name, subtitle: `${capital(b.when)} · ${say(rowAmount(b), b.estimated)}`, icon: b.group === "to-pay" ? "bell" : "cal",
       open: { app: APP, view: "main", params: { bill: b.id } },
-      ...(b.group === "to-pay" ? { action: { id: "bills.paid.v1", label: "Paid", input: { id: b.id } } } : {}),
+      ...(b.group === "to-pay" && b.next ? { action: paidButton(b.id, b.next, b.waiting) } : {}),
     })),
     ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
   };
+}
+
+/** Marks one payment, by its day: the oldest when several wait. So Undo takes back exactly what the press marked. */
+function paidButton(id: string, date: string, waiting: number): NonNullable<WidgetItem["action"]> {
+  const oldest = waiting > 1;
+  return { id: "bills.paid.v1", label: oldest ? "Mark the oldest as paid" : "Mark as paid", icon: "check", input: { id, date }, done: oldest ? "Marked the oldest one as paid" : "Marked as paid", undo: { id: "bills.paid.v1", input: { id, date, paid: false } } };
 }
 
 function item(b: BillOut, say: Say): LauncherItem {
   const open: LauncherAction = { do: "open", title: "Open in Bills", icon: "right", view: "main", params: { bill: b.id } };
   const paid: LauncherAction = { do: "run", title: "Mark as paid", icon: "check", action: "bills.paid.v1", input: { id: b.id }, after: "refresh" };
   const facts = [
-    ["Amount", say(rowAmount(b), b.estimated)], ["When", capital(b.when)], ["How often", capital(b.howOften)], ["In a year", say(b.perYear, b.changesEachTime)], ["Kind", b.kind], ["Paid with", b.paidWith ?? ""],
+    ["Amount", say(rowAmount(b), b.estimated)], ["When", capital(b.when)], ["How often", capital(b.howOften)], ["In a year", b.howOften === "once" ? "" : say(b.perYear, b.changesEachTime)], ["Kind", b.kind], ["Paid with", b.paidWith ?? ""],
   ] as const;
   return {
     id: b.id, title: b.name, subtitle: `${capital(b.when)} · ${b.howOften}`, icon: b.group === "to-pay" ? "bell" : "cal", tags: [{ text: say(rowAmount(b), b.estimated) }],

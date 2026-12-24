@@ -20,6 +20,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   nightcrew: "Line up tasks for three helper agents to work on overnight, within a budget.",
   worktreeseed: "Links or copies a project's setup files into a chat's own folder. Linked folders are shared.",
   genui: "The Agent can ask with buttons and small forms, and your press is the answer.",
+  comparesources: "Answers your questions about several sources in one table, with quotes Mini has checked.",
   timesplit: "Shows how long a run spent thinking, using tools and waiting for you.",
   planactual: "Shows how long each planned step took and what was added on the way.",
   costsplit: "Shows what each part of a run cost, and why.",
@@ -321,6 +322,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
   // Recipes
   recipeideas: "Offers a recipe for things you do again and again.",
+  pagewatch: "Checks a web page at times you choose and tells you what changed.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
   routineweek: "See when your routines run over the next seven days.",
@@ -334,6 +336,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   asknotes: "Answers a question from your own notes, with the line each part came from.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
   notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
+  picknotes: "Tag, join, export or delete many notes in one go, with one Undo.",
+  tidytags: "Rename or join tags across all your notes, and find ones that are nearly the same.",
+  noteparts: "Put a long note in order by its headings, or make one part its own note.",
+  noteformat: "Make words bold, a link, a list or a heading without typing marks.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
@@ -344,6 +350,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",
+  editpicture: "Crop, turn, shrink or convert a picture, saved as a copy.",
+  morekinds: "Read Office files and play sound and video without leaving Files.",
+  filefinder: "Find a file by its kind, date, size or a word in it, across every folder.",
   picturesready: "Makes small copies of your photos that don't say where they were taken.",
   zipfiles: "See and use what is in a zip without unpacking it, or make one.",
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
@@ -359,9 +368,13 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
+  // Widgets
+  widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  repeatweek: "Makes last week's single events again in another week, the ones you tick.",
+  weekwent: "Says how the week's hours went on your events, beside the week before.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };
