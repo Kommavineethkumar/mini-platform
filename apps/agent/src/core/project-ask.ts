@@ -1,7 +1,7 @@
 // Labs: Projects (core setting `labs.projects`, off by default). With `project_ask` a chat in one of the person's projects asks another a
 // question. The first time for two projects the person says yes on a card in the chat; Mini's window keeps that yes and takes it back when
 // they say so. The answer comes from a sub-agent that only reads: it gets the person's words about that project and the names in it, and
-// reads with the same tools and the same asking as this chat. So a yes opens no app, note or page that was closed before (D159).
+// reads with the same tools and the same asking as this chat. So a yes opens no app, note or page that was closed before (D161).
 import type { PairAnswer, ProjectBriefing } from "@mini/types/projectNames";
 import type { AskQuestion, RoleSpec, ToolSpec } from "./types";
 import { PROJECT_ASK } from "./virtual-names";
