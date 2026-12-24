@@ -59,10 +59,9 @@ describe("signing in to a service on its own page", () => {
     list = { ...list, servers: [server({ status: "running", signIn: { state: "in", host: "tracker.test", scopes: ["issues:read"], at: 1, more: [] } })] };
     await settle(1600);
     expect(start).toHaveBeenCalledWith("tracker", "start");
-    expect(toast).toHaveBeenCalledWith("Signed in to tracker");
     // The first time, what it can do is the next thing to see, with what was given.
     expect(text()).toContain("What tracker can do");
-    expect(text()).toContain("Signed in at tracker.test: Read issues.");
+    expect(text()).toContain("Signed in at tracker.test. Access given: Read issues.");
   });
 
   it("a service just allowed that wants a sign-in goes on to it", async () => {
@@ -95,6 +94,7 @@ describe("signing in to a service on its own page", () => {
     vi.spyOn(api, "mcpSignInStep").mockResolvedValue({ state: "waiting" });
     vi.spyOn(api, "mcpAction").mockResolvedValue(server({ status: "running" }) as never);
     const send = vi.spyOn(api, "mcpSignInAddress").mockResolvedValue({ state: "done" });
+    list.servers = [server({ tools: [{ name: "a", action: "mcp.tracker.a", sideEffect: "external", on: true }] })];
     await mount(); await click("Sign in"); await click("Open sign-in page");
     await type("Address it ended on", "http://127.0.0.1:47823/callback?code=1"); await click("Finish");
     expect(send).toHaveBeenCalledWith("tracker", "f1", "http://127.0.0.1:47823/callback?code=1");

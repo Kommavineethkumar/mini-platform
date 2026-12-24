@@ -90,13 +90,13 @@ export function McpServers(props: PageProps) {
               columns={[
                 { key: "n", title: "Name", render: (s) => <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{s.name}</b><span class="muted mono" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
                 { key: "t", title: "What it can do", render: (s) => (s.tools.length ? <Button size="sm" kind="ghost" class="mcp-what" label={`${toolsLine(s)}, ${s.name}`} onClick={() => setLooking(s.name)}>{toolsLine(s)}</Button> : <span class="muted">Not known yet</span>) },
-                { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{s.error}</span>}</span> },
+                { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{s.error}</span>}{primaryAction(s)?.label === "Give more access" && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>One of its tools wants more</span>}</span> },
                 { key: "a", title: "", width: 150, align: "right", render: (s) => { const p = s.enabled && s.waiting ? { label: "Look at changes" } : primaryAction(s); return p ? <Button size="sm" disabled={act.busy} onClick={() => press(s)}>{p.label}</Button> : null; } },
                 { key: "m", title: "", width: 44, align: "right", render: (s) => (
                   <RowMenu label={`Server ${s.name}`} items={[
                     ...(s.enabled && s.status === "running" && (s.waiting || primaryAction(s)?.action !== "stop") ? [{ text: "Stop", icon: "stop", run: () => void run(s, "stop") }] : []),
                     { text: "Edit", icon: "edit", run: () => setEditing({ editing: true, draft: draftOfServer(s) }) },
-                    ...(s.signIn?.state === "in" ? [{ text: "Sign out…", icon: "link", run: () => signOut(s) }] : []),
+                    ...(s.signIn?.state === "in" ? [{ text: "Sign out…", icon: "logout", run: () => signOut(s) }] : []),
                     ...(s.enabled ? [{ text: "Turn off", icon: "pause", run: () => void run(s, "disable") }] : []),
                     { text: "Remove…", icon: "trash", danger: true, run: () => askConfirm({
                       title: `Remove ${s.name}?`,
@@ -132,9 +132,8 @@ export function McpServers(props: PageProps) {
         onDone={() => {
           const s = servers.find((x) => x.name === signingIn), first = !s?.tools.length;
           setSigningIn(undefined);
-          props.toast(`Signed in to ${signingIn}`);
           // Signed in to be used: it starts, and the first time what it can do is shown.
-          void act.run(() => api.mcpAction(signingIn, "start")).then((r) => { if (r && first) setLooking(signingIn); void list.reload(); });
+          void act.run(() => api.mcpAction(signingIn, "start")).then((r) => { if (r && first) setLooking(signingIn); else if (r) props.toast(`Signed in to ${signingIn}`); void list.reload(); });
         }} />}
       {shown && <McpTools server={shown} toast={props.toast} onClose={() => setLooking(undefined)} onChanged={() => void list.reload()} />}
       {editing && <ServerDialog {...editing} canLimit={canLimit} others={servers.map((s) => s.name)} onClose={() => setEditing(undefined)}

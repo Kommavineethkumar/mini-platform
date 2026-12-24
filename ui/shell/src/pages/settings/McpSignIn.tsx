@@ -98,9 +98,9 @@ export function McpSignInDialog({ name, onClose, onDone, onOpenVault }: { name: 
         <>
           <div class="mcp-does" role="status">Finish on <b>{ready.host}</b> in your browser. This closes by itself when you are done.</div>
           <details class="set-disc">
-            <summary>The browser shows an error at the end</summary>
+            <summary>If the browser shows an error at the end</summary>
             <Field label="Address it ended on" value={address} onInput={setAddress} mono placeholder="http://127.0.0.1…" hint="Copy it from the browser's address bar. This helps when the browser is on another computer." />
-            <Button disabled={busy || !address.trim()} onClick={() => void paste()}>Finish</Button>
+            <div class="mcp-end"><Button disabled={busy || !address.trim()} onClick={() => void paste()}>Finish</Button></div>
           </details>
         </>
       )}

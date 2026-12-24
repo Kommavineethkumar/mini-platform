@@ -89,7 +89,12 @@ struct Stored {
     refresh: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     client_secret: Option<String>,
+    /// Keys of earlier sign-ins that this one took over from. They may still work at the service, and taking one back there can end
+    /// the new ones with it, so they wait here for the sign-out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    earlier: Vec<(SignedIn, Stored)>,
 }
+const EARLIER_KEPT: usize = 8;
 
 pub struct Token {
     pub value: String,
@@ -283,7 +288,7 @@ impl SignIns {
         }
         let new = rules::keys(&v)?;
         let ends = new.expires_in.map(|l| now_ms() + l as i64 * 1000);
-        let keys = Stored { access: new.access.clone(), refresh: new.refresh.or(keys.refresh), client_secret: keys.client_secret };
+        let keys = Stored { access: new.access.clone(), refresh: new.refresh.or(keys.refresh), client_secret: keys.client_secret, earlier: keys.earlier };
         let mut now = self.at(state, name, url);
         // Signed out while the service was asked: what it gave is not kept.
         if now.signed_in.as_ref().is_none_or(|n| n.item != s.item) {
@@ -372,7 +377,8 @@ impl SignIns {
         let host = host_of(&service.page);
         let answer = json!({
             "id": rules::random(), "page": page, "host": host, "server": host_of(address), "scopes": scopes,
-            "new": scopes.iter().filter(|s| !given.contains(s)).collect::<Vec<_>>(),
+            // Staying signed in is asked for every time, and services seldom repeat it in what they gave.
+            "new": scopes.iter().filter(|s| !given.contains(s) && (given.is_empty() || *s != rules::STAY)).collect::<Vec<_>>(),
             "endsAt": now_ms() + OPEN_FOR.as_millis() as i64,
         });
         let flow = Arc::new(Flow {
@@ -430,7 +436,7 @@ impl SignIns {
             return Err(refused("sign_in_failed", "Its sign-in service did not accept the answer. Try again."));
         }
         let new = rules::keys(&v)?;
-        let keys = Stored { access: new.access, refresh: new.refresh, client_secret: f.client.secret.clone() };
+        let mut keys = Stored { access: new.access, refresh: new.refresh, client_secret: f.client.secret.clone(), earlier: vec![] };
         let was = |item: String| SignedIn {
             item, issuer: f.service.issuer.clone(), token: f.service.token.clone(), revoke: f.service.revoke.clone(), resource: f.resource.clone(),
             client: f.client.id.clone(), basic: f.client.basic, back: f.back.clone(),
@@ -442,7 +448,13 @@ impl SignIns {
             tokio::spawn(tell(Taken { was: was(String::new()), keys, own: f.own }));
             return Err(refused("sign_in_cancelled", "The sign-in was stopped."));
         }
-        let old = self.read(state, &f.server);
+        let old = self.read(state, &f.server).and_then(|o| o.signed_in);
+        if let Some((was, mut k)) = old.as_ref().and_then(|o| Some((o.clone(), stored(state, &o.item).ok()?))) {
+            keys.earlier = std::mem::take(&mut k.earlier);
+            keys.earlier.push((was, k));
+            let n = keys.earlier.len();
+            keys.earlier.drain(..n.saturating_sub(EARLIER_KEPT));
+        }
         let vault = state.vault()?;
         let made = vault
             .create(json!({ "kind": "portal_token", "portalUrl": f.resource, "name": format!("{}: sign-in", f.server), "token": serde_json::to_string(&keys).unwrap_or_default() }))
@@ -455,7 +467,7 @@ impl SignIns {
             h.works = true;
         }
         self.write(state, &f.server, Some(kept))?;
-        if let Some(o) = old.and_then(|o| o.signed_in) {
+        if let Some(o) = old {
             let _ = vault.delete(&o.item);
         }
         Ok(())
@@ -495,15 +507,23 @@ impl SignIns {
 
 /// Tell the service that the keys are no longer to work. False: it could not be told.
 pub async fn tell(t: Taken) -> bool {
-    let Some(at) = t.was.revoke.clone() else { return false };
-    let client = Client { id: t.was.client.clone(), secret: t.keys.client_secret.clone(), basic: t.was.basic };
+    let mut all = true;
+    for (was, keys) in t.keys.earlier.iter().chain([&(t.was, t.keys.clone())]) {
+        all &= tell_one(t.own, was, keys).await;
+    }
+    all
+}
+
+async fn tell_one(own: bool, was: &SignedIn, keys: &Stored) -> bool {
+    let Some(at) = was.revoke.clone() else { return false };
+    let client = Client { id: was.client.clone(), secret: keys.client_secret.clone(), basic: was.basic };
     let mut all = true;
     // The lasting key first: most services end the other one with it.
-    for (key, kind) in [(t.keys.refresh.as_deref(), "refresh_token"), (Some(t.keys.access.as_str()), "access_token")] {
+    for (key, kind) in [(keys.refresh.as_deref(), "refresh_token"), (Some(keys.access.as_str()), "access_token")] {
         let Some(key) = key else { continue };
         let mut form = vec![("token", key), ("token_type_hint", kind)];
         let header = client.sign(&mut form);
-        let r = ask(t.own, Some((rules::form(&form), "application/x-www-form-urlencoded")), &at, header).await;
+        let r = ask(own, Some((rules::form(&form), "application/x-www-form-urlencoded")), &at, header).await;
         all &= matches!(r, Ok((200..=299, _)));
     }
     all

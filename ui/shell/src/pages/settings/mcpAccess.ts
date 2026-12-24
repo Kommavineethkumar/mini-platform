@@ -27,8 +27,8 @@ export function accessWords(code: string): string {
   return `${VERB[parts[at]!.toLowerCase()]} ${plain(parts.filter((_, i) => i !== at).join(" "))}`;
 }
 
-/** ": Read issues, Change issues", after "Signed in at …". Empty when the service did not say. */
-export const accessLine = (codes: readonly string[]): string => (codes.length ? `: ${codes.map(accessWords).join(", ")}.` : ".");
+/** ". Access given: Read issues, Change issues", after "Signed in at …". Empty when the service did not say. */
+export const accessLine = (codes: readonly string[]): string => (codes.length ? `. Access given: ${codes.map(accessWords).join(", ")}.` : ".");
 
 /** Places where anyone gets a name of their own, so the name before it is whose it is. Only the common ones: this decides a sentence, no access. */
 const SHARED = /(^|\.)((com?|org|net|gov|edu|ac)\.[a-z]{2}|github\.io|web\.app|firebaseapp\.com|pages\.dev|workers\.dev|vercel\.app|netlify\.app|run\.app|azurewebsites\.net|herokuapp\.com)$/;

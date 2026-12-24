@@ -184,5 +184,6 @@
 .mcp-asks { margin: var(--sp-2) 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); list-style: none; border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-body); }
 .mcp-asks li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) 0; }
 .mcp-asks .mono { font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.mcp-end { margin-top: var(--sp-2); }
 .mcp-in { margin-bottom: var(--sp-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .mcp-lines .warn { color: var(--danger-ink); font-weight: var(--fw-medium); }

@@ -189,11 +189,15 @@ async fn a_tool_that_wants_more_access_waits_for_the_person() {
     assert_eq!(said(&r), "echo: still");
     // Asked for again: what was given stays, what is new is named, and the app is not registered twice.
     let b = t.sign_in(json!({})).await;
-    assert_eq!((&b["scopes"], &b["new"]), (&json!(["read", "write", "offline_access"]), &json!(["write", "offline_access"])));
+    assert_eq!((&b["scopes"], &b["new"]), (&json!(["read", "write", "offline_access"]), &json!(["write"])));
     assert_eq!(s.asked("register").await.len(), 1);
     let (_, r) = t.person_calls("mcp.fake.write", json!({ "path": file, "text": "x" })).await;
     assert_eq!(said(&r), "written", "{r}");
     assert_eq!(t.server().await["signIn"]["more"], json!([]));
+    // Signing out takes back the keys of both.
+    assert_eq!(s.seen().await["lasting"], 2);
+    let (_, v) = t.sh("POST", "/api/v1/mcp/servers/fake/sign-out", None).await;
+    assert_eq!((&v["told"], &s.seen().await["keys"], &s.seen().await["lasting"]), (&json!(true), &json!(0), &json!(0)));
     t.host.stop().await.unwrap();
 }
 

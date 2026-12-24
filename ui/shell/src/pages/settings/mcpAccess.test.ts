@@ -10,7 +10,7 @@ describe("access in plain words", () => {
     expect(["mcp:tools", "repo", "https://api.example.com/", ""].map(accessWords)).toEqual(["mcp tools", "repo", "api example com", ""]);
   });
   it("makes one line of what was given, and nothing of nothing", () => {
-    expect([accessLine(["read", "issues:write"]), accessLine([])]).toEqual([": Read what you have there, Change issues.", "."]);
+    expect([accessLine(["read", "issues:write"]), accessLine([])]).toEqual([". Access given: Read what you have there, Change issues.", "."]);
   });
 });
 
