@@ -406,9 +406,11 @@ writes in `state/goalsStore.ts`, and `goals.e2e.test.ts` has one person set a go
 A short recap of a week that a person shares with everyone in the place (`frame/WeekDialog.tsx`, "How the week went…" in the command bar and in
 "Goals"). Mini finds the lines and a person decides which ones to say, so that nobody has to write it from nothing and nothing is said by itself.
 
-* **The lines come from the work,** in four parts: how far each goal is and which one was reached; what was finished; what was marked as decided in
-  the comments, with the item it is about; and what is still open, by its day when that is past or within a week, the rest as a number. All of it is
+* **The lines come from the work,** in four parts: how far each goal is and which one was reached; what was finished; what was decided; and what is still open, by its day when that is past or within a week, the rest as a number. All of it is
   already shared here. A board keeps no list of when a task was finished, so one counts in the week it last changed, and can be unticked.
+* **What was decided comes from three places:** what was marked as decided in the comments, with the item it is about; what a meeting decided, with
+  the meeting (Schedule's room `schedule-talk`); and the Board's decisions, which are then not counted as tasks. A task labelled "Decision" is one
+  once it says when it was decided, came from a workshop, or is in the last column. Until then it is a question, and stays an open task.
 * **Nothing is sent by itself.** Every line can be taken out, and there is a field for a person's own words. Nobody sees any of it before "Share recap".
 * **It is about the work, not about people.** No line says who did a thing, and nothing is counted for a person.
 * **This week or the last one.** On a Monday or Tuesday it opens at the week that is over. Earlier weeks are in the same list when they have a recap.
