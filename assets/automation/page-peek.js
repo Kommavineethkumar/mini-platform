@@ -76,7 +76,7 @@
     recents('cancel');
   });
 
-  // The shell's run keys (a workspace jump, the last app, Make a stack, full screen) mean nothing to a page, and the macOS menu has no key for
+  // The shell's run keys (a workspace jump, the last app, the sidebar, Make a stack, full screen) mean nothing to a page, and the macOS menu has no key for
   // them, so a press names itself by its modifiers and its physical key: the names are `RUN_KEYS` in sdk/types/shellKeys.ts. The
   // desktop accepts only this platform's own and drops the rest. A page that takes the key keeps it; AltGr (Ctrl and Alt together) never matches.
   const runKeyOf = (e) => {
@@ -85,7 +85,7 @@
     if (digit && !e.shiftKey && !e.metaKey && e.ctrlKey !== e.altKey) return e.ctrlKey ? `Ctrl+${digit}` : `Alt+${digit}`;
     if (e.code === 'KeyN' && e.ctrlKey && e.metaKey && !e.altKey && !e.shiftKey) return 'Ctrl+Mod+N';
     if (e.code === 'KeyS' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) return 'Mod+Shift+S';
-    if (e.code === 'Backquote' && e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return 'Ctrl+`';
+    if (e.code === 'Backquote' && e.ctrlKey && !e.altKey && !e.metaKey) return e.shiftKey ? 'Ctrl+Shift+`' : 'Ctrl+`';
     if (e.code === 'F11' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return 'F11';
     return null;
   };

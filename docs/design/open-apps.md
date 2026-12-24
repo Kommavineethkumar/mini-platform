@@ -40,7 +40,7 @@ The rows are the list itself in the Browser layout. The other layouts sort items
 | Ctrl+Shift+` | Into the sidebar, on the row in front; again, and you are back where you were, or in what you opened meanwhile. A hidden sidebar comes up over the page for it (`frame/sidebarKey.ts`) |
 | no key | Next and previous open app, in the sidebar's order (Settings › Shortcuts can give them one) |
 
-They are Control on a Mac too: ⌘` belongs to macOS and switches windows. The keys work while an app has the keyboard, the Terminal included. Ctrl+` also works while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`); the sidebar's key does not yet. A page that uses the key itself keeps it.
+They are Control on a Mac too: ⌘` belongs to macOS and switches windows. The keys work while an app has the keyboard, the Terminal included. They also work while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`), and going back from the sidebar gives the page the keyboard again. A page that uses a key itself keeps it, and a page knows only the default keys. The agent's own pages hand over no key.
 
 F6, the usual key for going from part to part of a window, is not used for the sidebar: terminal programs and web pages have it, and a bare key is never taken from an app.
 
