@@ -5,10 +5,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ list: vi.fn(), exported: vi.fn(), download: vi.fn(), toast: vi.fn(), params: {} as Record<string, string> }));
+const world = vi.hoisted(() => ({ list: vi.fn(), exported: vi.fn(), download: vi.fn(), toast: vi.fn(), params: {} as Record<string, string>, go: vi.fn(), role: "admin" }));
 vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), audit: world.list, auditCsvExport: world.exported }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: "acct", nav: { section: "audit", params: world.params }, people: [{ userId: "usr_sara", name: "Sara Okafor", email: "sara@acme.test" }],
+  account: "acct", role: world.role, isOperator: false, go: world.go, nav: { section: "audit", params: world.params }, people: [{ userId: "usr_sara", name: "Sara Okafor", email: "sara@acme.test" }],
   org: { id: "org", name: "Acme", workspaces: [{ id: "acct/ws_design", name: "Design", projects: [] }] },
   nameOf: (id?: string | null) => (id === "usr_sara" ? "Sara Okafor" : id === "usr_kofi" ? "Kofi Mensah" : "Someone"),
 }) }));
@@ -296,4 +296,14 @@ it("opens an event over the log in a narrow pane, with buttons to the next one",
   await vi.waitFor(() => expect(sheet()?.textContent).toContain("The system removed a member: Sara Okafor."));
   await act(async () => { sheet()?.querySelector<HTMLButtonElement>('button[aria-label="Older event"]')?.click(); });
   await vi.waitFor(() => expect(sheet()?.textContent).toContain("lena@acme.test"));
+});
+
+it("opens the page of what an event was about, for someone who may open it", async () => {
+  await open();
+  const facts = () => root.ownerDocument.querySelector('[aria-label="Event details"]');
+  await act(async () => { [...root.querySelectorAll("tbody tr")].at(2)?.querySelector<HTMLButtonElement>('button[aria-label^="Details of"]')?.click(); });
+  await vi.waitFor(() => expect(facts()?.textContent).toContain("About"));
+  const link = [...(facts()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Design");
+  await act(async () => link?.click());
+  expect(world.go).toHaveBeenCalledWith("adminws", { workspace: "ws_design" });
 });

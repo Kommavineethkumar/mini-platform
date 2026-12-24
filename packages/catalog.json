@@ -19271,14 +19271,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.84.1",
-    "sha256": "ea899932cad8c31b1bdaa41b6ba9a739803c687b2db2966fd466f700be072af4",
-    "size": 1699126,
+    "version": "1.85.0",
+    "sha256": "2d22039712b473a26067c0ba69073d16fa05e1ff68fee6a0e118339c0946188f",
+    "size": 2012545,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.84.1",
+      "version": "1.85.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27113,14 +27113,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.29.3",
+    "version": "0.30.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.29.3",
+      "version": "0.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28904,7 +28904,7 @@
           "key": "labsBorrow",
           "type": "boolean",
           "title": "Labs: Borrow a look",
-          "description": "With shapes selected, hold Alt (Option on a Mac) and point at another shape: the selection shows wearing that shape's look, and the shape lending it is ringed. Click to keep the look, or let go of Alt to leave things as they were. A box lends its fill and outline, a line its colour, route, arrowheads and dashes; between a box and a line only the colour carries. Copy look and Paste look in the command menu (Mod+Alt+C, Mod+Alt+V) carry a look to shapes far apart. Off by default; also in Settings › Labs.",
+          "description": "With shapes selected, hold Alt (Option on a Mac) and point at another shape: the selection shows wearing that shape's look, and the shape lending it is ringed. Click to keep the look, or let go of Alt to leave things as they were. A box lends its fill and outline, a line its colour, route, arrowheads and dashes; between a box and a line only the colour carries. Copy look and Paste look are there without this. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -39234,14 +39234,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.35.1",
+    "version": "0.36.0",
     "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
     "size": 840752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.35.1",
+      "version": "0.36.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -79308,14 +79308,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.28.0",
+    "version": "0.30.0",
     "sha256": "30f7e123ad6a31b02eea83b572affdad20f0447aad56e7c2b470190375969713",
     "size": 882971,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.28.0",
+      "version": "0.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
