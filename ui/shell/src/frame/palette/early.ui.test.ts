@@ -4,7 +4,8 @@ import { afterEach, expect, it } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { paletteOpen, paletteSeed } from "../../state/store";
-import { PaletteEarly, barOrigin, forgetBarOrigin } from "./early";
+import { lassoSelection } from "../../state/lasso";
+import { PaletteEarly, barOrigin, barPicked, forgetBarOrigin } from "./early";
 
 let root: HTMLElement, doc: HTMLInputElement;
 const start = () => {
@@ -24,6 +25,15 @@ it("takes the keyboard at once and hands what was typed to the bar", () => {
   expect(paletteSeed.value).toBe("he");
   act(() => render(null, root)); // the bar takes its place while still open
   expect(barOrigin()).toBe(doc); // so closing the bar goes back to the field the person was in
+});
+
+it("keeps the text that was selected, though its app reports it gone once the field has the keyboard", () => {
+  lassoSelection.value = { app: "dev.mini.notes", kind: "text", text: "picked", rect: { x: 0, y: 0, w: 1, h: 1 } };
+  start();
+  lassoSelection.value = null;
+  expect(barPicked()?.text).toBe("picked");
+  forgetBarOrigin();
+  expect(barPicked()).toBeNull();
 });
 
 it("Escape before the bar is here closes it and gives the keyboard back", () => {

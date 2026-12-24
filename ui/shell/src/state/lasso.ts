@@ -55,6 +55,8 @@ export interface LassoSelection {
   rect: Box; url?: string; title?: string;
   /** The pane (layout item id) the selection was made in, when the shell knows it: a send records it as the seam's source (Living seams). */
   item?: string;
+  /** It was selected in a field or a page being written, where text can be put in its place. */
+  editable?: boolean;
   /**
    * Living seams: where in its app the text was selected, as the app's own view params (`mini.seam.place`, ids only), kept
    * only with the lab on (`seamQuote.ts` `selectionSeamPlace`). A quote across a seam records it, and so does a send from the

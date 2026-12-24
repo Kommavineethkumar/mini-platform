@@ -60,6 +60,9 @@ const TOKEN_SHAPES: readonly RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, // a signed JSON web token
 ];
 
+/** A password Mini's launcher made (state/textTools.ts `newPassword`), or one Safari suggests: only groups of six, small and capital letters and a number. */
+const MADE_PASSWORD = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[A-Za-z\d]{6}(?:-[A-Za-z\d]{6}){2,9}$/;
+
 /** `password: hunter22`, `API_KEY=...`, `Authorization: Bearer ...`: a secret's name, then a value with a digit in it (or a long one). */
 const NAMED_SECRET = /\b[A-Za-z0-9_]*?(?:password|passwd|passphrase|pwd|secret|client[_-]?secret|api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|auth[_-]?token|access[_-]?token|refresh[_-]?token|token)\b["']?\s*[:=]\s*["']?([^\s"',;()[\]{}<>]{6,})/i;
 const BEARER = /\b(?:bearer|basic)\s+([A-Za-z0-9._~+/=-]{16,})/i;
@@ -84,7 +87,7 @@ const secretish = (v: string) => /\d/.test(v) || v.length >= 24;
 export function secretReason(text: string): "key" | "token" | "password" | "code" | null {
   if (PRIVATE_KEY.test(text)) return "key";
   if (TOKEN_SHAPES.some((re) => re.test(text))) return "token";
-  if (URL_PASSWORD.test(text)) return "password";
+  if (URL_PASSWORD.test(text) || MADE_PASSWORD.test(text.trim())) return "password";
   const named = NAMED_SECRET.exec(text);
   if (named && secretish(named[1] ?? "")) return "password";
   const bearer = BEARER.exec(text);
