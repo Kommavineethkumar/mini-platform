@@ -86,7 +86,7 @@ function PeopleOnItem({ view, people, onLeave, onClose }: { view: SharedView; pe
                   </div>
                   <div class="inbox-actions">
                     {mentions && <Button size="sm" label={`Mention ${p.name} in the discussion`} title="Write a comment to them about this" onClick={() => { onLeave(); openDiscussion(mentions, { mention: { id: p.id, name: p.name } }); }}>Mention</Button>}
-                    <Button size="sm" kind="ghost" label={on ? `Stop following ${p.name}` : `Follow ${p.name}`} title={on ? "Stop going where they go" : "Go where they go"} onClick={() => { if (on) { stopFollowing(); return; } onClose(); follow(p); }}>{on ? "Stop" : "Follow"}</Button>
+                    <Button size="sm" kind="ghost" label={on ? `Stop following ${p.name}` : `Follow ${p.name}`} title={on ? "Stop going where they go" : "Go where they go. They see that you follow."} onClick={() => { if (on) { stopFollowing(); return; } onClose(); follow(p); }}>{on ? "Stop" : "Follow"}</Button>
                   </div>
                 </li>
               );

@@ -47,7 +47,7 @@ export function LeaveWay({ card, front, ways, onClose, onLeft }: { card: string;
   const all = ways.of(card), mine = all.find((w) => w.by === ways.me)?.text ?? "", others = all.filter((w) => w.by !== ways.me);
   const [text, setText] = useState(mine), [before] = useState(mine);
   return (
-    <Ask title="A way to remember it" sub={front} verb={before && !tidyWay(text) ? "Remove" : "Save"} onClose={onClose} act={() => {
+    <Ask title="A way to remember it" sub={front} verb={before && !tidyWay(text) ? "Remove" : "Save"} typed={[text]} onClose={onClose} act={() => {
       const next = tidyWay(text);
       if (!next && !before) return "Write a way to remember it.";
       if (next.length > WAY_MAX) return `Keep it to ${WAY_MAX} characters.`;

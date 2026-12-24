@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOLD_PICK_MS } from "../src/holdPick";
 import { boardOf, RULES_ID, voteId, type Item } from "../src/model";
+import { nextFold } from "../src/PickedBar";
 import { NO_PICKS, pickedCards, pickedStay, pickedText, pickNext, pickRange, togglePick, tooFewVotes } from "../src/picked";
 import { Session } from "../src/Session";
 
@@ -80,6 +81,33 @@ describe("a selected card's look", () => {
     for (const rule of css.match(/\.card\.picked \{[^}]*\}/g) ?? []) expect(rule).not.toContain("outline");
     expect(css).toMatch(/\.card\.picked \{ border-color: var\(--hair3\);[^}]*var\(--sel\)/);
     expect(css).toMatch(/forced-colors: active\) \{ \.creative-app \.card\.picked \{ border-color: Highlight; \}/);
+  });
+});
+
+describe("a bar too narrow for its steps", () => {
+  it("folds two first, since More takes one place itself, then one at a time, and keeps the first in sight", () => {
+    expect(nextFold(0, 6, false)).toBe(0);
+    expect([0, 2, 3, 4, 5].map((f) => nextFold(f, 6, true))).toEqual([2, 3, 4, 5, 5]);
+    expect(nextFold(0, 1, true)).toBe(0);
+  });
+
+  it("puts what does not fit into one More on the same line, with the same words", async () => {
+    // Each button is 90 wide, and the bar has room for four beside its count.
+    const wide = vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) { return this.classList.contains("picked-bar") ? this.querySelectorAll(":scope > button").length * 90 : 0; });
+    const room = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("picked-bar") ? 360 : 0; });
+    try {
+      const r = await open([card("a", 1), card("b", 2)]);
+      await press("a", { ctrlKey: true });
+      await press("b", { ctrlKey: true });
+      const inIt = () => [...(bar()?.querySelectorAll<HTMLElement>(":scope > button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+      await vi.waitFor(() => expect(inIt()).toEqual(["Move to", "Label", "More for the selected cards", "Clear the selection"]));
+      await inBar("More for the selected cards");
+      const rows = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((i) => i.textContent?.trim());
+      expect(rows()).toEqual(["Make tasks", "Vote", "Copy", "Delete"]);
+      await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === "Delete"));
+      expect(r.get("a")).toBeUndefined();
+      expect(undoText()).toContain("2 cards deleted");
+    } finally { wide.mockRestore(); room.mockRestore(); }
   });
 });
 
