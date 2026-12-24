@@ -40,6 +40,8 @@ export const JOB_LIMITS = {
   everyMax: 7 * 24 * 60,
   /** Runs kept for the person to look back on. */
   runs: 7,
+  /** Notifications one run may show. */
+  notes: 5,
   /** Characters of what a run said. */
   text: 160,
   /** Longest a run may take: with the internet, the AI model or another app, and without. */
@@ -307,7 +309,7 @@ type Store = { getItem(key: string): string | null };
 export type JobFn = (localStorage: unknown, mini: unknown) => Promise<unknown>;
 
 /** Serialised into both sides. */
-export function jobKit(limits: { runs: number; text: number }) {
+export function jobKit(limits: { runs: number; text: number; notes: number }) {
   const clean = (v: unknown): string => {
     if (typeof v !== "string" && typeof v !== "number") return "";
     let out = "";
@@ -384,8 +386,19 @@ export function jobKit(limits: { runs: number; text: number }) {
     const due = when.every ? last + when.every * 60_000 : lastDue(when, now);
     return due !== null && due > last && due <= now ? due : null;
   };
+  /** `mini.notify` of a job: kept until the run has saved its work, so "Your summary is ready" is never said of one that was lost. */
+  const noteBox = () => {
+    const notes: string[] = [];
+    return {
+      notes,
+      notify: async (text: unknown) => {
+        const said = clean(text);
+        if (said && notes.length < limits.notes) notes.push(said);
+      },
+    };
+  };
   const errorText = (err: unknown): string => clean(err instanceof Error ? err.message : String(err)) || "It did not work.";
-  return { clean, readState, lastDue, dueSince, storageOver, addRun, errorText };
+  return { clean, readState, lastDue, dueSince, storageOver, addRun, noteBox, errorText };
 }
 
 /**
@@ -443,7 +456,7 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
   return { table, changes: () => Array.from(changed.values()) };
 }
 
-const KIT_LIMITS = { runs: JOB_LIMITS.runs, text: JOB_LIMITS.text };
+const KIT_LIMITS = { runs: JOB_LIMITS.runs, text: JOB_LIMITS.text, notes: JOB_LIMITS.notes };
 
 /** A job's script as a function expression. Strict in both places, and without the names only a page has. */
 const jobFunction = (body: string): string => `async function(localStorage,mini,document,window,self,parent,top,sessionStorage){"use strict";${body}\n}`;
@@ -494,13 +507,11 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
 
   // The same calls the page has (reach.ts, crossApp.ts), over the worker's own context. The host checks the manifest's
   // sites, actions and permissions again on every one.
-  const miniOver = (ctx: WorkerCtx, table: unknown) =>
+  const miniOver = (ctx: WorkerCtx, table: unknown, notify: unknown, due: number) =>
     Object.freeze({
       ...(table ? { table } : {}),
-      notify: async (text: unknown) => {
-        const said = kit.clean(text);
-        if (said) await ctx.cap("notify", "toast", { text: `${cfg.name}: ${said}`, deliver: true });
-      },
+      notify,
+      due: new Date(due),
       ask: async (question: unknown, more?: { system?: unknown; maxTokens?: unknown }) => {
         const prompt = typeof question === "string" ? question.trim() : "";
         if (!prompt) throw new Error("mini.ask needs a question in words.");
@@ -553,7 +564,8 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const off = (await get(cfg.offPrefix + job.id)) === true;
       if (why) state = { ...state, since: state.since ?? now, woken: now };
       // Mini has just started, or the work was just turned on: run only what was due while Mini was closed.
-      if (why === "start" && kit.dueSince(job.when, state, now) === null) {
+      const missed = why === "start" ? kit.dueSince(job.when, state, now) : null;
+      if (why === "start" && missed === null) {
         await ctx.cap("storage.kv", "set", { key, value: state });
         return { ok: true, text: "Nothing was missed." };
       }
@@ -571,8 +583,10 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       }
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const asked = why ? {} : { asked: true };
+      const box = kit.noteBox();
+      const due = missed ?? (why ? kit.lastDue(job.when, now) : null) ?? now;
       try {
-        const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniOver(ctx, tables?.table)));
+        const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniOver(ctx, tables?.table, box.notify, due)));
         const changes = over.changes();
         const sets = changes.filter((c): c is [string, string] => c[1] !== null);
         const gone = changes.filter((c) => c[1] === null).map(([k]) => cfg.ls + k);
@@ -588,6 +602,8 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
         // What it saved and the note that it ran go in one write.
         await ctx.cap("storage.kv", "setMany", { entries: { ...Object.fromEntries(last), ...Object.fromEntries(sets.map(([k, v]) => [cfg.ls + k, v])), [key]: kit.addRun(state, run) } });
         while (gone.length > 0) await ctx.cap("storage.kv", "deleteMany", { keys: gone.splice(0, 500) });
+        // The work is saved: a notification Mini will not show does not undo it.
+        for (const said of box.notes) await ctx.cap("notify", "toast", { text: `${cfg.name}: ${said}`, deliver: true }).catch(() => undefined);
         return { ok: true, text };
       } catch (err) {
         const text = kit.errorText(err);
@@ -721,11 +737,11 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         }
         if (off.has(job.id) || busy.has(job.id) || (state.started && now - state.started < cfg.stuckMs)) continue;
         const due = kit.dueSince(job.when, { ...state, started: undefined }, now);
-        if (due !== null && now - due > (job.closed ? cfg.lateMs : 0)) await runJob(job.id, { byTime: true });
+        if (due !== null && now - due > (job.closed ? cfg.lateMs : 0)) await runJob(job.id, { due });
       }
     };
 
-    const runJob = async (id: unknown, how?: { ask?: (q: unknown) => Promise<string>; byTime?: boolean }) => {
+    const runJob = async (id: unknown, how?: { ask?: (q: unknown) => Promise<string>; due?: number }) => {
       const job = cfg.jobs.find((j) => j.id === String(id));
       const body = job && bodies.get(job.id);
       if (!job || !body) throw new Error(`There is no job called ${String(id)}.`);
@@ -733,9 +749,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       busy.add(job.id);
       draw();
       const now = Date.now();
-      const asked = how?.byTime ? {} : { asked: true };
+      const asked = how?.due !== undefined ? {} : { asked: true };
       let run: JobRun;
       const over = kit.storageOver(local, () => Array.from({ length: local.length }, (_, i) => local.key(i) ?? ""));
+      const box = kit.noteBox();
       try {
         const mini = given();
         // The records as the page has them, without the examples it shows until there are real ones.
@@ -744,7 +761,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const rows = new Map<string, AppRecord[]>();
         if (records) for (const t of cfg.tables) rows.set(t.name, pageTable(t.name).all().filter((r) => r.demo !== true));
         const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
-        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: mini.notify, fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
+        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
         const text = kit.clean(await body(over.storage, calls));
         const changes = over.changes();
         for (const [k, v] of changes) {
@@ -757,6 +774,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           else to.restore(c.record);
         }
         await mb.flush?.();
+        for (const said of box.notes) await Promise.resolve((mini.notify as ((text: string) => unknown) | undefined)?.(said)).catch(() => undefined);
         run = { at: now, ok: true, text, ...asked, keys: changes.map(([k]) => k).slice(0, 20) };
       } catch (err) {
         run = { at: now, ok: false, text: kit.errorText(err), ...asked };
