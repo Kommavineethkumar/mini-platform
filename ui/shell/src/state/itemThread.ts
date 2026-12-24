@@ -15,7 +15,7 @@ import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDis
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, withLinks, type Looked, type PickedLink } from "./itemThreadLogic";
 import { itemDid, itemMoment, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
-import { addWaiting, dropWaiting, leaveWaiting, outOfReach, sendWaiting, waitingAt } from "./waitingComments";
+import { addWaiting, dropWaiting, isAway, leaveWaiting, outOfReach, sendWaiting, waitingAt } from "./waitingComments";
 
 export interface Thread {
   ref: string;
@@ -23,6 +23,8 @@ export interface Thread {
   /** `outside`: there is a discussion, and this person cannot read it until someone mentions them. */
   status: "loading" | "ready" | "failed" | "outside";
   error?: string;
+  /** The Portal was out of reach when this was asked for: the messages are as they were last seen here, or not known when there are none. */
+  away?: true;
   /** The Portal's channel, or null while nobody has written. */
   conversation: string | null;
   canWrite: boolean;
@@ -44,10 +46,33 @@ const call = <T>(scope: CollabScope, method: string, path: string, body?: unknow
 export const nameFor = (names: Names, address: string): string | undefined => (names as Record<string, string | undefined>)[address];
 const isReadOnly = (e: unknown): boolean => e instanceof HostError && e.status === 403 && (e.detail as { code?: unknown } | undefined)?.code === "read_only";
 
+/** The discussions looked at last, by whom, to read again without a connection. In memory only: gone with the window. */
+const held = new Map<string, Thread>();
+const HELD_MAX = 30, HELD_MESSAGES = 200;
+function hold(t: Thread): void {
+  if (t.status !== "ready" || t.away) return;
+  held.delete(t.ref);
+  if (!t.conversation) return;
+  const messages = t.messages.slice(-HELD_MESSAGES);
+  held.set(t.ref, { ...t, messages, more: t.more || messages.length < t.messages.length, error: undefined });
+  if (held.size > HELD_MAX) for (const [ref] of held) { held.delete(ref); break; }
+}
+/** The Portal cannot be asked now: what this person last saw of it, or only the place to write. */
+function showHeld(ref: string, error?: string): void {
+  patch(ref, (t) => {
+    if (t.messages.length) return { status: "ready", away: true, error };
+    const was = held.get(ref);
+    return was && was.item.scope.self?.id === t.item.scope.self?.id ? { ...was, item: t.item, away: true, error } : { status: "ready", away: true, error };
+  });
+}
+
 /** Change the open thread, if it is still the one asked about. */
 function patch(ref: string, change: Partial<Thread> | ((t: Thread) => Partial<Thread>)): void {
   const t = thread.peek();
-  if (t?.ref === ref) thread.value = { ...t, ...(typeof change === "function" ? change(t) : change) };
+  if (t?.ref !== ref) return;
+  const next = { ...t, ...(typeof change === "function" ? change(t) : change) };
+  thread.value = next;
+  hold(next);
 }
 
 const scopeRef = (scope: CollabScope) => ({ kind: scope.kind, id: bareId(scope.kind === "project" ? scope.projectId : scope.workspaceId) });
@@ -97,6 +122,8 @@ export async function openThread(item: DiscussedItem): Promise<void> {
   const ref = refOf(item), before = thread.peek();
   // The same item again (a retry, a reconnect) keeps its messages on screen while it reads.
   thread.value = before?.ref === ref && before.conversation ? { ...before, item } : { ref, item, status: "loading", conversation: null, canWrite: item.scope.capabilities.canWrite, names: {}, messages: [], more: false, looked: {} };
+  // Known to be out of reach: nobody waits for a call to fail. It is read when the account is back (`followThread`).
+  if (outOfReach(item.scope)) { showHeld(ref); return; }
   try {
     if (untracked(() => indexOf(item.scope))?.status !== "ready") await loadIndex(item.scope);
     const entry = untracked(() => entryOf(item)), off = untracked(() => offIndex(item)), known = !!entry || off !== undefined, may = item.scope.capabilities.canWrite;
@@ -105,7 +132,7 @@ export async function openThread(item: DiscussedItem): Promise<void> {
       try { found = await join(item); } catch (e) { if (!isReadOnly(e)) throw e; canWrite = false; }
     }
     found ??= await mineFor(item);
-    if (!found) { patch(ref, { status: known && !canWrite ? "outside" : "ready", canWrite, conversation: null, error: undefined }); return; }
+    if (!found) { patch(ref, { status: known && !canWrite ? "outside" : "ready", canWrite, conversation: null, messages: [], error: undefined, away: undefined }); held.delete(ref); return; }
     const c = found;
     const page = await history(item.scope, c.id, `limit=${PAGE}`);
     patch(ref, (t) => {
@@ -113,7 +140,7 @@ export async function openThread(item: DiscussedItem): Promise<void> {
       // Read again after a long gap, the newest page may not reach what was held: only the page then, with the rest above it.
       const joined = !page.length || !t.messages.length || oldestSeq(page) <= latestSeq(t.messages) + 1;
       const list = joined ? messages : page;
-      return { status: "ready", error: undefined, conversation: c.id, canWrite, names: { ...t.names, ...c.names }, messages: list, more: oldestSeq(list) > 1 && list.length > 0,
+      return { status: "ready", error: undefined, away: undefined, conversation: c.id, canWrite, names: { ...t.names, ...c.names }, messages: list, more: oldestSeq(list) > 1 && list.length > 0,
         // What could not be read before is asked for again.
         looked: Object.fromEntries(Object.entries(t.looked).filter(([, m]) => m !== "unread")) };
     });
@@ -127,7 +154,10 @@ export async function openThread(item: DiscussedItem): Promise<void> {
       await changeEntry(item, c.id, healFrom(item, last, c.names ?? {})).catch(() => {});
     }
   } catch (e) {
+    if (noWayOut(e)) { showHeld(ref, explain(e)); return; }
+    // Refused: what was held of it is not for them any more.
     patch(ref, (t) => ({ status: t.messages.length ? "ready" : "failed", error: explain(e) }));
+    held.delete(ref);
   }
 }
 
@@ -219,9 +249,16 @@ export function followThread(): () => void {
   // A teammate wrote the first message while this person looked at an empty one.
   const stop = effect(() => {
     const t = thread.value;
-    if (t?.status === "ready" && !t.conversation && entryOf(t.item)) untracked(() => void openThread(t.item));
+    if (t?.status === "ready" && !t.away && !t.conversation && entryOf(t.item)) untracked(() => void openThread(t.item));
   });
-  return () => { stop(); eventTaps.delete(onThreadEvent); document.removeEventListener("visibilitychange", seen); thread.value = null; };
+  // The account is back: read what could not be read. The feed's own "resync" does not come when nothing was missed.
+  let was: boolean | undefined;
+  const back = effect(() => {
+    const t = thread.value, off = t ? isAway(t.item.scope) : undefined;
+    if (was && off === false && t?.away) untracked(() => void openThread(t.item));
+    was = off;
+  });
+  return () => { stop(); back(); eventTaps.delete(onThreadEvent); document.removeEventListener("visibilitychange", seen); thread.value = null; };
 }
 
 // ---------------------------------------------------------------- drafts, for as long as the window lives
@@ -410,3 +447,4 @@ async function notReached(of: Thread, who: readonly Address[], picked: readonly 
     return who.filter((a) => c && a.startsWith("user:") && !c.members.includes(a)).map((a) => picked.find((p) => p.address === a)?.name ?? nameFor(t.names, a) ?? "Someone");
   } catch { return []; }
 }
+export function resetThreadForTests(): void { thread.value = null; held.clear(); }
