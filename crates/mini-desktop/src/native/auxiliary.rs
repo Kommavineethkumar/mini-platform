@@ -163,8 +163,18 @@ fn menubar_place(target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) -> 
 pub(super) fn work_areas(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {
     #[cfg(target_os = "macos")]
     let areas = crate::macos::all_screen_work_areas();
-    #[cfg(not(target_os = "macos"))]
-    let areas = monitor_rects(target);
+    // Without the taskbar: a kept window that grows stays above it.
+    #[cfg(windows)]
+    let areas: Vec<MonitorRect> = target
+        .available_monitors()
+        .filter_map(|m| {
+            let (at, size) = (m.position(), m.size());
+            let (x, y, w, h) = crate::win::work_area_at(f64::from(at.x) + f64::from(size.width) / 2.0, f64::from(at.y) + f64::from(size.height) / 2.0)?;
+            Some(tray_logical_anchor(target, x, y, w, h))
+        })
+        .collect();
+    #[cfg(target_os = "linux")]
+    let areas: Vec<MonitorRect> = monitor_rects(target).into_iter().filter_map(|(x, y, w, h)| Current::work_area_at(Some((x + w / 2.0, y + h / 2.0)))).collect();
     if areas.is_empty() { monitor_rects(target) } else { areas }
 }
 
