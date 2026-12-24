@@ -1180,6 +1180,17 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     p.ok(p.patch(&format!("/tasks/{looked}"), &bob, json!({"column": "done"})));
     assert!(rows(&bob, &looked).iter().all(|r| r.ends_with("read/settled")), "{:?}", rows(&bob, &looked));
     assert_eq!(rows(&c.rahul, &looked).last().map(String::as_str), Some("task/read/settled"), "what was sent back is done too");
+
+    // Finished work that came back open waits, also after its comment was seen, until it is done again.
+    let open = give("Not quite");
+    p.ok(p.patch(&format!("/tasks/{open}"), &bob, json!({"column": "done"})));
+    say(&bob, &open, format!("Finished. @{{{}}}", c.rahul_id));
+    p.ok(p.patch(&format!("/tasks/{open}"), &c.rahul, json!({"column": "todo"})));
+    let missing = id_of(say(&c.rahul, &open, format!("Not finished yet. @{{{bob_id}}}\nThe back is blank")));
+    p.ok(p.post(&format!("/tasks/{open}/comments/read"), &bob, json!({"upTo": missing})));
+    assert_eq!(rows(&bob, &open)[1], "task/unread");
+    p.ok(p.patch(&format!("/tasks/{open}"), &bob, json!({"column": "done"})));
+    assert_eq!(rows(&bob, &open)[1], "task/read/settled");
 }
 
 /// What somebody gave a teammate is listed for them until it is done or somebody else gives it, with what was said since.
