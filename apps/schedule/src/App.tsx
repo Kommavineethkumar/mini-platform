@@ -1605,6 +1605,7 @@ export function App() {
     if (!meeting) return undefined;
     return (changed) => <TakeNotes meeting={meeting} changed={changed} shared={!s.private && scope.kind !== "personal"}
       current={() => roomFor(s.private) === source}
+      topics={s.private ? undefined : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text)}
       facts={() => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12)} />;
   };
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.

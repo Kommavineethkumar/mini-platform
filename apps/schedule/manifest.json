@@ -33,11 +33,11 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks to find time for them, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes, and add a meeting's next step to the Board as a task only when you press Make it a task"
+      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks to find time for them, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes, and ask Canvas whether it can open a board for an event, and add a meeting's next step to the Board as a task only when you press Make it a task"
     },
     {
       "id": "shell.views",
-      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, or a meeting's next step once it is a task, and show Browser before opening an event's links, and open an event's notes in Notes when you press it"
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, or a meeting's next step once it is a task, and show Browser before opening an event's links, and open an event's notes in Notes, or its board in Canvas, when you press it"
     },
     {
       "id": "notify",
