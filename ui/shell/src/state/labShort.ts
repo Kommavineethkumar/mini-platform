@@ -370,6 +370,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   linecomments: "Comment on a line of a file, and see what your team said there.",
+  edittogether: "Type in one text file with your team, at the same time.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
@@ -381,6 +382,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
   // Notes

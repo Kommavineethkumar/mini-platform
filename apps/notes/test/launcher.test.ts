@@ -28,10 +28,16 @@ describe("Notes in the launcher", () => {
     const all = await screen(ctx);
     expect(all.items.map((i) => [i.title, i.icon])).toEqual([["Plan", "pin"], ["Groceries", "note"]]);
     expect(all.items[1]!.tags).toEqual([{ text: "#food" }]);
+    expect(all.items[1]!.detail!.markdown).toBe("Groceries\nmilk and #food");
     const found = await screen(ctx, { query: "milk" });
     expect(found.items.map((i) => i.title)).toEqual(["Groceries"]);
     expect(found.items[0]!.actions!.map((a) => a.title)).toEqual(["Open note", "Copy text", "Type it where I was", "Pin note", "Move to Trash"]);
     expect((await screen(ctx, { query: "zebra" })).empty.title).toBe("No notes match");
+  });
+
+  it("offers a way in while there are none", async () => {
+    const s = await screen(fakeCtx().ctx);
+    expect(s.empty).toMatchObject({ title: "No notes yet", action: { do: "open", view: "main" } });
   });
 
   it("stays a screen Mini can draw whole with a full page of long notes in any script", async () => {
