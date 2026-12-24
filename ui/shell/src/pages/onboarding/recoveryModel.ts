@@ -1,5 +1,6 @@
 // Recovery-key step (D13) and the Locked screen: pure logic, unit tested in tests/recovery.test.ts.
 import type { DataProtectionStatus } from "../../api/client";
+import { type Platform, platformOf } from "../settings/engineLogic";
 
 export type RecoveryView = "loading" | "setup" | "unlock" | "show" | "saved";
 
@@ -30,14 +31,21 @@ export function passphraseProblem(pass: string, again: string): string | undefin
   return undefined;
 }
 
+/** What this computer calls the place that keeps passwords for its programs: a keyring on Linux, a keychain elsewhere. */
+export function keychainWord(platform: Platform = platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "")): "keyring" | "keychain" {
+  return platform === "linux" ? "keyring" : "keychain";
+}
+
 /** Plain words for a lock reason (Locked screen). */
-export function lockText(reason: DataProtectionStatus["reason"], why?: string): { title: string; sub: string } {
+export function lockText(reason: DataProtectionStatus["reason"], why?: string, store: "keyring" | "keychain" = keychainWord()): { title: string; sub: string } {
   switch (reason) {
     case "user_locked": return { title: "Mini is locked", sub: "Your data is closed. Enter your passphrase or your recovery key to open it." };
-    case "os_key_lost": return { title: "Mini cannot open your data", sub: "The key in this computer's keychain is missing, for example after a reset or on a new computer. Enter your recovery key." };
-    case "os_access_denied": return { title: "The keychain said no", sub: "Mini needs the keychain to open your data. Try again and choose Allow, or enter your recovery key." };
+    case "os_key_lost": return { title: "Mini cannot open your data", sub: `The key in this computer's ${store} is missing, for example after a reset or on a new computer. Enter your recovery key.` };
+    case "os_access_denied": return store === "keyring"
+      ? { title: "The keyring is locked", sub: "Mini needs your keyring to open your data. Try again and enter the keyring's password (usually the one you sign in with), or enter your recovery key." }
+      : { title: "The keychain said no", sub: "Mini needs the keychain to open your data. Try again and choose Allow, or enter your recovery key." };
     case "keyring_lost": return { title: "The key file is missing", sub: "Your data is still encrypted and Mini will not make a new key over it. Restore the key file from a backup, then enter your recovery key." };
-    default: return { title: "Enter your passphrase", sub: why ? `Mini cannot use a keychain here (${why}). Your passphrase opens your data.` : "Your passphrase opens your data." };
+    default: return { title: "Enter your passphrase", sub: why ? `Mini cannot use a ${store} here (${why}). Your passphrase opens your data.` : "Your passphrase opens your data." };
   }
 }
 
