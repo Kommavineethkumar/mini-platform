@@ -405,3 +405,64 @@ describe("a frame's fold", () => {
     expect((document.activeElement as HTMLElement).dataset.layerId).toBe(listed()[0]);
   });
 });
+
+describe("the lock and the eye of a row", () => {
+  const mark = (id: string, what: string) => need(row(id)?.closest("li")?.querySelector<HTMLButtonElement>(`[data-layer-mark="${what}"]`), `${what} of ${id}`);
+  const press = async (id: string, what: string) => { await act(async () => { mark(id, what).click(); }); await tick(60); };
+  /** The board is seen from -40, -40 at 100%: client = board + 40. */
+  const click = async (x: number, y: number) => {
+    for (const type of ["pointerdown", "pointerup"]) await act(async () => { stage().dispatchEvent(new PointerEvent(type, { clientX: x + 40, clientY: y + 40, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true })); });
+    await tick();
+  };
+  const picked = () => [...el.querySelectorAll<HTMLElement>("ul.layers button[aria-pressed=true]")].map((b) => b.dataset.layerId);
+
+  it("a locked shape is passed by when pressed on the board, still picked in Layers, and free again once unlocked", async () => {
+    await layers();
+    expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Lock Rectangle: Second");
+    await press("me1:2", "locked");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).toMatchObject({ locked: true, text: "Second" }); });
+    expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Unlock Rectangle: Second");
+    expect(need(row("me1:2"), "row").textContent).toContain("locked");
+    await click(250, 50);
+    expect(picked()).toEqual([]);
+    await act(async () => { need(row("me1:2"), "row").click(); });
+    expect(picked()).toEqual(["me1:2"]);
+    // The arrow keys do not move it either.
+    await key("ArrowRight");
+    expect((await shapes()).get("me1:2")?.x).toBe(200);
+    await press("me1:2", "locked");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("locked"); });
+    await click(50, 50);
+    await click(250, 50);
+    expect(picked()).toEqual(["me1:2"]);
+  });
+
+  it("a hidden shape and the line joined to it leave the board; Layers says so, and one Undo brings them back", async () => {
+    await layers();
+    await act(async () => { need(row("me1:2"), "row").click(); });
+    await press("me1:2", "hidden");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).toMatchObject({ hidden: true }); });
+    expect(picked()).toEqual([]);
+    expect(need(row("me1:2"), "row").textContent).toContain("hidden");
+    expect(need(row("me1:6"), "line").closest("li")?.dataset.off).toBe("");
+    expect(mark("me1:2", "hidden").title).toContain("not drawn or exported");
+    await click(250, 50);
+    expect(picked()).toEqual([]);
+    await key("a", { ctrlKey: true });
+    expect(picked()).not.toContain("me1:2");
+    expect(picked()).toContain("me1:1");
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("hidden"); });
+  });
+
+  it("the arrow keys still go from row to row, and Tab reaches the lock and the eye of the row they are on alone", async () => {
+    await layers();
+    const stops = () => [...el.querySelectorAll<HTMLElement>("ul.layers button")].filter((b) => b.tabIndex === 0).map((b) => b.dataset.layerId ?? b.dataset.layerMark);
+    const top = need(el.querySelector<HTMLButtonElement>("ul.layers button[data-layer-id]"), "row");
+    await act(async () => { top.focus(); });
+    expect(stops()).toEqual([top.dataset.layerId, "locked", "hidden"]);
+    await key("ArrowDown", {}, mark(top.dataset.layerId as string, "hidden"));
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBeDefined();
+    expect(document.activeElement).not.toBe(top);
+  });
+});

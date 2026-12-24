@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
-import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, intentPress, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -193,7 +193,7 @@ describe("an intent in words", () => {
     expect(choiceDoing("create.task", {})).toBe("adding a task");
   });
   it("one an app made up is this kind of request", () => {
-    for (const i of ["acme.zap", "toString", "constructor"]) expect([intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {})]).toEqual(["Send to", "this kind of request", "this kind of request"]);
+    for (const i of ["acme.zap", "toString", "constructor"]) expect([intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {})]).toEqual(["Send to…", "this kind of request", "this kind of request"]);
   });
   it("only one of Mini's own views is no choice", () => {
     expect(onlyView([h("dev.mini.agent/view:panel")])).toBe(true);

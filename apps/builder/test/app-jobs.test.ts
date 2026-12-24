@@ -421,6 +421,8 @@ describe("a job over the app's own tables", () => {
   it("reads, adds and changes records while the app is closed, under the keys the page uses", async () => {
     const m = mini({ "tb:leads:a": lead("a", "Acme", 40), "tb:leads:b": lead("b", "Birch", 2) });
     const d = draft(page(TABLES + block(REPORT), 'mini.table("leads").all();'));
+    // Full tables need the room every other call to a worker has.
+    expect(((draftToManifest(d) as Json).background.budget as Json).memoryMb).toBe(JOB_LIMITS.tablesMb);
     expect((await jobOf(d)({ why: "time" }, m)).text).toBe("Reported on 2 leads");
     const reports = [...m.kv].filter(([k]) => k.startsWith("tb:reports:")).map(([, v]: Json) => v.text);
     expect(reports).toEqual(["2 open, 42"]);

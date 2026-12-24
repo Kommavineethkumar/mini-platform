@@ -159,6 +159,15 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 - **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
 - **Between portals.** Offered only when everyone in the conversation is on this portal: an item of one portal does not open on another.
 
+### Work from a message
+
+Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).
+
+- **What it starts with.** The line the message is most about, or the words selected in it, and a day if it names one. Everything can be changed before it is added.
+- **What a board learns.** The title as typed, and a link back in the task's notes. Not who wrote the message, in which conversation, or what else it said: people on a board may not be in the conversation, and the form says so. An event and a note stay with the person who made them.
+- **The way back.** A shared item with the key `message:<conversation>/<message>` in the Portal app. Portal reads the message as whoever follows it, so it opens only for people in that conversation.
+- **In the conversation.** "Show the task in this conversation" sends the new task as a card (above). It is off to start with, since that is a message to everyone there.
+
 ### What comes first in the inbox
 
 Unread rows are in two groups. **Waiting on you** holds what is given to the reader: a task, a hand-over, a review, a plan to change or look over, their bot waiting for them, a teammate asking to share an app (`waitsOnMe` in `state/inboxLogic.ts`). **New** holds the rest: mentions, and news such as a finished bot. A row with both is worded by what waits. "Mark all read" stands on New alone, so clearing the mentions never clears work. `waitsOnMe` is also what no mute keeps back.
@@ -221,6 +230,16 @@ Added 2026-12-24. The few items a workspace or project is working from, on one s
 - **Who may.** Whoever may write in the workspace or project. A viewer or guest sees the shelf without the controls.
 - **Offline** the last shelf seen is shown, with a line that says so. It is kept in local storage for the last 12 workspaces and projects, and goes when the account leaves this computer.
 - **Where.** The home page shows the first three things under "With your team" ([home.md](home.md)). "Team shelf" in the workspace menu, in a team's workspace or project, opens the sheet. The menu has it where a personal workspace has Rename and Remove, so it is no longer than there, and the sidebar gets no new row. View options ("Keep for the team", "Take off the team shelf") and the command bar (the same two, "Team shelf", and each item by name) have it as before. Another page shows it from `shelfRows`: rows in order, each with `open()`, empty in a personal workspace. Until the Portal was asked they are what this computer saw last, so a page drawn at the start has them from its first paint.
+
+### Ticking off a shared list
+
+Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, `runbookRoom.ts`): steps that one person writes and the whole team ticks off. The rules hold for any list like it.
+
+- **A tick is an entry of its own**, `t~<list>~<step>~<person>`, and counts only when the Portal's `by` is the person its id ends with. Two people never write over each other, and each takes off only their own.
+- **Starting over deletes nothing.** It writes `o~<list>~<person>` with a new run id, and the one the Portal numbered last is the run now. A tick carries the run it was made in and counts only there, so one that waited without a connection cannot appear in a later run, and Undo brings the earlier run back whole.
+- **A step that says something else is another step.** It gets a new id when its author changes it, so an old tick never vouches for new words or a new command.
+- **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
+- **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
 
 ### What comes of a discussion
 
