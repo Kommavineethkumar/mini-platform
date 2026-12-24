@@ -37,6 +37,8 @@ export interface TakeOptions {
   each?: boolean;
   /** Records the table may hold. */
   limit: number;
+  /** Words that do not fit are refused rather than cut: a person is there to read it (records.ts `make`). */
+  whole?: boolean;
 }
 
 /** Takes rows for one table, one after the other, so a page can stop to breathe between them. */
@@ -83,6 +85,13 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
   let at = Math.max(now, last < now + 60_000 ? last + 1 : now);
   const fresh = new Map<string, AppRecord>();
   const changed = new Map<string, { from: AppRecord; to: AppRecord }>();
+  /** The table as it will be, for the fields no two records may share: a row is compared with the rows before it as well. */
+  const next = new Map(own.map((r) => [r.id, r] as const));
+  const held = tools.holder(t, () => next);
+  const keep = (r: AppRecord) => {
+    next.set(r.id, r);
+    held.note(r);
+  };
 
   return {
     /** The records of the table that have the same `match` value; null: several do. */
@@ -127,12 +136,13 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           if (by) delete values[by.name];
           const before = changed.get(from.id);
           const start = before?.to ?? from;
-          const fields = tools.make([...tables], t, values, start, near);
+          const fields = tools.make([...tables], t, values, start, near, o.whole, held.find);
           if (t.fields.every((f) => JSON.stringify(fields[f.name]) === JSON.stringify(start[f.name]))) {
             out.skipped++;
             return;
           }
           const to = { ...start, ...fields, updatedAt: now } as AppRecord;
+          keep(to);
           const mine = out.added.findIndex((r) => r.id === start.id);
           if (mine >= 0) {
             out.added[mine] = to;
@@ -140,7 +150,8 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           } else changed.set(from.id, { from: before?.from ?? from, to });
           return;
         }
-        const r = { ...tools.make([...tables], t, values, null, near), id: tools.id(), createdAt: at++, updatedAt: now } as AppRecord;
+        const r = { ...tools.make([...tables], t, values, null, near, o.whole, held.find), id: tools.id(), createdAt: at++, updatedAt: now } as AppRecord;
+        keep(r);
         out.added.push(r);
         if (by && o.each && key(r[by.name])) fresh.set(key(r[by.name]), r);
       } catch (err) {

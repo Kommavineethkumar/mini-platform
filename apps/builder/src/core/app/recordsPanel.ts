@@ -483,7 +483,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     };
     const goes = cells.goes(t, j.map);
     const by = goes.find((g) => g.field.name === t.title && ["text", "long", "email", "url", "number"].includes(g.field.type));
-    const taker = kit.taker(tools, io.tables, t, rowsOf, { limit: io.limit(), ...(by && j.found !== "all" ? { match: t.title, found: j.found } : {}) });
+    const taker = kit.taker(tools, io.tables, t, rowsOf, { limit: io.limit(), whole: true, ...(by && j.found !== "all" ? { match: t.title, found: j.found } : {}) });
     const loose: RowProblem[] = [];
     const late: RowProblem[] = [];
     const unknown: Plan["unknown"] = [];

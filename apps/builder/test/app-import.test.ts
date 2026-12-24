@@ -32,6 +32,17 @@ describe("rows into a table", () => {
     expect(out.problems.map((p) => p.row)).toEqual([2, 3, 4, 5, 6, 7]);
     expect(out.problems.map((p) => p.message).join(" ")).toMatch(/Give the company of the lead\..*"Lost" is not a stage.*Several contacts are called "Kim".*There is no "owner" on the leads.*not a record.*There is no contact called "Nobody"/);
   });
+  it("keeps what no two records may share, also between the rows", () => {
+    const [items] = tablesOf('<script type="application/json" data-mini-tables>{"items":{"one":"item","title":"name","fields":{"name":"text!","sku":"text! unique"}}}</script>') as [(typeof tables)[number]];
+    const here = [rec("a", { name: "Chair", sku: "C1" }), rec("b", { name: "Desk", sku: "D1" })];
+    const t = rowTaker(tools, [items], items, () => here, { limit: 5000, each: true, match: "name" });
+    [{ name: "Lamp", sku: "c1" }, { name: "Shelf", sku: "S1" }, { name: "Box", sku: "s1" }, { name: "Desk", sku: "C1" }, { name: "Chair", sku: "C2" }, { name: "Stool", sku: "C1" }].forEach((r, i) => t.take(i + 1, r));
+    const out = t.done();
+    // The chair gave its number up in row 5, so row 6 may have it.
+    expect(out.added.map((r) => r.name)).toEqual(["Shelf", "Stool"]);
+    expect(out.updated.map((u) => u.to.sku)).toEqual(["C2"]);
+    expect(out.problems.map((p) => [p.row, p.message])).toEqual([[1, 'There is already an item with the sku "c1": Chair.'], [3, 'There is already an item with the sku "s1": Shelf.'], [4, 'There is already an item with the sku "C1": Chair.']]);
+  });
   it("changes what is here by the match field, or skips it; a cell left empty changes nothing", () => {
     const here = [lead("a", "Acme", { value: 5, stage: "Won" }), lead("d1", "Twin"), lead("d2", "twin ")];
     const out = take([{ company: " ACME", value: 9 }, { company: "Twin" }, { company: "New one" }, { company: "Acme", value: 9 }], here, { match: "company" });

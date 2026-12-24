@@ -72,8 +72,16 @@ interface LassoPrefs { enabled: boolean; answer: "panel" | "agent"; actions: Las
 ```
 
 Placeholders: `{text}`, `{url}`, `{title}`, `{app}`. In a URL template they are percent-encoded; in an action's JSON
-input they are JSON-escaped. Built-ins: Summarize, Translate, Explain, Copy, Search the web, Save to Notes, Ask the Agent.
-Prefs live in the core setting `lasso`.
+input they are JSON-escaped. Built-ins: Summarize, Translate, Explain, Copy, Search the web, Save to Notes, Ask the Agent,
+Add to People. Prefs live in the core setting `lasso`.
+
+"Add to People" (`state/lassoPeople.ts`) is the one built-in that is not always there. It shows only when People is installed
+and on, and the selected text plainly holds someone's contact details: an email address or a number written like a phone
+number, some words besides, under 600 characters and at most 12 lines. Dates, prices, order and account numbers, addresses of
+machines, code and lists of people do not count; when in doubt it stays away, since "Send to…" is still there. The test runs in
+the shell on the selection the panel already has, so a private selection or a password field is never looked at. Its press opens
+People's Add form through the usual intent delivery, with no chooser, and nothing is saved before Save. It comes last, and moves no
+other row, unless the person moved it up in Settings.
 
 Running:
 

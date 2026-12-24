@@ -32,8 +32,11 @@ adds what is missing or replaces everything; both can be undone. Every value in 
 
 ## Rules it keeps
 
-- The same checks as `mini.table`: one key a record, 5,000 in a table, examples end with the first real record.
-- All or nothing. When Mini stops halfway, what was saved is taken out again; if that fails too, it says how many are there.
+- The same checks as `mini.table`: one key a record, 20,000 in a table, no two with the same value in a `unique` field (the rows of a
+  spreadsheet are compared with each other too), examples end with the first real record.
+- All or nothing. It goes out through the page's one save queue (`builder-saves.md`) as a `batch`: behind what waited, in parts Mini
+  keeps whole, and never tried again by itself. When Mini stops halfway, what was saved, or may have been, is taken out again; if
+  that fails too, it says how many are there.
 - While records are shared: 2,000 a table, only online, not for who may only look, and never "replace everything".
 - A file is a stranger's: 10 MB, 48 MB for one unpacked part (counted while it unpacks), 5,000 rows, 60 columns, no document type, no
   entities, no addresses. An old `.xls` and a file with a password are refused with what to do.

@@ -15,6 +15,7 @@ import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
 import { bootWatch } from "./watchWork";
 import { bootPointAt, findParts, partWords, readPointAt } from "./pointAt";
+import { bootSpots, MAX_SPOTS } from "./teamSpots";
 import { bootWhere, MAX_MARKS, MAX_STOPS } from "./whereChanged";
 import { bootFit, MAX_PART_WORDS, MIN_TAP } from "./sizes";
 import { bootWords, MAX_WORDS } from "./words";
@@ -172,6 +173,8 @@ export interface AppPreviewOptions {
   look?: boolean;
   /** Show where it changed (Labs `labsWhereChanged`): add the script that notes the app's parts and walks through what changed (whereChanged.ts). */
   where?: boolean;
+  /** A teammate's app: add the numbered marks on the parts that people commented on (teamSpots.ts). */
+  spots?: boolean;
   /** Watch it work (Labs `labsWatchWork`): add the script that shows where a change is landing while it is written (watchWork.ts). */
   watch?: boolean;
   /** Point at the part (Trail, Labs `labsTrail`): add the overlay that outlines the part a note is about (pointAt.ts). */
@@ -225,6 +228,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
   const where = o.where && !o.smoke ? `\n(${inScript(bootWhere.toString())})(window, ${asJson({ channel, max: MAX_MARKS, stops: MAX_STOPS })});` : "";
+  const spots = o.spots && !o.smoke ? `\n(${inScript(bootSpots.toString())})(window, ${asJson({ channel, max: MAX_SPOTS })});` : "";
   const watch = o.watch && !o.smoke ? `\n(${inScript(bootWatch.toString())})(window, ${asJson({ channel })});` : "";
   const pointAt = o.pointAt && !o.smoke
     ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
@@ -233,7 +237,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const screens = { channel, max: MAX_SCREENS, nameMax: MAX_SCREEN_NAME };
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS })}, ${inScript(screenTabs.toString())});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}${views}${shots}`;
+  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${fit}${views}${shots}`;
   return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
 }
 

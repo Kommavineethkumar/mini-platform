@@ -54,17 +54,23 @@ export function itemLink(l: ItemLink): string | null {
   return parseItemLink(text) ? text : null;
 }
 
+/** A name or a value as a query writes it, or null for one with half a character in it. */
+const plain = (v: string): string | null => { try { return decodeURIComponent(v.replace(/\+/g, " ")); } catch { return null; } };
+
 /** The item a link names, or null when the text is anything else, in whole or in part. Never throws. */
 export function parseItemLink(text: unknown): ItemLink | null {
   if (typeof text !== "string" || text.length > LINK_MAX_LENGTH) return null;
   const m = PREFIX.exec(text);
   if (!m) return null;
   const query = text.slice(m[0].length);
-  // `%` without two hex digits is kept as text by URLSearchParams, which would hide what the sender meant.
+  // `%` without two hex digits would be read as text, which would hide what the sender meant.
   if (/[\s#]/.test(query) || LINK_UNSEEN.test(query) || /%(?![0-9A-Fa-f]{2})/.test(query)) return null;
   const said = new Map<string, string>();
-  for (const [k, v] of new URLSearchParams(query)) {
-    if (said.has(k)) return null;
+  // Read by hand: an app's worker has no `URLSearchParams`, and makes these links too (Platform tools).
+  for (const part of query.split("&")) {
+    if (!part) continue;
+    const at = part.indexOf("="), k = plain(at < 0 ? part : part.slice(0, at)), v = plain(at < 0 ? "" : part.slice(at + 1));
+    if (k === null || v === null || said.has(k)) return null;
     said.set(k, v);
   }
   const app = said.get("app"), view = said.get("view"), key = parseLinkKey(said.get(ITEM_LINK_PARAM)), workspace = said.get("ws"), project = said.get("prj");
@@ -97,9 +103,18 @@ export function itemLinkParts(text: string): ItemLinkPart[] {
   return out;
 }
 
-/** What a link is called: the item's name and its app, or only the app where nobody here knows the name. `label` is for a button. */
-export function itemLinkWords(title: string | null | undefined, app: string): { words: string; label: string } {
-  return title ? { words: `${title} · ${app}`, label: `Open ${title} in ${app}` } : { words: `An item in ${app}`, label: `Open an item in ${app}` };
+/** What an item is where its app puts that at the front of the key (`task:`, `project:`, `message:`): the same word for everyone, whoever may open it. */
+const KIND: Readonly<Record<string, string>> = { task: "task", project: "project", message: "message" };
+const kindOf = (key: string | undefined): string => { const k = key?.slice(0, key.indexOf(":")) ?? ""; return (Object.hasOwn(KIND, k) && KIND[k]) || "item"; };
+
+/**
+ * What a link is called: the item's name and its app, or only what it is and the app where nobody here knows the name. `label` is for
+ * a button. `key` is the link's own, for "A task in Board" in place of "An item in Board".
+ */
+export function itemLinkWords(title: string | null | undefined, app: string, key?: string): { words: string; label: string } {
+  if (title) return { words: `${title} · ${app}`, label: `Open ${title} in ${app}` };
+  const kind = kindOf(key), a = kind === "item" ? "an" : "a";
+  return { words: `${a === "an" ? "An" : "A"} ${kind} in ${app}`, label: `Open ${a} ${kind} in ${app}` };
 }
 
 /** Text with its links to items in words, for one line that cannot be pressed. */

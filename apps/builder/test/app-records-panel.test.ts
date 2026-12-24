@@ -177,8 +177,9 @@ describe("bringing records in", () => {
     p.refuse = [2, 3];
     await h.press("Bring in 900 deals");
     await h.title("It was not saved");
-    expect(h.text()).toContain("Only 400 of 900 records were saved.");
-    expect(h.api().deals.all()).toHaveLength(400);
+    expect(h.text()).toContain("Only 500 of 900 records were saved.");
+    expect(h.api().deals.all()).toHaveLength(500);
+    expect(h.stored()).toHaveLength(500);
   });
 });
 

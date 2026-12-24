@@ -26,7 +26,7 @@ import { visibleFrames } from "./frames";
 import { labCables } from "./labs";
 import { lockedPanes } from "./paneLocks";
 import { markCableUndone, recordSeam } from "./seamsSession";
-import { appById } from "./store";
+import { appWords } from "./askWords";
 import { visibleInterval } from "./visibleInterval";
 import {
   BLOCK_POLL_MS, SCHEDULE_APP, SCHEDULE_POLL_MS, SETTLE_MS, addCrossing, cableLine, canPlug, cleanText, gate, markCrossing, nextEventOf, passed, PLUG_WORDS, previewOf, replyOutcome,
@@ -67,7 +67,7 @@ export const cableDeps: CableDeps = {
     return r.status === "ok" ? r.output : undefined;
   },
   now: () => Date.now(),
-  nameOf: (app) => appById.peek().get(app)?.manifest.name ?? app,
+  nameOf: appWords,
   when: (ms) => new Date(ms).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }),
 };
 
