@@ -1058,7 +1058,7 @@ button.bot-working-open:hover { background: var(--wash); }
   .ag-head { height: 48px; }
   .ag-list .conv-open { height: 40px; }
   .ag-list .inp { min-height: var(--hit-sm); }
-  .run-foot > .run-trace.btn.btn { padding-block: var(--sp-3); }
+  .run-foot > :is(.run-trace, .run-apps).btn.btn { padding-block: var(--sp-3); }
   .pick, .meter { height: 36px; padding: 0 var(--sp-25); }
   .mini .send { width: 40px; height: 40px; border-radius: var(--c-btn-r, var(--r-lg)); }
   .composer textarea { font-size: var(--fs-lg); }
@@ -1430,9 +1430,14 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .run-foot > .run-facts { min-width: 0; }
 /* Open trace is part of the muted line: its size and weight, the muted ink (the link's own hover brings ink and the
    underline), standing on the summary's baseline; the keyboard's focus underlines it too. */
-.run-foot > :is(.run-facts, .run-tries, .run-escalated, .run-trace) { align-self: baseline; }
-.run-foot > .run-trace.btn { height: auto; min-height: 0; padding-block: var(--sp-1); line-height: inherit; /* the same line box as the words beside it, so neither stands half a pixel lower */ font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
-.run-foot > .run-trace.btn:focus-visible { text-decoration-color: currentColor; }
+.run-foot > :is(.run-facts, .run-tries, .run-escalated, .run-trace, .run-apps) { align-self: baseline; }
+.run-foot > :is(.run-trace, .run-apps).btn { height: auto; min-height: 0; padding-block: var(--sp-1); line-height: inherit; /* the same line box as the words beside it, so neither stands half a pixel lower */ font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
+.run-foot > :is(.run-trace, .run-apps).btn:focus-visible { text-decoration-color: currentColor; }
+/* Which apps a run used (AppsUsed.tsx): the line is one more quiet link of the footer; its list opens under the whole row. */
+.run-foot > .run-apps.btn { max-width: 100%; white-space: normal; text-align: start; }
+.ag-apps { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
+.run-foot > .ag-apps { order: 1; flex: 1 0 100%; padding: var(--sp-2) 0; }
+.ag-apps ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .run-step-detail { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
 .run-attempts { list-style: none; margin: var(--sp-15) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 /* Each attempt is a column (its line, then its error): left-aligned under the Attempts caption like the rest of the run. */

@@ -42,6 +42,8 @@ export interface PromptExtras {
   goal?: Goal;
   /** The host could not list the app actions for this run. That is a fault to report, not "nothing is installed". */
   toolsUnavailable?: boolean;
+  /** Which apps the person closed to agents, or lets them only read (`limitsNote`). The same words in every step and turn until they change it. */
+  limits?: string;
   /** Most tools are loaded on the way: their how-to comes with them (`toolGuides`) and only their names are said here. */
   later?: boolean;
 }
@@ -181,6 +183,7 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
       : extras.toolsUnavailable
         ? "Mini could not load its app actions for this run, so you cannot read or change anything in Mini. If the request needs an app, tell the person the actions did not load and ask them to try again; do not describe their data from memory."
         : "No app actions are available right now, so you cannot read or change anything in Mini. If the request needs one, say so; otherwise answer from what you know.",
+    extras.limits ?? "",
     MODE_TEXT[opts.mode],
     "",
     "Rules:",

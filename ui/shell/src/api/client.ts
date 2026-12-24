@@ -856,6 +856,11 @@ export const api = {
 
   // actions, grants, rules, requests, activity
   actions: () => req<ActionInfo[]>("GET", "/api/v1/actions?context=current"),
+  /** What agents may do with one app, or one connected tool (`mcp.<server>`). The host keeps it and holds every agent to it. */
+  setAgentUse: (appId: string, use: "all" | "read" | "off") => {
+    invalidateCoreSettingsCache();
+    return req<{ apps: Record<string, string> }>("PUT", `/api/v1/agent/apps/${encodeURIComponent(appId)}`, { use });
+  },
   // The invocation id is noted (only the id), so Activity can tell this window's calls from a terminal's (state/windowCalls.ts).
   invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r).then((res) => { noteWindowCall(res?.invocation); return res; }),
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
@@ -1113,7 +1118,7 @@ export class HandHeldError extends Error {
   constructor() { super("That needs your hand on your computer."); this.name = "HandHeldError"; }
 }
 const HAND_HELD = [
-  "decide", "allowGrant", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "decide", "allowGrant", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "setAgentUse", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
   "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
 ] as const satisfies readonly (keyof typeof api)[];
 for (const k of HAND_HELD) {

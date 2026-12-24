@@ -36,6 +36,7 @@ import { recentUpdate, updateNote, withUpdateMarks } from "./trialTouch";
 import { UpdateTrialNote } from "./UpdateTrialNote";
 import { UNDRAWN_RESTORE_BUTTON, restorableUndrawn, restoreStopStays, undrawnAreas, undrawnLedgerText, undrawnRestoreStopped, undrawnRestoredText, undrawnText } from "./areasNote";
 import type { RestoreStop } from "./areasNote";
+import { AgentUseSection } from "../settings/AgentApps";
 import { restoreRefusal, type LedgerAreas } from "../settings/trustLogic";
 import { humanError } from "../common/errors";
 import { tellAccess, withTold } from "../../frame/touchTold";
@@ -493,6 +494,7 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
+        <AgentUseSection appId={a.id} />
         {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
         </>}
       </Body>

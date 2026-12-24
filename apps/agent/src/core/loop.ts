@@ -99,6 +99,7 @@ import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
 import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
+import { limitsNote } from "./apps-used";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
@@ -1890,6 +1891,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     project: [projectInstructionsBlock(projectInfo?.text, projectInfo?.files.map((f) => f.path)), isSub ? "" : instructionsCustomsNote(instructionsWall.stops)].filter(Boolean).join("\n\n"),
     botSkills: botSkillsBlock(botSkills),
     toolsUnavailable,
+    limits: limitsNote(actions),
     // An agent that Mini starts has its own way to Mini's tools: it is told all of it at once.
     later: progressive && !activeProvider?.startsWith("acp_"),
   }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "") + (board?.prompt() ? `\n\n${board.prompt()}` : "");

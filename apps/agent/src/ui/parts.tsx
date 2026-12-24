@@ -52,6 +52,7 @@ import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { AgentSaid, Noticed } from "./Noticed";
+import { AppsUsed, useAppsUsed } from "./AppsUsed";
 import { PlanCard, type PlanActions } from "./PlanCard";
 import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
@@ -1105,7 +1106,7 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const price = costNote(run.cost, run.costBudgetUsd);
-  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur), price].filter(Boolean).join(" · ");
+  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur, useAppsUsed(c, run).apps.some((u) => u.changed.size > 0)), price].filter(Boolean).join(" · ");
   const steps = stepCount(run);
   const meta = [
     steps ? `${steps} step${steps === 1 ? "" : "s"}` : "",
@@ -1122,6 +1123,7 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}>Escalated</span>}
       {tries > 1 && <span class="run-tries">{tries} attempts</span>}
+      <AppsUsed c={c} run={run} />
       <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>See steps</LinkButton>
       {menu}
     </div>

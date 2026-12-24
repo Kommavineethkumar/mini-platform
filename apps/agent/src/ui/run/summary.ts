@@ -116,6 +116,7 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
   return out;
 }
 
+const NOTHING = "Nothing changed on your computer";
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** "a", "a and b", "a, b and c". */
 const andList = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
@@ -135,7 +136,7 @@ export function changesLine(c: RunChanges): string {
     c.memories ? `${count(c.memories, "memory", "memories")} saved` : "",
     c.other ? count(c.other, "other change") : "",
   ].filter(Boolean);
-  if (!parts.length) return c.unsure ? "Some changes may not be listed" : "Nothing changed on your computer";
+  if (!parts.length) return c.unsure ? "Some changes may not be listed" : NOTHING;
   return `${parts.join(", ")}${c.unsure ? ", some may not be listed" : ""}`;
 }
 
@@ -190,12 +191,16 @@ export function runEnd(run: Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt"
 /**
  * The footer's words for a finished run: "3s · Nothing changed on your computer". The time is left out for a run with no known
  * end. The count of steps is not on the line (`stepCount` puts it in the footer's tooltip), so "step" is not a word the line
- * uses for two things. `dur` formats a length of time.
+ * uses for two things. `dur` formats a length of time. `named`: the footer names the changed apps beside it (AppsUsed.tsx), so
+ * changes with no words of their own ("1 other change") are not counted a second time.
  */
-export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume" | "status">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string): string {
+export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume" | "status">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string, named = false): string {
   const end = runEnd(run);
+  const changes = runChanges(run, runs);
+  const elsewhere = named && changes.other > 0;
+  const said = changesLine(elsewhere ? { ...changes, other: 0 } : changes);
   return [
     end !== undefined ? dur(Math.max(0, end - run.startedAt)) : "",
-    changesLine(runChanges(run, runs)),
+    elsewhere && said === NOTHING ? "" : said,
   ].filter(Boolean).join(" · ");
 }

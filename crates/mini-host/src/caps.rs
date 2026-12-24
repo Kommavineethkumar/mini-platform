@@ -667,7 +667,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
             } else {
                 crate::env::list_actions(state, &call.context)?
             };
-            Ok(CapOutput::Json(json!({ "actions": actions })))
+            Ok(CapOutput::Json(json!({ "actions": crate::app_limits::marked(state, &actions)? })))
         }
         "wait" => {
             // Same as GET /api/v1/requests/{id}/wait, for workers (no HTTP).

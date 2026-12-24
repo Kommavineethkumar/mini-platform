@@ -5,7 +5,7 @@ import { runModeWords } from "../core/chat-mode";
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
 import { isMiniError } from "@mini/sdk";
-import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, RollingNumber, Skeleton, StepsBar, Tile, textPx } from "@mini/kit";
+import { Banner, Button, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, RollingNumber, Skeleton, StepsBar, Tile, textPx } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
@@ -23,6 +23,7 @@ import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
 import { AgentSaid, Noticed } from "./Noticed";
+import { AppsUsedList } from "./AppsUsed";
 import { saveRunMessage } from "./composerAdd";
 import { PlanCard } from "./PlanCard";
 import { ReviewCard } from "./PlanReviewCards";
@@ -619,7 +620,6 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const elapsed = live ? dur((run.endedAt ?? Date.now()) - run.startedAt) : finishedAt === undefined ? "" : dur(finishedAt - run.startedAt);
   const used = [...new Set(tools.map((x) => x.action).filter(Boolean) as string[])];
   const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: tools.some((x) => x.action === id && x.risk !== "read") ? "local" : "none", appName: "", title: recordedName(tools.find((x) => x.action === id)) ?? id });
-  const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
   const reply = live ? "" : replyText(run);
   // The saved reply may still be painted after a context event or a newer observation of the same run.
   const mayCopy = () => {
@@ -747,12 +747,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             <LinkButton style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</LinkButton>
           )}
         </div>
-        {apps.length > 0 && (
-          <>
-            <div class="cap">It can see</div>
-            <div class="chips">{apps.map((a) => <Chip icon="box">{a}</Chip>)}</div>
-          </>
-        )}
+        <AppsUsedList c={c} run={run} heading="Apps it used" />
         {c.state.customsLab && <CustomsCarrying run={run} />}
         {(run.skills?.length ?? 0) > 0 && <RunSkills key={run.id} c={c} run={run} />}
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>

@@ -540,7 +540,12 @@ export type InvokeResponse =
   | { status: "pending"; request: string; expiresAt: number; invocation: string }
   | { status: "denied"; error: MiniError; invocation: string };
 
-export interface ActionInfo extends ActionDef { appId: string; appName: string }
+export interface ActionInfo extends ActionDef {
+  appId: string;
+  appName: string;
+  /** What the person lets agents do with this app, when they limited it (Settings › Agent): only read it, or nothing. The host enforces it. */
+  agentUse?: "read" | "off";
+}
 
 export type RuleDecision = "allow" | "ask" | "deny";
 export interface Grant { id: string; appId: string; capability: string; constraints: unknown; scope: Scope; decision: RuleDecision; grantedBy: string; createdAt: number; expiresAt?: number }

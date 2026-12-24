@@ -1873,6 +1873,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let invocation = new_id("inv");
     // MCP tools (CONTRACT § 3.10): the server must be allowed and started before its tools are known.
     if req.action.starts_with("mcp.") {
+        if let Some(error) = crate::app_limits::refuse_server(state, &actor, &req.action)? {
+            return Ok(InvokeResponse::Denied { error, invocation });
+        }
         if let crate::mcp_client::Prepared::Pending(r) = state.mcp.prepare(state, &actor, &req.action, req.wait_ms).await? {
             return Ok(InvokeResponse::Pending { request: r.id, expires_at: r.expires_at, invocation });
         }
@@ -1881,6 +1884,25 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let task = req.task.as_deref();
     if let Some(t) = task {
         claim_task(state, &actor, t);
+    }
+    // What the person lets agents do with this app (app_limits.rs): before rules, modes and cards, which cannot widen it.
+    let over_limit = || -> MiniResult<Option<InvokeResponse>> {
+        let Some(error) = crate::app_limits::refuse(state, &actor, &app, &def, &req.input, &ctx)? else { return Ok(None) };
+        state.log(
+            &actor,
+            Some(&app.id),
+            "action.denied",
+            Some(&def.id),
+            format!("Blocked: {}", app_words::wants(state, &app, &def, &actor)),
+            "denied",
+            json!({ "invocation": invocation, "error": error, "sideEffect": side_effect_str(def.side_effect) }),
+            task,
+            Some(&ctx),
+        );
+        Ok(Some(InvokeResponse::Denied { error, invocation: invocation.clone() }))
+    };
+    if let Some(denied) = over_limit()? {
+        return Ok(denied);
     }
 
     // An app calling another app's action needs actions.invoke, and, when it lists `actions`, one that names this action.
@@ -2245,6 +2267,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
+    // The card may have waited a while: a limit the person set meanwhile holds for this call too.
+    if let Some(denied) = over_limit()? {
+        return Ok(denied);
+    }
     // The receipt is written here and nowhere earlier, so only a call that runs holds its key. Of two calls racing
     // with one key, one runs and the other is answered from the winner's receipt.
     let running = match &receipt {

@@ -81,6 +81,9 @@ export function readDenial(e: unknown): Denial | undefined {
   // STA-08: the agent's mode, your own Privacy and data choice, or an organisation's policy key. None is a ledger line.
   const mode = MODE_SAID.exec(msg);
   if (mode && (code === "denied_by_rule" || !code)) return { kind: "mode", action: mode[1] };
+  // Your own limit on the app (Settings › Agent). The host's sentence names the app and what was not done.
+  const limited = detail?.reason === "app_limit" ? /^(Agents may (?:only read|not use) .+ \(Settings › Agent\)), so (\S+)/.exec(msg) : null;
+  if (limited) return { kind: "rule", said: limited[1]?.replace(/ \(Settings › Agent\)$/, ""), action: limited[2] };
   const policy = typeof detail?.policy === "string" && detail.policy ? detail.policy : undefined;
   const via = typeof detail?.via === "string" && detail.via ? detail.via : undefined;
   if (code === "denied_by_rule" && (policy?.startsWith("privacy.release.") || (!policy && via && PRIVATE_SAID.test(msg)))) {
@@ -155,6 +158,14 @@ function wordsFor(d: Denial, o: DenialOptions): DenialWords {
   const details = d.action ? `Blocked action: ${d.action}` : undefined;
   switch (d.kind) {
     case "rule": {
+      if (d.said) {
+        return {
+          kind: "rule", safe: SAFE, details,
+          happened: `${withStop(d.said)} You chose that.`,
+          todo: "Change it if you meant to allow this.",
+          open: { label: "Open Agent and access" },
+        };
+      }
       const r = o.rule && (!d.ruleId || o.rule.id === d.ruleId) ? o.rule : undefined;
       if (r) {
         const line = lineFromRule(r, now, { orgNameOf: o.orgNameOf });
