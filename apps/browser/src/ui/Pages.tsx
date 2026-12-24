@@ -14,7 +14,7 @@ import { createPortal } from "preact/compat";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
-import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls, readBookmarkOrder, sortBookmarks, type BookmarkOrder } from "../core/bookmarks";
+import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
@@ -1026,6 +1026,13 @@ function OpenAllDialog({ name, total, asGroup, onOpen, onClose }: { name: string
   );
 }
 
+/** What deleting a folder did: its bookmarks are kept, and this says where they are now. */
+export function folderGoneText(name: string, count: number): string {
+  const gone = `Deleted the folder “${name}”.`;
+  if (!count) return gone;
+  return `${gone} ${count === 1 ? "Its bookmark is" : `Its ${count.toLocaleString()} bookmarks are`} in Unfiled now.`;
+}
+
 /**
  * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on (Labs), a bookmark whose page holds changes not looked at
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
@@ -1098,7 +1105,15 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   // not into another workspace's list.
   type Removed = { item: Bookmark; index: number; workspace: string | undefined };
   const [removed, setRemoved] = useState<Removed | null>(null);
-  useEffect(() => mini.on("context", () => setRemoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r))), []);
+  // The last folder deleted, kept with its place and the bookmarks that were in it, so Undo puts all of it back.
+  type FolderGone = FolderReceipt & { workspace: string | undefined };
+  const [folderGone, setFolderGone] = useState<FolderGone | null>(null);
+  useEffect(() => mini.on("context", () => {
+    setRemoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
+    setFolderGone((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
+  }), []);
+  /** One Undo at a time: each change takes the place of the one before it. */
+  const clearReceipts = () => { setRenamed(null); setRemoved(null); setFolderGone(null); };
   // A bookmark's own menu (right-click or its More button): Open in new tab, Open beside this tab, Copy address.
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
   const closeRowMenu = () => { const opener = rowMenu?.opener; setRowMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
@@ -1242,6 +1257,27 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     const left = bookmarkList.current?.querySelectorAll<HTMLElement>('button[aria-label^="Remove bookmark "]') ?? [];
     (left[Math.min(at, left.length - 1)] ?? bookmarksHeading.current)?.focus({ preventScroll: true });
   }, [removing]);
+  // A deleted folder does too: focus goes to the folder now in its place, or the last row left, never to another Delete.
+  const deletedFolderAt = useRef<number>();
+  useLayoutEffect(() => {
+    const at = deletedFolderAt.current;
+    if (deletingFolder || at === undefined) return;
+    deletedFolderAt.current = undefined;
+    if (!focusFell()) return;
+    const rows = foldersBox.current?.querySelectorAll<HTMLElement>("button.row") ?? [];
+    // The first two rows are All bookmarks and Unfiled.
+    rows[Math.min(at + 2, rows.length - 1)]?.focus({ preventScroll: true });
+  }, [deletingFolder, folderGone]);
+  // Undo goes away once it has worked: focus goes to the bookmark it brought back.
+  const broughtBack = useRef<string>();
+  useLayoutEffect(() => {
+    const id = broughtBack.current;
+    if (removed || id === undefined) return;
+    broughtBack.current = undefined;
+    if (!focusFell()) return;
+    const row = [...(bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [])].find((el) => el.dataset.bookmarkId === id);
+    (row ?? bookmarksHeading.current)?.focus({ preventScroll: true });
+  }, [removed]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     let unfiled = 0;
@@ -1286,8 +1322,8 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       }
       if (now === undefined) { setRenamed(null); setFolderProblem(`That ${r.kind} is no longer there.`); return; }
       if (now !== r.to) { setFolderProblem(r.kind === "folder" ? "A folder with that name already exists." : "Couldn’t rename the bookmark."); return; }
-      setRenamed(undoing ? null : r);
-      if (!undoing) setRemoved(null);
+      if (undoing) setRenamed(null);
+      else { clearReceipts(); setRenamed(r); }
     } catch {
       if (draft) return currentRename(draft) ? "unconfirmed" : undefined;
       setFolderProblem(`Couldn’t rename the ${r.kind}. Check its name before retrying.`);
@@ -1335,16 +1371,38 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     setDeletingFolder(true);
     setFolderProblem("");
     try {
+      const taken: { receipt?: FolderReceipt } = {};
       const next = await save(s => {
-        const current = s.folders.find(folder => folder.id === reviewed.id);
-        return current?.name === reviewed.name ? bm.removeFolder(s, reviewed.id) : s;
+        const index = s.folders.findIndex(folder => folder.id === reviewed.id);
+        const current = s.folders[index];
+        taken.receipt = current?.name === reviewed.name
+          ? { folder: current, index, ids: s.items.filter(item => item.folder === reviewed.id).map(item => item.id) } : undefined;
+        return taken.receipt ? bm.removeFolder(s, reviewed.id) : s;
       });
       if (next.folders.some(folder => folder.id === reviewed.id)) {
         setFolderProblem("That bookmark folder was renamed. Choose the current folder to delete it.");
+      } else if (taken.receipt) {
+        deletedFolderAt.current = taken.receipt.index;
+        clearReceipts();
+        setFolderGone({ ...taken.receipt, workspace: mini.context?.workspace });
       }
     }
     catch { setFolderProblem("Couldn’t delete the folder. Check that it’s still there before retrying."); }
     finally { folderWrite.current = false; setDeletingFolder(false); }
+  };
+  const undoRemoveFolder = async (r: FolderGone) => {
+    if (folderWrite.current) return;
+    setFolderProblem("");
+    if (r.workspace !== mini.context?.workspace) { setFolderGone(null); return; }
+    folderWrite.current = true;
+    try {
+      const next = await mutateBookmarks(state => bm.restoreFolder(state, r));
+      deletedFolderAt.current = r.index;
+      setFolderGone(null);
+      if (!next.folders.some(f => f.id === r.folder.id)) setFolderProblem(`Another folder is named “${r.folder.name}” now, so the old one was not put back.`);
+    }
+    catch { setFolderProblem("Couldn’t bring the folder back. Check the list, then try Undo again."); }
+    finally { folderWrite.current = false; }
   };
   const removeBookmark = async (id: string) => {
     if (removalFlights.current.has(id) || !bookmarks.value.items.some(item => item.id === id)) return;
@@ -1360,7 +1418,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
         return index < 0 ? state : bm.remove(state, id);
       });
       if (taken.item && !next.items.some(item => item.id === id)) {
-        setRenamed(null);
+        clearReceipts();
         setRemoved({ item: taken.item, index: taken.index, workspace: mini.context?.workspace });
       }
     }
@@ -1372,6 +1430,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     if (r.workspace !== mini.context?.workspace) { setRemoved(null); return; }
     try {
       const next = await save(state => bm.restore(state, r.item, r.index));
+      broughtBack.current = r.item.id;
       setRemoved(null);
       if (!next.items.some(item => item.id === r.item.id)) setFolderProblem("That page is already in your bookmarks.");
     }
@@ -1469,6 +1528,12 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
             <p role="status" data-flip-key="said:removed" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               {`Removed “${removed.item.title || hostOf(removed.item.url) || removed.item.url}”.`}
               <Button size="sm" kind="ghost" onClick={() => void undoRemove(removed)}>Undo</Button>
+            </p>
+          )}
+          {folderGone && (
+            <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+              {folderGoneText(folderGone.folder.name, folderGone.ids.length)}
+              <Button size="sm" kind="ghost" onClick={() => void undoRemoveFolder(folderGone)}>Undo</Button>
             </p>
           )}
           {!items.length && !readStatus && <div data-flip-key="none">{(words.length
