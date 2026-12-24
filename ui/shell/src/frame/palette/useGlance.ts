@@ -20,12 +20,14 @@ export interface GlanceOptions {
   on: boolean; q: string; actions: readonly ActionInfo[]; workspace: string; context?: Context;
   /** Which opening of the launcher this is: a floating one shown again asks again. */
   opening: number;
+  /** Somebody else may see the screen: what is private is counted, not named (othersLook.ts). */
+  hide: boolean;
   /** Rows are about to come in, so the selected one can be followed. */
   before: () => void;
 }
 const NONE: readonly string[] = [];
 
-export function useGlance({ on, q, actions, workspace, context, opening, before }: GlanceOptions): GlanceNow {
+export function useGlance({ on, q, actions, workspace, context, opening, hide, before }: GlanceOptions): GlanceNow {
   const now = useMemo(() => Date.now(), [q, on, opening]);
   const read = useMemo(() => (on ? readGlance(q, { now, order: order() }) : null), [on, q, now]);
   const key = read && glanceSources(read, actions).size ? JSON.stringify([workspace, opening, read]) : "";
@@ -44,7 +46,7 @@ export function useGlance({ on, q, actions, workspace, context, opening, before 
     return () => { live = false; clearTimeout(t); };
   }, [key, actions]);
   const answer = key && got?.key === key ? got.answer : null;
-  const items = useMemo(() => (key && read ? glanceItems(read, answer, actions, now) : []), [key, answer, actions]);
+  const items = useMemo(() => (key && read ? glanceItems(read, answer, actions, now, hide) : []), [key, answer, actions, hide]);
   const failed = answer?.failed ?? NONE;
   return useMemo(() => ({ glance: key ? read : null, items, failed }), [key, items, failed]);
 }

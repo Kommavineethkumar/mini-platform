@@ -70,7 +70,7 @@ export type Actions = {
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
-  "spending.limit.set.v1": { input: { limit: number | null; category?: string }; output: { limit: number | null; category?: string; message: string } };
+  "spending.limit.set.v1": { input: { limit: number | null; category?: string }; output: { limit: number | null; category?: string; message: string; undo: Undo } };
   "spending.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut } };
   "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean }; output: { category: CategorySetup } };
   "spending.export.v1": { input: { month?: string }; output: { name: string; csv: string; rows: number } };
@@ -327,14 +327,17 @@ export default defineWorker<Actions>({
     return change(ctx, [], (d) => {
       const limit = input.limit === null ? null : amountOf(input.limit, d.book.cash);
       const say = limit === null ? "No limit" : `A limit of ${plainMoney(limit, d.book.cash)} a month`;
+      // The limit there was before, to go back to.
+      const undo = (was: number | null | undefined, name?: string): Undo => ({ action: "spending.limit.set.v1", input: { limit: was ? toDecimal(was, d.book.cash) : null, ...(name ? { category: name } : {}) }, title: `Put back the limit${name ? ` for ${name}` : ""}` });
       if (input.category === undefined) {
+        const was = d.book.limit;
         d.book = { ...d.book, limit };
-        return { limit: input.limit, message: `${say}.` };
+        return { limit: input.limit, message: `${say}.`, undo: undo(was) };
       }
-      const cat = categoryOf(input.category, d.book);
+      const cat = categoryOf(input.category, d.book), was = d.book.categories.find((c) => c.id === cat)?.limit;
       d.book = { ...d.book, categories: d.book.categories.map((c) => { if (c.id !== cat) return c; const { limit: _was, ...rest } = c; return limit === null ? rest : { ...rest, limit }; }) };
       const category = categoryName(d.book, cat);
-      return { limit: input.limit, category, message: `${say} for ${category}.` };
+      return { limit: input.limit, category, message: `${say} for ${category}.`, undo: undo(was, category) };
     });
   },
 
