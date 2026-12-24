@@ -125,9 +125,11 @@ describe("only the failed ones again", () => {
     expect(from("npm --prefix web test")).toHaveProperty("say");
     expect(from("npm run check")).toHaveProperty("say"); // that script was not seen to start vitest
     expect(from("npm test", lines.map((l) => l.replace("> vitest run", "> tsc && vitest run")))).toHaveProperty("say");
-    const odd = { ...noFile(r), failed: 1, tests: [{ ...r.tests[1]!, titles: ["two\u2028lines"] }] };
+    const named = noFile(r).tests[0];
+    if (!named) throw new Error("no test was read");
+    const odd = { ...noFile(r), failed: 1, tests: [{ ...named, titles: ["two\u2028lines"] }] };
     expect(onlyFailed(odd, testCommand("npm test", "/w/shop", lines), quoteWord)).toEqual({ say: expect.stringContaining("typed safely") });
-    const long = { ...r, tests: [{ ...r.tests[1]!, titles: ["x".repeat(3000)] }], missing: false };
+    const long = { ...r, tests: [{ ...named, titles: ["x".repeat(3000)] }], missing: false };
     expect(onlyFailed(long, testCommand("npm test", "/w/shop", lines), quoteWord)).toEqual({ say: expect.stringContaining("too many") });
     expect(onlyFailed(r, null, quoteWord)).toHaveProperty("say");
   });
