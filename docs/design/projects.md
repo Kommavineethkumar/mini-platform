@@ -114,7 +114,7 @@ from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
 ## From inside an app
 
 A thing goes into a project from where the person sees it, not only from the sidebar. "Add to project…" is in Files (a row's menu, the More of
-the open file and of several picked rows), in Reader's More for a PDF of the workspace and in an open task's More in Board. Mini's own picker takes the menu's place, with
+the open file and of several picked rows), in Reader's More for a PDF of the workspace, in an open task's More in Board, and in an event of Schedule (see Events). Mini's own picker takes the menu's place, with
 the projects of that workspace, a mark on those that have all of it already, and "New project". A row of the Files list can also be dragged onto
 a project in the sidebar.
 
@@ -131,6 +131,39 @@ a project in the sidebar.
   because nothing could open it again.
 
 Code: `sdk/types/projectPick.ts` (shape and what is refused, shared), `frame/projectPickFrames.ts`, and `@mini/kit` `projectPick.ts` for any app.
+
+## Events
+
+A Labs switch of its own, "Events in projects" (`labs.projectEvents`), off by default; it does nothing without Projects. Off, an event that is in a project
+is kept, and neither shown nor counted anywhere.
+
+* **Putting one in.** "Add to project…" in the More menu of an event in Schedule, by the message and picker above. A project keeps Schedule's own id
+  of the event, with `me:` before it for an Only me event of a team's workspace. A series is one thing. An event on the schedule of a team's project
+  also has that project's id (`place`), because each of those schedules is apart from the workspace's.
+  "Add things" in a project finds events as well, by the search the palette uses, each with when it is.
+* **Its shelf.** The events stand under Schedule like any app's things, and each says when it is next: "Now", "2 PM", "Thu 2 PM", "Jan 9", "Was Dec 22".
+  Soonest first, the past ones last. A press opens Schedule on the event at its next time, or its last when it is over.
+* **How the times are known.** The shell asks Schedule about each event by its id (`schedule.event.when.v1`), as the person: when the shelf is opened,
+  when Mini comes back into view, and at most once a minute while it is open; at most 40 events, four at a time. The times live in memory only. When
+  the answer has another title, the project takes it. Without an answer the row has no time.
+* **Gone.** Only when Schedule looked and has no such event does the row say "Gone"; a press then offers to take it out. A schedule this computer has no
+  copy of says nothing.
+* **In Schedule.** While the sidebar is a project with events on the schedule that is shown, one chip under Schedule's header has the project's dot, name
+  and how many of its events are in the days shown. Pressed, only those are drawn, and an event made with the form then goes in the project, with the shell's
+  "Added to Trip." and Undo (`project.pick` with `here`, heard from Schedule alone). So does a date of one of its series that is changed by itself. What is
+  made in another way shows everything again. Leaving the project ends it. Schedule is told only its own events' ids, the name and the colour, and nothing
+  when it shows another workspace.
+* **Coming up.** A team's project also lists the next three events of that project's own schedule within 14 days, titles and times only, a series once. The
+  shell asks Schedule for them as the person (`schedule.events.list.v1` in that project), at the same moments as above, and keeps nothing. The person's Only
+  me events are not among them. A press goes to the team's space and opens the event there. Nothing stands there when there are none, or when Schedule was
+  never opened in that project.
+* **Who may be looking.** While presenting, locked, or with someone beside the person nothing is asked, and the rows have neither names nor times.
+* **The team.** An event is never offered in "Share with the team…". Who else is on an event is for Schedule to say.
+* **The Agent is not told.** `projects_look`, "Ask the Agent about it" and a project asking another leave events out: no names, and they are not counted.
+  Their titles, Only me ones too, would be new to it. That is the owner's to decide, not this switch's.
+
+Code: `state/projectEvents.ts` (pure), `state/projectEventsStore.ts` (asking and opening), `frame/sidebar/ProjectEvents.tsx` (the rows), and
+`apps/schedule/src/projectEvents.ts` and `ProjectLine.tsx`.
 
 ## Environments
 
@@ -205,7 +238,7 @@ Code: `apps/browser/src/core/projectTabs.ts` (pure), `projectTabs.ts` (what is k
 The owner's rule: by itself the Agent sees names only.
 
 * **What it can look up.** `projects_look`: the names of the person's projects and how many things each has, and, for one of them, the
-  names of its things with the app and kind of each. No address, id or path, not what a project is for, not its environment, and
+  names of its things with the app and kind of each. Events are left out (see Events). No address, id or path, not what a project is for, not its environment, and
   nothing of what is inside a thing. A page that has no title but its address is "Untitled".
 * **What it still asks for.** Finding, opening or reading a thing goes through that app's own actions, with the asking they always
   need. Looking a name up gives no right to the thing.
