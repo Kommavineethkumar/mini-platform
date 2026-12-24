@@ -1687,7 +1687,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!press) { setPressAt(null); return; }
     if (q) setQ("");
     if (scope !== "all") setScope("all");
-    if (inFront) { setPlaces([]); setRowActions(false); }
+    if (inFront) { setPlaces([]); setRowActions(null); }
     const i = flat.findIndex((x) => x.id === press);
     if (i >= 0 && i !== sel) setSel(i);
     setPressAt(cur?.id === press ? press : null);
