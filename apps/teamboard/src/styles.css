@@ -1027,6 +1027,24 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .arr-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--sp-3); }
 .arr-add-date { width: 100%; min-height: var(--field-h); justify-content: flex-start; }
 .arr-date { display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; align-items: center; gap: var(--sp-15); }
+/* "Copy to another board…" (CopyDialog.tsx) */
+.copy-to { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.copy-to fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.copy-to legend { padding: 0; margin-bottom: var(--sp-1); }
+.copy-list { display: flex; flex-direction: column; gap: var(--sp-3); max-height: min(260px, 36vh); overflow-y: auto; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
+.copy-list:empty { display: none; }
+.copy-to :is(label, .copy-group), .copy-title { overflow-wrap: anywhere; }
+.copy-group { font-size: var(--fs-sm); }
+.copy-say { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.copy-say:empty { display: none; }
+.copy-wait:focus { outline: none; }
+.copy-who { display: flex; align-items: center; gap: var(--sp-1); }
+.copy-who svg { flex: none; }
+.copy-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.copy-title { margin: 0; font-weight: var(--fw-medium); }
+.copy-words { margin: var(--sp-1) 0 0 var(--sp-6); font-size: var(--fs-sm); color: var(--muted); }
+.copy-words p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.copy-words p.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 
 /* Room in a column (Labs): the count is a button, and a column that holds too many says so in words, with an icon and a soft tint. */
 .col-room { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; }

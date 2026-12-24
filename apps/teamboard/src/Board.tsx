@@ -67,6 +67,7 @@ import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
 import { olderDone, olderLabel } from "./doneFold";
+import { copiedBefore } from "./copyTo";
 import { copyNote, copyOf } from "./duplicate";
 import { useDrawn, useSameProps } from "./drawn";
 import type { CopyFrom } from "./duplicate";
@@ -94,6 +95,7 @@ import { allLinks, isPrivate, keyOf, openAny, privateKey } from "./privateWork";
 import type { AnyWork } from "./privateWork";
 import { useBoardWork } from "./useBoardWork";
 import { usePrivateWork } from "./usePrivateWork";
+import { useCopyTo } from "./useCopyTo";
 import { useAppNames, useTaskLinks } from "./useTaskLinks";
 import { thingSent } from "./taskLinks";
 
@@ -128,6 +130,7 @@ const ProjectSetup = lazyPanel(() => import("./ProjectSetup").then((m) => m.Proj
 const TasksFromList = lazyPanel(() => import("./TasksFromList").then((m) => m.TasksFromList)); // Labs
 const PlanToday = lazyPanel(() => import("./PlanToday").then((m) => m.PlanToday)); // Labs
 const AddWork = lazyPanel(() => import("./AddWork").then((m) => m.AddWork));
+const CopyDialog = lazyPanel(() => import("./CopyDialog").then((m) => m.CopyDialog));
 const LinkFind = lazyPanel(() => import("./LinkFind").then((m) => m.LinkFind));
 /** What other apps sent that this window has dealt with: the board opens anew with the same view params for each project shown here. */
 const workDealtWith = new Set<string>();
@@ -1176,6 +1179,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const mine = usePrivateWork({ enabled: !!data, store: prefs, storeKey: privateKey(ctx), workspace: ctx.workspace, tasks, isGone });
   const links = useMemo(() => allLinks(linked.links, mine.links), [linked.links, mine.links]);
   const privateLinks = useMemo(() => allLinks(NO_LINKS, mine.links), [mine.links]);
+  const copyTo = useCopyTo({ ctx, taskOpen: !!openId, board: data?.board.project?.name ?? data?.board.workspace?.name ?? "another board", store: prefs, link: mine.add });
   /** The task "Link something…" is open for. */
   const [linking, setLinking] = useState<string | null>(null);
   const linkingTo = linking !== null && linking === openId ? linking : null;
@@ -2205,7 +2209,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             if (reason) { mini.ui.toast(reason); return; }
             setOpenId(null);
             void applyMove(open.id, column, undefined);
-          }} onOpenTask={setOpenId} onDuplicate={(t) => void duplicateTask(t)} comesRound={round} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
+          }} onOpenTask={setOpenId} onDuplicate={(t) => void duplicateTask(t)} onCopyTo={copyTo.offer ? copyTo.ask : undefined} comesRound={round} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
           onDeleted={(id, was) => {
             focusBeside(id); setOpenId(null); origins.forget(id); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
             // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
@@ -2229,6 +2233,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onOpenNote={(work) => void openAny(work, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView({ ...o, arrive: "glow" }) }).then((why) => { if (why) mini.ui.toastError(why); })}
           onLate={(text, failed) => (failed ? mini.ui.toastError(text) : mini.ui.toast(text))} onClose={() => setLinking(null)} />
       )}
+      {copyTo.task && <CopyDialog key={`copy:${copyTo.task.id}`} task={copyTo.task} ctx={ctx} today={today} linked={(links.get(copyTo.task.id) ?? []).length} before={copiedBefore(links.get(copyTo.task.id) ?? [])} agents={allAgents}
+        onDone={(to, made) => { if (copyTo.task) copyTo.done(copyTo.task, to, made); }} onLate={(why) => mini.ui.toastError(why)} onClose={copyTo.close} />}
       {open && rounds.setting === open.id && <RoundSetting key={open.id} task={open} rounds={rounds} today={today} personal={personal} onClose={() => rounds.set(null)} />}
       {data && arrival && (
         <AddWork key={arrival.id} work={arrival.work} names={names} links={isPrivate(arrival.work) ? privateLinks : linked.links} canMake={can.write} tasks={tasks} columns={columns} doneColumn={doneColumn} openTask={openId} column={firstAddColumn} required={requiredDefs}

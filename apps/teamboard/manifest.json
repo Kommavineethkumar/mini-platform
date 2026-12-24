@@ -1633,7 +1633,7 @@
     },
     {
       "id": "storage.person",
-      "reason": "With its Labs switch on, list your workspaces and keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
+      "reason": "List your workspaces, so you can copy a task from your personal board to a team's. With its Labs switch on, also keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
     },
     {
       "id": "shell.views",
