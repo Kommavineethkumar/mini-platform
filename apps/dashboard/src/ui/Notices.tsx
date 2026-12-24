@@ -8,6 +8,7 @@ import { byWords, foldKey, nameOf, noticesNow, untilWords, type Notice } from ".
 import { notices, type Notices } from "../noticesState";
 import type { Store } from "../store";
 import { modal } from "./ctx";
+import { useWanted } from "./goto";
 import { MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
 import { SiteLink } from "./SiteLink";
@@ -32,6 +33,7 @@ export function NoticesTop({ store }: { store: Store }) {
   useEffect(() => { if (!folded.length) setUnfolded(false); }, [folded.length]);
   useWaiting(team, late.length > 0);
   const { act, goTo } = useRows(store, box, open.map((n) => n.id));
+  useWanted("notices", (id) => { team.letIn(); if (folded.some((n) => n.id === id)) setUnfolded(true); });
   if (!all.length) return null;
 
   const row = (n: Notice) => <Row key={n.id} store={store} team={team} n={n} now={now} act={act} />;

@@ -6,6 +6,7 @@ import { formatRemaining } from "@mini/sdk/activities";
 import { dayKept, readDays, repeatSaid, wallAt } from "@mini/types/reminderDays";
 import { api, explain } from "../../api/client";
 import { daySaid, timeSaid } from "../../frame/palette/quickAdd";
+import { openAbout } from "../../state/reminderOpen";
 import { eventTaps, toast } from "../../state/store";
 import { dateOrder } from "../../state/quickAdd";
 import { dateValue, parsePick, timeValue } from "../../state/snoozePick";
@@ -147,6 +148,7 @@ function Row({ r, now, onEdit, onTake }: { r: Reminder; now: number; onEdit: () 
     <span class="rem-icon" data-live={live ? "" : undefined}><Icon name={r.repeat ? "refresh" : live ? "clock" : "bell"} size={15} /></span>
     <span class="rem-text"><span class="rem-name">{name}</span><span class="muted rem-when">{when}</span></span>
     <span class="rem-acts">
+      {r.about && <IconButton icon="right" label={`Open what ${name} is about`} title="Open it" onClick={() => openAbout(r.about!)} />}
       {setInput(r) && <IconButton icon="edit" label={`Change ${name}`} title="Change" onClick={onEdit} />}
       <IconButton icon="trash" label={`Take off ${name}`} title="Take off" onClick={onTake} />
     </span>
@@ -194,12 +196,12 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
     if (!text.trim()) { setWrong("Say what it is."); return; }
     if (at === null) { setWrong(again === "day" ? "Choose a time." : "Choose a day and a time."); return; }
     if (again === "day" || again === "week") {
-      await put({ id: r.id, text: text.trim(), repeat: "Daily", at: null, daily: time, ...(again === "week" ? { days: [new Date(at).getDay()] } : {}) });
+      await put({ id: r.id, text: text.trim(), about: r.about, repeat: "Daily", at: null, daily: time, ...(again === "week" ? { days: [new Date(at).getDay()] } : {}) });
       return;
     }
     if (at <= Date.now()) { setWrong("That time has already passed. Pick a later one."); return; }
     const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-    await put({ id: r.id, text: text.trim(), at, repeat: again === "once" ? null : again, ...(again === "once" ? {} : { repeats: again, day: dayKept(wallAt(at, zone), r.day) }) });
+    await put({ id: r.id, text: text.trim(), about: r.about, at, repeat: again === "once" ? null : again, ...(again === "once" ? {} : { repeats: again, day: dayKept(wallAt(at, zone), r.day) }) });
   };
   return (
     <form class="rem-edit" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDone(false); } }}>
