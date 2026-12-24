@@ -39,7 +39,7 @@ They ship in that order. The card is useful alone (PRs 1 to 4). The ledger needs
 | `allow_task`, `allow_task_site` | `crates/mini-store/src/lib.rs`: `request_take_allowance_at` | The allowed request row itself is the line. Covers by actor, action, task (and host for `_site`), optional `limits.expiresInMs`. Ends on `end_task` (`dispatch.rs`, in-memory `ended_tasks`). No other cap. |
 | `allow_once` | same | Bound to a SHA-256 of the canonical input the person saw, consumed compare-and-set, fresh for 1 hour. Keep as is. |
 | Where/site | `dispatch.rs`: `where_for_action`, `site_for_action` | "Where" only from schema-declared keys (`url`, `href`, `path`, `cwd`, `domain`, `host`). Sets `detail.where`, `detail.whereKind` (`site` or `path`). |
-| Request detail for actions | `dispatch.rs`, `Verdict::Ask` branch | `detail: {input, appName, actionTitle, sideEffect, where, whereKind, invocation, context}`, `summary: "<actor> wants to <title> (<app>)"`, TTL `REQUEST_TTL_MS` 10 min. |
+| Request detail for actions | `dispatch.rs`, `Verdict::Ask` branch | `detail: {input, appName, actionTitle, sideEffect, where, whereKind, invocation, context}`, `summary: "<actor> wants to <title> (<app>)"` (an app by its name; `app_words.rs`), TTL `REQUEST_TTL_MS` 10 min. |
 | Harness asks | `dispatch.rs`: `agent_permission`; `acp_turn.rs`: `PermissionAsk{title, kind, offered}`, `Permission{Once, Lasting, Refused, Unanswered}`, `chosen_option` | Request `detail.about` already says "A lasting choice is kept by the agent, not by Mini." Mini stores nothing. `allow_task`, `allow_task_site` and `allow_always` all collapse to `Lasting`. |
 | Claude Code | `claude_runtime.rs`: `answer`, `lasting_rules`, `kind`, `label` | `can_use_tool` per call. Offers "Allow once", "Allow for this conversation" (only when Claude suggested rules), "Deny". Lasting rules get `destination: "session"` forced (process lifetime). Mini sees the structured `input` here but drops it before `PermissionAsk`. |
 | Codex | `codex_runtime.rs`: `answer` | Read-only sandbox, `approvalPolicy: on-request`. Asks only for commands and file changes beyond the sandbox. Choices `accept`, `acceptForSession`, `decline`. |
@@ -59,7 +59,7 @@ They ship in that order. The card is useful alone (PRs 1 to 4). The ledger needs
 | Request dialog | `ui/shell/src/frame/Overlays.tsx`: `RequestReview`, `KIND_LABEL` | Title = `r.summary`, pill "{risk} risk", KV rows (Asked by, Action, Permission, Expires), raw JSON `detail`. Buttons: Deny, Allow once, Allow for this task (only when `r.task`), Always allow (all kinds but install and agent_connect). Sends no `limits`. |
 | Requests page | `ui/shell/src/pages/requests/index.tsx`, `logic.ts`: `KIND_META`, `RISK_META`, `decisionsFor`, `buildLimits`, `LimitChoice`, `taskSite`, `siteOf` | Detail pane with a who-to-what chain, readable detail, optional expiry (15 min, 1 h, 1 day) and where (this site, anywhere). `decisionsFor(credential)` offers "Always allow here". `allow_task_site` offered as "Allow on {host} for this task". |
 | Island and menu bar | `ui/shell/src/pages/island/NotchIsland.tsx`, `pages/menubar/GlanceSections.tsx`, `state/glanceModel.ts` (`inPlace`), `glanceBoot.ts` (`decide`) | Allow in place when `risk !== "high"` and kind is not credential, install, update, question or agent_connect. Allow sends `allow_once` with `via: "menubar"`; summary only. Presenting mode hides the summary. |
-| In-thread card | `apps/agent/src/ui/AskCard.tsx`: `RequestCard`, `RISK`, `RiskPill`, `expiresIn`, `looksLikeSecret`; `askBridge.ts`: `reviewRequest` | "Allow {what}?", risk pill and one-line effect, diff, input preview, Review (opens the shell dialog; the Agent never decides), Deny and steer, Block in this chat. |
+| In-thread card | `apps/agent/src/ui/AskCard.tsx`: `RequestCard`, `RISK`, `RiskPill`, `expiresIn`, `looksLikeSecret`; `askBridge.ts`: `reviewRequest` | "Allow {what}?", risk pill and one-line effect, diff, input preview, Review (opens the shell dialog; the Agent never decides), Deny and steer, Always say no in this chat. |
 | Risk labels (agent app) | `AskCard.tsx` `RISK`, `apps/agent/src/core/permissions.ts` `classifyActionRisk` | `RiskClass`: `read` "Reads", `write_local` "Changes in Mini", `write_external` "Changes outside Mini", `send_publish` "Sends or publishes", `destructive` "Deletes", `credential` "Uses credentials". Pill kinds neutral, agent, warn, warn, danger, danger. |
 | Agent-app rules | `apps/agent/src/core/types.ts`: `PermissionRule{id, actionPattern, inputPrefix?, host?, decision, scope: once\|run\|chat\|bot\|workspace, createdAt, note?}`; `permissions.ts`: `evaluatePermissionRules`, `derivePermissionRule`; `gate.ts`: `prepareToolCall`; `ui/Inspector.tsx` | Stored on the conversation. Only `ask` and `deny` bite: the header of `permissions.ts` says an `allow` never widens the mode and the host stays the enforcer. `derivePermissionRule` narrows to a folder or the command's first word (too broad for commands: `rm ` would match every rm). |
 | Guard | `apps/agent/src/core/guard.ts` | Injection scan drops a run to Ask even from Full. First sensitive action per site asks (`allow_task_site`). |
@@ -205,6 +205,8 @@ Why these cells:
 
 The same function, `offersFor(kind, risk, flags)`, lives in `ui/shell/src/state/trustModel.ts` (TS) and `card.rs` (Rust). A shared table test keeps them equal (PR 1 and PR 2). The matrix in `trust-spec.html` is generated from the same function and is the reference.
 
+Small changes to the person's own lists (write one down, tick it off, plan it: `is_small_change`) are kind `edit`, so at low risk they can be allowed for the task; `other` stays once only. A task yes for a command is bound to that command with its arguments and folder, never to the folder.
+
 Primary button: **Allow for this task** at low risk, **Allow once** at medium and high. Don't allow is never primary.
 
 ### 5.5 Copy
@@ -214,11 +216,11 @@ Exact labels: `Allow once`, `Allow for this task` (site-bound: `Allow {host} for
 Rules:
 
 1. **Title** is what will happen, imperative, sentence case, names the object, 60 characters at most, no question mark: "Send an email to accounts@northwind.example". Not "Allow sending?".
-2. **Cells** are headlines of at most 6 words or 40 characters. Details go in `sub` (80 characters) or the preview. Numbers are exact. Currency with its sign, and the code when two currencies appear.
+2. **Cells** are headlines of at most 6 words or 40 characters. A What that names the one thing it is about ("Delete a note: 'Old ideas'") is as long as a title, 60 characters. Details go in `sub` (80 characters) or the preview. Numbers are exact. Currency with its sign, and the code when two currencies appear.
 3. **Where** names the pane or app and the object, never "here": "Mail · accounts@northwind.example", "Files · ~/Downloads/old", "Browser · tab 'Halden Inbox' (your identity)". Several recipients: first, then "+3 others", all in the preview.
 4. **Domains and addresses** show the domain in bold. A name with mixed scripts or an `xn--` label is shown in its raw form with the flag `mixed_script`. Paths and addresses truncate in the middle so the filename or domain stays visible; the full value is in the title attribute and the preview.
 5. **Because line**: one sentence starting with "Because", saying who decided and ending with a way out. Built-in agent: "Because you asked: '…'" quoting the person's own message that started the run (at most 90 characters), not the model's words. Org rule: "Because Halden Studio asks first for this." Agent claim from a harness or guest: `Claude Code says: "…"`, quieter style, never in Mini's voice.
-6. **Preview** is the exact thing: command in monospace and never truncated (control characters shown as visible glyphs), diff for edits (`StepDiff`), message head for sends, capability sentences for installs (the same sentences as "What it can touch").
+6. **Preview** is the exact thing: command with its arguments, in monospace and never truncated (control characters shown as visible glyphs), diff for edits (`StepDiff`), message head for sends, for any other change what it writes as plain lines ("Amount: 450", "Date: 29 Dec 2026") with no ids and no keys of the input, capability sentences for installs (the same sentences as "What it can touch").
 7. **No** exclamation marks, "Are you sure", "wants to", jargon (token, scope, grant, rule id). Secrets never appear: previews pass through `redact.ts`; a value that `looksLikeSecret` is replaced by "(looks like a secret, hidden)".
 8. **Expiry** is spoken as a date and a duration: "until 2 January (30 days)".
 
@@ -241,10 +243,10 @@ For each kind: exact content, then what to show when it is unknown. "Unknown" al
 - Unknown: amount or currency not parseable: `blocked: "Mini won't let anything spend without a stated amount."` Only Don't allow. Cost "Amount not stated" (red).
 
 **Delete**
-- What: "Delete 214 files", "Delete note 'Q3 plan'". Count exact; an unbounded glob says "Delete an unknown number of files" and sets `blocked` to once-only (O D).
+- What: "Delete 214 files", "Delete a note: 'Q3 plan'". The name comes from what the same app told the agent about that id (`item_names.rs`); with none, sub "Mini can't tell which from here". A name changes the words and never the offers. Count exact; an unbounded glob says "Delete an unknown number of files" and sets `blocked` to once-only (O D).
 - Where: "Files · ~/Downloads/old". Preview lists the first 8 and "and 206 more".
 - Cost: "Free". Optional sub "Frees 1.2 GB".
-- Undo: `no`, "Can't be undone" (there is no Trash in Files). `partly` when run checkpoints exist for some items ("3 of 214 have a checkpoint"). `undoable` only for an item the same run created in this task (its app has the paired delete), shown as "Undoable: it was made in this task".
+- Undo: `no`, "Can't be undone". `partly`, "Can be brought back", when the app has an action that restores what this one deletes (`bills.delete` and `bills.restore`). `partly` when run checkpoints exist for some items ("3 of 214 have a checkpoint"). `undoable` only for an item the same run created in this task (its app has the paired delete), shown as "Undoable: it was made in this task".
 - Unknown count or path: as above.
 
 **Edit file**
@@ -256,13 +258,13 @@ For each kind: exact content, then what to show when it is unknown. "Unknown" al
 
 **Run command**
 - What: "Run: npm test". First 40 characters of the command; the full command is in the preview.
-- Where: "Terminal · {cwd}", sub "On this Mac" (or the host for `ssh`). Flags: `sudo` (red chip "Runs as administrator"), network use ("Uses the network").
+- Where: for the workspace's own commands how far they reach: "This workspace only", "This workspace and the internet", "This whole computer" (`docs/dev/COMMAND_SANDBOX.md`). Otherwise "Terminal · {cwd}", sub "On this Mac" (or the host for `ssh`). Flags: `sudo` (red chip "Runs as administrator"), network use ("Uses the network").
 - Cost: "Free · up to {timeout}" from `ActionDef.timeoutMs` (default 30 s, max 10 min); otherwise "Free".
 - Undo: `readonly` for the low list ("Read only"); otherwise `no`, "Can't be undone", sub "Commands can change anything on this Mac".
 - Unknown: command not shown (harness gave no command): What "Run a command" (agent title), Where "Outside Mini", O and D only.
 
 **Open site**
-- What: "Open northwind.example", "Click 'Submit' on northwind.example", "Type in a field on northwind.example".
+- What: "Open northwind.example", "Search the web for 'library hours'", "Click 'Submit' on northwind.example" (the words are the page's own, from the agent's last look at that tab), "Type in a field on northwind.example".
 - Where: "Browser · tab 'Halden Inbox'", sub "Its own identity" or "Your identity" (a personal tab is a separate, high-risk read). Host in bold.
 - Cost: "Free".
 - Undo: navigation or read: `undoable`, "Close the tab"; a form submit, send, purchase: `no`, "Can't be undone".
@@ -305,7 +307,8 @@ Both are computed by `card.rs` in this order; the first that answers wins.
 2. Declared: new optional `ActionDef.card.undo: {state, note?, windowMs?}`. App authors know best.
 3. Derived from what Mini can see: path writer with an agent snapshot (undoable), `x.create.v1` paired with `x.delete.v1` (undoable for the creating run), Files checkpoint exists for the path (partly or undoable), a draft or scheduled item (`until`).
 4. Kind default (the table in 5.6).
-5. **Unknown collapses to `no`**: red "Can't be undone" with sub "Mini can't tell what this changes". The language page keeps three states; unknown is never shown as a fourth and never as blank. Open question 10.3 asks whether to add "Can't tell".
+5. A change inside Mini that nothing above answers says `partly`, "May be possible to undo", sub "Mini can't be sure from here".
+6. **Unknown collapses to `no`**: red "Can't be undone" with sub "Mini can't tell what this changes". The language page keeps three states; unknown is never shown as a fourth and never as blank. Open question 10.3 asks whether to add "Can't tell".
 
 `readonly` shows "Read only" with a neutral dot. The four glyphs are `↺` undoable, `◐` partly, `⚠` can't be undone, `·` read only, always with the words; colour is never the only signal.
 
@@ -371,7 +374,7 @@ Three forms: **Full** (≥ 520 px, four cells in a row), **Stacked** (2 x 2, pho
 | `org` | `Rule.source = "org:<id>"`, and `agent.highRisk` and `agent.domains` policy | `rules` rows and cached policy |
 | `app` | A capability `Grant` whose `grantedBy` is `"request"` (install-time grants stay in Library) | `grants` rows |
 
-Deny and ask lines are listed under a separate **Blocks** filter ("Block in this chat", org blocks). The default view is yeses only, because that is what silently accumulates.
+Deny and ask lines are listed under a separate **Blocks** filter ("Always say no in this chat", org blocks). The default view is yeses only, because that is what silently accumulates.
 
 ### 6.2 Types
 
@@ -623,7 +626,7 @@ Notes the card must state in words:
 7. **Admin decisions and local rules.** `decide_from` lets an org admin's `allow_always` create a local rule. Confirm this is unintended and forbid it.
 8. **Org visibility.** Should admins ever see a member's ledger? This spec says no; they see policy and Activity.
 9. **Phone.** Allow once only (this spec), or also Allow for this task from the lock screen?
-10. **"Never for this…".** Should the card offer a persistent deny (a Block line) beside Don't allow? The Agent app has "Block in this chat" today.
+10. **"Never for this…".** Should the card offer a persistent deny (a Block line) beside Don't allow? The Agent app has "Always say no in this chat" today.
 11. **Where the ledger lives.** Settings only (this spec) or also a sidebar entry and a mac menu item?
 12. **Because line source.** Quote the person's own message (this spec) or a Mini-written summary of the run's goal?
 13. **Credential cards** keep O T· D (task, site-bound). Tighten to O D?

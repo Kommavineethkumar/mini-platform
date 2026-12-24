@@ -442,8 +442,10 @@ impl Native {
         }
     }
 
-    /// The island page mounted: give it the latest glance model (or ask the main shell for one).
-    pub fn push_island_state(&self) {
+    /// The island page mounted: tell it its shape (what was said before it was there is lost), then give it the latest glance
+    /// model (or ask the main shell for one).
+    pub fn push_island_state(&mut self) {
+        self.place_island();
         let Some(i) = &self.island else { return };
         match self.glance.latest() {
             Some(model) => {
@@ -505,10 +507,11 @@ impl Native {
         if let (Some(i), Some(screen)) = (self.island.as_ref(), crate::macos::island_screen()) {
             let g = crate::island::geometry(&screen);
             let r = if self.island_expanded { g.expanded } else { g.compact };
-            i.window.set_inner_size(LogicalSize::new(r.w, r.h));
-            i.window.set_outer_position(LogicalPosition::new(r.x, r.y));
+            // In one step and before it is shown: tao's own size and position calls are queued, so the page was laid out
+            // against the old window and the first show came up where the window was made, in the middle of the screen.
+            crate::macos::place_window(&i.window, r);
             let _ = i.view.set_bounds(Bounds { x: 0.0, y: 0.0, w: r.w, h: r.h }.to_rect());
-            let _ = i.view.evaluate_script(&scripts::island_shape_script(g.has_notch, screen.safe_top, self.island_expanded));
+            let _ = i.view.evaluate_script(&scripts::island_shape_script(g.has_notch, screen.safe_top, g.compact.w, self.island_expanded));
         }
     }
 

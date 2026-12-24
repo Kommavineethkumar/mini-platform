@@ -40,15 +40,15 @@ function CirclePicker({ value, known, fresh, onFresh: setFresh, onChange }: { va
   const add = () => { const c = fresh?.trim(); if (c && !has(value, c)) onChange([...value, c]); done(); };
   return (
     <div ref={box} class="kt-field">
-      <span class="lbl" id="kt-circles">Circles</span>
+      <span class="lbl" id="kt-circles">Groups</span>
       <ChipGroup labelledBy="kt-circles">
         {shown.map((c) => <Chip key={c} pressed={has(value, c)} onClick={() => flip(c)}>{c}</Chip>)}
-        {fresh === null && <Chip class="kt-new" icon="plus" onClick={() => setFresh("")}>New circle</Chip>}
+        {fresh === null && <Chip class="kt-new" icon="plus" onClick={() => setFresh("")}>New group</Chip>}
       </ChipGroup>
       {fresh !== null && (
         // biome-ignore lint/a11y/noStaticElementInteractions: Enter and Escape here are about the small field, not the whole form
         <div class="kt-add" data-own-escape="" onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); done(); } }}>
-          <Asked><Field ariaLabel="Name of the new circle" placeholder="Climbing club" value={fresh} onInput={(v) => setFresh(v.slice(0, CIRCLE_MAX))} onEnter={add} /></Asked><Button onClick={add}>Add circle</Button>
+          <Asked><Field ariaLabel="Name of the new group" placeholder="Climbing club" value={fresh} onInput={(v) => setFresh(v.slice(0, CIRCLE_MAX))} onEnter={add} /></Asked><Button onClick={add}>Add circle</Button>
         </div>
       )}
     </div>
@@ -57,9 +57,9 @@ function CirclePicker({ value, known, fresh, onFresh: setFresh, onChange }: { va
 
 interface EditDate { key: number; title: string; parts: Parts; yearly: "yearly" | "once" }
 
-export function PersonForm({ person, circle, known, names, today, onSave, onClose }: { person?: PersonOut; circle?: string; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function PersonForm({ person, known, names, today, onSave, onClose }: { person?: PersonOut; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(person?.name ?? "");
-  const [circles, setCircles] = useState<string[]>(person?.circles ?? (circle ? [circle] : [])), [fresh, setFresh] = useState<string | null>(null);
+  const [circles, setCircles] = useState<string[]>(person?.circles ?? []), [fresh, setFresh] = useState<string | null>(null);
   const [birthday, setBirthday] = useState(partsOf(person?.birthday));
   const [every, setEvery] = useState<string>(person?.every ?? "none");
   const [last, setLast] = useState("");

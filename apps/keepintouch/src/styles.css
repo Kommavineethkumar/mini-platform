@@ -18,11 +18,21 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-sum { flex: 1; min-width: 0; padding-top: max(0px, calc((var(--hit) - 1lh) / 2)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .kt-filters { display: flex; flex-direction: column; gap: var(--sp-25); }
 .kt-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
-.kt-starters { justify-content: center; }
+/* The first names, and under them a line for each with when they last talked. */
+.kt-first, .keepintouch .mini-empty-panel-extra { width: 100%; }
+.kt-names { display: flex; flex-direction: column; gap: var(--sp-3); width: min(480px, 100%); text-align: start; }
+.kt-names > .muted, .kt-every { font-size: var(--fs-sm); }
+.kt-every { display: flex; align-items: center; gap: var(--sp-2); }
+.kt-asks { display: flex; flex-direction: column; }
+.kt-asks > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--hair-0); }
+.kt-ask-who { display: flex; flex: 1 1 9em; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.kt-ask-who b { font-weight: var(--fw-medium); }
+.kt-ask-who .muted { font-size: var(--fs-sm); }
+.kt-do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- lists */
 .kt-groups { container: kt / inline-size; display: flex; flex-direction: column; gap: var(--sp-5); }
-.kt-group { display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.kt-group { display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .kt-count { color: var(--muted); font-weight: var(--fw-regular); }
 .kt-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
@@ -48,7 +58,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-fact { display: inline-block; white-space: nowrap; }
 /* The day as a leaf of a calendar. */
 .kt-leaf { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; min-width: calc(34px * var(--text-scale)); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-tight); }
-.kt-leaf b { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.kt-leaf b { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .kt-leaf[data-today] { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-text); }
 .kt-leaf[data-today] b { color: inherit; }
 
@@ -58,7 +68,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-beside:focus { outline: none; }
 .kt-beside:focus-visible > .kt-beside-card { outline: 2px solid var(--focus-ring); }
 .kt-beside-head { display: flex; align-items: center; gap: var(--sp-25); padding-bottom: var(--sp-2); }
-.kt-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.kt-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .kt-page { display: flex; flex-direction: column; gap: var(--sp-4); }
 .kt-page .kt-known { margin-bottom: calc(-1 * var(--sp-25)); overflow-wrap: anywhere; }
 .kt-state { font-size: var(--fs-lead); line-height: var(--lh-tight); }

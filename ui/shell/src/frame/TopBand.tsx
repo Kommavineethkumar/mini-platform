@@ -5,6 +5,8 @@ import { batch, effect, signal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
 import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, itemTitle, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
+import { alone } from "../state/teamSize";
+import { openWhoSees } from "../state/whoCanSeeStore";
 import { sidebarGlidingIn, sidebarGlidingOut } from "./sidebarSlide";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
@@ -59,7 +61,7 @@ import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
-import { TITLE_NAME_MAX, centredRoom, titleTaken } from "./voice/geometry";
+import { TITLE_NAME_MAX, centredRoom, pillShift, titleTaken } from "./voice/geometry";
 import { SeasonChip } from "./SeasonChip";
 import { TabletRoomsButton } from "./TabletRooms";
 
@@ -206,8 +208,9 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
               : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
           {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
           {!dndPick && !quietPick && <FocusMenuItems close={close} />}
-          {!focusMode && <MenuSep />}
-          {!focusMode && <MenuItem icon="window" sub={others ? `Other windows and runtimes · ${others} open` : "Other windows and runtimes"} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
+          {/* With no other window there is nothing to switch to: the key and the command still open it. */}
+          {!focusMode && (others > 0 || relayInMenu) && <MenuSep />}
+          {!focusMode && others > 0 && <MenuItem icon="window" sub={`${others} other ${others === 1 ? "window is" : "windows are"} open`} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
           {relayInMenu && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>{REMOTE_LABEL}</MenuItem>}
         </Popover>
       )}
@@ -397,6 +400,7 @@ export function TopBand() {
     let lastRight = -1;
     let lastRoom = -1;
     let lastTitle = "";
+    let lastShift = 0;
     const pill = band?.querySelector<HTMLElement>(".tb-center > *");
     const write = (entries?: ResizeObserverEntry[]) => {
       if (band?.parentElement?.classList.contains("sb-anim")) return;
@@ -435,12 +439,20 @@ export function TopBand() {
           lastRoom = room;
           band.style.setProperty("--tb-room-w", `${room}px`);
         }
+        // Beside a long row of an app's own buttons the band's middle is taken: the pill then stands just before them.
+        const c = pill?.parentElement?.getBoundingClientRect();
+        const shift = c && pill ? pillShift(c.left + c.width / 2, f, pill.getBoundingClientRect().width) : 0;
+        if (shift !== lastShift) {
+          lastShift = shift;
+          if (shift) band.style.setProperty("--tb-pill-x", `${shift}px`);
+          else band.style.removeProperty("--tb-pill-x");
+        }
       }
     };
     write();
     measureTitle.current = () => write([]);
     // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the shell.
-    const clear = () => { shell.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); band?.style.removeProperty("--tb-title-w"); measureTitle.current = null; };
+    const clear = () => { shell.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); band?.style.removeProperty("--tb-pill-x"); band?.style.removeProperty("--tb-title-w"); measureTitle.current = null; };
     const onSettled = () => write();
     window.addEventListener("mini:sidebar-settled", onSettled);
     if (typeof ResizeObserver === "undefined") return () => { window.removeEventListener("mini:sidebar-settled", onSettled); clear(); };
@@ -507,6 +519,7 @@ export function TopBand() {
         <span class="tb-collab nodrag">
           <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} compact={winW.value < 1100} personalCopy={collab.personalCopy}
             readOnly={collab.report.readOnly} workspaceLabel={workspaceNamed ? "icon" : "name"}
+            onWho={alone.value ? undefined : () => openWhoSees(collab.scope)}
             onPersonalCopy={inTeamContext.value ? (on) => { setAppCollabMode(collab.appId, on ? "personal" : "team"); } : undefined} />
         </span>
       )}
@@ -523,8 +536,9 @@ export function TopBand() {
         <LayoutPickerButton />
       </div>}
       {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}
-      {/* Rests quiet until hovered or focused, unless editing; the Layout picker has the same row (Mod+Shift+E). */}
-      <span data-rest={isEditing.value ? undefined : "hover"}><EditLayoutButton /></span>
+      {/* While editing, or when the layout buttons beside it are hidden or away; otherwise their menu has Edit layout (Mod+Shift+E),
+          so the band says it once. */}
+      {(isEditing.value || focusMode || hideLayouts || winW.value <= 720) && <EditLayoutButton />}
       <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} now={status.now} />
       <IconButton icon="agent" size={BAND_ICON} label={agentOpen ? "Close agent panel" : "Open agent panel"} color={agentOpen ? "var(--agent-mark, var(--agent))" : "var(--card-ink-muted, var(--muted))"} active={agentOpen} onClick={toggleAgentPanel} />
       </div>

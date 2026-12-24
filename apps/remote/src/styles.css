@@ -21,6 +21,8 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: var(--fs-body) / var(--lh) var(--font); letter-spacing: var(--track-body); -webkit-font-smoothing: antialiased; }
 #app { height: 100%; }
 button { font: inherit; color: inherit; }
+/* Headings and bold words share the kit's semibold, not the browser's heavier bold. A class still wins. */
+h1, h2, h3, b, strong { font-weight: var(--fw-semibold); }
 input, select, textarea { font: inherit; color: var(--ink); background: var(--field); border: 0; box-shadow: var(--c-field-sh, var(--field-ring)); border-radius: min(var(--c-field-r, var(--r-sm)), 16px); padding: 5px var(--sp-2); min-height: var(--field-h); min-width: 0; }
 select { appearance: none; -webkit-appearance: none; cursor: default; padding-right: var(--sp-8); text-overflow: ellipsis;
   background-image: linear-gradient(45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%), linear-gradient(135deg, transparent 38%, var(--muted) 38% 62%, transparent 62%);
@@ -75,6 +77,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-btn.hidden-tb { opacity: .8; }
 .tb-btn.pair.live { padding: 0; border-radius: var(--c-btn-r, var(--tb-radius)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); color: var(--ok-ink); }
 @media (max-width: 620px) { .pair-word { display: none; } }
+@media (max-width: 760px) { .layout-strip .pair-word { display: none; } } /* the bar's own buttons need the room */
 .live-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--ok); box-shadow: 0 0 0 2px var(--tb-bg); }
 
 .app-pill { max-width: 256px; padding-left: var(--sp-2); }
@@ -93,8 +96,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-pill.alerts.dnd { color: var(--private); }
 
 .live { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
-/* A group has its own frame; one button alone is only itself, not a button inside a second ring. */
-.live:has(> :nth-child(2)) { padding: var(--sp-05); border-radius: var(--r-xl); background: var(--fill); box-shadow: inset 0 0 0 1px var(--line); }
+/* A group has its own quiet fill; one button alone is only itself, not a button inside a second box. */
+.live:has(> :nth-child(2)) { padding: var(--sp-05); border-radius: var(--r-xl); background: var(--fill); }
 .live-main { color: var(--tint, var(--ink)); }
 .mini-bar { width: 42px; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
 .mini-bar > span { display: block; height: 100%; background: var(--tint, var(--progress)); }
@@ -145,10 +148,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .sheet.compact .sheet-actions { flex: none; position: sticky; right: 0; padding-left: var(--sp-2); background: var(--bg); } /* Cancel and Run stay in view while the fields scroll */
 .field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .field.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-25); }
-.field-label { font-size: var(--fs-sm); color: var(--muted); }
+.field-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 /* A label that writes its words straight above the field reads like .field-label; the field keeps its own size. */
-label.field:not(:has(> .field-label)) { font-size: var(--fs-sm); color: var(--muted); }
-:where(label.field:not(:has(> .field-label))) > :is(select, textarea) { font-size: var(--field-fs); }
+label.field:not(:has(> .field-label)) { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+:where(label.field:not(:has(> .field-label))) > :is(select, textarea) { font-size: var(--field-fs); font-weight: var(--fw-regular); }
 .field-err { color: var(--danger-ink); font-size: var(--fs-sm); margin: 0; }
 textarea { resize: vertical; min-height: 64px; }
 
@@ -176,13 +179,13 @@ textarea { resize: vertical; min-height: 64px; }
 .copy-row { display: flex; gap: var(--sp-15); align-items: center; }
 .copy-row input, .copy-row select { flex: 1; }
 .pair-code { display: flex; flex-direction: column; gap: var(--sp-05); }
-.pair-code .code { font: 600 calc(22px * var(--text-scale))/1.2 var(--mono); letter-spacing: .14em; }
+.pair-code .code { font: var(--fw-semibold) calc(22px * var(--text-scale))/var(--lh-tight) var(--mono); letter-spacing: .14em; }
 .soon { color: var(--warn-ink); }
 .pair-start { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
 .pair-start .copy-row { width: 100%; }
 /* The apps a phone may control: a plain list under its name, not the browser's grooved box. */
 .pair-start fieldset { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sp-15) var(--sp-3); }
-.pair-start legend { padding: 0 0 var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.pair-start legend { padding: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .pair-more { width: 100%; }
 .pair-more-body { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; padding-top: var(--sp-15); }
 .pair-more-body .copy-row { width: 100%; }
@@ -206,6 +209,10 @@ textarea { resize: vertical; min-height: 64px; }
 .sec-head h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); color: var(--ink); letter-spacing: var(--track-title); }
 .sec-right { margin-left: auto; font-size: var(--fs-sm); }
 .card { background: var(--raised2); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-25); }
+/* In a section, which is a card already, a card is a quiet group with no edge. The bar that marks risk or priority is drawn on its own. */
+.deck-sec .card { --card-shadow: 0 0 transparent; background: var(--wash); box-shadow: none; }
+@media (prefers-contrast: more), (forced-colors: active) { .deck-sec .card { border: 1px solid var(--hair3); } }
+:root[data-contrast="more"] .deck-sec .card { border: 1px solid var(--hair3); }
 .row-btns { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 /* The last lines of the chosen terminal or chat. */
 .deck-sec pre.lo-out { max-height: 220px; padding: var(--sp-2) var(--sp-25); overflow: auto; border-radius: var(--r-md); background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); font: var(--fs-sm)/var(--lh) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -266,7 +273,7 @@ textarea { resize: vertical; min-height: 64px; }
 .widget-head { display: flex; flex-direction: column; }
 .skel { height: 36px; border-radius: var(--r-md); background: var(--fill2); }
 .w-metric { display: flex; align-items: baseline; gap: var(--sp-25); flex-wrap: wrap; }
-.w-value { font: 600 calc(28px * var(--text-scale))/1.1 var(--font-display); letter-spacing: var(--track-head); }
+.w-value { font: var(--fw-semibold) calc(28px * var(--text-scale))/1.1 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: var(--track-head); }
 .w-value small { font-size: var(--fs-body); color: var(--muted); margin-left: 3px; }
 .w-delta { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .w-delta.good { color: var(--ok-ink); } .w-delta.bad { color: var(--danger-ink); }
@@ -324,6 +331,7 @@ textarea { resize: vertical; min-height: 64px; }
 .topbar-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .topbar-list.compact { flex-direction: row; align-items: center; gap: var(--sp-15); }
 .sys { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
+.sys-label { flex-basis: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); }
 .sys.compact { flex-wrap: nowrap; flex: none; }
 .seg { display: inline-flex; padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-lg)); background: var(--c-seg-c, var(--fill2)); gap: var(--sp-05); flex: none; }
 .seg button { border: 0; background: none; height: var(--icon-hit); padding: 0 var(--sp-25); border-radius: var(--c-thumb-r, var(--r-md)); font-size: var(--fs-sm); }
@@ -372,7 +380,7 @@ textarea { resize: vertical; min-height: 64px; }
 .m-strip .tb-left { max-width: 58%; }
 .m-strip .app-pill > svg:last-child { display: none; }
 .m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); }
-.m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; }
+.m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 /* Inside the bar: past its edges the ring was cut by the screen. */
 .m-tabs button:focus-visible { outline-offset: -3px; border-radius: var(--r-md); }
 /* The open tab: the readable accent, a heavier word and a bar over it, so it is not told by its colour alone. */
@@ -392,8 +400,9 @@ textarea { resize: vertical; min-height: 64px; }
 .timer-h { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .timer-moments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--sp-2); }
 .timer-moments .tb-btn { justify-content: center; }
-.timer-pick { display: flex; gap: var(--sp-2); }
+.timer-pick { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .timer-pick .inp { flex: 1; min-width: 0; }
+.timer-pick .inp[type="datetime-local"] { flex-basis: 100%; }
 .kept { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .kept li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; }
 .kept li + li { border-top: 1px solid var(--hair); }
@@ -424,7 +433,7 @@ textarea { resize: vertical; min-height: 64px; }
 
 .pair-entry { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: calc(24px + var(--safe-top)) var(--sp-4) calc(24px + var(--safe-bottom)); }
 .pair-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: var(--sp-3); align-items: stretch; text-align: center; padding: var(--sp-6); border-radius: var(--c-card-r, 20px); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-.pair-card h1 { margin: 0; font: 600 var(--fs-head) / 1.2 var(--font-display); letter-spacing: var(--track-head); }
+.pair-card h1 { margin: 0; font: var(--fw-semibold) var(--fs-head) / var(--lh-tight) var(--font-display); letter-spacing: var(--track-head); }
 .pair-card p { margin: 0; }
 .pair-card .conn-pill { align-self: center; }
 .pair-status { align-self: center; font-size: var(--fs-sm); }
@@ -529,7 +538,7 @@ textarea { resize: vertical; min-height: 64px; }
 .pp-at { flex: none; color: var(--ink); font-weight: var(--fw-semibold); }
 .pp-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .pp-of { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
-.pp-notes { max-height: 34vh; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.pp-notes { max-height: 34vh; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-body); line-height: var(--lh-loose); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .pp-steps { display: grid; grid-template-columns: 1fr 2fr; gap: var(--sp-2); }
 .tb-btn.pp-step { height: 64px; /* style-ok: found by a thumb without looking */ justify-content: center; font-size: var(--fs-body); border-radius: var(--r-lg); }
 .tb-btn.pp-next { background: var(--accent-fill); color: var(--on-accent); }
@@ -546,6 +555,9 @@ textarea { resize: vertical; min-height: 64px; }
 .tm-what { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .tm-one .pp-acts { margin-top: var(--sp-1); }
 .tm-words { margin: 0; font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }
+.tm-pick { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }
+.tm-pick .tb-btn { flex: 0 1 auto; max-width: 100%; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.tm-sees { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .tm-reply { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-1); }
 .tm-reply > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .tm-one :is(.tb-btn, .btn) { min-height: 44px; /* style-ok: a thumb's size */ }
@@ -563,6 +575,9 @@ textarea { resize: vertical; min-height: 64px; }
 .mt-list li + li .mt-one { border-top: 1px solid var(--line); }
 .mt-one > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .ms :is(.tb-btn, .btn, .chip) { min-height: 44px; /* style-ok: a thumb's size */ }
+.wc-part { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.ci .mini-seg { display: flex; }
+.ci .mini-seg > button { flex: 1; justify-content: center; min-height: 44px; /* style-ok: a thumb's size */ }
 
 /* The run on the phone (Labs: labs.runcard): a pinned card for each running Agent run on the Mac, with its plan, progress, Steer
    chips and a two-press Stop. The bar is the agent's own colour; Stop's second press is the only danger-filled control. */
@@ -578,7 +593,7 @@ textarea { resize: vertical; min-height: 64px; }
 .rc-status { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .rc-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .rc-step { display: grid; grid-template-columns: 1.2em 1fr; gap: var(--sp-1); color: var(--muted); }
-.rc-step.done { color: var(--faint); }
+.rc-step.done { color: var(--muted); }
 .rc-step.done .rc-mark { color: var(--ok-ink); }
 .rc-step[aria-current="step"] { color: var(--ink); font-weight: var(--fw-semibold); }
 .rc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
@@ -671,7 +686,7 @@ fieldset.rc-panel { padding: 0; background: none; }
 button.tp-from { border: 0; background: none; padding: 0; color: var(--accent-text); font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 2px; }
 button.tp-from:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .tp-strip { animation: remote-in var(--dur-enter) var(--ease); }
-.tp-strip .tp-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.25; }
+.tp-strip .tp-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--lh-tight); }
 @media (max-width: 620px) { .tp-strip .tp-words > .tp-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; } }
 .tp-next { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; }
 .tp-pair.tp-next { display: flex; flex: initial; }

@@ -2,20 +2,24 @@
 // "[[", and pastes that become a table or a link. Drawn only while the switch is on and the note's text box is there; it
 // listens to that box and lets go of it when it leaves. The keyboard never leaves the text box. The rules are in rules.ts;
 // every change goes in as typing does (textEdit.ts), so saving, History and Undo see nothing unusual.
+// "Give a to-do to a teammate" (labs, who/) uses the same menu for names after "@" in a to-do; either switch works alone.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Portal } from "@mini/kit";
+import { Avatar, Icon, Portal } from "@mini/kit";
 import { titleOf, type Note } from "../core";
 import { caretBox } from "../placeView";
 import type { Ref } from "../ui/types";
-import { ADD_CHOICES, asked, editFor, linkNote, matchChoices, matchTitles, pasteFor, type AddChoice, type Asked } from "./rules";
+import type { Mate } from "../who/model";
+import { ADD_CHOICES, asked, askedWho, editFor, linkNote, matchChoices, matchPeople, matchTitles, pasteFor, type AddChoice, type Asked } from "./rules";
 import { applyEdit } from "./textEdit";
 import "./insert.css";
 
 const LIST = "note-insert";
-const WIDTH = { add: 240, note: 280 };
+const WIDTH = { add: 240, note: 280, who: 260 };
+const LABEL = { add: "Add to the note", note: "Notes to link to", who: "Who does it" };
+const COUNTED = { add: ["choice", "choices"], note: ["note", "notes"], who: ["person", "people"] };
 const EDGE = 8;
 
-type Row = { key: string; label: string; choice?: AddChoice };
+type Row = { key: string; label: string; choice?: AddChoice; who?: Mate };
 type Place = { left: number; top: number; up: boolean; max: number };
 
 const todayWords = (month: "long" | "short" = "long") => new Date().toLocaleDateString(undefined, { day: "numeric", month, year: "numeric" });
@@ -29,9 +33,13 @@ export interface QuickInsertProps {
   blocked: boolean;
   /** Open "Your sources" at the caret (gather/). Absent: "Quote from a source" is not offered. */
   onSource?: () => void;
+  /** Whether "/", "[[" and pastes are listened for. */
+  adds: boolean;
+  /** The team, for names after "@" in a to-do. Absent: not offered. */
+  mates?: readonly Mate[];
 }
 
-export function QuickInsert({ taRef, notes, noteId, blocked, onSource }: QuickInsertProps) {
+export function QuickInsert({ taRef, notes, noteId, blocked, onSource, adds, mates }: QuickInsertProps) {
   const [open, setOpen] = useState<Asked | null>(null);
   const [index, setIndex] = useState(0);
   const [place, setPlace] = useState<Place | null>(null);
@@ -39,6 +47,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource }: QuickIn
   const menu = useRef<HTMLDivElement>(null);
   const counted = useRef("");
   const pointer = useRef<{ x: number; y: number } | null>(null);
+  const look = (text: string, caret: number): Asked | null => (adds ? asked(text, caret) : null) ?? (mates?.length ? askedWho(text, caret) : null);
   const kind = open?.kind;
 
   // Titles are read only once "[[" is typed, and again only when the library changes.
@@ -46,19 +55,28 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource }: QuickIn
     ? [...notes].filter((n) => n.id !== noteId && n.text.trim()).sort((a, b) => b.updatedAt - a.updatedAt).map((n) => titleOf(n.text)) : []), [kind, notes, noteId]);
   const rows = useMemo((): Row[] => {
     if (!open) return [];
+    if (open.kind === "who") return matchPeople(open.query, mates ?? []).map((who) => ({ key: who.id, label: who.name, who }));
     if (open.kind === "note") return matchTitles(open.query, titles).map((t) => ({ key: t, label: t }));
     return matchChoices(open.query, ADD_CHOICES.filter((c) => (c.id === "note" ? notes?.some((n) => n.id !== noteId) : c.id !== "source" || onSource))).map((c) => ({ key: c.id, label: c.label, choice: c }));
-  }, [open, titles, notes, noteId, !!onSource]);
+  }, [open, titles, notes, noteId, !!onSource, mates]);
   const shown = open !== null && rows.length > 0 && !blocked;
   const active = Math.min(index, rows.length - 1);
 
   const pick = (row: Row | undefined) => {
     const ta = taRef.current;
     if (!ta || !row || blocked || ta.selectionStart !== ta.selectionEnd) return;
-    // Read again from the box itself: only the "/" or "[[" that is really there is replaced.
-    const caret = ta.selectionStart, now = asked(ta.value, caret);
+    // Read again from the box itself: only the "/", "[[" or "@" that is really there is replaced.
+    const caret = ta.selectionStart, now = look(ta.value, caret);
     setOpen(null);
     if (!now || now.kind !== open?.kind || now.at !== open.at) return;
+    if (row.who) {
+      // What is written now still reads as a name being typed: the menu is done with it.
+      live.current.open = null;
+      const spaced = /^[ \t]/.test(ta.value.slice(caret)), insert = `@${row.label}${spaced ? "" : " "}`, to = now.at + insert.length + (spaced ? 1 : 0);
+      applyEdit(ta, { from: now.at, to: caret, insert, selFrom: to, selTo: to });
+      setSaid(row.who.me ? "This one is yours." : `Given to ${row.label}.`);
+      return;
+    }
     if (!row.choice) { applyEdit(ta, linkNote(ta.value, now.at, caret, row.label)); setSaid(`Linked to ${row.label}.`); return; }
     const added = editFor(row.choice.id, ta.value, now.at, caret, todayWords());
     applyEdit(ta, added);
@@ -76,21 +94,21 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource }: QuickIn
   };
 
   // The listeners are put on once per box; what they need of the latest render is here.
-  const live = useRef({ shown, rows, active, open, blocked, pick });
-  live.current = { shown, rows, active, open, blocked, pick };
+  const live = useRef({ shown, rows, active, open, blocked, pick, look, adds });
+  live.current = { shown, rows, active, open, blocked, pick, look, adds };
 
   useEffect(() => {
     const ta = taRef.current;
     if (!ta) return;
     let composing = false, plainPaste = false;
     const close = () => { live.current.open = null; setOpen(null); };
-    /** `typed`: the characters that came in, when they were typed. Only typing "/" or "[" opens the menu; the rest follows it. */
+    /** `typed`: the characters that came in, when they were typed. Only typing "/", "[" or "@" opens the menu; the rest follows it. */
     const follow = (typed: string | null | undefined) => {
       if (composing || live.current.blocked || ta.selectionStart !== ta.selectionEnd) return close();
-      const now = asked(ta.value, ta.selectionStart);
+      const now = live.current.look(ta.value, ta.selectionStart);
       const was = live.current.open;
       if (!now) return close();
-      const fresh = !!typed && (now.kind === "add" ? typed.endsWith("/") : typed.endsWith("[")) && !now.query;
+      const fresh = !!typed && typed.endsWith({ add: "/", note: "[", who: "@" }[now.kind]) && !now.query;
       if (!fresh && !(was && was.kind === now.kind && was.at === now.at)) return close();
       if (was && was.at === now.at && was.query === now.query) return;
       setIndex(0);
@@ -108,7 +126,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource }: QuickIn
     const onSelection = () => {
       const was = live.current.open;
       if (!was) return;
-      const now = document.activeElement === ta && ta.selectionStart === ta.selectionEnd ? asked(ta.value, ta.selectionStart) : null;
+      const now = document.activeElement === ta && ta.selectionStart === ta.selectionEnd ? live.current.look(ta.value, ta.selectionStart) : null;
       if (!now || now.kind !== was.kind || now.at !== was.at) close();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -125,7 +143,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource }: QuickIn
     const onPaste = (e: ClipboardEvent) => {
       const keep = plainPaste;
       plainPaste = false;
-      if (keep || e.defaultPrevented || composing || live.current.blocked || ta.readOnly || ta.disabled) return;
+      if (!live.current.adds || keep || e.defaultPrevented || composing || live.current.blocked || ta.readOnly || ta.disabled) return;
       const raw = e.clipboardData?.getData("text/plain");
       const made = raw ? pasteFor(ta.value, ta.selectionStart, ta.selectionEnd, raw) : null;
       if (!made) return;
@@ -168,7 +186,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource }: QuickIn
   useEffect(() => {
     // How the menu is worked is said once, as it opens; after that only how many rows a word leaves.
     if (!shown) { setSaid((s) => (s === counted.current ? "" : s)); return; }
-    counted.current = `${rows.length} ${kind === "note" ? (rows.length === 1 ? "note" : "notes") : (rows.length === 1 ? "choice" : "choices")}.${open?.query ? "" : " Arrow keys to move, Enter to add, Escape to close."}`;
+    counted.current = `${rows.length} ${COUNTED[kind ?? "add"][rows.length === 1 ? 0 : 1]}.${open?.query ? "" : " Arrow keys to move, Enter to add, Escape to close."}`;
     setSaid(counted.current);
   }, [shown, rows, kind]);
 
@@ -201,18 +219,20 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource }: QuickIn
       {shown && open && (
         <Portal>
           <div ref={menu} class={`mini-menu insert-menu${place?.up ? " up" : ""}`} data-keys="" style={{ left: place?.left ?? 0, top: place?.top ?? 0, width: `calc(${WIDTH[open.kind]}px * var(--text-scale))`, maxHeight: place?.max, visibility: place ? undefined : "hidden" }}>
-            <div class="mini-menu-rows" id={LIST} role="listbox" aria-label={open.kind === "note" ? "Notes to link to" : "Add to the note"}>
+            <div class="mini-menu-rows" id={LIST} role="listbox" aria-label={LABEL[open.kind]}>
               {rows.map((row, i) => (
                 // biome-ignore lint/a11y/useFocusableInteractive: the keyboard stays in the text box, which names the row it is on (aria-activedescendant)
                 // biome-ignore lint/a11y/useKeyWithClickEvents: the text box's Enter picks the row it is on
                 <div key={row.key} id={`${LIST}-${i}`} class="mi" role="option" aria-selected={i === active} data-add={row.choice?.id}
                   onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onMouseMove={(e) => point(e, i)} onClick={() => live.current.pick(row)}>
-                  <span class="mi-ic" aria-hidden="true">{row.choice?.glyph ? <span class="insert-glyph">{row.choice.glyph}</span> : <Icon name={row.choice?.icon ?? "note"} size={14} />}</span>
+                  <span class="mi-ic" aria-hidden="true">{row.who ? <Avatar name={row.label} size={16} /> : row.choice?.glyph ? <span class="insert-glyph">{row.choice.glyph}</span> : <Icon name={row.choice?.icon ?? "note"} size={14} />}</span>
                   <span class="t" title={row.choice ? undefined : row.label}>{row.label}</span>
+                  {row.who?.me && <span class="mi-sub">You</span>}
                   {row.choice?.id === "date" ? <span class="mi-sub">{todayWords("short")}</span> : row.choice?.hint && <span class="mi-k" aria-hidden="true">{row.choice.hint}</span>}
                 </div>
               ))}
             </div>
+            {open.kind === "who" && <p class="who-told">They are told once, when the note is saved.</p>}
           </div>
         </Portal>
       )}

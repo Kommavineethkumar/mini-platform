@@ -22,12 +22,13 @@ type Chore = Exclude<GroupId, "yours">;
 /** Within a group, the recipes most people want come first: only the first few of it show at rest (galleryView.ts). */
 const CHORE_OF: ReadonlyMap<string, Chore> = new Map<string, Chore>([
   ["tidy-folder", "tidy"], ["big-old-files", "tidy"], ["backup-notes", "tidy"], ["old-notes", "tidy"],
-  ["copy-folder-today", "tidy"], ["copy-file-today", "tidy"], ["folder-list", "tidy"], ["save-note-as-file", "tidy"],
-  ["daily-standup", "back"], ["daily-log", "back"], ["weekly-wrap-up", "back"],
+  ["spending-to-file", "tidy"], ["copy-folder-today", "tidy"], ["copy-file-today", "tidy"], ["folder-list", "tidy"], ["save-note-as-file", "tidy"],
+  ["daily-standup", "back"], ["daily-log", "back"], ["weekly-wrap-up", "back"], ["habits-in-log", "back"],
   ["day-sheet", "plan"], ["plan-tomorrow", "plan"], ["week-ahead", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["task-note", "plan"], ["task-focus", "plan"], ["task-next-week", "plan"], ["meeting-ready", "plan"], ["meeting-follow-up", "plan"], ["meeting-reminder", "plan"], ["board-update", "plan"], ["handed-todo", "plan"], ["handed-brief", "plan"], ["team-board-standup", "plan"],
   ["week-at-home", "home"], ["bills-next-week", "home"], ["shopping-for-week", "home"], ["chores-this-week", "home"], ["people-to-greet", "home"],
   ["return-or-claim", "home"], ["before-my-trip", "home"], ["money-this-month", "home"], ["habits-this-week", "home"],
-  ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"],
+  ["who-owes-whom", "home"], ["flashcards-ready", "home"], ["note-to-flashcards", "home"], ["belongings-to-file", "home"],
+  ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"], ["to-read-this-week", "web"], ["highlights-this-week", "web"],
   ["tabs-to-note", "web"], ["week-of-bookmarks", "web"], ["pages-i-read", "web"], ["open-my-pages", "web"],
   ["explain-terminal-error", "code"], ["review-file", "code"], ["what-i-committed", "code"],
 ]);
@@ -172,7 +173,7 @@ export interface Here {
 }
 
 /** Could it run here now: its apps are installed and every action it names is there, but for a step it goes on without? */
-function works(r: Recipe, here: Here): boolean {
+export function worksHere(r: Recipe, here: Here): boolean {
   const known = new Set([...OWN_ACTIONS, ...here.actions].map((a) => a.id));
   const without = new Set(r.prompt.trim() ? [] : r.steps.filter((s) => s.onFail === "carry").map((s) => s.action));
   return !missingApps(r, new Set(here.actions.map((a) => a.appId))).length
@@ -204,7 +205,7 @@ export const weekOf = (now: number): number => Math.floor((now / DAY + 3) / 7);
  */
 export function startWith(here: Here, ran: ReadonlySet<string>, now: number): Recipe[] {
   if (!here.actions.length || ran.size >= ENOUGH_RUN) return [];
-  const own = here.recipes.filter((r) => r.builtin && works(r, here));
+  const own = here.recipes.filter((r) => r.builtin && worksHere(r, here));
   const at = own.length ? weekOf(now) % own.length : 0;
   const left = [...own.slice(at), ...own.slice(0, at)].filter((r) => !ran.has(r.id) && !here.routines.some((x) => x.recipeId === r.id));
   const out = pick(left, OFFER_MAX);
@@ -217,7 +218,7 @@ export function startWith(here: Here, ran: ReadonlySet<string>, now: number): Re
 
 /** At most three recipes that suit a schedule, for a person with no routine yet. */
 export const scheduleThese = (here: Here): Recipe[] =>
-  (here.actions.length ? pick(here.recipes.filter((r) => r.builtin && r.suggested && works(r, here)), OFFER_MAX) : []);
+  (here.actions.length ? pick(here.recipes.filter((r) => r.builtin && r.suggested && worksHere(r, here)), OFFER_MAX) : []);
 
 /** The recipes that were really run, from the kept runs (`KEY.recent`, as stored) and the routines' histories. A run skipped on purpose is none. */
 export function recipesRun(recent: unknown, routines: readonly { recipeId: string; history: readonly { status: string }[] }[]): Set<string> {

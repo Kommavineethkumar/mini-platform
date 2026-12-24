@@ -107,7 +107,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const partWord = part ? PART_WORD[part] : part === null && !(editing && kept) ? "Always" : undefined;
   const mark = editing ? [partWord, partWord && keptWord ? keptWord.replace(/^O/, "o") : keptWord].filter(Boolean).join(", ") : "";
   const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${partWord ? `, shows ${part ? `in ${PART_IN[part]}` : "always"}` : ""}${keptWord ? `, ${keptWord.replace(/^O/, "o")}` : ""}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
-  const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) }), [store, inst.id]);
+  const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a), runMany: (list) => store.runMany(inst.id, list) }), [store, inst.id]);
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const count = pin ? pinCount(store, inst) : undefined;
   // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here and in a project.

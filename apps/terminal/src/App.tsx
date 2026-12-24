@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion } from "@mini/kit";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -48,6 +48,8 @@ import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
+import { FIRST_TRIES_KEY } from "./firstTries";
+import { useFirstTries } from "./useFirstTries";
 import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
@@ -288,6 +290,11 @@ export function App() {
   const [tabStop, setTabStop] = useState<string | null>(null);
   /** The same for the Sessions list: the row the arrows went to, or none (then it is the one in front). */
   const [rowStop, setRowStop] = useState<string | null>(null);
+  /** A few things to try in someone's first terminal, gone after the first command. */
+  const tries = useFirstTries({
+    os: OS, read: () => mini.kv.get(FIRST_TRIES_KEY), save: (state) => { void kvSet(FIRST_TRIES_KEY, state); },
+    insert: (command) => activeLive()?.insert(command), erase: (n) => activeLive()?.term.input("\x7f".repeat(n)),
+  });
   /** The key of the tab the next arrange gives the keyboard back to, or "" for wherever it is, instead of the terminal. */
   const keepKeys = useRef<string | null>(null);
   const focusTab = (key: string | null | undefined) => tabStripRef.current?.querySelector<HTMLElement>(`[data-tab-key="${key}"]`)?.focus();
@@ -456,6 +463,7 @@ export function App() {
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {
+      tries.typed(data);
       agentChanges.current?.input(data, id);
       repeat.current?.input(data, id);
       const t = tabOf(tabsRef.current, id);
@@ -474,7 +482,7 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { tries.ran(); repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       lastRuns.current?.ended(id);
       servers.current?.ended(id, exitCode);
@@ -1431,6 +1439,7 @@ export function App() {
       }
       if (prof.ok) setProfiles(readProfiles(prof.raw));
       setProfilesState(prof.ok ? "ready" : "unavailable");
+      void initialList.list.then((l) => { if (!dead) void tries.begin(!!saved || l.length > 0 || prof.ok && !!prof.raw); }, () => {});
       ready = true;
       await update(initialList);
     })();
@@ -1974,6 +1983,7 @@ export function App() {
             {scriptsLab.picker}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
             {say.panel}
+            {tries.strip && activeId && tab && panes(tab.layout).length === 1 && !ended.has(activeId) && !active?.agent && !chatPanes.has(activeId) && !find.open && !histOpen && !snipOpen && !scriptsLab.open && tries.strip}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
             {sessions !== null && tab && [...rects(onScreen(tab))].filter(([id]) => ended.has(id)).map(([id, r]) => (
@@ -2018,8 +2028,9 @@ export function App() {
 
       {lists.panel}
       {team.panel}
-      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
-      {!compact && !lists.open && !team.open && (
+      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. With one session, in its
+          tab, there is nothing to list: the terminal has the room. */}
+      {!compact && !lists.open && !team.open && ((sessions?.length ?? 0) > 1 || !!sessions?.some((s) => !placeOf.has(s.id))) && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the rows inside it */}
@@ -2034,7 +2045,7 @@ export function App() {
                 </button>
               );
             })}
-            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: textPx(12.5) }} class="muted">Sessions you start appear here.</div>}
+            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: "var(--fs-sm)" }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>
       )}

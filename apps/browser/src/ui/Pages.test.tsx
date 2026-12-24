@@ -293,9 +293,7 @@ describe("StartPage", () => {
       const el = must(q(above), above);
       expect(el.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    // Only the quiet "/ to search" line (StartSlash.tsx) may follow, as the page's foot.
-    expect(row.nextElementSibling?.matches(".start-hint") ?? true).toBe(true);
-    expect(row.nextElementSibling?.nextElementSibling ?? null).toBeNull();
+    expect(row.nextElementSibling).toBeNull();
     await act(() => { render(null, root); });
     startCall.mockClear();
     await mount(true);
@@ -1004,6 +1002,16 @@ describe("StartPage", () => {
       write.mockRestore();
       P.startPick.value = null;
     }
+  });
+
+  it("shows a bookmarks file brought in from Mini on the Bookmarks page, and adds nothing by itself", async () => {
+    P.broughtBookmarks.value = new File([CHROME], "bookmarks.html", { type: "text/html" });
+    await act(async () => { render(<P.BookmarksPage onOpen={() => {}} />, root); });
+    await flush();
+    expect(P.broughtBookmarks.value).toBeNull();
+    expect(S.bookmarks.value.items).toEqual([]);
+    await importNow();
+    expect(S.bookmarks.value.items.length).toBe(4);
   });
 
   it("imports a bookmarks file and announces the count", async () => {
@@ -3874,6 +3882,21 @@ describe("Bookmarks: several at once", () => {
     expect(document.activeElement).toBe(btn("Select"));
     await press("b1");
     expect(onOpen).toHaveBeenCalledWith("https://one.test/");
+  });
+
+  it("hands the ticked ones to Recipes by address and title, and never one saved from a private tab", async () => {
+    const ask = vi.spyOn(mini, "request").mockResolvedValue([{ id: "dev.mini.recipes", enabled: true }] as never), openView = vi.spyOn(mini.ui, "openView").mockImplementation((() => undefined) as never);
+    try {
+      const saved = await show();
+      S.bookmarks.value = { ...saved, items: saved.items.map((x) => (x.id === "b2" ? { ...x, private: true as const } : x)) };
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      await press("b1"); await press("b2"); await press("b3");
+      await act(() => must(btn("Run a recipe…"), "Run a recipe").click());
+      expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { forThings: {
+        things: [{ kind: "page", url: "https://one.test/", title: "One" }, { kind: "page", url: "https://three.test/", title: "Three" }], left: [{ why: "private", n: 1 }] } } });
+      await press("b1"); await press("b3");
+      expect(btn("Run a recipe…")).toBeUndefined();
+    } finally { ask.mockRestore(); openView.mockRestore(); }
   });
 
   it("removes them together, and one Undo puts each back in its place and folder", async () => {

@@ -9,7 +9,7 @@ lives, `mini.show` ([builder-app-opens.md](builder-app-opens.md)).
 
 - **The route.** One app invokes another app's action: capability `actions.invoke`. A view's own token may call
   `POST /api/v1/actions/invoke` for another app's action when the app's grant covers it (docs/HOST_API.md).
-- **Scoping.** The manifest entry takes `actions: [...]`, 1 to 24 exact ids or `*.` tail patterns
+- **Scoping.** The manifest entry takes `actions: [...]`, 1 to 32 exact ids or `*.` tail patterns
   (`crates/mini-contract/src/invoke_scope.rs`). The host checks the declaration and the grant on every call; anything
   else is `forbidden`, `detail.reason: "action_not_declared"`.
 - **What the person is asked.** Mini's install review reads "Can use only these actions of other apps: …". An update
@@ -57,8 +57,24 @@ Nothing in Rust was changed.
   the host enforces and the install review shows.
 - **Installed:** the page's runtime sends only the ids the manifest names to `/api/v1/actions/invoke`; any other id
   fails in the page and never reaches Mini.
-- **Preview and smoke run:** no other app is reached. `mini.use` rejects at once with "Other apps' data shows once
-  this app is installed in Mini.", which the app is told to catch and show as its empty state.
+- **How much of an app** (Labs, `labsSources`): in the installed app the person narrows each app it reads, or switches it off
+  ([builder-app-sources.md](builder-app-sources.md)). Builder's runtime keeps to it, in the page and the worker; the host's grant stays
+  for the whole action.
+- **Preview and smoke run:** no other app is reached. `mini.use` answers with the sample the app brings for the id, or rejects
+  with "Other apps' data shows once this app is installed in Mini.", which the app is told to catch and show as its empty state.
+
+## Ideas on Start
+
+Nobody knows from an empty box that an app can use what they keep in Mini. So up to three of Start's six cards are ideas made from
+the apps that are there (`core/appIdeas.ts`): "My day", with the quiet line "Uses Schedule and Board". They come first and take the
+place of the last starters, so Start has no more on it than before. There are 14, written by hand, each with the actions it reads,
+and one is offered only when all of them are in the catalog. Two put two apps together and one is of a single app; the next day has
+others. A press fills the box with a full request that names the data, as a starter does, and nothing is built until it is sent.
+
+Only the list of actions is read for this, nothing the person keeps, and the drawing on a card has bars for rows. The ideas are
+shown like the starters, so there is no switch. With no model Start shows its ready-made apps, and none of these.
+`apps/builder/test/app-ideas.test.ts` holds every id against the shipped manifests, and that the planner is shown each one for the
+idea's own words.
 
 ## Staying up to date
 
@@ -102,8 +118,8 @@ Code: `core/app/watch.ts`, `apps/builder/test/app-watch.test.ts`. On the real ho
   opened in light and dark) is written but has not been run: there was no browser on the machine it was written on.
 - **Changes to an app** are shown the actions the change's own words name (`catalogText(…, matchingOnly)`), and none when
   they name none, so "add my notes to this" can be made but "make it green" carries no list.
-- **The preview shows the empty state**, never the person's real data. Builder could read the data itself to fill the
-  preview, but that would put the person's notes into unreviewed generated code, so it does not.
+- **The preview shows a sample** the app brings, not the person's real data. With a Labs switch the person can put their own in it
+  for a moment, in a page that is closed off first ([builder-real-preview.md](builder-real-preview.md)).
 - **Output shapes** are only as good as each action's `output` schema. Files' reads and the Board's report say theirs now;
   Capital, Check-ins and Focus still say little.
 - **The check is made when the app is built.** The ids in the code become the manifest. A draft whose html is changed
@@ -122,6 +138,7 @@ Code: `core/app/watch.ts`, `apps/builder/test/app-watch.test.ts`. On the real ho
 
 ## Code
 
+- `apps/builder/src/core/app/sources.ts` (what the person chose) and `sourcesPanel.ts`, with `apps/builder/test/app-sources.test.ts`.
 - `apps/builder/src/core/app/crossApp.ts` and `apps/builder/test/app-crossapp.test.ts`; the order in
   `core/app/crossRank.ts`, held against the shipped manifests by `apps/builder/test/app-crossapp-catalog.test.ts`.
 - Small additions in `core/app/runtime.ts`, `core/installedRuntime.ts`, `core/preview.ts`, `core/package.ts`,

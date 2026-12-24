@@ -41,15 +41,21 @@ export interface Labs {
   afterwards: boolean;
   /** "While a meeting is on" (during.ts). */
   during: boolean;
+  /** "My working hours" (workHours.ts). The hours themselves are read with `hoursOf`, which asks for this switch too. */
+  workHours: boolean;
   /** "Your next steps" (nextSteps.ts). */
   nextSteps: boolean;
   /** "Find what was said" (saidFound.ts). */
   findSaid: boolean;
   /** "Catch up on meetings" (catchUp.ts). */
   catchUp: boolean;
+  /** "Points to start from" (pointSets.ts). */
+  pointSets: boolean;
+  /** "Meetings on Board tasks" (addToTask.ts). */
+  eventTasks: boolean;
 }
 
-export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false, fitTasks: false, repeatWeek: false, appDates: false, dateTime: false, dateDone: false, weekWent: false, bring: false, getReady: false, earlier: false, afterwards: false, during: false, nextSteps: false, findSaid: false, catchUp: false };
+export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false, fitTasks: false, repeatWeek: false, appDates: false, dateTime: false, dateDone: false, weekWent: false, bring: false, getReady: false, earlier: false, afterwards: false, during: false, nextSteps: false, findSaid: false, catchUp: false, pointSets: false, workHours: false, eventTasks: false };
 
 export function labsOf(settings: unknown): Labs {
   const s = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>) : {};
@@ -57,6 +63,6 @@ export function labsOf(settings: unknown): Labs {
     findTime: s.labsFindTime === true, holdFocus: s.labsHoldFocus === true, secondClock: s.labsSecondClock === true,
     typeEvent: s.labsTypeEvent === true, dayLoad: s.labsDayLoad === true, endEarly: s.labsEndEarly === true,
     shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true, noteTodos: s.labsNoteTodos === true, fitTasks: s.labsFitTasks === true,
-    repeatWeek: s.labsRepeatWeek === true, appDates: s.labsAppDates === true, dateTime: s.labsAppDates === true && s.labsDateTime === true, dateDone: s.labsAppDates === true && s.labsDateDone === true, weekWent: s.labsWeekWent === true, bring: s.labsBring === true, getReady: s.labsGetReady === true, earlier: s.labsEarlier === true, afterwards: s.labsAfterwards === true, during: s.labsDuring === true, nextSteps: s.labsNextSteps === true, findSaid: s.labsFindSaid === true, catchUp: s.labsCatchUp === true,
+    repeatWeek: s.labsRepeatWeek === true, appDates: s.labsAppDates === true, dateTime: s.labsAppDates === true && s.labsDateTime === true, dateDone: s.labsAppDates === true && s.labsDateDone === true, weekWent: s.labsWeekWent === true, bring: s.labsBring === true, getReady: s.labsGetReady === true, earlier: s.labsEarlier === true, afterwards: s.labsAfterwards === true, during: s.labsDuring === true, nextSteps: s.labsNextSteps === true, findSaid: s.labsFindSaid === true, catchUp: s.labsCatchUp === true, pointSets: s.labsPointSets === true, workHours: s.labsWorkHours === true, eventTasks: s.labsEventTasks === true,
   };
 }

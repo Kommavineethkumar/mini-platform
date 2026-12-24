@@ -53,6 +53,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one shopping list, two people in the sh
     await ben.press("I’m back");
     await until("nobody goes", () => ![asha, ben, vic].some((p) => p.root.textContent?.includes("shopping today")));
 
+    // Ben says so: the milk is Ben's to get. Asha sees it, and Vic is offered nothing.
+    await ben.press("What Milk is for, and changes"); await ben.press("I’ll get it");
+    await ben.says("You get it"); await asha.says("Ben gets it"); await vic.says("Ben gets it");
+    await vic.press("What Milk is for, and changes");
+    expect(vic.control("I’ll get it instead")).toBeUndefined();
+
     // Each ticks something else in the same moment: both count, and each sees who got what.
     await Promise.all([asha.press("Onion"), ben.press("Milk")]);
     await vic.says("Asha got it");
@@ -102,6 +108,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await until("Ben's page with it again", () => ben.control("More for Dal"));
     expect(ben.root.querySelector(".meal-cooks")?.textContent).toContain("You cook"); await ben.says("Asha is in");
 
+    // Ben says when it is ready, and nobody has to ask him.
+    await ben.press("More for Dal");
+    (await until("the way to say when", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Say when it is ready")))).click();
+    (await until("half past seven", () => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent?.startsWith("7:30")))).click();
+    await until("the time in the field", () => document.querySelector<HTMLInputElement>("[role=dialog] input")?.value === "19:30");
+    [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save")?.click();
+    await asha.says("Ben cooks, ready about 7:30"); await vic.says("Ben cooks, ready about 7:30"); await until("the time dialog to close", () => !document.querySelector("[role=dialog]"));
+
     // Asha brings something, and everyone reads what.
     await asha.press("More for Dal");
     (await until("the way to bring something", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Bring something")))).click();
@@ -110,6 +124,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save")?.click();
     await ben.says("Asha brings salad"); await vic.says("Asha brings salad"); await asha.says("You bring salad");
     await until("the dialog to close", () => !document.querySelector("[role=dialog]"));
+
+    // Ben says what is left, and Asha has some of it.
+    await ben.press("More for Dal");
+    (await until("the way to say what is left", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Say what is left over")))).click();
+    (await until("the way to save it", () => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save"))).click();
+    await vic.says("Dal from today: 1 portion left over"); await asha.says("1 portion left over");
+    await asha.press("I’ll have some Dal"); await asha.says("you have what was left"); await until("Vic's page without it", () => !vic.root.textContent?.includes("left over"));
 
     // Asha says what they do not eat, and everyone who looks at that dinner reads it.
     await asha.press("More");
@@ -128,6 +149,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await until("Ben's own word on it", () => ben.control("Show list"));
     await ben.press("Undo");
     await until("the list empty again", () => !asha.root.textContent?.includes("Lentils"));
+
+    // Ben plans it again for next week, with its dish. Who cooks is asked again.
+    await ben.press("More");
+    (await until("the way to plan it again", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Plan these again")))).click();
+    (await until("the way to plan one", () => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((e) => e.textContent === "Plan 1 dinner" && !e.disabled))).click();
+    await until("next week at Ben's", () => ben.control("I’ll cook Dal"));
+    await vic.press("Seven days later"); await until("the dinner at Vic's", () => vic.control("More for Dal")); expect(vic.root.textContent).not.toContain("Ben cooks");
+    await vic.press("Dal"); await vic.says("Cook the lentils.");
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);

@@ -188,7 +188,8 @@ describe("Diagnostics (full page)", () => {
   it("copies a redacted report, and shows the text to copy by hand when the system refuses", async () => {
     const copy = vi.fn(async (_t: string) => true);
     await mount("diagnostics", { copy });
-    await act(() => { button("Copy diagnostics").click(); });
+    await more();
+    await act(() => { pick("Copy diagnostics").click(); });
     await flush();
     const text = copy.mock.calls[0]![0] as string;
     expect(text).toContain("Mini diagnostics (System Monitor 1.0.0)");
@@ -197,7 +198,8 @@ describe("Diagnostics (full page)", () => {
     expect(bannerText(/Diagnostics copied/)).toBeNull();
     render(null, host);
     await mount("diagnostics", { copy: async () => false });
-    await act(() => { button("Copy diagnostics").click(); });
+    await more();
+    await act(() => { pick("Copy diagnostics").click(); });
     await flush();
     expect((q("textarea.report") as HTMLTextAreaElement).value).toContain("Mini diagnostics");
     await act(() => { button("Done").click(); });

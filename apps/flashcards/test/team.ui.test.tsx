@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const h = vi.hoisted(() => ({ discussed: 0,
+const h = vi.hoisted(() => ({ discussed: 0, did: [] as { words: string; item: unknown }[],
   host: null as unknown as TestHost, shown: undefined as unknown, open: (_key: string): unknown => undefined, collab: undefined as unknown, workspace: "w1", calls: [] as string[], apps: [] as object[], events: [] as object[],
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return { ...(await orig<object>()), mini: {
     call: across, request: async () => h.apps, typed: () => ({ call }), on, settings: {}, get context() { return { workspace: h.workspace }; }, get collab() { return h.collab; },
     onViewParams: () => () => {}, updateSettings: async () => ({}), ui: { setTitle: () => {} },
-    shared: { show: (item: unknown) => { h.shown = item; }, onOpen: (fn: (key: string) => unknown) => { h.open = fn; return () => {}; }, onInfo: (fn: (info: { available: boolean }) => void) => { fn({ available: true }); return () => {}; }, discuss: () => { h.discussed += 1; } },
+    shared: { show: (item: unknown) => { h.shown = item; }, onOpen: (fn: (key: string) => unknown) => { h.open = fn; return () => {}; }, onInfo: (fn: (info: { available: boolean }) => void) => { fn({ available: true }); return () => {}; }, discuss: () => { h.discussed += 1; }, did: (words: string, item: unknown) => { h.did.push({ words, item }); } },
   } };
 });
 import { App } from "../src/App";
@@ -61,7 +61,7 @@ const mineIs = () => team.entries("decks")[0]?.id.slice(2) ?? "";
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10).getTime(), context: { workspace: "w1" } }); restore = h.host.clock.install();
-  h.listeners.clear(); h.shown = undefined; h.calls = []; h.apps = [{ id: "dev.mini.schedule", enabled: true }]; h.events = []; team.reset(); h.collab = team.collab; team.state.scope = team.team();
+  h.listeners.clear(); h.shown = undefined; h.calls = []; h.did = []; h.apps = [{ id: "dev.mini.schedule", enabled: true }]; h.events = []; team.reset(); h.collab = team.collab; team.state.scope = team.team();
 });
 afterEach(async () => { await act(async () => { render(null, root); }); restore(); });
 
@@ -190,6 +190,34 @@ describe("a deck that somebody else shares", () => {
     await press("More for this day"); await press("Take the day back"); await heard(); expect(text()).not.toContain("Know it by"); expect(team.entries("decks").some((e) => e.id.startsWith("b:"))).toBe(false);
     await press("Undo"); await heard(); expect(text()).toContain("Know it by Sunday, set by Ben.");
     await press("All decks"); expect(text()).toContain("28 cards · With Studio · Know it by Sunday");
+  });
+  describe("who knows it by its day", () => {
+    const today = Math.round(Date.UTC(2026, 11, 24) / 86_400_000), by = () => team.entries("decks").find((e) => e.id === `b:${S}`)?.value as { day: number; known?: { who: string }[] } | undefined, who = () => by()?.known?.map((k) => k.who);
+    const day = (known?: string[], on = today + 3) => ({ name: "Spanish", from: "asha", who: "Asha", day: on, ...(known ? { known: known.map((w) => ({ from: w.toLowerCase(), who: w })) } : {}) });
+    beforeEach(async () => { ashas(); team.put("decks", `b:${S}`, day()); await open(); await press("Add Spanish to my decks"); await heard(); });
+    it("is said once they say so themselves, and nothing of anyone else", async () => {
+    expect(text()).not.toContain("know it."); expect(has("I know it")).toBe(false);
+    await change(() => team.put("decks", `b:${S}`, day(["Asha"]))); expect(text()).toContain("Asha knows it.");
+    // Somebody who knew it before Flashcards can say so too, and take it back.
+    await press("More for this day"); await press("I know it"); await heard(); expect(who()).toEqual(["Asha", "Ben"]); expect(text()).toContain("You and Asha know it."); expect(text()).toContain("Studio sees that you know it.");
+    await press("Undo"); await heard(); expect(who()).toEqual(["Asha"]); await press("More for this day"); await press("I know it"); await heard(); await press("More for this day"); expect(has("I know it")).toBe(false); await press("I do not know it yet"); await heard(); expect(who()).toEqual(["Asha"]);
+    });
+    it("is asked on the line with every card begun, and names a few", async () => {
+    await change(() => team.put("decks", `b:${S}`, day(["Asha"])));
+    // With every card begun it is the button on the line.
+    const { cards } = await run<{ cards: { id: string }[] }>("flashcards.deck.get.v1", { deck: "Spanish" }); const { decks: [mine] } = await run<{ decks: { id: string }[] }>("flashcards.decks.list.v1", {});
+    for (const c of cards) await run("flashcards.review.answer.v1", { deck: mine?.id, card: c.id, answer: "good", reps: 0 }); await heard();
+    expect(text()).toContain("You have begun every card. Asha knows it."); await press("I know it"); await heard(); expect(who()).toEqual(["Asha", "Ben"]);
+    await change(() => team.put("decks", `b:${S}`, day(["Asha", "Cy", "Dee", "Eli", "Fay"]))); expect(text()).toContain("Asha, Cy, Dee and 2 others know it.");
+    });
+    it("stays when the day moves, and goes with the day", async () => {
+    await change(() => team.put("decks", `b:${S}`, day(["Asha", "Ben"])));
+    // Another day keeps it; taking the day back takes it along, and Undo brings both.
+    await press("More for this day"); await press("Change the day"); await write("Know it by", "2026-12-30"); await inDialog("Save the day"); await heard(); expect([by()?.day, who()]).toEqual([today + 6, ["Asha", "Ben"]]);
+    await press("More for this day"); await press("Take the day back"); await heard(); expect(by()).toBeUndefined(); await press("Undo"); await heard(); expect([by()?.day, who()]).toEqual([today + 6, ["Asha", "Ben"]]);
+    // A day that is over took it along.
+    await change(() => team.put("decks", `b:${S}`, day(["Asha"], today - 1))); await press("More"); await press("Set a day to know it by"); await inDialog("Set the day"); await heard(); expect(who()).toBeUndefined();
+    });
   });
   it("gets its day from anyone who may write there, a week away at first, and none that is over", async () => {
     ashas(); await open(); await press("Add Spanish to my decks"); await heard();
@@ -387,6 +415,11 @@ describe("a card without an answer", () => {
     await write("Back", "six"); await change(() => team.drop(WAYS, "n:open02")); expect(dialog()).toContain("This card no longer needs an answer."); expect(field()).toBeUndefined(); expect(document.activeElement?.textContent).toBe("Next card"); await inDialog("Next card"); expect(dialog()).toContain("cuatro");
     await write("Back", "four"); await inDialog("Add card"); await heard(); expect(document.querySelector("[role=dialog]")).toBeNull(); expect(text()).toContain("Added for everyone in Studio."); expect(text()).not.toContain("the answer to a card"); expect(cards()).toHaveLength(5);
     await press("Undo"); await heard(); expect(cards()).toHaveLength(4); expect(text()).toContain("Asha asks for the answer to a card."); expect(team.entries(WAYS).map((e) => e.value)).toEqual([{ front: "cuatro", from: "asha", who: "Asha" }]);
+  });
+  it("takes one answer when two people give theirs in the same moment", async () => {
+    await start(); await change(() => asks("open00", "cuatro")); await press("Answer it"); await write("Back", "four"); const before = cards();
+    team.state.first = () => team.drop(WAYS, "n:open00");
+    await inDialog("Add card"); await heard(); expect(dialog()).toContain("Somebody answered this one already."); expect(cards()).toEqual(before);
   });
   it("is nobody's to answer who may only look, and a deck of one's own has none of it", async () => {
     team.state.scope = team.team({ role: "viewer" }); asks("open00", "cuatro"); await start(); expect(text()).toContain("Asha asks for the answer to a card."); expect(has("Answer it")).toBe(false);
@@ -594,6 +627,13 @@ describe("a live round", () => {
     // With only one way left, the menu has that one.
     await change(() => team.put("decks", `o:${S}`, { tag: "asharound0001", name: "Spanish", from: "asha", who: "Asha", cards: 4, day: Math.floor(Date.now() / 864e5) + 3 })); await press("More"); expect([has("Answer cards together"), has("Start a live round")]).toEqual([false, true]); await press("More"); expect(first()).toBe(false); expect(text().split("Live round")).toHaveLength(2);
     await change(() => team.put("decks", `t:${S}`, on(24))); expect(text()).toContain("Live round today"); expect(first()).toBe(true); expect(text().split("Live round")).toHaveLength(2);
+    // In the list of decks it is in the deck's row until its day, and above the decks then.
+    const card = () => !!document.querySelector(".due-now.live"); await press("All decks"); expect(card()).toBe(true); expect(text().split("Live round")).toHaveLength(2);
+    await change(() => team.put("decks", `t:${S}`, on(26))); expect(card()).toBe(false); expect(text()).toContain("With Studio · Live round on Saturday at");
+    ashas(words); await change(() => team.put("decks", "t:ashasdeck01", { ...on(27), name: "Other" })); expect(card()).toBe(false);
+    // One the person does not have has no page of theirs, so its row has what can be done about the round.
+    await change(() => team.put("decks", "d:ashasdeck01", { name: "Other", from: "asha", who: "Asha", cards: 2 })); const other = "More for the live round of Other"; await press(other); expect([has("Add it to my Schedule"), has("Change the time")]).toEqual([true, true]); await press("Call it off"); expect(entryOf("t:ashasdeck01")).toBeUndefined(); expect(has(other)).toBe(false);
+    await press("Undo"); expect(has(other)).toBe(true); await act(async () => team.say(team.team({ role: "viewer" }))); await settle(); await press(other); expect([has("Add it to my Schedule"), has("Change the time")]).toEqual([true, false]);
   });
   it("is offered for a start when its time is near, and its time is then gone", async () => {
     await withDeck(); const at = (minutes: number) => ({ name: "Spanish", from: "asha", who: "Asha", at: Date.now() + minutes * 60_000 });
@@ -643,6 +683,33 @@ describe("a live round", () => {
     ashasRound(); team.put("decks", `r:${S}`, { name: "Spanish", from: "asha", who: "Asha", at: Date.now() - 3 * 3_600_000 }); await open(); expect(text()).not.toContain("Live round");
     team.put("decks", `r:${S}`, { name: "Spanish", from: "asha", who: "Asha", at: Date.now() }); await settle(); await press("Join the live round of Spanish");
     await act(async () => team.say({ ...team.team({ project: "p1" }) })); await settle(); expect(title()).toBe("Make your first deck");
+  });
+});
+
+describe("what the team hears of", () => {
+  const told = () => h.did.splice(0).map((d) => d.words);
+  it("is what a person did to a shared deck by hand, in plain words, never what is on a card and never a review", async () => {
+    await add("Spanish", ["uno", "dos"]); await open(); await press("Spanish"); await press("More"); await press("Share with Studio"); await inDialog("Share deck"); await heard();
+    const item = { key: mineIs(), title: "Spanish" };
+    expect(h.did).toEqual([{ words: "shared the deck", item }]); told();
+    await press("More for uno"); await press("Edit card"); await write("Front", "uno, una"); await inDialog("Save card"); await heard();
+    expect(h.did).toEqual([{ words: "changed a card", item }]); told();
+    await press("More for dos"); await press("Delete card"); await heard(); await press("Undo"); await heard();
+    expect(told()).toEqual(["took a card out", "put a card back"]);
+    await press("Add cards"); await write("Front", "tres"); await write("Back", "three"); await press("Add card"); await heard(); expect(told()).toEqual(["added cards"]);
+    // The same card again adds nothing, so there is nothing to hear.
+    await write("Front", "tres"); await write("Back", "three"); await press("Add card"); await heard(); expect(told()).toEqual([]);
+    await write("Front", "cuatro"); await press("Ask Studio for the answer"); expect(told()).toEqual(["asked for answers"]);
+    await press("Go back"); await press("More for dos"); await press("Pause card"); await heard();
+    const { decks: [own] } = await run<{ decks: { id: string }[] }>("flashcards.decks.list.v1", {});
+    await run("flashcards.review.answer.v1", { deck: own?.id, card: (await deck("Spanish"))[0]?.id ?? "", answer: "good", reps: 0 }); await heard();
+    expect(told()).toEqual([]);
+  });
+  it("is nothing of a deck of one's own, of what a teammate did, and from someone who may only look", async () => {
+    await add("Own", ["uno"]); ashas(); await open(); await press("Own"); await press("More for uno"); await press("Delete card"); await heard();
+    await change(() => team.put(ROOM, "c:card09", { front: "tres", back: "three", who: "Asha" })); expect(told()).toEqual([]);
+    await press("All decks"); await press("Add Spanish to my decks"); await heard(); await change(() => team.say(team.team({ role: "viewer" })));
+    await press("More for dos"); await press("Delete card"); await heard(); expect(told()).toEqual([]);
   });
 });
 
@@ -715,5 +782,36 @@ describe("a mistake in a shared deck", () => {
   it("is nobody's to put right who may only look, and a deck of one's own has none of it", async () => {
     team.state.scope = team.team({ role: "viewer" }); await mineToo(); team.put(`was-${S}`, "w:card09", { was: [{ front: "tres", back: "three", who: "Asha", by: "Asha", from: "asha", day: Math.floor(Date.now() / 86_400_000) }], gone: true }); await settle();
     await press("More"); expect(has("Cards taken out")).toBe(false); expect(names()).toContain("Rename deck");
+  });
+});
+
+describe("a card that somebody made already", () => {
+  const rest = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 330)); }); await settle(); };
+  const there = () => document.querySelector(".twins")?.textContent ?? "";
+  const dialog = () => document.querySelector("[role=dialog]")?.textContent ?? "";
+  const start = async () => { ashas(["uno", "dos"]); await open(); await press("Add Spanish to my decks"); await heard(); await press("Add cards"); };
+  it("is shown with who wrote it as soon as the front is the same, and goes when it is another", async () => {
+    await start(); await write("Front", " UNO "); expect(there()).toBe(""); await rest();
+    expect(there()).toContain("The deck has a card for this already"); expect(there()).toContain("uno back"); expect(there()).toContain("by Asha"); expect(document.querySelector("p.sr-only[role=status]")?.textContent).toBe("The deck has a card for this already, by Asha: uno back");
+    await write("Front", "uno mas"); expect(there()).toBe(""); await rest(); expect(there()).toBe("");
+  });
+  it("can be made better right there, for everyone, with a way back, and leaves nothing typed twice", async () => {
+    await start(); await write("Front", "uno"); await write("Back", "one"); await rest(); await press("Open the card: uno back");
+    expect(dialog()).toContain("Changes for everyone in Studio. Asha wrote it last."); expect(dialog()).toContain("What you wrote"); await inDialog("Put both on it"); await inDialog("Save card"); await heard();
+    expect(document.querySelector("[role=dialog]")).toBeNull(); expect(text()).toContain("Saved for everyone in Studio."); expect((find("Front") as HTMLTextAreaElement).value).toBe(""); expect((find("Back") as HTMLTextAreaElement).value).toBe(""); expect(document.activeElement).toBe(find("Front"));
+    const said = () => team.entries(ROOM).filter((e) => e.id.startsWith("c:")).map((e) => (e.value as { back: string }).back).sort(); expect(said()).toEqual(["dos back", "uno back\none"]); expect(await fronts("Spanish")).toEqual(["dos", "uno"]);
+    await press("Undo"); await heard(); expect(said()).toEqual(["dos back", "uno back"]);
+  });
+  it("keeps what was typed when the other card was only corrected, and a second meaning can still be added", async () => {
+    await start(); await write("Front", "uno"); await write("Back", "a person"); await rest(); await press("Open the card: uno back"); await act(async () => { const e = document.querySelectorAll<HTMLTextAreaElement>("[role=dialog] textarea")[1]; if (e) { e.value = "one"; e.dispatchEvent(new Event("input", { bubbles: true })); } }); await inDialog("Save card"); await heard();
+    expect((find("Back") as HTMLTextAreaElement).value).toBe("a person"); await press("Add card"); expect(await fronts("Spanish")).toEqual(["dos", "uno", "uno"]); await write("Front", "uno"); await rest(); expect(there()).toContain("The deck has 2 cards for this already");
+  });
+  it("is marked in a list, and those can be left out together", async () => {
+    await start(); await press("Paste a list"); await write("Your list, one card on each line", "uno - one\ndos - dos back\ntres - three");
+    expect(text()).toContain("2 cards to add. 1 line left out: the deck or the list already has it."); expect(text()).toContain("The deck says: uno back"); await press("Leave out the card that is there with another answer");
+    expect(text()).toContain("1 card to add."); expect(text()).toContain("1 line left out: there with another answer."); await press("Add 1 card"); expect(await fronts("Spanish")).toEqual(["dos", "tres", "uno"]);
+  });
+  it("is said in a deck of one's own too, with nobody's name", async () => {
+    await add("Mine", ["y"]); await open(); await press("Mine"); await press("Add cards"); await write("Front", "Y"); await rest(); expect(there()).toContain("y back"); expect(there()).not.toContain("by "); await press("Open the card: y back"); expect(dialog()).not.toContain("everyone"); await inDialog("Save card"); await heard(); expect(text()).toContain("Card saved.");
   });
 });

@@ -7,8 +7,9 @@ import { AskCheck, AskedLine, SeeCheck, useAsked, useListed } from "./CheckView"
 import { isAsked } from "./checks";
 import { capital, counted, dayOf } from "./days";
 import { Before, TakenOutCards, useEarlier } from "./EarlierView";
+import { ExampleLine, isExample } from "./FirstDeck";
 import { at, type Card, type CardRow, type DeckRow, findCards, MORE_NEW } from "./decks";
-import { EditCard, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
+import { EditCard, editNote, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
 import { Counted, useScrolledOn } from "./motion";
 import { KnowByLine, SetDay } from "./KnowBy";
 import { NewsLine, useNews } from "./News";
@@ -30,7 +31,6 @@ type Open = { kind: "edit" | "move" | "way" | "ask" | "check"; card: Card } | { 
 const SEARCH_FROM = 8;
 
 const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined) => <>{what === "changed" ? "Changed" : "Added"}{who && <> by <bdi>{who}</bdi></>}</>;
-const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
 /** One deck: its cards, and what can be done with them. */
 export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onOwn, onTake, onJoin, onAdd, onExport }: {
@@ -92,7 +92,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   });
   const remove = (card: Card) => run(async () => {
     const { removed } = await call("flashcards.cards.delete.v1", { deck: id, cards: [card.id] });
-    tell(forAll ? `Card deleted for everyone in ${where}.` : "Card deleted.", () => call("flashcards.cards.restore.v1", { deck: id, cards: removed }));
+    team?.did(deck.team?.id, "took a card out");
+    tell(forAll ? `Card deleted for everyone in ${where}.` : "Card deleted.", async () => { await call("flashcards.cards.restore.v1", { deck: id, cards: removed }); team?.did(deck.team?.id, "put a card back"); });
   });
   const removeDeck = () => run(async () => {
     await call("flashcards.deck.delete.v1", { deck: id });
@@ -139,6 +140,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         ]} />
       </Top>
       <SharedNote deck={deck} team={team} />
+      {isExample(deck) && <ExampleLine onRemove={removeDeck}>This is an example to try.</ExampleLine>}
       {team && deck.team?.place === team.key && <LiveRounds team={team} only={deck.team.id} onJoin={onJoin} />}
       {team && deck.team?.place === team.key && <RoundPlans team={team} only={deck.team.id} when="today" tell={tell} onStart={() => (mayStart ? () => run(() => onRound(deck)) : undefined)} />}
       {team && deck.team?.place === team.key && <OwnRounds team={team} only={deck.team.id} tell={tell} onOpen={onTake} onChange={() => setOpen({ kind: "own" })} />}
@@ -189,6 +191,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
       )}
       {open?.kind === "edit" && <EditCard card={open.card} sub={forAll ? editNote(where, open.card.shared && standing?.who(open.card.shared.id)) : undefined} below={(use) => <Before former={earlier.of(open.card)} me={team?.me ?? ""} onUse={use} />} onClose={() => setOpen(null)} onSave={async (sides) => {
         await call("flashcards.cards.update.v1", { deck: id, card: open.card.id, ...sides });
+        team?.did(deck.team?.id, "changed a card");
         setOpen(null);
         setSaved(`Saved: ${sides.front}`);
         await refresh();

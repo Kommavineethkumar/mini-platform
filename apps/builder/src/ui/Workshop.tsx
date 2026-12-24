@@ -270,7 +270,7 @@ function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopS
       </div>
       {firstLook && <FirstLookEditor draft={draft} set={(next: Draft) => { setIntro(next.intro); reset(); }} />}
       <div class="row-gap">
-        <button type="button" class="btn" disabled={working || busy} onClick={go}>Run on fixture data</button>
+        <button type="button" class="btn" disabled={working || busy} onClick={go}>Try it on sample data</button>
         <button type="button" class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>
       </div>
       <ErrorNote error={error} />

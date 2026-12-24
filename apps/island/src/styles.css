@@ -27,16 +27,16 @@ body { background: transparent; }
    soft shade of the bar's own colour, because at the glow's peak even full white ink measured 3.8:1 on it. */
 .vi-status, .vi-text { border-radius: 8px; background: rgba(9, 10, 18, .34); box-shadow: 0 0 6px 5px rgba(9, 10, 18, .34); }
 .vi-text:empty { box-shadow: none; }
-.vi-status { flex: none; font-size: var(--fs-sm); font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(242, 243, 247, .88); }
-.vi-text { min-width: 0; overflow: hidden; font-size: var(--fs-title); font-weight: 500; letter-spacing: -.005em; color: #f2f3f7; }
-.vi[data-soft] .vi-text { color: rgba(242, 243, 247, .88); font-weight: 400; }
+.vi-status { flex: none; font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: 0; text-transform: none; color: rgba(242, 243, 247, .88); }
+.vi-text { min-width: 0; overflow: hidden; font-size: var(--fs-title); font-weight: var(--fw-medium); letter-spacing: var(--track-body); color: #f2f3f7; }
+.vi[data-soft] .vi-text { color: rgba(242, 243, 247, .88); font-weight: var(--fw-regular); }
 .vi[data-face="error"] .vi-text { color: #ffb4b0; }
 .vi[data-face="error"] .vi-text, .vi[data-face="error"] .vi-st-words { white-space: normal; }
 .vi-bar-btns { position: absolute; right: calc(50px + var(--safe-r)); top: 0; height: 48px; display: flex; align-items: center; gap: 6px; }
 .w { display: inline-block; white-space: pre; animation: vi-word 220ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 14ms); }
 @keyframes vi-word { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
-.vi-btn { min-height: 26px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: var(--fs-sm); line-height: 1; font-family: inherit; color: #f2f3f7; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
+.vi-btn { min-height: 26px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: inline-flex; align-items: center; gap: 6px; font-weight: var(--fw-medium); font-size: var(--fs-sm); line-height: var(--lh-flat); font-family: inherit; color: #f2f3f7; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
   cursor: pointer; transition: background-color var(--t-swap, 0ms); -webkit-tap-highlight-color: transparent; }
 .vi-btn:hover { background: rgba(255, 255, 255, .17); }
 .vi-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -52,17 +52,17 @@ body { background: transparent; }
 /* ---- the stage (matte dark hardware view) */
 .vi-stage { position: absolute; inset: 0; color: #f4f4f6; opacity: 0; }
 .vi-st-text { position: absolute; left: 0; right: 0; top: var(--st); padding: 0 32px; text-align: center; max-width: 720px; margin: 0 auto; }
-.vi-st-status { font-size: calc(12.5px * var(--text-scale)); font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(244, 244, 246, .58); }
-.vi-st-words { margin: 10px 0 0; font-size: clamp(calc(20px * var(--text-scale)), 3vw, calc(28px * var(--text-scale))); line-height: 1.3; font-weight: 500; letter-spacing: -.015em; max-height: 34vh; overflow: hidden; }
-.vi[data-soft] .vi-st-words { color: rgba(244, 244, 246, .6); font-weight: 400; }
-.vi[data-face="error"] .vi-st-words { color: #ffb4b0; font-size: clamp(calc(16px * var(--text-scale)), 2.2vw, calc(20px * var(--text-scale))); font-weight: 500; }
+.vi-st-status { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: 0; text-transform: none; color: rgba(244, 244, 246, .58); }
+.vi-st-words { margin: 10px 0 0; font-size: clamp(calc(20px * var(--text-scale)), 3vw, calc(28px * var(--text-scale))); line-height: var(--lh-tight); font-weight: var(--fw-medium); letter-spacing: var(--track-title); max-height: 34vh; overflow: hidden; }
+.vi[data-soft] .vi-st-words { color: rgba(244, 244, 246, .6); font-weight: var(--fw-regular); }
+.vi[data-face="error"] .vi-st-words { color: #ffb4b0; font-size: clamp(calc(16px * var(--text-scale)), 2.2vw, calc(20px * var(--text-scale))); font-weight: var(--fw-medium); }
 .vi-st-btns { position: absolute; left: 0; right: 0; bottom: 52px; display: flex; justify-content: center; gap: 10px; }
-.vi-big { min-height: 36px; padding: 0 18px; border-radius: var(--c-btn-r, var(--r-md)); font-size: var(--fs-body); font-weight: 500; color: #f4f4f6; background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+.vi-big { min-height: 36px; padding: 0 18px; border-radius: var(--c-btn-r, var(--r-md)); font-size: var(--fs-body); font-weight: var(--fw-medium); color: #f4f4f6; background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
 .vi-big:hover { background: rgba(255, 255, 255, .15); }
 .vi-big[aria-pressed="true"] { background: rgba(255, 112, 107, .2); color: #ffb4b0; box-shadow: none; }
 .vi-big.vi-primary, .vi-big.vi-primary:hover { background: #f4f4f6; color: #111113; box-shadow: none; }
 /* The hint is the smallest text on the stage: quiet by size, not by fading it to the 4.5:1 line (.48 measured 4.6:1 on the bare stage and under it wherever the wave's glow reached). */
-.vi-st-hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: calc(11.5px * var(--text-scale)); color: rgba(244, 244, 246, .66); }
+.vi-st-hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: var(--fs-meta); color: rgba(244, 244, 246, .66); }
 .vi-st-hint kbd { font-family: var(--mono, inherit); font-size: var(--fs-meta); padding: 1px 6px; border-radius: var(--r-xs); background: rgba(255, 255, 255, .09); color: rgba(244, 244, 246, .82); }
 .vi-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -95,25 +95,26 @@ body { background: transparent; }
   height: 30px;
   border-radius: var(--c-card-r, 15px);
   background: var(--c-card-c, var(--raised));
-  border: 1px solid transparent;
-  box-shadow: var(--c-card-sh, var(--pill-shadow));
+  border: 1px solid var(--hair2);
+  /* No ring of its own: the frame ends at the border, so a ring outside it showed at the round corners only. */
+  box-shadow: var(--c-card-sh, none);
   min-width: 0;
   /* The shell may give the pill less room than it asked for (a narrow window): it then fits that box and its title ends
      in an ellipsis. The percentage keeps this out of .dock-in's own width, which stays the width the pill wants. */
   max-width: min(100%, 100vw);
   box-sizing: border-box;
 }
-.pill { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: var(--c-row-r, 14px); background: transparent; color: inherit; font: inherit; font-size: calc(12.5px * var(--text-scale)); display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; flex: 1; cursor: default; }
+.pill { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: var(--c-row-r, 14px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; flex: 1; cursor: default; }
 button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pill:focus-visible, .vbtn:focus-visible, .act:focus-visible, .x:focus-visible, .row-more:focus-visible, .row-rest:focus-visible, .row-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.pill .d-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: 600; }
-.pill.idle .d-title { font-weight: 500; }
-.pill .muted, .muted { color: var(--muted); font-weight: 500; }
+.pill .d-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: var(--fw-semibold); }
+.pill.idle .d-title { font-weight: var(--fw-medium); }
+.pill .muted, .muted { color: var(--muted); font-weight: var(--fw-medium); }
 .pill.idle { color: var(--ink2); }
 .pill.idle:hover { color: var(--ink); }
 .d-ic { display: inline-flex; flex: none; }
 /* A time or a few words ("4 min left"): the same letters as the title, with figures that keep their width. */
-.d-num { flex: none; font-variant-numeric: tabular-nums; font-weight: 500; font-size: var(--fs-sm); }
+.d-num { flex: none; font-variant-numeric: tabular-nums; font-weight: var(--fw-medium); font-size: var(--fs-sm); }
 .d-rec { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: none; flex: none; animation: d-rec 1.6s ease-in-out infinite; }
 @keyframes d-rec { 50% { opacity: .4; } }
 .d-line { position: absolute; left: 14px; right: 14px; bottom: 2px; height: 1.5px; background: var(--hair2); border-radius: 1px; overflow: hidden; pointer-events: none; }
@@ -126,7 +127,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .d-more { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; color: var(--muted); flex: none; }
 .d-dot { display: inline-flex; }
 .d-n { font-family: var(--mono, inherit); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.vbtn { position: relative; height: 28px; border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: 500; border-radius: 0 14px 14px 0; flex: none; cursor: pointer; }
+.vbtn { position: relative; height: 28px; border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); border-radius: 0 14px 14px 0; flex: none; cursor: pointer; }
 .vbtn::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: var(--hair); }
 /* An urgent pill has its own ring, which already ends it: no second line beside the curve. */
 .pill[data-urgent] + .vbtn::before { display: none; }
@@ -145,7 +146,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 :root[data-material="liquid"] .pill.idle,
 :root[data-material="liquid"] .vbtn { color: var(--ink); }
 :root[data-material="liquid"] .pill.idle .d-title,
-:root[data-material="liquid"] .vbtn { font-weight: 600; }
+:root[data-material="liquid"] .vbtn { font-weight: var(--fw-semibold); }
 
 .card {
   margin-top: var(--sp-2);
@@ -156,8 +157,9 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
   overflow: auto;
   border-radius: var(--c-pop-r, var(--c-card-r, var(--r-xl)));
   background: var(--pop, var(--raised));
-  border: 1px solid transparent;
-  box-shadow: var(--c-pop-sh, var(--pop-shadow));
+  border: 1px solid var(--hair2);
+  /* As for the pill: the frame cut the shadow off, and what was left were grey corners. */
+  box-shadow: var(--c-pop-sh, none);
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -174,15 +176,15 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .row-app { font-size: var(--fs-meta); color: var(--muted); }
 /* Two lines before it is cut: the buttons beside it leave a long name little room. */
-.row-title { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.row-title { font-weight: var(--fw-semibold); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 /* Out of date says so in words at the row's end; the title goes quiet with it, never the whole row (its small text fell to 2.7:1). */
-.row[data-stale] .row-title, .d-title[data-stale] { color: var(--muted); font-weight: 500; }
+.row[data-stale] .row-title, .d-title[data-stale] { color: var(--muted); font-weight: var(--fw-medium); }
 .row-sub { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-end { flex: none; font-size: var(--fs-sm); color: var(--ink2, var(--ink)); font-variant-numeric: tabular-nums; }
 .row[data-ended] .row-end { color: var(--muted); }
 .row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 34px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
 .row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
-.act { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
+.act { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, none); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .act:hover { background: var(--sel-strong); }
 .act:disabled { opacity: var(--op-disabled); pointer-events: none; }
 .x, .row-more { width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
@@ -217,14 +219,15 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* ---- the main view */
 /* The page fills the window, so its ground reaches both edges; the words keep a 512px column in the middle. */
 .ih { box-sizing: border-box; height: 100%; overflow: auto; padding: 24px max(24px, calc((100% - 512px) / 2)); display: flex; flex-direction: column; gap: 14px; background-color: var(--ground); background-image: none; color: var(--ink); }
-.ih h1 { margin: 0; font-size: calc(17px * var(--text-scale)); font-weight: 600; letter-spacing: -.015em; }
-.ih .lead { margin: 0; color: var(--muted); font-size: var(--fs-body); line-height: 1.5; }
-.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
+.ih h1 { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+.ih .lead { margin: 0; color: var(--muted); font-size: var(--fs-body); line-height: var(--lh); }
+.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: var(--fs-sm); color: var(--muted); }
 .ih .note > span { flex: 1; min-width: 0; }
-.ih .note strong { color: var(--ink); font-weight: 600; }
+.ih .note strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .ih .off { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); max-width: 280px; }
-.ih .keys { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--muted); }
-.ih kbd { display: inline-block; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: 500 var(--fs-meta)/1.45 var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
+.ih .keys { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-loose); color: var(--muted); }
+.ih kbd { display: inline-block; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-meta)/var(--lh) var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
+.ih .none { display: none; }
 .ih .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
 
 @media (forced-colors: active) {

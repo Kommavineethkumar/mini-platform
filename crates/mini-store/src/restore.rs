@@ -143,6 +143,10 @@ impl Store {
         let mut done = RestoreDone { kv: Vec::with_capacity(input.kv.len()), ..Default::default() };
         let mut back = WayBack::new(opts.without_way_back);
         let mut written = 0usize;
+        // Before the transaction: a rolled back one must not leave the column known and gone.
+        if input.history.iter().any(|h| h.workspace.is_some()) {
+            self.history_place_column()?;
+        }
         let mut conn = self.conn();
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -270,13 +274,7 @@ impl Store {
         let title = self
             .protection
             .seal("history", &sealed::hist_aad(&e.id, "title"), &e.title)?;
-        let mut st = conn
-            .prepare_cached("INSERT OR IGNORE INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
-            .map_err(db_err)?;
-        let n = st
-            .execute(params![e.id, e.visited_at, e.actor.kind, e.actor.run, e.actor.app, url, title, e.actor.profile])
-            .map_err(db_err)?;
-        Ok(n > 0)
+        sealed::insert_history(conn, "INSERT OR IGNORE", e, &url, &title)
     }
 
     /// Run ids that still have a history row (to drop the names of runs whose visits are gone).
@@ -487,6 +485,22 @@ mod tests {
         let done = undo_last(&s, 2);
         assert_eq!((done.removed, done.workspaces_kept), (1, 1));
         assert_eq!(s.workspace_list().unwrap().len(), 2);
+    }
+
+    /// A chart or a drawing can hold thousands of numbers like these. Reading one must give the very number that was written, or the copy
+    /// in a backup "differs" from the same thing here, and an undo takes what it wrote itself for a later change.
+    #[test]
+    fn numbers_with_many_digits_come_back_the_same_and_can_be_undone() {
+        let s = Store::open_in_memory().unwrap();
+        let mut x = 0.5f64;
+        let points: Vec<f64> = (0..2000).map(|_| { x = 3.99 * x * (1.0 - x); x / 1_000_000.0 }).collect();
+        s.kv_set(NS, "ink", &json!(points)).unwrap();
+        let dumped = s.kv_dump().unwrap().remove(0);
+        // What a backup file does to it: written as text and read again.
+        let copy: Value = serde_json::from_str(&serde_json::to_string(&dumped.2).unwrap()).unwrap();
+        assert_eq!(s.restore_compare(&[row("ink", &copy, dumped.3)]).unwrap().0, [RowState::Same]);
+        apply(&s, vec![row("drawing", &copy, 1)], false, 10);
+        assert_eq!(undo_last(&s, 11), crate::UndoDone { removed: 1, ..Default::default() });
     }
 
     #[test]

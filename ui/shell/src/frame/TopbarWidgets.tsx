@@ -11,7 +11,9 @@ import { openCore } from "../state/store";
 import { lockedNow } from "../state/audience";
 import { audienceFilter } from "../state/widgetAudience";
 import { appById, openWidgetTarget, removeFromTopbar, topbarWidgets, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
-import { instanceKey, topbarChip, type SidebarWidget } from "../state/widgetsModel";
+import { instanceKey, oldWords, topbarChip, type SidebarWidget } from "../state/widgetsModel";
+import { homeWidgetMenu } from "../state/homeWidgetsStore";
+import { isKept, keepOffered, keepToggle } from "../state/keptWidgets";
 import { canChoose, openChoices } from "../state/widgetOptions";
 import { takenChipNote, widgetTakenBy } from "../state/widgetsTaken";
 import "./intents.css";
@@ -50,7 +52,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
     const chip = topbarChip(audienceFilter(countedDown(st.data, now), def.privacy, "topbar"), def.title);
     // Round one hundred and nine: stopped because an area it needs was taken back; the chip keeps what it last showed.
     const taken = widgetTakenBy(w);
-    return chip ? [{ w, def, chip, state: taken ? "taken" : st.status, note: taken ? takenChipNote(taken) : "" }] : [];
+    return chip ? [{ w, def, chip, state: taken ? "taken" : st.status, note: taken ? takenChipNote(taken) : "", old: oldWords(st, now) }] : [];
   });
   useTicks(ends);
   const peeked = peek && chips.find(({ w }) => w.id === peek.id)?.w;
@@ -58,6 +60,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
   const gone = !chips.length || !!(peek && !peeked);
   useEffect(() => { if (gone) { setPeek(null); setMenu(null); } }, [gone]);
   if (!chips.length) return null;
+  const home = menu && homeWidgetMenu(menu.w);
   const at = Math.max(0, chips.findIndex(({ w }) => w.id === cur));
 
   const openMenu = (el: HTMLElement, w: SidebarWidget, title: string) => { const r = el.getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 220), y: r.bottom + 6, w, title }); };
@@ -76,9 +79,9 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
 
   return (
     <div ref={bar} class="tb-wgs nodrag" role="toolbar" aria-label="Widgets" data-testid="topbar-widgets" onKeyDown={onKeyDown as never}>
-      {chips.map(({ w, def, chip, state, note }, i) => {
+      {chips.map(({ w, def, chip, state, note, old }, i) => {
         const word = STATE_WORD[state];
-        const name = `${chip.label}${note || (word ? ` (${word})` : "")}`;
+        const name = `${chip.label}${note || (word ? ` (${word}${old && `, from ${old}`})` : "")}`;
         return (
           <button key={w.id} type="button" class="tb-st tb-wg tb-chip" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
             aria-label={name} title={name} aria-keyshortcuts="Shift+F10" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(w.id)}
@@ -96,6 +99,8 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
         <Popover x={menu.x} y={menu.y} width={220} label={`${menu.title} options`} onClose={() => setMenu(null)}>
           <MenuItem icon="grid" onClick={() => { const m = menu; setMenu(null); openWidgetTarget({ app: m.w.app }); }}>Open {appById.value.get(menu.w.app)?.manifest.name ?? "app"}</MenuItem>
           {canChoose(menu.w) && <MenuItem icon="sliders" onClick={() => { const m = menu; setMenu(null); openChoices("topbar", m.w.id); }}>Choose what it shows…</MenuItem>}
+          {home && <MenuItem icon="star" disabled={!!home.why} sub={home.why} onClick={() => { setMenu(null); home.run(); }}>{home.words}</MenuItem>}
+          {keepOffered.value && <MenuItem icon="pin" check={isKept(menu.w)} onClick={() => { const m = menu; setMenu(null); keepToggle(m.w); }}>Keep on screen</MenuItem>}
           <MenuItem icon="layers" onClick={() => { setMenu(null); openCore("widgets"); }}>Widget gallery</MenuItem>
           <MenuItem icon="trash" onClick={() => { const m = menu; setMenu(null); removeFromTopbar(m.w.id); }}>Remove from top bar</MenuItem>
         </Popover>

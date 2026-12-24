@@ -29,7 +29,7 @@ export function PackForm({ item, groups, onSave, onClose }: { item: PackItem; gr
   );
 }
 
-const WEATHER: { value: Weather; label: string }[] = [{ value: "warm", label: "Warm" }, { value: "mixed", label: "Mixed" }, { value: "cold", label: "Cold" }];
+export const WEATHER: { value: Weather; label: string }[] = [{ value: "warm", label: "Warm" }, { value: "mixed", label: "Mixed" }, { value: "cold", label: "Cold" }];
 
 /** Where a packing list starts: a few questions, an earlier trip, or a list the person kept. Only what is missing is added. */
 export function StartPacking({ data, desk, onClose }: { data: TripOut; desk: Desk; onClose: () => void }) {

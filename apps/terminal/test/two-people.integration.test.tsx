@@ -278,9 +278,10 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await run("pwd", 0);
 
       await sam.press(/^Shared by your team/);
+      await sam.press("New runbook…");
       const list = async () => {
-        await sam.press("Make a runbook from commands…");
-        const box = await until("the list", () => dialog("Make a runbook from commands"));
+        await sam.press("Add commands you ran…");
+        const box = await until("the list", () => dialog("Tick the ones that did the job."));
         return [...box.querySelectorAll("li")].map((li) => `${li.querySelector("input")?.checked ? "x" : "o"} ${li.querySelector("code")?.textContent}`);
       };
       // The page has read the marks of all four.
@@ -308,8 +309,68 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await vic.press(/^Shared by your team/);
       await vic.press(/Write it down/);
       await until("both steps for Vic", () => vic.root.querySelectorAll(".bookstep").length === 2);
-      expect(vic.button("Make a runbook from commands…")).toBeUndefined();
+      expect(vic.button("New runbook…")).toBeUndefined();
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
+  it("finish and restart a runbook at the same moment and leave one record, which goes with the runbook", async () => {
+    const t = await team({ people: PEOPLE, apps: [APP] });
+    const rooms: { close(): void }[] = [];
+    try {
+      const minis = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini, Mini];
+      const [s, k, v] = await Promise.all(minis.map(async (m) => { const r = await openShareRoom(m.collab); if (!r) throw new Error("no room"); rooms.push(r); return r; })) as [ShareRoom, ShareRoom, ShareRoom];
+      const held = await rawRoom(minis[2]);
+      rooms.push(held);
+      const records = () => held.entries().filter((e) => e.id.startsWith("h~"));
+      const book = (r: ShareRoom) => r.runbooks()[0];
+      const { key } = await s.shareRunbook({ title: "Restart it", steps: [{ id: "a", text: "Stop", command: "" }, { id: "b", text: "Start", command: "" }] });
+      const ids = (await until("the runbook for Kim", () => book(k))).steps.map((x) => x.id) as [string, string];
+      const all = (label: string, ok: (r: ShareRoom) => boolean) => until(label, () => [s, k, v].every(ok), 30000);
+
+      await Promise.all([s.tick(key, ids[0], true), k.tick(key, ids[1], true)]);
+      await all("both ticks", (r) => book(r)?.done === 2);
+      await until("the record", () => records().length > 0);
+      await k.note(key, ids[1], "Used port 8081");
+      await all("the note", (r) => book(r)?.steps[1]?.notes.length === 1);
+      await until("the note on record", () => JSON.stringify(records()).includes("8081"));
+
+      const [undo] = await Promise.all([s.startOver(key), k.startOver(key)]);
+      await all("one run-through on record", (r) => book(r)?.done === 0 && book(r)?.earlier.length === 1 && book(r)?.steps[1]?.last[0]?.text === "Used port 8081");
+      for (const r of [s, k, v]) expect(book(r)).toMatchObject({ earlier: [{ run: "", done: 2 }], lastDone: { at: expect.any(Number) } });
+      // Both starts are everywhere: an Undo takes back what has reached it.
+      const starts = () => held.entries().filter((e) => e.id.startsWith("o~")).sort((a, b) => b.seq - a.seq);
+      await until("both starts", () => starts().length === 2);
+      await all("the same run-through", (r) => book(r)?.run === (starts()[0]?.value as { run?: string } | undefined)?.run);
+      await undo(); // Sam's, and it takes back both
+      await all("the ticks again after Undo", (r) => book(r)?.done === 2 && book(r)?.run === "" && book(r)?.earlier.length === 0);
+      await s.startOver(key);
+      await all("started over once more", (r) => book(r)?.done === 0 && book(r)?.earlier.length === 1);
+
+      // Kim restarts what she began, and takes that back: her run-through and nothing on record of it.
+      await k.tick(key, ids[0], true);
+      const back = await k.startOver(key);
+      await all("two on record", (r) => book(r)?.earlier.length === 2);
+      await back();
+      await all("Kim's run-through again", (r) => book(r)?.done === 1 && book(r)?.earlier.length === 1);
+
+      // A viewer writes none; the author takes one off that others kept, and the rest go with the runbook.
+      await expect(v.note(key, ids[0], "x")).rejects.toThrow("not add to it");
+      await k.startOver(key);
+      await all("two on record again", (r) => book(r)?.earlier.length === 2);
+      await s.forget(key, "");
+      await all("one left", (r) => book(r)?.earlier.length === 1);
+      const again = await s.stop(key);
+      await all("no runbook", (r) => !book(r));
+      await until("the Portal to hold no record", () => records().length === 0);
+      await again();
+      await all("the runbook with its record", (r) => book(r)?.earlier.length === 1);
+      // Taken back for good: what Kim wrote on it does not stay behind.
+      await s.stop(key);
+      await until("what hangs on it", () => held.entries().every((e) => !e.id.startsWith("b~")));
+      expect(held.entries().some((e) => e.by !== minis[0].collab.scope().self?.id)).toBe(true);
+      s.close();
+      await until("the Portal to hold nothing of it", () => held.entries().length === 0);
+    } finally { for (const r of rooms) r.close(); await t.end(); }
   }, 120_000);
 
   it("Sam writes a runbook, Kim follows it in her own terminal, and each sees what the other ticked", async () => {
@@ -379,8 +440,23 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       expect(said(vic, 1)).not.toContain("Sam");
       changed.close();
 
+      // Kim leaves a note on a step: nothing goes while she writes, and then what stands in the field does.
+      await kim.press("Add a note to step 1");
+      await type(await until("Kim's field", () => kim.root.querySelector<HTMLTextAreaElement>(".noteform textarea")), "Used port 8081");
+      await rest(500);
+      expect(held.entries().filter((e) => e.id.startsWith("n~"))).toEqual([]);
+      await kim.press("Share with Studio");
+      const note = await until("the note", () => held.entries().find((e) => e.id.startsWith("n~")));
+      expect(note).toMatchObject({ by: t.of("Kim").id, value: { v: 1, kind: "note", by: "Kim", at: expect.any(Number), run: "", text: "Used port 8081" } });
+      await until("the note for Vic", () => steps(vic)[0]?.textContent?.includes("Used port 8081Kim, "));
+      expect(vic.button(/note/)).toBeUndefined();
+
       await sam.press("Start over");
       await until("a fresh run-through for Kim", () => kim.root.textContent?.includes("0 of 2 done") && kim.root.textContent.includes("Started over by Sam"));
+      // What the one before left, for everyone, and nothing of what a terminal printed or ran.
+      await until("the record for Vic", () => vic.root.querySelector(".bookruns")?.textContent?.includes("Today, by Kim and Sam, all 2 steps, 1 note"));
+      await until("last time's word for Sam", () => steps(sam)[0]?.textContent?.includes("Last time, Kim: Used port 8081"));
+      expect(JSON.stringify(held.entries().filter((e) => e.id.startsWith("h~")))).not.toMatch(/echo|stopped|Stop the worker/);
       await sam.press("Stop sharing");
       await until("Vic to be told", () => vic.root.textContent?.includes("This is no longer shared"));
       await until("the Portal to hold the runbook no more", () => !JSON.stringify(held.entries()).includes("Stop the worker"));

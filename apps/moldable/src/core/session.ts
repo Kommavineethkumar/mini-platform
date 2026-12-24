@@ -10,6 +10,7 @@ import { Interpreter } from "./lang/interp";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
 import { variableFor } from "./dataFile";
+import { RUN_MS, RUN_STEPS, type Running, type Together } from "./together";
 import { applyChanges, cleanChanges, type Change } from "./molds";
 import { asSpec, bars, code, graph, line, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef, type ViewSpec } from "./views";
 
@@ -32,21 +33,34 @@ export interface Outcome { result: RunResult; printed: string[]; inspected: unkn
 export const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
 
 const builders = { text, code, list, table, tree, graph, bars, line, treemap, preview, typeName };
+// One and the same for every script, like the built-ins (lang/builtins.ts).
+for (const f of Object.values(builders)) Object.freeze(f);
 
-interface ViewArgs { title: string; priority: number; when?: (v: unknown) => unknown; build: (v: unknown) => unknown }
+interface ViewArgs { title: string; priority: number; when?: (v: unknown) => unknown; build: (v: unknown) => unknown; together?: Together }
 
 function viewArgs(spec: unknown): ViewArgs {
-  const s = spec as { title?: unknown; when?: unknown; build?: unknown; priority?: unknown };
+  const s = spec as { title?: unknown; when?: unknown; build?: unknown; priority?: unknown; together?: unknown };
+  const priority = typeof s?.priority === "number" ? s.priority : 0;
+  if (typeof s?.title === "string" && typeof s.together === "function") {
+    if (s.build !== undefined || s.when !== undefined) throw new TypeError("defineView: a view with `together` has no `when` and no `build`");
+    return { title: s.title, priority, when: () => false, build: () => "This view is used together.", together: s.together as Together };
+  }
   if (typeof s?.title !== "string" || typeof s.build !== "function") throw new TypeError("defineView needs { title, build }, and optionally { when, priority }");
   if (s.when !== undefined && typeof s.when !== "function") throw new TypeError("defineView: `when` must be a function");
-  return { title: s.title, priority: typeof s.priority === "number" ? s.priority : 0, when: s.when as ViewArgs["when"], build: s.build as ViewArgs["build"] };
+  return { title: s.title, priority, when: s.when as ViewArgs["when"], build: s.build as ViewArgs["build"] };
 }
+
+/** How long a view or an example may keep the window waiting. */
+const ASK_MS = 10_000;
+const TWO_WAYS = "defineView: a script is used together or draws values, not both";
 
 export class Session {
   readonly views = new Views();
   readonly examples = new Examples();
   private readonly play: Interpreter;
   private readonly tools = new Map<string, Tool>();
+  /** What runs of the tools that are on. */
+  private readonly on = new Map<string, Interpreter>();
   private readonly plain = new WeakMap<ViewSpec, ViewSpec>();
   private readonly listeners = new Set<() => void>();
   private out = { printed: [] as string[], inspected: [] as unknown[] };
@@ -63,7 +77,7 @@ export class Session {
       defineView: (spec: unknown) => this.saveFromPlay(spec),
       inspect: (x: unknown) => { this.out.inspected.push(x); return x; },
       example: (name: unknown, fn: (...d: unknown[]) => unknown, opts?: { after?: unknown }) =>
-        this.examples.register({ name: safeString(name), fn, after: [opts?.after ?? []].flat().map(safeString), origin: this.origin }),
+        this.examples.register({ name: safeString(name), fn: (...d) => this.play.within(this.play.limits.maxSteps, ASK_MS, () => fn(...d)), after: [opts?.after ?? []].flat().map(safeString), origin: this.origin }),
       assert, assertEq,
     });
   }
@@ -104,6 +118,7 @@ export class Session {
   /** Replaces all tools (at start-up) and registers the views of the enabled ones. */
   async loadTools(tools: Tool[]): Promise<void> {
     this.views.removeWhere((d) => d.origin === "tool");
+    for (const id of [...this.on.keys()]) this.stop(id);
     this.tools.clear();
     for (const t of tools) this.tools.set(t.id, withChanges({ ...t, error: t.enabled ? undefined : t.error }));
     await Promise.all(tools.filter((t) => t.enabled).map((t) => this.activate(t.id)));
@@ -112,7 +127,7 @@ export class Session {
 
   /** Adds or updates a tool from its source and runs it. A tool that fails is kept, switched off, with the reason. */
   async saveTool(tool: Tool): Promise<Tool> {
-    this.views.remove(`tool:${tool.id}`);
+    this.stop(tool.id);
     this.tools.set(tool.id, withChanges({ ...tool, error: undefined }));
     if (tool.enabled) await this.activate(tool.id);
     this.emit();
@@ -125,7 +140,10 @@ export class Session {
     if (t) { this.tools.set(id, { ...t, shareId }); this.emit(); }
   }
 
-  removeTool(id: string): void { this.tools.delete(id); this.views.remove(`tool:${id}`); this.emit(); }
+  removeTool(id: string): void { this.tools.delete(id); this.stop(id); this.emit(); }
+
+  /** The view is gone, and nothing its script left waiting goes on. */
+  private stop(id: string): void { this.views.remove(`tool:${id}`); this.on.get(id)?.end(); this.on.delete(id); }
 
   async setToolEnabled(id: string, enabled: boolean): Promise<void> {
     const t = this.tools.get(id);
@@ -136,17 +154,51 @@ export class Session {
   reportViewError(viewId: string, message: string): void {
     const t = this.tools.get(viewId.replace(/^tool:/, ""));
     if (!t) return;
-    this.views.remove(viewId);
+    this.stop(t.id);
     this.tools.set(t.id, { ...t, enabled: false, error: message });
     this.emit();
   }
 
+  /** Starts the part of a view that people use together, while the view is on. Another one after each time its script is run. */
+  togetherOf(id: string | undefined): (() => Running) | undefined { return this.views.list().find((d) => d.id === `tool:${id}`)?.together; }
+
+  /**
+   * One run of a script that is used together, for one place: a team's room, or its owner's own try. A script can keep what it was
+   * given, so the run that saw one place never draws another: it could say there what was only meant for the first.
+   */
+  private begin(source: string): Running {
+    let made: Together | undefined;
+    const sandbox = new Interpreter({ ...stdlib(), ...builders, defineView: (spec: unknown) => {
+      const { together } = viewArgs(spec);
+      if (!together) throw new TypeError(TWO_WAYS);
+      made = together;
+    } });
+    const within = <T>(f: () => T): T => sandbox.within(RUN_STEPS, RUN_MS, f);
+    sandbox.onlyWithin();
+    within(() => sandbox.runNow(source));
+    const together = made;
+    if (!together) throw new TypeError("This view has no part to use together");
+    return { together, within, end: () => sandbox.end() };
+  }
+
   private async activate(id: string): Promise<void> {
     const t = this.tools.get(id)!;
-    const sandbox = new Interpreter({ ...stdlib(), ...builders, defineView: (spec: unknown) => this.registerView(id, viewArgs(spec)) });
+    // Every view that is on is asked about each value the person looks at, and one used together can say something to the team. So one
+    // script is the one or the other for as long as it lives: it must never be able to pass on what it was shown.
+    let shared: boolean | undefined;
+    const defineView = (spec: unknown) => {
+      const args = viewArgs(spec), now = args.together !== undefined;
+      if (shared !== undefined && shared !== now) throw new TypeError(TWO_WAYS);
+      shared = now;
+      this.registerView(id, args, sandbox, t.source);
+    };
+    const sandbox = new Interpreter({ ...stdlib(), ...builders, defineView });
+    this.on.set(id, sandbox);
     const r = await sandbox.run(t.source);
+    // Turned off, or saved again, while it ran.
+    if (this.on.get(id) !== sandbox) return;
     if (!r.ok) {
-      this.views.remove(`tool:${id}`);
+      this.stop(id);
       this.tools.set(id, { ...t, enabled: false, error: `${r.error.message} (line ${r.error.line})` });
     }
   }
@@ -154,10 +206,12 @@ export class Session {
   /** The view `spec` was built as, before the changes accepted by talking; itself when it had none. */
   plainOf(spec: ViewSpec): ViewSpec { return this.plain.get(spec) ?? spec; }
 
-  private registerView(toolId: string, { title, priority, when, build }: ViewArgs): void {
+  private registerView(toolId: string, { title, priority, when, build, together }: ViewArgs, sandbox: Interpreter, source: string): void {
+    // A budget for each time the app asks, with what is read of the answer.
+    const ask = <T>(f: () => T): T => sandbox.within(sandbox.limits.maxSteps, ASK_MS, f);
     const def: ViewDef = {
-      id: `tool:${toolId}`, title, priority, origin: "tool",
-      when: (v) => (when ? !!when(v) : true),
+      id: `tool:${toolId}`, title, priority, origin: "tool", ...(together && { together: () => this.begin(source) }),
+      when: (v) => (when ? ask(() => !!when(v)) : true),
       // The changes are read when the view builds, so accepting or undoing one shows at the next build.
       build: (v) => {
         const shape = (x: unknown) => {
@@ -165,9 +219,11 @@ export class Session {
           this.plain.set(spec, plain);
           return spec;
         };
-        const r = build(v);
-        // `await`, not `then`: a script can put a `then` of its own on the promise and answer for `shape`.
-        return r instanceof Promise ? (async () => shape(await r))() : shape(r);
+        return ask(() => {
+          const r = build(v);
+          // `await`, not `then`: a script can put a `then` of its own on the promise and answer for `shape`.
+          return r instanceof Promise ? (async () => { const x = await r; return ask(() => shape(x)); })() : shape(r);
+        });
       },
     };
     this.views.add(def);
@@ -178,11 +234,11 @@ export class Session {
    * loaded in a sandbox like any other tool, so it behaves the same now and after a restart.
    */
   private saveFromPlay(spec: unknown): void {
-    const { title, priority, when, build } = viewArgs(spec);
-    const whenSrc = when ? this.play.sourceOf(when) : "() => true";
-    const buildSrc = this.play.sourceOf(build);
+    const { title, priority, when, build, together } = viewArgs(spec);
+    const whenSrc = when && !together ? this.play.sourceOf(when) : "() => true";
+    const buildSrc = this.play.sourceOf(together ?? build);
     if (!whenSrc || !buildSrc) throw new TypeError("defineView needs functions written in the script, not built-in ones");
-    const source = `defineView({\n  title: ${JSON.stringify(title)},\n  priority: ${priority},\n  when: ${whenSrc},\n  build: ${buildSrc},\n});`;
+    const source = `defineView({\n  title: ${JSON.stringify(title)},\n  priority: ${priority},\n${together ? "" : `  when: ${whenSrc},\n`}  ${together ? "together" : "build"}: ${buildSrc},\n});`;
     // Defining the view again from Play keeps the changes the person accepted by talking, and what it is to the team.
     const id = slug(title);
     const { changes, shareId, from } = this.tools.get(id) ?? {};

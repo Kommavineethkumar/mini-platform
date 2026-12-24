@@ -14,6 +14,7 @@ import { CompareView } from "./Compare";
 import { OpenDialog, PagePicker, SaveDialog, ValuesSheet } from "./Dialogs";
 import { NoAnswer } from "./NoAnswer";
 import { PageView } from "./PageView";
+import { PretendView } from "./Pretend";
 import { type Panel, RequestBar } from "./RequestBar";
 import { RowBar } from "./Rows";
 import { RunView } from "./RunView";
@@ -52,7 +53,7 @@ export function App({ m }: { m: Tests }) {
     <main class="ts-main">
       {narrow && <div class="ts-back"><Button kind="ghost" size="sm" icon="left" onClick={() => setInside(false)}>All tests</Button></div>}
       {state.saveError && <Banner tone="danger" action={<Button size="sm" onClick={() => void m.flush()}>Try again</Button>}>{state.saveError}</Banner>}
-      {state.view === "compare" && set && state.labs.compare ? <CompareView key={set.id} m={m} set={set} values={() => setDialog({ kind: "values" })} /> : state.view !== "request" && set ? <RunView key={set.id} m={m} set={set} side={width >= 1080} /> : at?.req.page ? <PageView key={at.req.id} m={m} req={at.req} page={at.req.page} outcome={state.outcomes[at.req.id]} narrow={narrow} /> : at ? <RequestView key={at.req.id} m={m} side={width >= 1080} req={at.req} outcome={state.outcomes[at.req.id]} dialogs={{ values: () => setDialog({ kind: "values" }) }} />
+      {state.view === "compare" && set && state.labs.compare ? <CompareView key={set.id} m={m} set={set} values={() => setDialog({ kind: "values" })} /> : state.view === "pretend" && set && state.labs.pretend ? <PretendView key={set.id} m={m} set={set} side={width >= 1080} /> : state.view !== "request" && set ? <RunView key={set.id} m={m} set={set} side={width >= 1080} /> : at?.req.page ? <PageView key={at.req.id} m={m} req={at.req} page={at.req.page} outcome={state.outcomes[at.req.id]} narrow={narrow} /> : at ? <RequestView key={at.req.id} m={m} side={width >= 1080} req={at.req} outcome={state.outcomes[at.req.id]} dialogs={{ values: () => setDialog({ kind: "values" }) }} />
         : <EmptyPanel icon="send" title="Nothing open" action={{ label: "New request", onClick: () => m.blank() }}>Choose a request from the list, or start a new one.</EmptyPanel>}
     </main>
   );
@@ -138,7 +139,7 @@ function Hero({ m, onOpenFile }: { m: Tests; onOpenFile: () => void }) {
             onInput={(e) => { setText(e.currentTarget.value); setError(""); }} onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (!text && looksLikeCurl(t)) { e.preventDefault(); setText(t); go(t); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } }} />
           <Button kind="primary" size="lg" type="submit" icon={curl ? undefined : "send"}>{curl ? "Open request" : "Send"}</Button>
         </form>
-        <p id="ts-hero-sub" class={error ? "ts-hero-bad" : "muted"} role={error ? "alert" : undefined}>{error || "Send a request, press what you see to turn it into a check, then run it all again whenever you like."}</p>
+        <p id="ts-hero-sub" class={error ? "ts-hero-bad" : "muted"} role={error ? "alert" : undefined}>{error || "For people who build websites and apps. Send a request, turn what comes back into checks, and run them again whenever you like."}</p>
         <div class="ts-hero-or">
           <button type="button" class="ts-card" onClick={() => m.addPractice()}><Icon name="play" size={18} /><span><b>Try it on a tea shop</b><span>Four ready requests, answered inside this app. No internet needed.</span></span></button>
           <button type="button" class="ts-card" onClick={onOpenFile}><Icon name="upload" size={18} /><span><b>Open a collection file</b><span>From Tests, or exported from Postman.</span></span></button>

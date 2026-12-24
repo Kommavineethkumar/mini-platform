@@ -225,16 +225,18 @@ const startsBlock = (lines: string[], i: number) =>
   FENCE.test(lines[i]) || HEADING.test(lines[i]) || LIST.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || NOTE_LINE.test(lines[i]) || MATH_OPEN.test(lines[i]) || !!tableAt(lines, i);
 
 /** The line that opens maths on lines of its own. */
-const MATH_OPEN = /^\s{0,3}(?:\$\$|\\\[)/;
+const MATH_OPEN = /^\s{0,3}(?:\$\$|\\\[|\\begin\{(?:align|equation|gather|multline|eqnarray|alignat|flalign)\*?\})/;
 /** Maths on its own lines from line `i`: everything up to the closing mark. Undefined while that has not come, or when it is not simple maths. */
 function mathBlockAt(lines: string[], i: number): { nodes: ComponentChildren[]; next: number } | undefined {
-  const mark = lines[i].trim().slice(0, 2);
-  const end = mark === "$$" ? "$$" : "\\]";
+  const first = lines[i].trim();
+  // `\begin{align}` on its own needs no marks around it: the whole of it is the maths.
+  const env = /^\\begin(\{[a-z]+\*?\})/.exec(first)?.[1];
+  const end = env ? `\\end${env}` : first.startsWith("$$") ? "$$" : "\\]";
   const body: string[] = [];
   for (let j = i; j < lines.length && lines[j].trim(); j++) {
-    const line = j === i ? lines[j].trim().slice(2) : lines[j].trimEnd();
+    const line = j === i && !env ? first.slice(2) : lines[j].trimEnd();
     if (!line.endsWith(end)) { body.push(line); continue; }
-    const nodes = mathNodes([...body, line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "));
+    const nodes = mathNodes([...body, env ? line : line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "));
     return nodes && { nodes, next: j + 1 };
   }
   return undefined;
@@ -391,7 +393,7 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 // ---------------------------------------------------------------- blocks
 
-const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
+const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
 /** Copies the table beside the pressed button as tab-separated text, as it is on screen now. */
 function copyTable(e: MouseEvent): Promise<boolean> | false {

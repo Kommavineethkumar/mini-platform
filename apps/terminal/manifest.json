@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.28.0",
+  "version": "1.30.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
+  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
   "icon": "icon.svg",
   "category": "developer",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -197,13 +197,14 @@
     {
       "id": "terminal.task.run.v1",
       "title": "Run a project command",
-      "description": "Runs one command, such as \"npm test\", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.",
+      "description": "Runs one command, such as \"npm test\", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.",
       "input": {
         "type": "object",
         "properties": {
           "command": { "type": "string", "minLength": 1, "maxLength": 16384, "description": "One line to run, for example \"npm test\". No newlines." },
           "cwd": { "type": "string", "maxLength": 4096, "description": "Folder to run in. Defaults to the workspace folder." },
           "sessionId": { "type": "string", "maxLength": 200, "description": "The session an earlier run of this command used." },
+          "earlier": { "type": "string", "minLength": 1, "maxLength": 16384, "description": "The command that session was started for, when it is not this one. The session then takes this command's name." },
           "onlyThere": { "type": "boolean", "description": "Run in that session or not at all: started is then false and why says busy or closed." }
         },
         "required": ["command"],

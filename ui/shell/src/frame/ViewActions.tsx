@@ -1,4 +1,4 @@
-// A view's own controls: Pop out and the View options menu. A pane's header carries them among other views; alone on
+// A view's own controls: Open in new window and the View options menu. A pane's header carries them among other views; alone on
 // the stage (store `soloPane`, the zero-redundancy frame) they move to the top band with the view's name.
 // Round two hundred and eleven (docs/dev/SIMPLE_FIRST.md, "A menu shows at most about 10 rows; longer lists open more rows in
 // place with a More… row"): with a split pane open and the labs' rows added, the menu ran to 12 or 13 rows. When it would pass
@@ -9,7 +9,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import type { ArrangeAction } from "../state/arrange";
 import { CORE, columns, type ViewItem } from "../state/layout";
-import { closeApp, closeViewGlided, dockSpan, itemTitle, layout, maxPanes, moveDialogFor, moveItem, openBeside, openView, peerWindows, popOut, slotsOf } from "../state/store";
+import type { ContextsTree } from "@mini/types";
+import { closeApp, closeViewGlided, contexts, dockSpan, itemTitle, layout, maxPanes, moveDialogFor, moveItem, openBeside, openView, peerWindows, popOut, slotsOf } from "../state/store";
 import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
@@ -17,6 +18,7 @@ import { ItemPeople } from "./ItemPeople";
 import { discussable, shareable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
+import { openWhoSees } from "../state/whoCanSeeStore";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
@@ -28,6 +30,9 @@ export const MENU_W = 252;
 
 // One rule for every shell menu (frame/menuFold.ts); the View options names stay, so their callers and tests do not change.
 export { MENU_BUDGET as VIEW_MENU_BUDGET, MORE_LABEL as VIEW_MENU_MORE, folds as viewMenuFolds };
+/** Every workspace this person can move a view to or is in: their own, and their teams'. */
+const workspaceCount = (t: ContextsTree): number => t.local.length + t.accounts.reduce((n, a) => n + a.orgs.reduce((m, o) => m + o.workspaces.length, 0), 0);
+
 
 export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y: number; onClose: () => void }) {
   const slots = slotsOf(item);
@@ -47,6 +52,8 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const toDock = item.slot !== "dock" && slots.includes("dock");
   const span = item.slot === "dock" && cols.length > 1;
   const toSide = item.slot !== "sidebar-panel" && slots.includes("sidebar-panel");
+  // With one workspace there is nowhere to move a view to. Before the workspaces have been read, the row stays.
+  const elsewhere = !contexts.value || workspaceCount(contexts.value) > 1;
   // Fledge (Labs, desktop app only): Open as an app, right after Open in new window, counted with the rows that always show.
   const asApp = canOpenAsApp(item);
   // Add a web page, a note, a chat: a pane's way to fill the next pane. Only a pane offers them, and not in a window too narrow
@@ -64,6 +71,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const kept = talk && keptEntry(talk);
   const shown = shareable(item.id);
   const copy = shown && linkOf(shown) ? <MenuItem key="link" icon="link" onClick={run(() => { void copyItemLink(shown); })}>Copy link</MenuItem> : null;
+  const sees = shown ? <MenuItem key="sees" icon="eye" onClick={run(() => openWhoSees(shown.scope, { item: shown.title }))}>Who can see this…</MenuItem> : null;
   const talkRows = talk ? [
     <MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>,
     ...(talk.scope.capabilities.canWrite ? [
@@ -71,12 +79,13 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       <MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>,
     ] : []),
     ...(copy ? [copy] : []),
+    ...(sees ? [sees] : []),
   ] : [];
   // Someone who may only look has nothing to discuss yet, but can still pass the item on.
-  const lone = talk ? null : copy;
+  const lone = talk ? [] : [copy, sees].filter((r) => r !== null);
   const talkShown = Math.min(talkRows.length, Math.max(0, MENU_BUDGET - 1 - fixed));
   const core = fixed + talkShown;
-  const rest = talkRows.length - talkShown + (lone ? 1 : 0) + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + 1;
+  const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + (elsewhere ? 1 : 0);
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
   // After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone).
@@ -121,8 +130,8 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
           <PaperMenuItems item={item} onClose={onClose} />
           <ChromeMenuItems item={item} onClose={onClose} />
           <PaneTouchMenuItem item={item} onClose={onClose} />
-          <MenuSep />
-          <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>
+          {elsewhere && <MenuSep />}
+          {elsewhere && <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>}
         </>
       )}
       <MenuSep />
@@ -132,14 +141,14 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   );
 }
 
-/** Pop out + View options, wherever the view's name is drawn. The menu opens under its button, kept inside the window.
- *  `popOutButton={false}` leaves out the Pop out icon where space is tight (the top band); the menu still has it as Open in new window.
+/** Open in new window + View options, wherever the view's name is drawn. The menu opens under its button, kept inside the window.
+ *  `popOutButton={false}` leaves out the Open in new window icon where space is tight (the top band); the menu still has it.
  *  `glyph` is the button's icon: ⋯ in a pane header, ▾ beside the band's title (the thing's own menu). */
 export function ViewActions({ item, popOutButton = true, glyph = "more" }: { item: ViewItem; popOutButton?: boolean; glyph?: "more" | "down" }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
-      {popOutButton && <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />}
+      {popOutButton && <IconButton icon="popout" label="Open in new window" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />}
       <IconButton icon={glyph} label="View options" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />
       {menu && <PaneMenu item={item} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </>
@@ -147,7 +156,7 @@ export function ViewActions({ item, popOutButton = true, glyph = "more" }: { ite
 }
 
 /** A lone view's controls in the top band, right after its name on the left (frame/TopBand.tsx): the title ▾ is the view's own
- *  menu, so the right side keeps one ⋯ (More actions). Simple first: only View options shows here; Pop out is in it, as Open in
+ *  menu, so the right side keeps one ⋯ (More actions). Simple first: only View options shows here; its menu has Open in
  *  new window. */
 export function PaneBandActions({ item }: { item: ViewItem }) {
   return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><DiscussionButton itemId={item.id} /><ViewActions item={item} popOutButton={false} glyph="down" /><ItemPeople key={item.id} itemId={item.id} /></div>;

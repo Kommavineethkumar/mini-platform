@@ -1,14 +1,17 @@
 // The forms of a shared thing: what the team sees of it, the day it is back, and asking for it.
-import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, Radio, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, LinkButton, Radio, Select, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
-import { dateText } from "./days";
-import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, FAULT_MAX, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
+import { type Care, type CareTold, careProblem, comesText, isOften, OFTEN } from "./care";
+import { addDays, dateText, isDay } from "./days";
+import { ABOUT_MAX, ASK_MAX, askWhom, booked, FAULT_MAX, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
 import { readPictures } from "./image";
 import type { Keeper } from "./keeper";
 import { PictureAdder } from "./Pictures";
-import { NAME_MAX, PLACE_MAX } from "./thing";
+import { RECALL_DAYS } from "./recall";
+import { fold, NAME_MAX, PLACE_MAX } from "./thing";
+import { bookableOf, bookAllProblem, choices, TOGETHER_MAX, together } from "./together";
 
 /** A small form that stays open, with what was typed, until its change is made. */
 function Form({ title, sub, yes, typed, check, onSave, onClose, children }: { title: string; sub?: string; yes: string; /** All that it holds, for the dialog to ask before it is lost. */ typed?: unknown[]; check?: () => string; onSave: () => Promise<void>; onClose: () => void; children: (save: () => void) => ComponentChildren }) {
@@ -81,16 +84,19 @@ export function DayDialog({ item, today, onSave, onClose }: { item: Item; today:
   );
 }
 
-export function BookDialog({ row, me, today, onSave, onClose }: { row: Row; me: Me; today: string; onSave: (from: string, to: string) => Promise<void>; onClose: () => void }) {
+/** `rows`: all that the team shares, for what goes with it. */
+export function BookDialog({ row, rows, me, today, onSave, onClose }: { row: Row; rows: readonly Row[]; me: Me; today: string; onSave: (all: Row[], from: string, to: string) => Promise<void>; onClose: () => void }) {
   const { item } = row, days = booked(item, today), back = item.holder?.id !== me.id ? item.holder?.back : undefined;
   const [[from, to], setDays] = useState(() => { const day = firstFree(item, me, today); return [day, day]; });
+  const all = bookableOf(together(row, rows), me), [too, setToo] = useState(false), picked = too ? all : [row];
   return (
-    <Form title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" typed={[from, to]} onSave={() => onSave(from, to)} onClose={onClose} check={() => bookProblem(item, from, to, me, today)}>
+    <Form title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" typed={[from, to, too]} onSave={() => onSave(picked, from, to)} onClose={onClose} check={() => bookAllProblem(picked, from, to, me, today)}>
       {() => <>
         <div class="bl-pair">
           <DateField label="From" value={from} min={today} onInput={(day) => setDays([day, to && to >= day ? to : day])} />
           <DateField label="Until" value={to} min={from || today} onInput={(day) => setDays([from, day])} />
         </div>
+        {all.length > 1 && <Checkbox checked={too} onChange={setToo} label={all.length === 2 ? `Book ${all[1]?.item.name} too` : `Book the ${all.length - 1} things that go with it too`} />}
         {days.length > 0 && <p class="hint">{`Taken already: ${days.map((b) => `${spanText(b, today)} (${b.id === me.id ? "you" : b.name})`).join(", ")}.`}</p>}
         {back && back >= today && <p class="hint">{`${item.holder?.name} says it is back by ${dateText(back, today)}.`}</p>}
       </>}
@@ -122,12 +128,62 @@ export function StepBackDialog({ team, all, me, onSave, onClose }: { team: strin
   );
 }
 
+/** `rows`: the one it was opened from first, then what else the same person has. */
+export function RecallDialog({ rows, today, onSave, onClose }: { rows: readonly Row[]; today: string; onSave: (rows: Row[], by: string) => Promise<void>; onClose: () => void }) {
+  const [by, setBy] = useState(addDays(today, RECALL_DAYS)), [picks, setPicks] = useState<readonly string[]>(rows.slice(0, 1).map((r) => r.key));
+  const [one] = rows, name = one?.item.holder?.name ?? "", picked = rows.filter((r) => picks.includes(r.key));
+  return (
+    <Form title={rows.length > 1 ? "Ask for things back" : "Ask for it back"} sub={`${rows.length > 1 ? "" : `${one?.item.name}. `}${name} sees it on top of what the team shares, and is told in time.`} yes={picked.length > 1 ? `Ask for ${picked.length} things` : "Ask for it back"} typed={[by, [...picks].sort()]} onSave={() => onSave(picked, by)} onClose={onClose}
+      check={() => (!picked.length ? "Pick at least one thing." : !isDay(by) ? "Pick the last day." : by < today ? "Pick today or a later day." : "")}>
+      {() => <>
+        <DateField label="Back by" value={by} min={today} onInput={setBy} />
+        {rows.length > 1 && <fieldset class="bl-field"><legend class="lbl">{`What ${name} has`}</legend>
+          <div class="bl-picks">{rows.map((r) => <Checkbox key={r.key} checked={picks.includes(r.key)} onChange={(on) => setPicks(on ? [...picks, r.key] : picks.filter((k) => k !== r.key))} label={r.item.name} />)}</div>
+          {picked.length < rows.length && <LinkButton size="inline" onClick={() => setPicks(rows.map((r) => r.key))}>{`Pick all ${rows.length}`}</LinkButton>}</fieldset>}
+      </>}
+    </Form>
+  );
+}
+
+/** What goes with a thing. Long lists can be narrowed; what is chosen stays chosen. */
+export function GoesDialog({ row, rows, onSave, onClose }: { row: Row; rows: readonly Row[]; onSave: (others: string[]) => Promise<void>; onClose: () => void }) {
+  const [all] = useState(() => choices(row, rows)), [picks, setPicks] = useState<readonly string[]>(() => all.filter((r) => row.goes?.of.includes(r.key)).map((r) => r.key)), [query, setQuery] = useState("");
+  const shown = all.filter((r) => fold(r.item.name).includes(fold(query.trim()))), full = picks.length >= TOGETHER_MAX - 1, taken = rows.length - 1 - all.length;
+  return (
+    <Form title="What goes with it?" sub={`${row.item.name}. Whoever takes one of them can take, book and bring back all of them in one press.`} yes="Save" typed={[[...picks].sort()]} onSave={() => onSave([...picks])} onClose={onClose}
+      check={() => (!picks.length && !row.goes ? "Pick at least one thing." : "")}>
+      {() => <>
+        {all.length > 8 && <Field ariaLabel="Search what the team shares" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+        <fieldset class="bl-field"><legend class="lbl">Things</legend>
+          <div class="bl-picks">{shown.map((r) => <Checkbox key={r.key} checked={picks.includes(r.key)} disabled={full && !picks.includes(r.key)} onChange={(on) => setPicks(on ? [...picks, r.key] : picks.filter((k) => k !== r.key))} label={r.item.name} />)}</div>
+          {shown.length === 0 && <p class="hint">{all.length ? "Nothing fits." : "Everything else goes with something already."}</p>}</fieldset>
+        {full ? <p class="hint">{`Up to ${TOGETHER_MAX} things go together.`}</p> : taken > 0 && all.length > 0 && <p class="hint">{`${taken === 1 ? "One thing is" : `${taken} things are`} not listed: ${taken === 1 ? "it goes" : "they go"} with something else already.`}</p>}
+      </>}
+    </Form>
+  );
+}
+
 export function BrokenDialog({ row, me, team, onSave, onClose }: { row: Row; me: Me; team: string; onSave: (note: string) => Promise<void>; onClose: () => void }) {
   const [note, setNote] = useState(""), { item } = row;
   return (
     <Form title="It does not work" sub={`${item.name}. ${item.owner.id === me.id ? `Everyone in ${team} sees it, so nobody takes it.` : `${item.owner.name} looks after it and sees this first. Nobody else takes it until it works again.`}`} yes="Tell the team" typed={[note]} onSave={() => onSave(note)} onClose={onClose}
       check={() => (note.trim().length > FAULT_MAX ? `Shorten it to ${FAULT_MAX} characters.` : "")}>
       {(save) => <Field label="What is wrong (optional)" value={note} onInput={setNote} placeholder="The lamp does not come on" onEnter={save} autoFocus />}
+    </Form>
+  );
+}
+
+/** `onEnd`: it needs no regular care any more. */
+export function CareDialog({ item, care, me, today, onSave, onEnd, onClose }: { item: Item; care?: Care; me: Me; today: string; onSave: (told: CareTold) => Promise<void>; onEnd: () => void; onClose: () => void }) {
+  const [what, setWhat] = useState(care?.what ?? ""), [every, setEvery] = useState(care?.every ?? "3m"), [on, setOn] = useState(care?.on ?? today), told = { what, every, on };
+  return (
+    <Form title="Regular care" sub={`${item.name}. Everyone sees when it was last done, and anyone can say that it is done.`} yes="Save" typed={[what, every, on]} onSave={() => onSave(told)} onClose={onClose} check={() => careProblem(told, today)}>
+      {(save) => <>
+        <Field label="What it needs" value={what} onInput={setWhat} placeholder="Clean the filter" onEnter={save} autoFocus />
+        <Select label="How often" value={every} onChange={(v) => { if (isOften(v)) setEvery(v); }} options={Object.entries(OFTEN).map(([value, [words]]) => ({ value, label: words.charAt(0).toUpperCase() + words.slice(1) }))} />
+        <DateField label="Last done" value={on} max={today} onInput={setOn} hint={comesText(told, item, me, today)} />
+        {care && <div><Button size="sm" kind="ghost" onClick={onEnd}>It needs no regular care any more</Button></div>}
+      </>}
     </Form>
   );
 }

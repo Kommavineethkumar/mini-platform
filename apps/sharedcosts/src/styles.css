@@ -11,8 +11,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .waiting { display: grid; gap: var(--sp-4); }
 /* A group is read in a few frames: grey bars for that long would only blink. */
 .waiting { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-slow) backwards; }
-.starters { justify-content: center; }
-.starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+/* Before there is a group: one cost, and who owes whom under it. */
+.first-cost { box-sizing: border-box; width: min(440px, 100%); margin-inline: auto; text-align: start; }
+.first-says { display: grid; gap: var(--sp-1); min-height: calc(var(--fs-title) * 1.5); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); text-align: center; }
+.first-says ul { list-style: none; }
+.first-says .problem { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.first-acts { display: flex; justify-content: center; }
+.first-more { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
 .figure { white-space: nowrap; }
 .reveal { display: contents; }
 
@@ -26,7 +31,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .shared > svg { flex: none; align-self: center; }
 .shared > span { min-width: 0; overflow-wrap: anywhere; }
 .head-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
-.state { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.state { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }
 
 /* The one question to a teammate, above everything that waits for its answer. */
 .who { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
@@ -43,10 +48,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .old .mini-disc-head { color: var(--muted); }
 .old .mini-disc-body { padding-inline: 0; }
 .days { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
-.day { padding: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.day { padding: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 /* A long note does not push the other costs away. */
 .days .mini-lr-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.amount { color: var(--ink); font-weight: var(--fw-medium); }
+.amount { color: var(--ink); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- a group */
 .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
@@ -55,7 +60,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .part-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-bottom: var(--sp-15); }
 /* The button stands in the heading's line without making it taller. */
 .part-head > .btn { margin-block: calc(-1 * var(--sp-15)); }
-.part-head h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.part-head h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); color: var(--ink); }
+:where(.page, .mini-dialog) :where(b, strong) { font-weight: var(--fw-semibold); }
+.by { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .pays { display: grid; gap: var(--sp-1); }
 .pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -72,8 +79,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .balance:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .balance > svg { color: var(--faint); }
 .balance-text { overflow-wrap: anywhere; }
-.balance-text b { font-weight: var(--fw-semibold); }
+.balance-text b { font-weight: var(--fw-medium); }
 /* Two sides of one line: to the right is money to get back, to the left money owed. */
+/* How much of the budget is spent; the words under it say the same. */
+.budget { display: block; height: 6px; margin-top: var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.budget > span { display: block; width: calc(100% * var(--part)); min-width: 2px; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur) var(--ease); }
+.budget > [data-over] { background: var(--warn); }
 .scale { position: relative; height: 8px; border-radius: var(--r-pill); background: linear-gradient(to right, transparent calc(50% - .5px), var(--ctl-line) 0 calc(50% + .5px), transparent 0), var(--fill2); overflow: hidden; }
 .scale > span { position: absolute; inset-block: 0; width: calc(50% * var(--part)); min-width: 2px; }
 .scale > [data-side="back"] { inset-inline-start: 50%; background: var(--ok-fill); }
@@ -114,6 +125,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .comes-to > p:empty { display: none; }
 /* The answer to what is typed: always in sight, above the buttons. */
 .sentence { flex: 1 0 100%; min-height: calc(var(--fs-body) * var(--lh)); font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
+/* Beside the buttons where only Cancel and the main one stand there: no empty line above them before anything is typed. */
+.sentence:not(:has(~ .to-start)) { flex: 1 1 180px; align-self: center; min-height: 0; }
 .sentence[data-problem], .problem { color: var(--danger-ink); }
 .mini-dialog .to-start { margin-inline-end: auto; }
 .add-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hair-0); }
@@ -129,15 +142,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .facts > div { display: flex; justify-content: space-between; gap: var(--sp-4); }
 .facts :is(dt, dd) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .facts dd { text-align: end; white-space: pre-line; }
-.explain { width: 100%; border-collapse: collapse; }
+.explain { width: 100%; border-collapse: separate; border-spacing: 0; }
 .explain :is(td, th) { padding: var(--sp-15) 0; text-align: start; font-weight: var(--fw-regular); vertical-align: top; }
 .explain tr + tr td, .explain tfoot :is(td, th) { border-top: 1px solid var(--hair-0); }
 .explain .num { text-align: end; white-space: nowrap; padding-inline-start: var(--sp-3); }
 .explain td > span { display: block; overflow-wrap: anywhere; }
 .explain .muted { font-size: var(--fs-sm); }
-.explain tfoot :is(td, th) { border-top-color: var(--ink2); font-weight: var(--fw-semibold); }
+.explain tfoot :is(td, th) { border-top-color: var(--hair3); font-weight: var(--fw-semibold); }
 
 @media (forced-colors: active) {
-  .scale { border: 1px solid CanvasText; }
-  .scale > span { background: CanvasText; forced-color-adjust: none; }
+  .scale, .budget { border: 1px solid CanvasText; }
+  .scale > span, .budget > span { background: CanvasText; forced-color-adjust: none; }
 }

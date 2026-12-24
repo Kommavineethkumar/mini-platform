@@ -66,3 +66,17 @@ export function useKeepClear(ui: KeepClearUi | undefined, box: () => HTMLElement
     };
   }, [on]);
 }
+
+/** Larger than any window: the shell cuts it to the app's own view. */
+const ALL = [{ x: 0, y: 0, w: 32_768, h: 32_768 }];
+/**
+ * The whole view is a show (slides) while mounted: what the person keeps on screen over their apps goes away until it ends
+ * (docs/CONTRACT.md § 5). `mini` is asked for when it is needed: a page with no host has none, and the show goes on.
+ */
+export function useKeepAllClear(mini: () => KeepClearUi | undefined): void {
+  useLayoutEffect(() => {
+    const say = (rects: typeof ALL | null) => { try { mini()?.keepClear?.(rects); } catch { /* no host to hear it */ } };
+    say(ALL);
+    return () => say(null);
+  }, []);
+}

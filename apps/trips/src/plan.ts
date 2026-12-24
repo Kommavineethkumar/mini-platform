@@ -1,7 +1,8 @@
 // The plan of a trip, day by day: its own items and, on their days, the bookings. Pure.
-import { capital, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
+import { capital, sitsOut, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
 import { addDays, dayTitle, isTime } from "./days";
 import { names } from "./people";
+import { dueText, type Due } from "./todo";
 
 export const TYPE_NAMES: Record<BookingType, string> = { flight: "Flight", train: "Train", bus: "Bus", car: "Car", stay: "Stay", ticket: "Ticket", other: "Other" };
 /** What happens at the start of a booking, and at its end. */
@@ -27,6 +28,8 @@ export interface Entry {
   addedBy?: string;
   /** On a shared trip, for an idea: whether the person wants to do it, and the names of the others who do. */
   iWant?: true; wants?: string[];
+  /** On a shared trip, for something on a day: whether the person sits it out, and the names of the others who do. */
+  iSitOut?: true; sitOut?: string[];
 }
 export interface Day { day: string; title: string; number: number; today: boolean; past: boolean; entries: Entry[] }
 export interface Layout { days: Day[]; /** With a day that is not one of the trip's. */ outside: Entry[]; ideas: Entry[] }
@@ -64,11 +67,22 @@ function wantedBy({ day, wants = [] }: PlanItem, self: string | undefined): Pick
   const others = wants.filter((w) => w.id !== self).map((w) => w.name);
   return { ...(others.length < wants.length ? { iWant: true as const } : {}), ...(others.length ? { wants: others } : {}) };
 }
+/** Who sits something out, as `self` reads it. */
+function satOutBy(item: PlanItem, self: string | undefined): Pick<Entry, "iSitOut" | "sitOut"> {
+  if (!item.day || !self) return {};
+  const others = (item.out ?? []).filter((w) => w.id !== self).map((w) => w.name);
+  return { ...(sitsOut(item, self) ? { iSitOut: true as const } : {}), ...(others.length ? { sitOut: others } : {}) };
+}
+/** "Asha sits this out", "You and Ben sit this out", or nothing when nobody does. */
+export function sitText({ iSitOut, sitOut = [] }: Pick<Entry, "iSitOut" | "sitOut">): string {
+  const all = [...(iSitOut ? ["you"] : []), ...sitOut];
+  return all.length ? `${capital(names(all))} ${all.length === 1 && !iSitOut ? "sits" : "sit"} this out` : "";
+}
 export const wanting = (e: Pick<Entry, "iWant" | "wants">): number => (e.wants?.length ?? 0) + (e.iWant ? 1 : 0);
 
 /** `self`: who the person is on a shared trip. The ideas that most of them want come first. */
 export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string, self?: string): Layout {
-  const all: Entry[] = [...c.bookings.flatMap((b) => bookingEntries(b, self)), ...c.plan.map((item): Entry => { const { by, wants: _wants, ...p } = item; return { kind: "item", ...p, ...(by ? { addedBy: by.name } : {}), ...wantedBy(item, self) }; })];
+  const all: Entry[] = [...c.bookings.flatMap((b) => bookingEntries(b, self)), ...c.plan.map((item): Entry => { const { by, wants: _wants, out: _out, ...p } = item; return { kind: "item", ...p, ...(by ? { addedBy: by.name } : {}), ...wantedBy(item, self), ...satOutBy(item, self) }; })];
   const on = new Map<string, Entry[]>();
   const outside: Entry[] = [], ideas: Entry[] = [];
   const { from, to } = trip;
@@ -104,14 +118,14 @@ export function whenText(b: Booking): string {
 }
 export const isOver = (b: Booking, today: string): boolean => !!b.from && (b.to ?? b.from) < today;
 
-/** The morning reminder for these trips. It can be seen by others, so it says neither where nor what. */
-export function reminderText(trips: readonly { row: TripRow; contents: Contents; /** How many things the person still has to book. */ toBook?: number }[], today: string): string | null {
+/** The morning reminder for these trips. It can be seen by others, so it says neither where nor what. `due`: what the person has to do before one, due about now. */
+export function reminderText(trips: readonly { row: TripRow; contents: Contents; /** How many things the person still has to book. */ toBook?: number; /** And to do before it. */ toDo?: number }[], today: string, due: readonly Due[] = []): string | null {
   const tomorrow = trips.filter((t) => t.row.from === addDays(today, 1));
   const planned = trips.filter((t) => t.row.status === "now").reduce((n, { row, contents }) => n + (layOut(row, contents, today).days.find((d) => d.today)?.entries.length ?? 0), 0);
   const unpacked = tomorrow.reduce((n, t) => n + t.contents.packing.filter((p) => !p.packed).length, 0);
-  const unbooked = tomorrow.reduce((n, t) => n + (t.toBook ?? 0), 0), are = (n: number, what: string) => (n ? [`${n === 1 ? "1 thing is" : `${n} things are`} not ${what} yet`] : []);
-  const starts = tomorrow.length ? ["Your trip starts tomorrow", names([...are(unpacked, "packed"), ...are(unbooked, "booked")])].filter(Boolean).join(", ") : "";
-  return [planned ? `${planned === 1 ? "1 thing" : `${planned} things`} on your trip's plan today` : "", starts].filter(Boolean).join(". ") || null;
+  const unbooked = tomorrow.reduce((n, t) => n + (t.toBook ?? 0), 0), undone = tomorrow.reduce((n, t) => n + (t.toDo ?? 0), 0), are = (n: number, what: string) => (n ? [`${n === 1 ? "1 thing is" : `${n} things are`} not ${what} yet`] : []);
+  const starts = tomorrow.length ? ["Your trip starts tomorrow", names([...are(unpacked, "packed"), ...are(unbooked, "booked"), ...are(undone, "done")])].filter(Boolean).join(", ") : "";
+  return [planned ? `${planned === 1 ? "1 thing" : `${planned} things`} on your trip's plan today` : "", starts, dueText(due, today)].filter(Boolean).join(". ") || null;
 }
 
 const EVENT_MINUTES = 60;

@@ -13,7 +13,7 @@
 .home:has(.home-main .home-sec)::before { flex: 0 1 10%; }
 .home-col { position: relative; box-sizing: border-box; flex: none; width: min(100%, 720px); padding: var(--sp-8) var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-6); color: var(--ink); }
 
-.home-main, .home-side { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+.home-main, .home-side, .home-ahead { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
 .home-main:not(:has(.home-sec)), .home-side:empty { display: none; }
 
 /* Greeting */
@@ -27,7 +27,7 @@
 .home-ask:hover { box-shadow: var(--hover-shadow); }
 .home-ask:focus-within { box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
 .home-ask-icon { align-self: flex-start; display: inline-flex; align-items: center; flex: none; height: calc(var(--sp-12) - 2 * var(--sp-15)); }
-.home-ask-input { flex: 1; min-width: 0; box-sizing: border-box; max-height: calc(var(--sp-12) * 3); margin: 0; padding: calc((var(--sp-12) - 2 * var(--sp-15) - 1lh) / 2) 0; resize: none; overflow: auto; font-family: inherit; line-height: 1.4; border: 0; outline: none; background: transparent; color: var(--ink); font-size: max(var(--fs-lead), var(--field-fs)); }
+.home-ask-input { flex: 1; min-width: 0; box-sizing: border-box; max-height: calc(var(--sp-12) * 3); margin: 0; padding: calc((var(--sp-12) - 2 * var(--sp-15) - 1lh) / 2) 0; resize: none; overflow: auto; font-family: inherit; line-height: var(--lh); border: 0; outline: none; background: transparent; color: var(--ink); font-size: max(var(--fs-lead), var(--field-fs)); }
 .home-ask-input::placeholder { color: var(--muted); opacity: 1; }
 .home-ask .btn.home-ask-go { flex: none; min-height: var(--hit); margin-block: max(0px, calc((var(--sp-12) - 2 * var(--sp-15) - var(--hit)) / 2)); padding-inline: var(--sp-35); border-radius: var(--r-md); }
 
@@ -35,6 +35,7 @@
 .home-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .home-sec-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--hit-sm); padding-inline: var(--sp-1); }
 .home-sec-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--muted); }
+.home-sec-more { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 .home-list { list-style: none; margin: 0; padding: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); overflow: hidden; }
 .home-list > li { min-width: 0; }
 .home-list:not(.home-pairs) > li + li { border-top: var(--bw) solid var(--hair-0); }
@@ -45,8 +46,8 @@
 .home-row-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--sp-5); color: var(--ink2); }
 .home-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .home-row-title, .home-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-row-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.4; }
-.home-row-sub { font-size: var(--fs-sm); color: var(--muted); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.home-row-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh); }
+.home-row-sub { font-size: var(--fs-sm); color: var(--muted); line-height: var(--lh); font-variant-numeric: tabular-nums; }
 
 /* What a row is doing, in words beside a dot, so it never rests on colour alone. */
 .home-state { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
@@ -125,10 +126,10 @@
 }
 /* Compact density, for a mouse: the same page, closer. */
 :root[data-density="compact"][data-pointer="fine"] .home-row { padding-block: var(--sp-1); }
-:root[data-density="compact"][data-pointer="fine"] :is(.home-col, .home-main, .home-side) { gap: var(--sp-5); }
+:root[data-density="compact"][data-pointer="fine"] :is(.home-col, .home-main, .home-side, .home-ahead) { gap: var(--sp-5); }
 @container home (max-width: 460px) {
   .home-col { padding: var(--sp-5) var(--sp-4); }
-  .home-col, .home-main, .home-side { gap: var(--sp-5); }
+  .home-col, .home-main, .home-side, .home-ahead { gap: var(--sp-5); }
   .home-head { flex-direction: column; align-items: flex-start; gap: var(--sp-05); }
 }
 

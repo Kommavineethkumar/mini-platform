@@ -88,7 +88,7 @@ export function leadsTo(n: InboxNote, words?: NoteWords): ItemLink | null {
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
   if (isAppNotification(n)) return n.kind === "app_review";
   switch (n.kind) {
-    case "message": case "task": return handedOver(n, me) !== null || outcomeOf(n, me)?.came === "returned" || askedOf(n, me) !== null;
+    case "message": case "task": return handedOver(n, me) !== null || ["returned", "stuck"].includes(outcomeOf(n, me)?.came ?? "") || askedOf(n, me) !== null;
     case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
     case "task_work": return n.state === "waiting_owner";
     case "assigned_plan_revision_decided": case "assigned_plan_successor_decided": return false; // an answer they waited for
@@ -197,8 +197,8 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
 const openInApp = (appId: string, words?: NoteWords): string => { const name = words?.app(appId)?.trim(); return name ? `Open in ${name}` : "Open"; };
 const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
-/** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben finished". */
-const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", finished: "finished" };
+/** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben took back", "Ben finished", "Ben said “Looks good” to". */
+const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", retaken: "took back", finished: "finished", looked: "said “Looks good” to", track: "is on track with", slow: "has a new date for", stuck: "is stuck on" };
 /** And what a teammate asks of the reader about a task: "Ana wants you to look at", "Ana wants back", "Ana sent back". */
 const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back" };
 
@@ -206,9 +206,12 @@ const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", re
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {
   const answered = (how: "open" | "done") => all.find((i) => words?.answer?.(i.key) === how);
   const fresh = all.filter((i) => i.note.readAt === null);
-  // What a teammate has or finished since is with them: an older "gave back" under it asks for nothing any more.
-  const settled = all.find((i) => { const n = i.note; return !isAppNotification(n) && ["taken", "finished"].includes(outcomeOf(n, words?.me?.(i.account))?.came ?? ""); });
-  const open = fresh.filter((i) => !(settled && settled.note.createdAt > i.note.createdAt));
+  // What a teammate has, took back or finished since is with them: an older "gave back" or hand-over under it asks for nothing any more.
+  // One who was stuck and says since that it is on track is not stuck any more; what else they asked still stands.
+  const cameOf = (i: InboxItem) => (isAppNotification(i.note) ? undefined : outcomeOf(i.note, words?.me?.(i.account))?.came);
+  const since = (...came: Outcome["came"][]) => Math.max(0, ...all.filter((i) => came.includes(cameOf(i) as Outcome["came"])).map((i) => i.note.createdAt));
+  const settled = since("taken", "retaken", "finished"), going = since("track", "slow");
+  const open = fresh.filter((i) => i.note.createdAt >= settled && !(cameOf(i) === "stuck" && i.note.createdAt < going));
   // A question waits too, as does a request to read something, though a mute still keeps it back; work that was given leads it, since it has answers of its own.
   const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && (isQuestion(i.note) || requestIn(i.note) !== null));
   const item = answered("open") ?? given ?? fresh[0] ?? answered("done") ?? all[0];

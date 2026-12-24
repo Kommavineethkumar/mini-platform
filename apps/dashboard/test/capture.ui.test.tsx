@@ -67,7 +67,7 @@ it("a date suggests an event and says which day; the Down key goes to the next p
   expect(box().value).toBe("");
   await type("What is due this week?");
   await key(box(), "Enter");
-  expect(m.host.askAgent).toHaveBeenCalledWith("What is due this week?");
+  expect(m.host.askAgent).toHaveBeenCalledWith("What is due this week?", undefined, true);
   m.store.dispose();
 });
 

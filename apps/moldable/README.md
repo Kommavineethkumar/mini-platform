@@ -27,7 +27,8 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
 - **No `eval`.** Mini forbids string evaluation (the worker prelude deletes `eval`, the CSP has no `unsafe-eval`), so scripts run
   in **MoldScript**, a JavaScript subset (no classes, getters, labels, generators, modules) with its own interpreter in
   `src/core/lang/`. It is generator-based: `await`, a step budget (5 M steps), cancellation and debugger frames come from the same
-  evaluator. Property access to `constructor`, `__proto__` and `prototype` is refused, `Object` is a facade, and scripts see no
+  evaluator. A stop stays a stop, also where something of the app's caught it, and what promises or an opened drawing call after a run
+  shares one budget for each turn of the event loop, so no script can keep the window from its turn for good. Property access to `constructor`, `__proto__` and `prototype` is refused, `Object` is a facade, and scripts see no
   `Function`, `Reflect`, `Symbol` or timers.
 - **Tools cannot reach anything.** Every saved view runs in an interpreter of its own with only the standard globals and the
   view builders: no `fs` or `actions()`, and no variables of other tools. A view defined in Play is saved and loaded the
@@ -38,8 +39,8 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   view (`src/core/dataFile.ts`), opens in the inspector and becomes a variable named after the file until Moldable closes. A CSV
   cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text.
 - **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
-  a script cannot change what host code sees. A function it did not make itself (`[].slice`) cannot be given properties either:
-  host code calls `slice.call(...)` on its own objects.
+  a script cannot change what host code sees. A function it did not make itself (`[].slice`) takes no properties either, whichever way
+  they are put there: host code calls `slice.call(...)` on its own objects, and every script shares them.
 - **A script's output is words.** Every drawing is copied part by part with each word made a string (`asSpec` in
   `src/core/views.ts`), and so are error messages and example names. An object shaped like an element of the page would
   otherwise be drawn as one and hand the script the window.
@@ -108,6 +109,22 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   and then in an interpreter of its own with the view builders only. A newer version is offered, never taken by itself, and a script
   that changes while it is being read stays as it was until the person asks for the new one. The key of an
   entry holds who wrote it and is checked against the room's word; the name shown is the one their Mini gave.
+- **Some views are used together.** `defineView({ title, together: (team) => ({ say, picks, ask, view }) })` draws a small value of the
+  team's: a poll, a list of who brings what (both under New view in a team workspace). The author ticks "Use it together" when sharing;
+  each teammate still adds a copy and turns it on, then presses "Open together" (`src/core/together.ts`, `src/teamValue.ts`,
+  `src/ui/Together.tsx`). The script never holds the room. It is called to draw, with copies of what is there (`team.all()`,
+  `team.people()`), and drawn again after a change; only while a person presses one of its buttons can it say what changes
+  (`team.set(key, value)`, `team.add(value)`, `team.setMine(value)`; `null` takes away). `team` stops working when the call returns, and
+  the script runs only while it is asked to draw, while a button is pressed or a branch opened: 1,000,000 steps and one second for
+  each, no promise or `await` after it. So nothing listens, writes by itself or goes on after the view is closed. Each place it is
+  opened over (the try beside the editor, each team's room) has a run of its own: what the script kept from one is never in another.
+  Typed words that look like a secret are refused before the script has them. Lists are drawn up to 300 rows and 24 columns, words up
+  to 300 letters and texts up to 10,000, and the view says when something is left out. Values are plain data: 2,000 bytes, 4 deep, 100 parts; 100
+  entries a person, 300 in a view, 20 for a press, 40 changes in ten seconds. Each key is an entry of the view's own room, so changes to
+  different keys are both kept, and of two to one key the second is told. What a person says for themselves counts only from that
+  person. A view used together is no tab and is asked about no value, and a script cannot be both, so it cannot pass on what the person
+  looks at. "Clear what the team put in" is for the author and who looks after the team; stopping sharing clears it too. A new version
+  is taken only where its script can be read, so not from the open view, and a view that is shared anew opens on a press again.
 
 - **Moldable by talking (Labs, `labsMoldTalk`, off by default).** In Tools, say how a saved table, list, bar chart or tree view
   should change (move, hide, rename, sort or group columns and rows; sort, filter, cut or mark items and bars; open a tree to a
@@ -132,6 +149,8 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
   be opened again. A view that freezes as it is turned on is off again after that.
 - A view that is on is shown every value that is inspected, a shared one like one's own, and what it draws is also read by the Agent's
   `moldable.eval.v1`. It has no way to send any of it out.
+- A view used together writes its own button labels, so one could say less than it does; what it can change is that view's value only,
+  under the name of who pressed. A changed Mini of a teammate who may write can change or remove any entry there, under its own person.
 - Frames are exact for synchronous code and best effort after an `await`.
 - A tool is the text of its `defineView` functions, so it cannot use variables of the script that made it; if it does, the
   Tools surface shows "View turned off after an error: x is not defined" and you inline it.
@@ -139,7 +158,9 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
 - All shared pages of a team are in one room: about 2,000 snippets and 4 MB together, 64 KB for one snippet, 300 snippets a page.
 - A person has at most 50 pins in a team. Pins of a snippet or page that was removed, and how that page ran, are seen by nobody, and stay in the room
   until their owner pins or tells something again. A deleted snippet that is put back has a new id, so it comes back without its pins.
-- Examples and view builders called after a run use a fresh 5 M-step budget but no Stop button.
+- Examples and view builders called after a run use a fresh budget, 5 M steps and ten seconds, but no Stop button. Limits are looked at
+  between the script's own steps: one call of a built-in that never comes back (a regular expression that backtracks without end, a list
+  of a billion things) still holds the window. That is one more reason to read a teammate's script before turning it on.
 - Tools are loaded when the app opens; one the Agent saved while it is open shows up after a reload.
 
 ## Develop

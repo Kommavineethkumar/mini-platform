@@ -69,6 +69,18 @@ export function focusAppView(appId: string, ms = 2000, from: Element | null = nu
   }, ms, left);
 }
 
+/**
+ * Move focus into a view's frame after a menu row of the shell that has the app ask something next ("Add to collection…"). An app's
+ * frame may not take the keyboard while the shell has it, so its sheet would open with the keys still on the menu's button (`from`),
+ * where the closing menu put them. Left alone when the person has gone to another control meanwhile.
+ */
+export function focusItsFrame(itemId: string, from: Element | null): void {
+  const a = () => document.activeElement;
+  const inMenu = () => !!a()?.closest(".mini-menu");
+  focusOnceDrawn(() => (inMenu() ? null : document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(itemId)}"]`)), 1000,
+    () => inMenu() || !a() || a() === document.body || a() === from || a()?.tagName === "IFRAME");
+}
+
 /** Move focus to the home page's question (its first tile when there is no Agent), the same way. */
 export function focusHome(): void {
   focusOnceDrawn(() => document.querySelector<HTMLElement>(".home-ask-input") ?? document.querySelector<HTMLElement>(".home-app"));

@@ -4,8 +4,11 @@ import { type MutableRef, useEffect, useMemo, useRef, useState } from "preact/ho
 import type { Tell } from "./App";
 import { type Added, addAll, call, takeBack, words } from "./api";
 import { counted, grouped } from "./days";
-import { type Card, type DeckRow, FIRST_DECK, NAME_MAX, nameProblem, type Pair, pairKey, pairProblem, planAdd, TEXT_MAX, tidy, tidyName } from "./decks";
+import { editNote } from "./dialogs";
+import { type CardRow, type DeckRow, FIRST_DECK, NAME_MAX, nameProblem, type Pair, pairKey, pairProblem, planAdd, sameFront, TEXT_MAX, tidy, tidyName } from "./decks";
+import { isExample } from "./FirstDeck";
 import { Counted, useSettled } from "./motion";
+import { EditTwin, twinLine, Twins, useTwins } from "./Twins";
 import { focusField, SideField, Top, useEscape, Words } from "./parts";
 import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
@@ -26,11 +29,15 @@ const SHOWN_BAD = 20;
 /** In a deck that others fill too: asks them for the backs of these. `back`: what taking it back does here. */
 interface Ask { place: string; fronts: (fronts: string[], back?: () => void) => Promise<void> }
 
+/** Cards that ask the same as one being written: who wrote one, and saving a change to it. */
+interface There { who: (card: CardRow) => string | undefined; note: (card: CardRow) => string | undefined; save: (card: CardRow, sides: Pair) => Promise<void> }
+
 interface JustAdded extends Pair { undo: Added["undo"] }
 
 /** Adding cards: one after the other, or a whole list. */
-export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, refresh, onHow, onDeck, onBack, onListAdded }: {
+export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, refresh, onReview, onHow, onDeck, onBack, onListAdded }: {
   deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; team?: TeamDecks; tell: Tell; /** Said of a deck whose new cards go to others as well. */ forAll: (deck: DeckRow) => string; refresh: () => Promise<void>;
+  /** Straight on to the cards of the person's first deck. */ onReview?: () => void;
   onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; /** `left`: how many lines could not be read. They stay in the box, to be corrected. */ onListAdded: (r: Added, left: number) => void;
 }) {
   const [d, setD] = useState<Draft>(draft.current);
@@ -42,6 +49,8 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
   const form = useRef<HTMLDivElement>(null);
   useKeepFocus(root);
   const chosen = decks.find((x) => x.id === deck);
+  /** The person has no deck yet, so a new one needs no name. */
+  const none = !decks.some((x) => !isExample(x));
   const making = !chosen, note = chosen ? forAll(chosen) : "";
   const ways = useWays(team, chosen?.team);
   /** For a card that the person can only write half of: whoever knows it writes the back (wanted.ts). */
@@ -51,10 +60,20 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
     const { asked, undo } = await ways.want(fronts, cards.map((c) => c.front)), out = fronts.length - asked;
     tell(`${ways.place} is asked${fronts.length > 1 ? ` for ${counted(asked, "answer")}` : ""}. Whoever knows ${asked === 1 ? "it writes the answer" : "one writes it"}.${out ? ` ${counted(out, "line")} left out: already there.` : ""}`, async () => { await undo(); back?.(); });
   } } : undefined;
+  const cards = useCards(chosen?.id ?? "", stamp, (how === "one" ? d.front : d.list).trim() !== "");
+  const who = (c: CardRow) => (c.shared && chosen ? team?.of(chosen)?.who(c.shared.id) : undefined);
+  const there: There = { who, note: (c) => (note ? editNote(chosen?.team?.where, who(c)) : undefined), save: async (card, sides) => {
+    if (!chosen) return;
+    const { front, back } = card;
+    await call("flashcards.cards.update.v1", { deck: chosen.id, card: card.id, ...sides });
+    team?.did(chosen.team?.id, "changed a card");
+    await refresh();
+    tell(note ? `Saved for everyone in ${chosen.team?.where}.` : "Card saved.", async () => { await call("flashcards.cards.update.v1", { deck: chosen.id, card: card.id, front, back }); });
+  } };
   useEffect(() => { set({ deck: chosen?.id ?? "" }); }, [chosen?.id]);
-  // The first field takes the focus: the name of a new deck, else the front or the list. Once it is drawn, since a pane that opens
-  // with a text from another app is not in sight yet.
-  useEffect(() => { const frame = requestAnimationFrame(() => focusField(form.current, 0)); return () => cancelAnimationFrame(frame); }, [how]);
+  // The first field takes the focus: the name of a new deck, else the front or the list. The very first
+  // deck has a name already. Once it is drawn, since a pane that opens with a text from another app is not in sight yet.
+  useEffect(() => { const frame = requestAnimationFrame(() => focusField(form.current, making && none ? 1 : 0)); return () => cancelAnimationFrame(frame); }, [how]);
 
   useEscape(onBack);
   useSettled(form, how);
@@ -62,7 +81,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
   /** The deck to add to, or null after saying what is missing. A new deck without a name is only let through when it is the first. */
   const target = (): string | null => {
     if (chosen) return chosen.id;
-    const name = tidyName(d.name) || (decks.length ? "" : FIRST_DECK);
+    const name = tidyName(d.name) || (none ? FIRST_DECK : "");
     const problem = nameProblem(name) ?? (decks.some((x) => x.name.toLowerCase() === name.toLowerCase()) ? `You already have a deck called “${name}”. Choose it above, or use another name.` : null);
     setNameError(problem ?? "");
     if (problem) focusField(form.current, 0);
@@ -74,6 +93,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
     setBusy(true); setError("");
     try {
       const r = await addAll(to, pairs, d.both);
+      if (r.added) team?.did(chosen?.team?.id, "added cards");
       set({ name: "" });
       onDeck(r.deck.id);
       // First the list of decks, so that a new deck is in it and its name field is gone when the focus is placed.
@@ -91,12 +111,12 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
         <div class="deck-choice">
           {decks.length > 0 && <Select label="Deck" value={chosen ? chosen.id : NEW_DECK} onChange={(v) => { onDeck(v === NEW_DECK ? "" : v); setNameError(""); if (v === NEW_DECK) requestAnimationFrame(() => focusField(form.current, 0)); }}
             options={[...decks.map((x) => ({ value: x.id, label: x.name })), { value: NEW_DECK, label: "New deck" }]} />}
-          {making && <Field label="Name of the deck" value={d.name} error={nameError} placeholder={decks.length ? "" : FIRST_DECK} onInput={(v) => { set({ name: v.slice(0, NAME_MAX) }); setNameError(""); }} onEnter={() => focusField(form.current, 1)} />}
+          {making && <Field label="Name of the deck" value={d.name} error={nameError} placeholder={none ? FIRST_DECK : ""} onInput={(v) => { set({ name: v.slice(0, NAME_MAX) }); setNameError(""); }} onEnter={() => focusField(form.current, 1)} />}
         </div>
         {note && <p class="muted">{note}</p>}
         {how === "one"
-          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} refresh={refresh} />
-          : <PasteList d={d} set={set} deck={chosen?.id ?? ""} stamp={stamp} busy={busy} ask={ask && { ...ask, fronts: (fronts, back) => { setError(""); return ask.fronts(fronts, back).catch((e) => { setError(words(e)); throw e; }); } }} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
+          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} cards={cards} there={there} refresh={refresh} onReview={onReview} />
+          : <PasteList d={d} set={set} cards={cards} busy={busy} ask={ask && { ...ask, fronts: (fronts, back) => { setError(""); return ask.fronts(fronts, back).catch((e) => { setError(words(e)); throw e; }); } }} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
         <ErrorNote error={error} />
       </div>
     </div>
@@ -106,9 +126,22 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
 const BothWays = ({ on, set }: { on: boolean; set: SetDraft }) =>
   <Checkbox checked={on} onChange={(both) => set({ both })} label="Both ways" sub="Also makes a card with the sides swapped, so you learn it in both directions." />;
 
-function OneByOne({ d, set, form, first, busy, add, ask, refresh }: {
+const NONE: CardRow[] = [];
+/** What the deck has already, to say so before anything is added. Read once something is written. */
+function useCards(deck: string, stamp: number, wanted: boolean): CardRow[] {
+  const [read, setRead] = useState<{ deck: string; cards: CardRow[] }>({ deck: "", cards: NONE });
+  useEffect(() => {
+    let live = true;
+    if (!deck || !wanted) return;
+    call("flashcards.deck.get.v1", { deck }).then((r) => { if (live) setRead({ deck, cards: r.cards }); }, () => { /* the worker checks again when adding */ });
+    return () => { live = false; };
+  }, [deck, wanted, stamp]);
+  return read.deck === deck ? read.cards : NONE;
+}
+
+function OneByOne({ d, set, form, first, busy, add, ask, cards, there, refresh, onReview }: {
   d: Draft; set: SetDraft; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
-  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: Ask; refresh: () => Promise<void>;
+  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: Ask; cards: CardRow[]; there: There; refresh: () => Promise<void>; onReview?: () => void;
 }) {
   const [missing, setMissing] = useState<{ side: "front" | "back"; text: string } | null>(null);
   const [recent, setRecent] = useState<JustAdded[]>([]);
@@ -118,6 +151,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, refresh }: {
   const [justAdded, setAdded] = useState("");
   /** Goes up with every card added: the front, by then the first field, is ready for the next one. */
   const [turn, setTurn] = useState(0);
+  const twins = useTwins(cards, d.front), [open, setOpen] = useState<CardRow | null>(null);
   const added = useRef<HTMLDivElement>(null), asking = useRef(false);
   useListMotion(added, recent.map(pairKey));
   useEffect(() => { if (turn) focusField(form.current, 0); }, [turn]);
@@ -158,17 +192,18 @@ function OneByOne({ d, set, form, first, busy, add, ask, refresh }: {
     <>
       {d.sent && !d.list && d.back.trim() && <p class="muted" role="status">{`The text you sent is on the back. Write a question or a word for it on the front.${tidy(d.back).length > TEXT_MAX ? ` It is long for a card: keep the part to learn, up to ${grouped(TEXT_MAX)} characters.` : ""}`}</p>}
       <SideField label="Front" value={d.front} onInput={(front) => { set({ front }); setMissing(null); }} error={missing?.side === "front" ? missing.text : undefined} onEnter={() => focusField(form.current, first + 1)} />
+      <Twins cards={twins} who={there.who} onOpen={setOpen} />
       <SideField label="Back" rows={d.sent && !d.list ? 5 : undefined} value={d.back} onInput={(back) => { set({ back }); setMissing(null); }} error={missing?.side === "back" ? missing.text : undefined} onEnter={save} />
       <BothWays on={d.both} set={set} />
       <div class="do">
         <BusyButton kind="primary" busy={busy} onClick={save}>Add card</BusyButton>
         {half ? <Button onClick={() => void leave()}>{`Ask ${ask.place} for the answer`}</Button> : <span class="muted hint-keys">Enter goes on, Shift and Enter starts a new line.</span>}
       </div>
-      <p class="sr-only" role="status">{said || justAdded}</p>
+      <p class="sr-only" role="status">{said || twinLine(twins, there.who) || justAdded}</p>
       <p class="said">{said}</p>
       <div ref={added} class="added">{recent.length > 0 && (
         <div class="block">
-          <h2><Counted text={`Added just now: ${counted(count, "card")}`} /></h2>
+          <div class="list-head"><h2><Counted text={`Added just now: ${counted(count, "card")}`} /></h2>{onReview && <Button onClick={onReview}>Review now</Button>}</div>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul role="list" class="pairs">
             {recent.map((c) => (
@@ -177,6 +212,12 @@ function OneByOne({ d, set, form, first, busy, add, ask, refresh }: {
           </ul>
         </div>
       )}</div>
+      {open && <EditTwin card={open} note={there.note(open)} typed={tidy(d.back)} onClose={() => setOpen(null)} onSave={async (sides, done) => {
+        await there.save(open, sides);
+        setOpen(null);
+        // What was typed is on that card now. Something else that was typed stays to be added.
+        if (done) { set({ front: "", back: "", sent: undefined }); setSaid(""); setTurn((n) => n + 1); }
+      }} />}
     </>
   );
 }
@@ -191,19 +232,16 @@ const Lines = ({ title, ask, rows }: { title: string; ask?: boolean; rows: reado
   </div>
 ));
 
-function PasteList({ d, set, deck, stamp, busy, ask, onAdd }: { ask?: Ask; d: Draft; set: SetDraft; deck: string; stamp: number; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
+function PasteList({ d, set, cards, busy, ask, onAdd }: { ask?: Ask; d: Draft; set: SetDraft; cards: CardRow[]; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
   const [mark, setMark] = useState<Mark | "auto">("auto");
-  const [cards, setCards] = useState<Card[]>([]);
   const wanted = d.list.trim() !== "";
-  // What the deck has already, to say which lines are left out before anything is added.
-  useEffect(() => {
-    let live = true;
-    if (!deck || !wanted) { setCards([]); return; }
-    call("flashcards.deck.get.v1", { deck }).then((r) => { if (live) setCards(r.cards); }, () => { /* the worker checks again when adding */ });
-    return () => { live = false; };
-  }, [deck, wanted, stamp]);
   const list: List = useMemo(() => parseList(d.list, mark === "auto" ? undefined : mark), [d.list, mark]);
-  const plan = useMemo(() => planAdd(new Set(cards.map(pairKey)), list.rows, d.both), [cards, list, d.both]);
+  const have = useMemo(() => new Set(cards.map(pairKey)), [cards]);
+  /** Lines whose front the deck has, with another answer. Two meanings of one word are as good as a second try at one card, so the person says. */
+  const twins = useMemo(() => new Map(list.rows.flatMap((r) => { const there = have.has(pairKey(r)) ? [] : sameFront(cards, r.front); return there[0] ? [[r, there[0].back] as const] : []; })), [cards, have, list]);
+  const [without, setWithout] = useState(false), out = without ? twins.size : 0;
+  const lines = useMemo(() => (out ? list.rows.filter((r) => !twins.has(r)) : list.rows), [list, twins, out]);
+  const plan = useMemo(() => planAdd(have, lines, d.both), [have, lines, d.both]);
   const skipped = useMemo(() => new Set(plan.skipped), [plan]);
   // In a deck that others fill too, a line that is only a front is not a mistake: somebody else may know its back.
   const halves = ask ? list.bad.filter((b) => b.front) : [], bad = ask ? list.bad.filter((b) => !b.front) : list.bad;
@@ -219,6 +257,7 @@ function PasteList({ d, set, deck, stamp, busy, ask, onAdd }: { ask?: Ask; d: Dr
   const counts = [
     plan.add.length ? `${counted(plan.add.length, "card")} to add.` : "",
     plan.skipped.length ? `${counted(plan.skipped.length, "line")} left out: the deck or the list already has ${plan.skipped.length === 1 ? "it" : "them"}.` : "",
+    out ? `${counted(out, "line")} left out: there with another answer.` : "",
     halves.length ? `${counted(halves.length, "line")} without an answer.` : "",
     bad.length ? `${counted(bad.length, "line")} could not be read.` : "",
   ].filter(Boolean).join(" ");
@@ -234,6 +273,7 @@ function PasteList({ d, set, deck, stamp, busy, ask, onAdd }: { ask?: Ask; d: Dr
           {list.marks.length > 1 && <Select label="Front and back are split at" value={mark} onChange={setMark} width="min(100%, 260px)"
             options={[{ value: "auto", label: list.mark && mark === "auto" ? `Found by itself: ${MARK_WORDS[list.mark]}` : "Find it by itself" }, ...list.marks.map((m) => ({ value: m, label: `At ${MARK_WORDS[m]}` }))]} />}
           <BothWays on={d.both} set={set} />
+          {twins.size > 0 && <Checkbox checked={without} onChange={setWithout} label={twins.size === 1 ? "Leave out the card that is there with another answer" : `Leave out the ${twins.size} cards that are there with another answer`} sub={`${twins.size === 1 ? "It is" : "They are"} marked below, with the answer that the deck has.`} />}
           <p role="status">{counts}</p>
           <Lines title="Without an answer" ask rows={halves} />
           <Lines title="Lines that could not be read" rows={bad} />
@@ -241,16 +281,16 @@ function PasteList({ d, set, deck, stamp, busy, ask, onAdd }: { ask?: Ask; d: Dr
             <table class="preview" aria-label="Cards in your list">
               <thead><tr><th scope="col">Front</th><th scope="col">Back</th></tr></thead>
               <tbody>{rows.map((r) => (
-                <tr key={r.line} data-out={skipped.has(r) ? "" : undefined}>
+                <tr key={r.line} data-out={skipped.has(r) || (without && twins.has(r)) ? "" : undefined}>
                   <td><Words lines>{r.front}</Words></td>
-                  <td><Words lines>{r.back}</Words>{skipped.has(r) && <span class="tag">Already there</span>}</td>
+                  <td><Words lines>{r.back}</Words>{skipped.has(r) && <span class="tag">Already there</span>}{twins.has(r) && <span class="tag">The deck says: <Words>{twins.get(r) ?? ""}</Words></span>}</td>
                 </tr>
               ))}</tbody>
             </table>
           )}
           {list.rows.length > rows.length && <p class="muted">{`And ${grouped(list.rows.length - rows.length)} more.`}</p>}
           <div class="do sticky">
-            {(plan.add.length > 0 || !halves.length) && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(list.rows, list.bad.map((b) => b.text))}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>}
+            {(plan.add.length > 0 || !halves.length) && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(lines, list.bad.map((b) => b.text))}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>}
             {ask && halves.length > 0 && <BusyButton kind={plan.add.length ? undefined : "primary"} busy={asking} busyLabel="Asking…" onClick={leave}>{`Ask ${ask.place} for ${counted(halves.length, "answer")}`}</BusyButton>}
             <Button onClick={() => set({ list: "" })}>Clear list</Button>
           </div>

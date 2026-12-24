@@ -132,7 +132,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   theReader.current = reader;
   /** Something kept while listening led back to a text that is gone. */
   const [lost, setLost] = useState<Listen | null>(null);
-  const handoffs = useHandoffs(), messages = useSaid(v, host, reader, handoffs);
+  const handoffs = useHandoffs(), messages = useSaid(v, host, cfg, reader, handoffs);
   const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -153,11 +153,11 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   }, [section]);
   const openSettings = (row?: SettingsRow) => { setBack(section === "settings" ? back : section); setFocusRow(row ?? null); setSection("settings"); };
   useKeepFocus(".vhead, .settings .caprow", ".settings .caprow button, .vhead > button", section);
-  // Mini opens a teammate's handoff or message here (a mention, one handed on). Words half written in this section would go with it, so then it asks.
+  // Mini opens a teammate's handoff or message here (a mention, one handed on). Words half written in this section would go with it, so then it asks. What is typed on Talk and to read aloud is kept, and does not.
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => mini.shared?.onOpen((key) => {
     setAsked(key);
-    if (![...root.current?.querySelectorAll<HTMLInputElement>(".vbody:not(.read-start) textarea, .vbody input.inp") ?? []].some((el) => !el.closest(".vkeep[hidden]") && el.value.trim())) setSection("debrief");
+    if (![...root.current?.querySelectorAll<HTMLInputElement>(".vbody:not(.read-start) textarea:not(.wd-in), .vbody input.inp") ?? []].some((el) => !el.closest(".vkeep[hidden]") && el.value.trim())) setSection("debrief");
   }), []);
   const held = useRef(false);
   const platform = detectPlatform();
@@ -183,7 +183,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   };
   useEffect(() => {
     /** The way back from an app something was sent to: a voice message, or the debrief being written. */
-    const toMessage = (p: unknown) => {
+    const toMessage = (p: unknown, first = false) => {
       const { debrief } = (p ?? {}) as { debrief?: unknown };
       if (typeof debrief === "string" && debrief) {
         setSection("debrief");
@@ -191,14 +191,14 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         return;
       }
       const listen = readListen(p);
-      if (listen) { void theReader.current.openAt(listen.id, listen.at).then((there) => { setLost(there ? null : listen); setSection("read"); }); return; }
+      if (listen) { void theReader.current.openAt(listen.id, listen.at, first).then((was) => { if (was === "before") return; setLost(was === "lost" ? listen : null); setSection("read"); }); return; }
       const id = (p as { message?: unknown } | null | undefined)?.message;
       if (typeof id === "string" && id && id.length <= 80) { setSection("live"); setShowMessage({ id }); }
     };
-    toMessage(mini.view?.params);
+    toMessage(mini.view?.params, true);
     // Only what this pane was opened with can be an old one; everything after it is a new press in another app.
     const opened = (mini.view?.params as { data?: unknown } | null | undefined)?.data;
-    const offs = [mini.on("intent", (i) => arrive.current(i, i.data !== undefined && i.data === opened)), mini.on("params", toMessage)];
+    const offs = [mini.on("intent", (i) => arrive.current(i, i.data !== undefined && i.data === opened)), mini.on("params", (p) => toMessage(p))];
     return () => { for (const off of offs) off(); };
   }, []);
 
@@ -377,7 +377,7 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
   return (
     <section class="vcard setup">
       <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
-        sub={canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use a provider you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model: add an OpenAI provider, or a local Whisper server, in Settings › Models."}
+        sub={canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use an AI service you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Add one in Settings › Models, such as OpenAI or Whisper on this computer."}
         action={canDownload
           ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
           : <Button kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>} />
@@ -402,6 +402,19 @@ function useModelArrived(host: Pick<Host, "speech">, setup: boolean): boolean {
     return () => { live = false; window.removeEventListener("focus", look); off(); };
   }, [setup]);
   return arrived;
+}
+
+/** A session that is only starting is back within this. After it the page offers what works without one. */
+const DOWN_LONG_MS = 3000;
+function useStays(on: boolean, ms: number): boolean {
+  const [stays, setStays] = useState(false);
+  useEffect(() => {
+    setStays(false);
+    if (!on) return;
+    const t = setTimeout(() => setStays(true), ms);
+    return () => clearTimeout(t);
+  }, [on, ms]);
+  return on && stays;
 }
 
 export function TargetSelector({ bots, target, onTarget, pictures }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void; pictures?: Record<string, string> }) {
@@ -456,9 +469,16 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
     return () => { live = false; };
   }, [unsent, s.heard]);
 
+  const downLong = useStays(down, DOWN_LONG_MS);
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
-    return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
+    return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div>
+      {downLong && <>
+        <p class="lead">Talking has to wait. Typing still works.</p>
+        <WriteDown draft={typed} setDraft={setTyped} agent={false} who="the Agent" first ask={ask} />
+        <Starters setup onPage={onPage} canRead={canRead} />
+      </>}
+    </div>;
   }
 
   return (
@@ -679,11 +699,11 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         </div>
         <div class="vwide" data-voice-row="provider">
           <SettingRow title="Speech recognition"
-            sub={!looked ? "Audio goes only to the provider you pick." : providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the provider you pick.</>}
+            sub={!looked ? "Audio goes only to the service you pick." : providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the service you pick.</>}
             control={<Select label="Speech recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
         </div>
         <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
-        <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
+        <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add one in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title={`Keep my last ${cfg.keepCount} transcripts`} sub={`The words of your last ${cfg.keepCount} requests, when you said them and which bot they went to, for Recent and the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them.`} control={<Toggle on={cfg.keepRecent} label={`Keep my last ${cfg.keepCount} transcripts`} onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
@@ -702,7 +722,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
             <>
               <h3 class="packs-h vgroup-h">Speaking</h3>
               <div class="vwide" data-voice-row="speaker"><SettingRow first title="Speak with"
-                sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : host.browserVoice ? "The voice built into this device works offline. A provider with a text-to-speech model can speak instead." : "The provider that reads replies aloud."}
+                sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : host.browserVoice ? "The voice built into this device works offline. An AI service with a voice can speak instead." : "The AI service that reads replies aloud."}
                 control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} /></div>
               {!ownVoice && <div class="vwide"><SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} /></div>}
               <SettingRow title="Speaking rate" sub="1× is normal speed." control={
@@ -721,7 +741,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
             <section class="packs" aria-label="Speech on this device" data-voice-row="packs">
               <h3 class="packs-h">Speech on this device</h3>
               {packs.items.every((p) => p.state === "unsupported")
-                ? <p class="sub packs-sub">Speech models cannot be downloaded to this kind of computer yet. A provider or a local server in Settings › Models works.</p>
+                ? <p class="sub packs-sub">Speech models cannot be downloaded to this kind of computer yet. An AI service or a local server in Settings › Models works.</p>
                 : <>
                   <p class="sub packs-sub">Download a model and your voice never leaves this computer. Nothing else to set up.</p>
                   {packErr && <Banner tone="warn" role="alert">{packErr}</Banner>}

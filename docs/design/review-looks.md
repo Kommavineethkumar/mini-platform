@@ -54,6 +54,19 @@ then by day), then rounds I asked for, then the rest, newest first. Five rows, t
   I wrote and nobody answered are not open. The panel says so.
 * Days are the reader's own calendar days.
 
+## The same round in Portal
+
+A project's *Document reviews* in Portal (`apps/portal/src/docRound.ts`, `docRoundApi.ts`, `sections/DocumentRound.tsx`) reads and writes these
+same entries through the Portal's room routes, with no switch, so nothing is said twice. `docRound.test.ts` holds both readings together.
+
+* Each document says in a sentence who was asked, who has looked, who wants changes and how many of their notes are open, with one next step.
+* `ask` may carry `ready: {rev, line}`: what was changed, written with *Tell Ben it is ready for another look*. Reader passes over it. A round
+  counts as told when it was written after the newest revision was shared. Until then someone who looked before has no row in *Needs you*; Reader's
+  list still says that it waits for them.
+* A note is *dealt with* when a reply starts with "Dealt with.", and open again after one that starts with "Still open.": ordinary replies, so
+  everybody counts the same. Reader's *Next open comment* keeps its own rule, whose word was last.
+* *Needs you* on Home reads the rooms of the person's projects (at most 40) when it shows and when the person comes back to the window.
+
 ## The 256 KB limit
 
 Set by the Portal: `MAX_PDF_BYTES` in `service/document_review.rs`, because a revision is stored in one snapshot (`MAX_CONTENT_BYTES`, 512 KB, for
@@ -71,6 +84,6 @@ message. Not looked at in a real window: the colours, the sticky *Next open comm
 ## Not done
 
 * Old asks and answers are not tidied away. A project holds about 1800 of them; after that Reader says it is full.
-* Nobody is notified outside Reader. The list and the panel are where it shows.
+* Nobody is notified. The list, the panel and Portal's *Needs you* are where it shows.
 * The list knows a review's sharer but not who added its later revisions; a round begun by such a person shows there only if they
   still manage the project.

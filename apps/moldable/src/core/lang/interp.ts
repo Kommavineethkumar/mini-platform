@@ -15,7 +15,12 @@ type Kind = "var" | "let" | "const" | "assign";
 
 interface Limits { maxSteps: number; maxDepth: number; yieldMs: number }
 
-const BLOCKED = new Set(["constructor", "__proto__", "prototype", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"]);
+/** What starting an async function counts for. */
+const TASK_STEPS = 100;
+/** How long a call from outside a run may take. */
+const CALL_MS = 5000;
+/** Names no script may read or set on anything. */
+export const BLOCKED: ReadonlySet<string> = new Set(["constructor", "__proto__", "prototype", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"]);
 const SHORT = Symbol("optional-chain-short-circuit");
 const BREAK = Symbol("break");
 const CONTINUE = Symbol("continue");
@@ -25,7 +30,13 @@ type Completion = typeof BREAK | typeof CONTINUE | Return | undefined;
 interface Closure { node: FnNode; scope: Scope }
 interface CallFrame { name: string; src: string; p: number; scope: Scope; base: Scope | null }
 /** State of one run, shared by every task (async function) the run starts. */
-interface RunState { max: number; signal: { aborted: boolean }; lastValue: unknown; lastYield: number }
+interface RunState {
+  max: number; budget: number; signal: { aborted: boolean }; lastValue: unknown; lastYield: number;
+  /** Why it was stopped. From there every step of it stops again, whatever caught the first stop. */
+  over: string;
+  /** How long it may keep the window waiting, and until when: a few steps can ask a great deal of a built-in. */
+  ms: number; until: number;
+}
 /** What a running task needs: its run and its own call stack. An async function resumed after an `await` gets its own. */
 interface Ctx { run: RunState; stack: CallFrame[] }
 
@@ -91,6 +102,12 @@ export class Interpreter {
   private readonly errorFrames = new WeakMap<object, Frame[]>();
   /** Set around every step of a task (see `drive`), so evaluation code reads the context of the task it is running. */
   private ctx: Ctx | null = null;
+  /** What calls from outside a run may take until the event loop comes round again. */
+  private turn: RunState | null = null;
+  private ended = false;
+  private alone = false;
+  /** The step at which the limits are looked at next. */
+  private look = 1024;
   readonly limits: Limits;
 
   constructor(globals: Record<string, unknown>, limits: Partial<Limits> = {}) {
@@ -113,8 +130,8 @@ export class Interpreter {
     return Object.fromEntries([...this.top.vars].map(([k, b]) => [k, b.v]));
   }
 
-  private newRun(signal: { aborted: boolean }): RunState {
-    return { max: this.steps + this.limits.maxSteps, signal, lastValue: undefined, lastYield: Date.now() };
+  private newRun(signal: { aborted: boolean }, budget = this.limits.maxSteps, ms = Number.POSITIVE_INFINITY): RunState {
+    return { max: this.steps + budget, budget, over: "", ms, until: Date.now() + ms, signal, lastValue: undefined, lastYield: Date.now() };
   }
 
   /** Runs source in the persistent top-level scope. Never throws: failures come back as `ok: false`. */
@@ -129,31 +146,65 @@ export class Interpreter {
     }
   }
 
+  /** Runs a script that waits for nothing, at once. Throws what stops it. */
+  runNow(src: string): void {
+    try { this.enter(() => this.runSync(this.block(parse(src), this.top))); } catch (e) { throw this.unwrap(e); }
+  }
+
+  /**
+   * Gives everything of this script's that `fn` calls one budget of steps and time together. Throws when that ran out, also when
+   * something on the way (a preview, a promise) kept the stop to itself.
+   */
+  within<T>(budget: number, ms: number, fn: () => T): T {
+    if (this.ended) throw new Halt("Stopped");
+    const run = this.newRun({ aborted: false }, budget, ms), out = this.withCtx({ run, stack: [] }, fn);
+    if (run.over) throw new Halt(run.over);
+    if (this.alone) run.over = "Stopped";
+    return out;
+  }
+
+  /** From here the script runs only `within`: nothing it leaves waiting goes on, and no promise calls it. */
+  onlyWithin(): void { this.alone = true; }
+
+  /** Nothing of this script runs again, nor goes on where it waits. */
+  end(): void { this.ended = true; }
+
   // --- driving ------------------------------------------------------------------------------------------------------
   private get cur(): Ctx {
     if (!this.ctx) throw new Error("MoldScript evaluated outside a task");
     return this.ctx;
   }
 
-  private checkLimits(): void {
+  /** Counts a step: true when it is time to look at the limits. */
+  private tick(): boolean {
     const { run } = this.cur;
-    if (run.signal.aborted) throw new Halt("Stopped");
-    if (this.steps > run.max) throw new Halt(`Stopped after ${this.limits.maxSteps.toLocaleString("en-US")} steps (possible endless loop)`);
+    if (++this.steps < this.look && !this.ended && !run.over && !((this.steps & 3) === 0 && run.ms !== Number.POSITIVE_INFINITY && Date.now() > run.until)) return false;
+    this.look = this.steps + 1024;
+    return true;
+  }
+
+  /** `held`: the window waits meanwhile. */
+  private checkLimits(held: boolean): void {
+    const { run } = this.cur;
+    if (this.ended || run.signal.aborted) run.over = "Stopped";
+    else if (this.steps > run.max) run.over ||= `Stopped after ${run.budget.toLocaleString("en-US")} steps (possible endless loop)`;
+    else if (held && Date.now() > run.until) run.over ||= `Stopped after ${run.ms} ms`;
+    if (run.over) throw new Halt(run.over);
   }
 
   /** Runs a task to completion, pausing for `await`s and yielding to the event loop now and then. Each step runs with the task's own ctx. */
   private async drive<T>(gen: Gen<T>, ctx: Ctx): Promise<T> {
     const resume = (f: () => IteratorResult<Pause, T>): IteratorResult<Pause, T> => {
-      const prev = this.ctx;
-      this.ctx = ctx;
-      try { return f(); } finally { this.ctx = prev; }
+      // Back from a wait, the window had its turn.
+      if (!this.ctx) ctx.run.until = Date.now() + ctx.run.ms;
+      return this.withCtx(ctx, f);
     };
     let step = (): IteratorResult<Pause, T> => gen.next();
     for (;;) {
       const r = resume(step);
       if (r.done) return r.value;
       if (r.value === null) {
-        resume(() => { this.checkLimits(); return r; });
+        resume(() => { this.checkLimits(false); return r; });
         if (Date.now() - ctx.run.lastYield > this.limits.yieldMs) { await new Promise((res) => setTimeout(res)); ctx.run.lastYield = Date.now(); }
         step = () => gen.next();
       } else {
@@ -162,18 +213,23 @@ export class Interpreter {
     }
   }
 
-  /** Script functions are also called from outside a run (examples, view builders): each such call gets its own task and step budget. */
+  /**
+   * Script functions are also called from outside a run: by a promise, or by a drawing that is opened later. Each such call is a task of
+   * its own, but those of one turn of the event loop share a budget: a script that has promises call it again and again would get a new
+   * one each time, and nothing else in the window would ever have its turn.
+   */
   private enter<T>(fn: () => T): T {
     if (this.ctx) return fn();
-    this.ctx = { run: this.newRun({ aborted: false }), stack: [] };
-    try { return fn(); } finally { this.ctx = null; }
+    if (this.alone) throw new Halt("Stopped");
+    if (!this.turn) { this.turn = this.newRun({ aborted: false }, undefined, CALL_MS); setTimeout(() => { this.turn = null; }); }
+    return this.withCtx({ run: this.turn, stack: [] }, fn);
   }
 
   private runSync<T>(gen: Gen<T>): T {
     for (;;) {
       const r = gen.next();
       if (r.done) return r.value;
-      if (r.value === null) this.checkLimits();
+      if (r.value === null) this.checkLimits(true);
       else throw new Error("`await` does not work inside a function called by map, forEach, sort and similar. Use a for loop.");
     }
   }
@@ -213,8 +269,13 @@ export class Interpreter {
     const frame: CallFrame = { name: n.name || "(anonymous)", src: n.src, p: n.p, scope: s, base: c.scope };
     if (n.async) {
       // An async body is its own task: it keeps its own stack (a copy of ours plus its frame) across `await`s.
+      // It is held in memory while it waits, so starting one takes from the budget as well.
+      this.steps += TASK_STEPS;
       const task: Ctx = { run: ctx.run, stack: [...ctx.stack, frame] };
-      return this.drive(this.functionBody(n, s, args), task).catch((e) => { throw e instanceof Thrown ? e.value : e; });
+      const done = this.drive(this.functionBody(n, s, args), task).catch((e) => { throw e instanceof Thrown ? e.value : e; });
+      // One that nobody waits for fails without a word: thousands stopped at once are no fault of the app's to report.
+      done.catch(() => {});
+      return done;
     }
     const depth = ctx.stack.push(frame) - 1;
     try { return yield* this.functionBody(n, s, args); } finally { ctx.stack.length = depth; }
@@ -284,7 +345,7 @@ export class Interpreter {
   }
 
   private *exec(st: Stmt, s: Scope): Gen<Completion> {
-    if ((++this.steps & 1023) === 0) yield null;
+    if (this.tick()) yield null;
     switch (st.type) {
       case "Expr": {
         const v = yield* this.ev(st.expr, s);
@@ -440,7 +501,7 @@ export class Interpreter {
   }
 
   private *ev(e: Expr, s: Scope): Gen<unknown> {
-    if ((++this.steps & 1023) === 0) yield null;
+    if (this.tick()) yield null;
     switch (e.type) {
       case "Lit": return e.value;
       case "Id": {

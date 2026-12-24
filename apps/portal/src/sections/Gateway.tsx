@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Card, IconButton, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field, textPx } from "@mini/kit";
+import { Button, Card, IconButton, Pill, Section, Select, SettingRow, TextArea, Toggle, Field, textPx } from "@mini/kit";
 import * as api from "../portal";
+import { FitTable } from "../fitTable";
 import { Async, EmptyState, Note, Page, SaidWith, run, useBusy, useResource, PageHead } from "../kitx";
 import { Fold } from "../fold";
 import { can } from "../perms";
@@ -40,7 +41,7 @@ function GatewayScope({ account, org, operator }: { account: string; org: string
         )}
       </Async>
       <Fold id="gateway.requests" title="Past requests" sub="Recent AI requests and usage holds.">
-        <GatewayRequests org={org} />
+        <div class="portal-fold-stack"><GatewayRequests org={org} /></div>
       </Fold>
     </Page>
   );
@@ -257,7 +258,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               {month.level === "warn" && <Pill kind="warn">Almost used</Pill>}
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-              <span style={{ fontSize: textPx(26), fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
+              <span style={{ fontSize: textPx(26), fontWeight: "var(--fw-semibold)", fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
               <span class="muted" style={{ fontSize: "var(--fs-body)" }}>{monthly > 0 ? `of ${formatUsd(monthly)}` : "no limit set"}</span>
             </div>
             <Meter pct={month.pct} level={month.level} label={`Monthly budget ${orgCapacity ? "committed" : "recorded AI spend"}: ${monthly > 0 ? `${month.pct}%` : "no limit"}`} />
@@ -270,7 +271,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
           <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
             <span class="cap">Your spend today</span>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-              <span style={{ fontSize: textPx(18), fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
+              <span style={{ fontSize: textPx(18), fontWeight: "var(--fw-semibold)", fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
               <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
             </div>
             <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${saved.perMemberDailyMicros > 0 ? `${today.pct}%` : "no limit"}`} />
@@ -284,12 +285,12 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
         {rows.list.length === 0 && !rows.none && u.byWorkspace.length === 0 ? (
           <EmptyState icon="chart" title="No usage yet" sub="Spend appears here as members' agents use AI models." />
         ) : (
-          <Table label="Usage by workspace" rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
-            { key: "n", title: "Workspace", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
-            { key: "s", title: "AI spend", width: 128, align: "right", render: (r) => <span class="num">{formatUsd(r.w?.spentMicros ?? 0)}</span> },
+          <FitTable at={800} label="Usage by workspace" rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
+            { key: "n", title: "Workspace", render: (r) => <b style={{ display: "block", minWidth: 160, fontWeight: "var(--fw-semibold)", whiteSpace: "normal" }}>{r.name}</b> },
+            { key: "s", title: "AI spend", width: 128, narrow: "keep", align: "right", render: (r) => <span class="num">{formatUsd(r.w?.spentMicros ?? 0)}</span> },
             { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (r) => <span class="num muted">{formatTokens(r.w?.inputTokens ?? 0)} / {formatTokens(r.w?.outputTokens ?? 0)}</span> },
             { key: "r", title: "Requests", width: 90, align: "right", render: (r) => <span class="num muted">{r.w?.requests ?? 0}</span> },
-            { key: "b", title: "Budget (USD)", width: 170, render: (r) => {
+            { key: "b", title: "Budget (USD)", width: 280, blank: (r) => r.id === null, render: (r) => {
               if (r.id === null) return <span class="muted">—</span>;
               const id = r.id;
               const limit = r.capacity ? (r.capacity.limitMicros ?? 0) : (saved.workspaceBudgetsMicros[id] ?? 0);

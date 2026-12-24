@@ -1,7 +1,7 @@
 // What one person brings for everyone on a shared trip, like the first-aid kit: adding to that list, saying who brings a thing, and
 // ticking it off. These run in the view alone, over the trip's room (teamRooms.ts); what a team shares is not changed from outside the app.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { full, parsePackLine, problem, setAside, withBring, withPack, type Bring, type Contents, type Trip, type TripTeam } from "./core";
+import { full, parsePackLine, problem, noteChanged, setAside, withBring, withPack, type Bring, type Contents, type Trip, type TripTeam } from "./core";
 import { localDay } from "./days";
 import { missing } from "./packs";
 import { peopleOf } from "./people";
@@ -43,7 +43,7 @@ export async function updateBring(ctx: WorkerCtx, trip: string, id: string, f: B
       next.packed = false;
       if (who) next.who = { id: who.id, name: who.name }; else delete next.who;
     }
-    return { contents: { ...setAside(c, [id], key, day), bring: c.bring.map((b) => (b === old ? next : b)) }, out: next };
+    return { contents: noteChanged({ ...setAside(c, [id], key, day), bring: c.bring.map((b) => (b === old ? next : b)) }, key), out: next };
   });
   return { item, undo: back(trip, key, "Change the list back") };
 }

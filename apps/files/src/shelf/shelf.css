@@ -3,8 +3,8 @@
 .shelf-link { padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--link); font: inherit; text-align: start; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .shelf-link:disabled { color: var(--muted); cursor: default; }
 .shelf-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.shelf-says { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; }
-.shelf-note { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.shelf-says { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
+.shelf-note { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 .shelf-note > svg { flex: none; margin-top: var(--sp-05); }
 .shelf-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .shelf-found { margin: 0; padding: var(--sp-15) var(--sp-3); font-size: var(--fs-sm); }
@@ -37,7 +37,7 @@
 .shelf-choice { height: auto; }
 .shelf-choice-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .shelf-choice-text > .file-name { flex: none; }
-.shelf-choice-text > small { color: var(--ink2); font-size: var(--fs-meta); line-height: 1.35; white-space: normal; }
+.shelf-choice-text > small { color: var(--ink2); font-size: var(--fs-meta); line-height: var(--lh); white-space: normal; }
 .shelf-choice.refused { padding-block: var(--sp-1); cursor: default; }
 
 /* The list, and what is picked beside it. Each side scrolls by itself. */
@@ -83,14 +83,35 @@
 .shelf-ask-acts { display: flex; align-items: center; gap: var(--sp-1); padding-top: var(--sp-1); }
 .shelf-ask-acts:empty { display: none; }
 
+/* Groups: a heading that folds, with its files a step in. */
+.shelf-group { padding-top: var(--sp-15); }
+.shelf-group-head { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.shelf-fold { display: flex; flex: 1; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.shelf-fold:hover { background: var(--c-row-hov-c, var(--hover)); }
+.shelf-fold:focus-visible, .shelf-opened-by:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.shelf-fold[aria-disabled="true"] { background: transparent; cursor: default; }
+.shelf-fold > svg { flex: none; color: var(--muted); }
+.shelf-fold > strong { overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.shelf-group-rows { margin: 0; padding: 0; list-style: none; }
+
 .shelf-pane { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; min-height: 0; padding: var(--sp-05); overflow: auto; outline: 0; }
 .shelf-pane > * { flex: none; }
 .shelf-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .shelf-title { min-width: 0; }
-.shelf-title h3 { max-height: 5.4em; margin: 0; overflow: auto; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }
+.shelf-title h3 { max-height: 5em; margin: 0; overflow: auto; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .shelf-title p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .shelf-whyline { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill); overflow-wrap: anywhere; }
 .shelf-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+/* Who has opened it: one line, and when behind it. */
+.shelf-opened { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.shelf-opened-by { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-height: var(--hit-sm); margin-inline-start: calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.shelf-opened-by:hover { background: var(--hover); }
+.shelf-opened-by > svg { flex: none; }
+.shelf-opened-by > span { min-width: 0; overflow-wrap: anywhere; }
+.shelf-opened-who { display: flex; flex-direction: column; gap: var(--sp-1); padding-inline-start: var(--sp-4); }
+.shelf-opened-list { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-4); margin: 0; padding: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; list-style: none; overflow-wrap: anywhere; }
+.shelf-opened-when { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 
 /* What changed: the line about this version, the comparison (its own look is in compare.css), and the version before. */
 .shelf-version { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -118,7 +139,7 @@
 .shelf-who > strong { min-width: 0; overflow: hidden; color: var(--ink); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .shelf-who > span { flex: none; }
 .shelf-who > button { margin-inline-start: auto; }
-.shelf-words { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.shelf-words { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); }
 .shelf-add { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); }
 .shelf-add > div { width: 100%; }
 
@@ -127,7 +148,7 @@
 .shelf.narrow .shelf-split { grid-template-columns: minmax(0, 1fr); }
 .shelf.narrow :is(.shelf-rows, .shelf-pane, .shelf-needed) { overflow: visible; }
 .shelf.narrow .shelf-needed { max-height: none; }
-.shelf.narrow .shelf-row { min-height: 44px; }
+.shelf.narrow :is(.shelf-row, .shelf-fold) { min-height: 44px; }
 @media (max-height: 480px) { .shelf-inside { max-height: 80vh; } }
 @media (forced-colors: active) {
   .shelf-row.picked { outline: 2px solid Highlight; outline-offset: -2px; }

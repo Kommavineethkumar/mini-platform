@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.15.0",
+  "version": "0.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -83,6 +83,11 @@
         "list",
         "about"
       ]
+    },
+    {
+      "id": "page.links",
+      "version": "1.0.0",
+      "features": []
     }
   ],
   "intents": [
@@ -953,12 +958,20 @@
                     "type": "string"
                   }
                 },
+                "readyAbout": {
+                  "type": "string",
+                  "description": "About when it is ready on the person's own clock, like “19:30”, as whoever cooks said. Left out when nobody said"
+                },
                 "eatAlong": {
                   "type": "array",
                   "description": "Who said that they eat along, besides whoever cooks",
                   "items": {
                     "type": "string"
                   }
+                },
+                "guests": {
+                  "type": "integer",
+                  "description": "How many people from outside the workspace come along. Left out when nobody brings any"
                 },
                 "notThisTime": {
                   "type": "array",
@@ -1062,11 +1075,45 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "whoGets": {
+                  "type": "string",
+                  "description": "Who said they get it, if anyone"
                 }
               },
               "required": [
                 "name",
                 "for"
+              ]
+            }
+          },
+          "leftOver": {
+            "type": "array",
+            "description": "What teammates said is left over of the dinners of the last days, the latest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day of the dinner, YYYY-MM-DD"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “yesterday”"
+                },
+                "portions": {
+                  "type": "integer",
+                  "description": "Portions nobody has yet. 0 when the person has some of it and the rest is taken"
+                }
+              },
+              "required": [
+                "name",
+                "date",
+                "when",
+                "portions"
               ]
             }
           },
@@ -2959,6 +3006,35 @@
         },
         "required": [
           "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.page.links.v1",
+      "title": "Pages your dishes came from",
+      "description": "For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. Answers only the Browser acting for you. Everyone else, agents too, hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "sideEffect": "none",

@@ -1,12 +1,13 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
-import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import type { ContextsTree, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
+import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
+import "../common/techDetails.css";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldRequest, heldSince, lastUsedByAgent, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
+import { FEW_ACTIONS, REVOKED_RESTORABLE, actionWords, actionsByApp, agentUse, andList, heldLines, heldSince, lastUsedByAgent, namedActions, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
@@ -347,7 +348,7 @@ export function AppSettings(props: {
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
@@ -389,7 +390,7 @@ export function AppSettings(props: {
                   {props.openLedger && <UndrawnLedger appId={a.id} appName={m.name} areas={undrawn} opened={props.focus?.at} open={props.openLedger} toast={props.toast} onRestored={(back) => { setRestored({ areas: back }); void app.reload(); }} />}
                 </div>
               )}
-              <CapabilityMap lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }} onAllow={setAllowing}
+              <CapabilityMap brief keep={props.focus?.areas} lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }} onAllow={setAllowing}
                 recent={mapRevoke.recent} taken={mapRevoke.taken} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
               {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
               <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
@@ -403,14 +404,18 @@ export function AppSettings(props: {
           {labTouch.value && <ErrorNote error={dontAllow.error} />}
           <ErrorNote error={revoke.error} />
           <div class="lib-access"><Table
-            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>It asks for nothing you need to allow.</div>}
+            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: "var(--fs-sm)" }}>It asks for nothing you need to allow.</div>}
             rows={access}
             columns={[
               // The plain name leads, with what it is for under it; the exact id is the name's tip, for whoever needs it. The cell
               // wraps, so in a narrow pane the decision and its button stay in sight.
               { key: "cap", title: "Permission", render: (r) => {
-                const i = capabilityInfo(r.id, m.capabilities.find((c) => c.id === r.id));
-                return <span class="lib-cap"><b title={r.id}>{i.title}</b><span class="muted">{hereWords(i.sentence)}</span></span>;
+                const c = m.capabilities.find((x) => x.id === r.id);
+                const i = capabilityInfo(r.id, c);
+                // Which actions of other apps: the map's own sentence, and past a few, every one of them listed by app under it.
+                const only = namedActions({ id: r.id, constraints: c });
+                return <span class="lib-cap"><b title={r.id}>{i.title}</b><span class="muted" title={only.length ? only.join(", ") : undefined}>{hereWords(only.length ? actionWords(only) : i.sentence)}</span>
+                  {only.length > FEW_ACTIONS && <EachAction ids={only} />}</span>;
               } },
               { key: "dec", title: "Decision", render: (r) => <Pill kind={!r.allowed ? "neutral" : r.grant?.decision === "allow" ? "ok" : "warn"}>{!r.allowed ? "Not allowed" : r.grant?.decision === "allow" ? "Allowed" : "Asks"}</Pill> },
               // Only a yes given on a request ends by itself.
@@ -434,8 +439,8 @@ export function AppSettings(props: {
           {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
           <div data-testid="update-history">
             <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
-            {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted num">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+            {history.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No updates yet.</div>
+              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted num">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
           </div>
         </Section></div>
 
@@ -444,11 +449,11 @@ export function AppSettings(props: {
         <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
         {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
-        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
         {/* Action ids are technical: the list sits behind one press, each action's title first and its id under it. */}
         <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
-          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
+          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It exports no actions.</div> : (
             <div>
               {m.actions.map((act) => {
                 const acc = agentAccess(act.sideEffect);
@@ -493,7 +498,7 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p></Section>}
+        {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
         </>}
       </Body>
 
@@ -624,6 +629,18 @@ export function lightAppSetting(root: ParentNode, section: string, row?: string,
   setTimeout(() => el.classList.remove("app-set-flash"), ms);
   rowEl?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
   return el;
+}
+
+/** Every action of other apps an app may use, by app and in words; the exact id is each one's tip. */
+export function EachAction({ ids }: { ids: readonly string[] }) {
+  return (
+    <details class="tech-disc lib-each" data-testid="each-action">
+      <summary>{`Show all ${ids.length}`}</summary>
+      <dl>{actionsByApp(ids).map(({ app, actions }) => (
+        <div key={app}><dt>{app.charAt(0).toUpperCase() + app.slice(1)}</dt><dd>{actions.map((x, n) => <span key={x.id} title={x.id}>{n > 0 ? ", " : ""}{x.words}</span>)}</dd></div>
+      ))}</dl>
+    </details>
+  );
 }
 
 /** Round one hundred and forty-five: the area ids an open of this page names (`areas` in its params): strings only, each once. */

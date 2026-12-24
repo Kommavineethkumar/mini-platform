@@ -66,20 +66,48 @@ const focused = () => nameOf(document.activeElement ?? document.body);
 const deck = async (name: string) => (await h.host.run<{ cards: { front: string; back: string; paused?: boolean; plan: { reps: number } }[] }>(worker, "flashcards.deck.get.v1", { deck: name })).cards;
 
 describe("the first time", () => {
-  it("offers a deck, a list and a sample; the sample can be tried and taken back", async () => {
+  it("shows a card to try: two presses answer it, the example goes on, and one press removes it", async () => {
     await open();
     expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
     expect(h.titles.at(-1)).toBe("No decks yet");
-    await press(/^Try a sample/);
-    expect(document.querySelector("h1")?.textContent).toBe("Countries and capitals");
-    expect(text()).toContain("10 cards");
-    await press("Undo");
+    expect(text()).toContain("Japan"); expect(text()).not.toContain("Tokyo");
+    await press("Show answer");
+    expect(text()).toContain("Tokyo"); expect(text()).toContain("Your answer adds this example deck, with 10 cards.");
+    await press("I knew it");
+    expect((await deck("Countries and capitals (example)")).filter((c) => c.plan.reps).map((c) => c.front)).toEqual(["Japan"]);
+    expect(has("Show answer")).toBe(true); expect(text()).not.toContain("Japan");
+    await key("Escape");
+    expect(text()).toContain("“Countries and capitals” is an example to try.");
+    // A card of their own does not go into the example, and needs no name for its deck.
+    await press("Add cards");
+    expect(focused()).toBe("Front"); expect(find("Name of the deck")).toBeTruthy();
+    await press("Go back");
+    await press("Remove the example");
     expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
+    await press("Undo");
+    expect(has("Remove the example")).toBe(true);
+  });
+  it("asks for no name before the first card, and goes straight on to answering it", async () => {
+    await open(); await press("Add deck");
+    expect(focused()).toBe("Front");
+    await write("Front", "el pan"); await key("Enter"); await write("Back", "bread"); await key("Enter");
+    await press("Review now"); await press("Show answer");
+    expect(text()).toContain("bread");
+  });
+  it("is ready for the keyboard when it is asked to start, and leaves decks as they are", async () => {
+    await open({ startWith: "first" });
+    expect(focused()).toBe("Show answer");
+    await emit("params", { startWith: "first" });
+    expect(await h.host.run(worker, "flashcards.decks.list.v1", {})).toMatchObject({ decks: [] });
+    await add("Spanish", ["uno"]); await emit("storage.changed", { key: "deck:x" });
+    await press("Add cards"); await write("Front", "dos"); await emit("params", { startWith: "first" });
+    expect((find("Front") as HTMLTextAreaElement).value).toBe("dos");
+    expect(has("Review now")).toBe(false);
   });
   it("adds cards with the keyboard alone: name, front, back, and again", async () => {
     await open();
-    await press("Make a deck");
-    expect(focused()).toBe("Name of the deck");
+    await press("Add deck");
+    expect(focused()).toBe("Front");
     await write("Name of the deck", "Spanish");
     await key("Enter"); expect(focused()).toBe("Front");
     await write("Front", "el pan"); await key("Enter"); expect(focused()).toBe("Back");
@@ -96,7 +124,7 @@ describe("the first time", () => {
     expect(has("Review 1 card")).toBe(true); expect(focused()).toBe("Flashcards");
   });
   it("Enter while a word is being composed, and Shift and Enter, do not move on", async () => {
-    await open(); await press("Make a deck"); await press("Front"); await write("Front", "みず");
+    await open(); await press("Add deck"); await press("Front"); await write("Front", "みず");
     await key("Enter", { isComposing: true }); expect(focused()).toBe("Front");
     await key("Enter", { shiftKey: true }); expect(focused()).toBe("Front");
     expect(find("Front").getAttribute("dir")).toBe("auto");
@@ -366,7 +394,7 @@ describe("handed over by another app", () => {
     expect(text()).toContain("It is long for a card: keep the part to learn, up to 1,000 characters.");
   });
   it("asks before it takes the place of a card that is half written", async () => {
-    await open(); await press("Make a deck"); await write("Front", "uno");
+    await open(); await press("Add deck"); await write("Front", "uno");
     await emit("params", given("Makes energy."));
     expect(text()).toContain("Use the new text?"); await press("Keep mine");
     expect(value("Front")).toBe("uno");
