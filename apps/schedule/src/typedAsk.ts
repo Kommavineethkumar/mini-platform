@@ -5,7 +5,7 @@
 import { eventOf, newDraft } from "./form";
 import { MINUTE, addDays, dayFromKey, eventProblem, rangeLabel, repeatSaid, startOfDay, type Person, type ScheduleEvent, type WeekStart } from "./model";
 import { clean } from "./reminders";
-import { ONE_DAY, daySaid, readLine, typedDraft } from "./typeEvent";
+import { NO_DAY, ONE_DAY, daySaid, readLine, typedDraft } from "./typeEvent";
 import { EXAMPLE } from "./typedLine";
 
 export const UNDO = "Undo";
@@ -23,6 +23,7 @@ export function eventFromLine(typed: TypedLine, now: number, me: Person): { valu
   if (!line) return { message: `Type what and when, like “${EXAMPLE}”.` };
   const t = readLine(line, { now, weekStart: typed.weekStart, names: [] });
   if (t.notes.some((n) => n.startsWith(ONE_DAY))) return { message: "Add one day at a time, or use New event in Schedule." };
+  if (t.notes.some((n) => n.endsWith(NO_DAY))) return { message: "That day could not be read. Write it like 5 March, or use New event in Schedule." };
   if (t.start === null || t.day === null) return { message: `Add a time, like “${EXAMPLE}”.` };
   if (!t.title) return { message: `Say what it is too, like “${EXAMPLE}”.` };
   const value = eventOf(typedDraft(newDraft(now, undefined, "me"), t), me, []);
