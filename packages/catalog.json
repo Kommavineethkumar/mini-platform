@@ -30314,19 +30314,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.30.0",
-<<<<<<< HEAD
-    "sha256": "71569580a49546ef0d98f39e883f370b6eb08f20b09961f5d57114f57cbf0668",
-    "size": 836165,
-=======
-    "sha256": "ea229bcbf4991629c8351f73b0d89209d8ef0f6f305345186e9d23fb9d754143",
-    "size": 832773,
->>>>>>> origin/main
+    "version": "0.31.0",
+    "sha256": "be1fc2f018aac4fc5b2e3ef84b1ce3713785277546cddd3aca1a4a8632b8c393",
+    "size": 838933,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.30.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
