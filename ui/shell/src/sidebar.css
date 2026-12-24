@@ -182,7 +182,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* Pressed, for the sidebar's buttons with no pressed state of their own: one more wash over whatever fill hover gave. Under the
    wash the search pill's quiet label would fall just short of 4.5:1, so it takes the full label colour; Tidy's tint is already as
    deep as its ink allows, so it takes a line instead. */
-.sidebar :is(.ctx-btn, .sb-ib, .search-pill, .sb-allapps, .sw-add, .acct-btn, .th-card, .th-cell, .th-lens [role="radio"], .sb-loose button.t, .sb-inbox-done, .sb-inbox-later):active:not(:disabled) { background-image: linear-gradient(var(--sb-fill2), var(--sb-fill2)); }
+.sidebar :is(.ctx-btn, .sb-ib, .search-pill, .sb-allapps, .sw-add, .acct-btn, .th-card, .th-cell, .th-lens [role="radio"], .sb-loose button.t, .sb-inbox-done, .sb-inbox-later,
+  .app-btn:not(.sb-pin), .sb-x, .sb-lay-go, .sb-pilerow, .sb-scope, .sb-curtab, .sb-filter-x, .th-reset, .th-pill, .rm-ghost, .rm-add, .rm-all, .rm-order-b, .rm-kin-item, .rm-kin-beside,
+  .pj-link, .pj-chip, .pj-back, .pj-name, .pj-env, .pj-app, .jr-ib, .jr-tgl, .jr-chip, .jr-b, .tp-ib, .tp-chip):active:not(:disabled) { background-image: linear-gradient(var(--sb-fill2), var(--sb-fill2)); }
+.sidebar :is(.rm-save, .pj-go):active { filter: brightness(.94); } /* the filled ones, which hover brightens */
 .sidebar .search-pill:active :is(.t, .kbd) { color: var(--sb-label); }
 .sidebar .sb-tidy:active { box-shadow: inset 0 0 0 var(--bw) var(--agent-line); }
 .sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 var(--sp-1) 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: var(--sp-3); text-align: left; border-radius: var(--r-md); color: inherit; }

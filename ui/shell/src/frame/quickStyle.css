@@ -102,6 +102,10 @@
 .qs-btn:hover { background: var(--ns-row-active, var(--hover)); }
 .qs-btn.primary { background: var(--accent-fill); color: var(--on-accent, #fff); font-weight: var(--fw-semibold); }
 
+.qs-btn.primary:hover { filter: brightness(1.07); }
+/* Pressed: one wash over whatever fill the control has, as in the sidebar. */
+.qs :is(.qs-btn, .qs-look-b, .qs-look-x, .qs-switch, .qs-preset, .qs-sl, .qs-theme > button):active:not(:disabled) { background-image: linear-gradient(var(--press), var(--press)); }
+
 .qs :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* A narrow window or a phone: a bottom sheet over the full width. */

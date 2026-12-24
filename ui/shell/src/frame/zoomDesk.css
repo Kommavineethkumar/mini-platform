@@ -17,6 +17,7 @@
 }
 .zd-btn:hover { box-shadow: var(--hover-shadow); }
 .zd-btn.primary { background: var(--accent-fill); color: var(--on-accent); }
+.zd-btn:active { background-image: linear-gradient(var(--press), var(--press)); }
 .zd-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .zd-world { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-1); will-change: transform; }
@@ -71,4 +72,5 @@
 
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
 :root[data-motion="reduced"] .zd-card { transition: box-shadow var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] .zd-card.over { transform: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .zd-card { transition: box-shadow var(--dur-fast) var(--ease); } }
