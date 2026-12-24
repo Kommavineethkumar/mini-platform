@@ -65,6 +65,51 @@ describe("notes.page.links.v1", () => {
     expect(calls.every((c) => c.capability === "storage.kv" && ["get", "getMany", "getPrefix", "list"].includes(c.op))).toBe(true);
   });
 
+  describe("in a team workspace or project", () => {
+    const TEAM = "collab/v1/t/w:acct/acct/org/ws_1/notes", PROJECT = "collab/v1/t/j:acct/acct/org/ws_1/p1/notes";
+    const at = { account: "acct", org: "acct/org", workspace: "ws_1" };
+    const note = (id: string, text: string, over: Partial<Note> = {}): Note => ({ id, text, pinned: false, createdAt: 1, updatedAt: 5, ...over });
+    const kept = (value: unknown) => ({ value, seq: 1, by: "u_2", at: 9 });
+    const inTeam = (context: Record<string, unknown> = at) => {
+      const f = fakeCtx();
+      Object.assign(f.ctx.context, context);
+      f.store.set(`${KEY_PREFIX}n_own`, note("n_own", `Mine\n${README}`));
+      f.store.set(`${TEAM}/e/n_team`, kept(note("n_team", `Launch plan\n${README}`, { updatedAt: 8 })));
+      f.store.set(`${TEAM}/e/n_mark`, kept(note("n_mark", "Spec\nhttps://example.com/spec", { kind: "bookmark" })));
+      f.store.set(`${TEAM}/e/n_gone`, { tomb: true, seq: 2, by: "u_2", at: 9 });
+      f.store.set(`${TEAM}/e/n_bad`, kept({ id: "n_other", text: README }));
+      f.store.set(`${TEAM}/meta`, { v: 1, head: 3 });
+      f.store.set(`${PROJECT}/e/n_project`, kept(note("n_project", `Of the project\n${README}`)));
+      return f;
+    };
+
+    it("adds the team's notes from this device's copy, says whose they are, and opens no room", async () => {
+      const { ctx, calls } = inTeam();
+      const { items } = await links(ctx);
+      expect(items.map((i) => [i.title, i.kind, i.sub])).toEqual([["Launch plan", "Note", "Team notes"], ["Mine", "Note", undefined], ["Spec", "Bookmark", "Team notes"]]);
+      expect(items[0]).toMatchObject({ id: "team:n_team", updatedAt: 8, open: { view: "main", params: { noteId: "n_team" } }, pages: [README] });
+      expect(calls.every((c) => c.capability === "storage.kv" && ["get", "getMany", "getPrefix", "list"].includes(c.op))).toBe(true);
+    });
+
+    it("answers the project's notes in a project, never the ones of the workspace around it", async () => {
+      expect((await links(inTeam({ ...at, project: "p1" }).ctx)).items.map((i) => [i.title, i.sub])).toEqual([["Mine", undefined], ["Of the project", "Project notes"]]);
+      expect((await links(inTeam({ ...at, project: "p2" }).ctx)).items.map((i) => i.title)).toEqual(["Mine"]);
+    });
+
+    it("leaves the team's notes out once access was taken away, and in a workspace that is only on this device", async () => {
+      const taken = inTeam();
+      taken.store.set(`${TEAM}/access-removed`, true);
+      expect((await links(taken.ctx)).items.map((i) => i.title)).toEqual(["Mine"]);
+      expect((await links(inTeam({ workspace: "ws_1" }).ctx)).items.map((i) => i.title)).toEqual(["Mine"]);
+    });
+
+    it("an agent run hears nothing of them", async () => {
+      const { ctx, calls } = inTeam();
+      expect(await worker["notes.page.links.v1"]({}, as(ctx, BROWSER, "run_1"))).toEqual({ items: [] });
+      expect(calls).toEqual([]);
+    });
+  });
+
   it("says so when the notes cannot be read", async () => {
     const { ctx } = fakeCtx();
     ctx.cap = (async () => { throw new Error("storage is closed"); }) as typeof ctx.cap;
