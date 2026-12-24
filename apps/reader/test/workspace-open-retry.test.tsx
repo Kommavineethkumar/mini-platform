@@ -269,7 +269,7 @@ it.each(["shown", "queued"] as const)("retires the %s page cue while a replaceme
 });
 
 const contents = () => root.querySelector('[aria-label="Document navigation"] [role="tabpanel"]');
-const emptyContents = "This PDF has no outline and no headings could be found.";
+const emptyContents = "This PDF has no contents list.";
 let contentsDoc = 0;
 async function openContents(textReads = 3) {
   const name = `contents-fixture-${++contentsDoc}`;
