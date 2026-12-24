@@ -632,7 +632,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* Moves waiting for an answer: each task on its own line, with its two buttons at the end of it, or under it on a phone. */
 .move-list { margin: 0; padding: 0; list-style: none; }
 .move-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: var(--sp-15) 0; border-top: 1px solid var(--hair-0); }
-.move-list > li > span { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-medium); }
+.move-list > li > span { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; }
+.move-list > li > .btn { max-width: 100%; min-width: 0; }
 @media (max-width: 640px) { .tb-pad { padding-inline: var(--sp-3); } .tb-notice-more { padding-inline: var(--sp-1); } }
 @media (max-width: 480px) { .move-list > li > span { flex-basis: 100%; } }
 
@@ -858,7 +859,7 @@ section.dr-work, div.dr-work { padding: 0; }
 .pf-goal { display: flex; flex-direction: column; gap: var(--sp-3); }
 .pf-goal > .btn { align-self: flex-start; }
 .pf-goal > p, .pf-goal > ul { margin: 0; }
-.pf-goal > ul { padding: 0; list-style: none; }
+.pf-goal > ul { padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
 .pf-removed h2 { margin: 0 0 var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .pf-removed ul { margin: 0; padding-left: 18px; font-size: var(--fs-body); }
 
@@ -990,6 +991,9 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 @media (pointer: coarse) { .tb-in-row { min-height: 56px; } .tb-in-person { min-height: 40px; } }
 @media (prefers-reduced-motion: reduce) { .tb-in-row { transition: none; } }
 @media (forced-colors: active) { .tb-in-row[aria-current="true"] { outline: 1px solid CanvasText; } .tb-in-notice, .tb-in-mention { border: 1px solid CanvasText; } }
+
+/* A control reached with Tab stops clear of the fade at the edge of what scrolls. */
+.tb > .mini-sheet > .db, .col-body { scroll-padding-block: var(--sp-8); }
 
 /* Hooks for the sheets: a quiet "More details" style disclosure, and comment actions that show on hover or focus. */
 .set-disc > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); min-height: var(--icon-hit); display: flex; align-items: center; }
