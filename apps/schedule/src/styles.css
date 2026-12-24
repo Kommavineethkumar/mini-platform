@@ -393,7 +393,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .who-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The group's name on the left like a rail, its people wrapping beside it. */
-.who-group { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+.who-group { display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
 .who-label { color: var(--muted); }
 .who-count { font-variant-numeric: tabular-nums; }
 .who-names { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; list-style: none; }

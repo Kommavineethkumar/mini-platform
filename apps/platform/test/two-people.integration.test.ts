@@ -103,3 +103,44 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     expect((await room("shelf")).entries[ID]?.tomb ?? true).toBe(true);
   } finally { await t.end(); }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says what the team did while its person was away, with where each thing is from", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    const mini = shell(t, ben), hers = shell(t, asha);
+    const board = (p: Person, method: string, path: string, body?: unknown) => p.call(method, `/portal/${p.account}/${path}`, body);
+    const mine = (await board(asha, "POST", `projects/${t.project}/tasks`, { title: "Asha's own" })).task;
+    await hers.say("I left the top row");
+    const away = new Date().toISOString();
+    await new Promise((r) => setTimeout(r, 20));
+
+    await mini.keep("Read this first");
+    await mini.say(`@{user:${asha.id}} the top row is done`);
+    const task = (await board(ben, "POST", `projects/${t.project}/tasks`, { title: "Write the notes", assignee: `user:${asha.id}` })).task;
+    const doing = (await board(ben, "GET", `projects/${t.project}/board`)).board.columns[1];
+    await board(ben, "POST", `tasks/${task.id}/move`, { column: doing.id });
+    await board(ben, "POST", `tasks/${mine.id}/comments`, { body: "Nice" });
+    await board(asha, "PATCH", `tasks/${mine.id}`, { notes: "Her own change" });
+
+    const read = async () => (await hers.portal("GET", "conversations?kind=channel")).conversations.map((c: { unread: unknown }) => c.unread);
+    const before = await read();
+    const r = await asha.asAgent("Claude", "platform.team.recap.v1", { since: away });
+    expect(r.status).toBe("ok");
+    expect(r.output).toMatchObject({ place: { name: "Launch" }, gaps: [], untrusted: { source: "your team" } });
+    expect(r.output.discussions).toEqual([expect.objectContaining({ app: APP, key: KEY, title: "Launch board", messages: [expect.objectContaining({ from: "Ben", text: "@Asha the top row is done" })] })]);
+    expect(r.output.shelf).toEqual([expect.objectContaining({ key: KEY, keptBy: "Ben", note: "Read this first" })]);
+    const did = Object.fromEntries(r.output.tasks.map((x: { title: string; did: { who: string; what: string }[] }) => [x.title, x.did.map((d) => `${d.who} ${d.what}`)]));
+    expect(did).toEqual({ "Write the notes": ["Ben added it", "Ben gave it to you", `Ben moved it from To do to ${doing.name}`], "Asha's own": ["Ben commented on it"] });
+    expect(r.output.forYou).toEqual([expect.objectContaining({ who: "Ben", what: "assigned you", title: "Write the notes", taskId: task.id, read: false })]);
+    expect(await read(), "her read mark stays where it was").toEqual(before);
+
+    // Vic was never in the discussion: he hears that Ben wrote, not what.
+    const v = (await vic.asAgent("Claude", "platform.team.recap.v1", { since: away })).output;
+    expect(v.discussions).toEqual([expect.objectContaining({ key: KEY, lastBy: "Ben", notOpened: true })]);
+    expect(JSON.stringify(v)).not.toContain("top row is done");
+    // Ben's own doings are not news to him, except what Asha did.
+    const b = (await ben.asAgent("Claude", "platform.team.recap.v1", { since: away })).output;
+    expect([b.shelf, b.discussions, b.tasks.map((x: { title: string }) => x.title)]).toEqual([[], [], ["Asha's own"]]);
+  } finally { await t.end(); }
+}, 120_000);

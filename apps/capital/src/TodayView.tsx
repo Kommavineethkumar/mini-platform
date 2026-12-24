@@ -1,5 +1,5 @@
 import { useState, useEffect } from "preact/hooks";
-import { Button, Checkbox, DateField, TimeField, formatShortcut } from "@mini/kit";
+import { Button, Checkbox, DateField, Segmented, TimeField, formatShortcut } from "@mini/kit";
 import { type Act, type ActAll, categories, type Row } from "./core";
 import type { DryMark } from "./BarDryRun";
 import { CloseOut } from "./CloseOut";
@@ -17,11 +17,15 @@ import { IntentionChips, NowCard, TodaySoFar, useMinute } from "./TodayGlance";
 import { dayOf } from "./todayGlanceModel";
 import { useStartFocus } from "./useStartFocus";
 import { useWorkday } from "./workday";
+import { firstWeekday, slotOn, weekOf } from "./weekPlan";
+import { WeekView } from "./WeekView";
 import "./today.css";
 const label=(text:string, element:preact.ComponentChildren)=><label>{text}{element}</label>;
 /** The menu of the row an edit was opened from. */
 const menuOf = (h: Row) => [...document.querySelectorAll<HTMLElement>("article[data-row]")].find(r=>r.dataset.row === String(h.id))?.querySelector<HTMLElement>(".ib");
-export function TodayView({dryMark = null, closeHourId, hours, backlog = [], act, actAll, planDay = false, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {dryMark?: DryMark | null; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
+export type TodaySpan = "day" | "week";
+const SPANS: { value: TodaySpan; label: string }[] = [{value:"day", label:"Day"}, {value:"week", label:"Week"}];
+export function TodayView({dryMark = null, span = "day", setSpan = () => {}, closeHourId, hours, backlog = [], act, actAll, planDay = false, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {dryMark?: DryMark | null; /** Whether the list shows today or this week. */ span?: TodaySpan; setSpan?: (span: TodaySpan) => void; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
  const {message:focusMessage, starting:startingFocus, start:startFocus} = useStartFocus();
  const now = new Date(useMinute()), day = dayOf(now), workday = useWorkday(planDay, day);
  const [mode,setMode]=useState("human"), [selected,setSelected]=useState(""), [editing,setEditing]=useState(""), [planning,setPlanning]=useState(false), [reminders,setReminders]=useState(false);
@@ -37,8 +41,9 @@ export function TodayView({dryMark = null, closeHourId, hours, backlog = [], act
  const todays = hours.filter(h=>h.date===day);
  const plannedToday = todays.some(h=>h.status==="planned");
  const plan = async () => {
-  if (!await act("hour.plan",{intention,category,workMode:mode,expectedOutput,date,startTime:time})) return;
-  setPlanned(date === day ? "" : `Planned “${intention.trim()}” for ${dayInWords(date, day)} at ${clockWord(time)}.`);
+  // In the week the new hour can stand anywhere, so it is said by name, with Undo.
+  if (!await act("hour.plan",{intention,category,workMode:mode,expectedOutput,date,startTime:time},span === "week" ? `Planned “${intention.trim()}” for ${dayInWords(date, day)} at ${clockWord(time)}` : undefined)) return;
+  setPlanned(date === day || span === "week" ? "" : `Planned “${intention.trim()}” for ${dayInWords(date, day)} at ${clockWord(time)}.`);
   // Ready for the next one: the words go, and the time moves on by itself.
   setIntention(""); setExpected(""); setPickedTime(null); setPickedDate(null);
   document.getElementById("intention")?.focus();
@@ -88,6 +93,25 @@ export function TodayView({dryMark = null, closeHourId, hours, backlog = [], act
    ...(old ? [] : [{label:"Remove from plan", danger:true, onSelect:()=>void remove(h)}]),
   ];
  };
+ const week = span === "week" ? weekOf(hours, day, firstWeekday()) : [];
+ const moveTo = async (h: Row, to: string) => {
+  const at = h.date === to ? null : slotOn(hours, h, to, now);
+  if (!at) return;
+  if (await act("hour.restore",{hour:{...h,date:to,startTime:at},expectedUpdatedAt:h.updatedAt},`Moved “${String(h.intention)}” to ${dayInWords(to, day)} at ${clockWord(at)}`)) { setEditing(""); requestAnimationFrame(()=>menuOf(h)?.focus()); /* The hour is still here, on another day: the keyboard goes with it. */ }
+ };
+ /** What an open hour's menu offers in the week: the days still to come that have room, and tomorrow when that is next week. */
+ const weekItems = (h: Row): MoreItem[] => {
+  const days = week.map(d=>d.date);
+  return [
+   ...(String(h.date) <= day ? [{label:"Close out", onSelect:()=>setSelected(h.id)}] : []),
+   ...(movable(h) ? [{label:"Edit", onSelect:()=>setEditing(h.id)}] : []),
+   ...(movable(h) ? [...new Set([...days, dayAfter(day)])].filter(d=>d !== h.date && slotOn(hours, h, d, now)).map(d=>({label:`Move to ${dayInWords(d, day)}`, onSelect:()=>void moveTo(h, d)})) : []),
+   {label:"Remove from plan", danger:true, onSelect:()=>void remove(h)},
+  ];
+ };
+ const openInWeek = (id: string) => { const last = editing; setEditing(id); if (!id) focusSoon(()=>[...document.querySelectorAll<HTMLElement>("article[data-row]")].find(r=>r.dataset.row === last)?.querySelector<HTMLElement>("button")); };
+ const planOn = (date: string) => { setPlanning(false); setPlanned(""); setPickedDate(date); setPickedTime(null); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
+ const spanSwitch = <span class="view-switch"><Segmented kind="choice" label="Show the day or the week" items={SPANS} value={span} onChange={v=>{setEditing("");setSpan(v);}}/></span>;
  const planAt = (gap: Gap) => { setPlanning(false); setPlanned(""); setPickedDate(null); setPickedTime(toTime(gap.start)); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
  // One main button at a time: an hour being closed out or edited has it before the plan does.
  const quiet = selected !== "" || hours.some(h=>h.id === editing);
@@ -109,15 +133,18 @@ export function TodayView({dryMark = null, closeHourId, hours, backlog = [], act
    <TakenNote hour={pickedTime === null ? null : hourAt(hours, date, time)}/>
    {pickedDate === null && date !== day && <p class="taken-note">No free hour is left today, so this one is for tomorrow.</p>}
   </section>}
-  <section><h2>Timeline{todays.length > 0 && <span class="timeline-count" aria-label={`${todays.length} planned today`}>{todays.length}</span>}</h2>
+  {span === "week" ? <section><div class="card-head"><h2>This week</h2>{spanSwitch}</div>
+   <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
+   <WeekView days={week} today={day} open={editing} onOpen={openInWeek} edit={h=>h.status !== "completed" && movable(h) && edit(h)} items={weekItems} canMove={(h,d)=>d !== h.date && slotOn(hours, h, d, now) !== null} onMove={(h,d)=>void moveTo(h, d)} onPlan={planOn}/></section> :
+  <section><div class="card-head"><h2>Timeline{todays.length > 0 && <span class="timeline-count" aria-label={`${todays.length} planned today`}>{todays.length}</span>}</h2>{spanSwitch}</div>
    <TodaySoFar hours={hours}/>
    {(reminders || plannedToday) && <Checkbox checked={reminders} onChange={setReminders} label="Gentle close-out reminders"/>}
    <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
    {todays.length === 0 && !dryMark?.ghost && <p class="quiet">Nothing planned for today yet.</p>}
    {last && !dryMark?.ghost && <button type="button" disabled={bringing} title={last.hours.map(h=>`${clockWord(h.startTime)} ${String(h.intention)}`).join("\n")} onClick={()=>void bring()}>{bringing ? "Planning…" : `Use the plan from ${dayInWords(last.date, day)} (${last.hours.length} ${last.hours.length === 1 ? "hour" : "hours"})`}</button>}
    <Timeline hours={hours} today={day} now={now} dryMark={dryMark} work={workday.work} edit={edit} onPlanAt={planAt} actions={h=><>
-    <button type="button" class="row-extra" aria-label={`Start Focus timer for ${String(h.intention)}`} disabled={startingFocus} onClick={() => void startFocus(h)}>Start Focus timer</button><button type="button" aria-label={`Close out ${String(h.intention)}`} data-close-out="" onClick={()=>setSelected(h.id)}>Close out</button><MoreMenu label={`More for ${String(h.intention)}`} items={hourItems(h)}/></>}/></section>
+    <button type="button" class="row-extra" aria-label={`Start Focus timer for ${String(h.intention)}`} disabled={startingFocus} onClick={() => void startFocus(h)}>Start Focus timer</button><button type="button" aria-label={`Close out ${String(h.intention)}`} data-close-out="" onClick={()=>setSelected(h.id)}>Close out</button><MoreMenu label={`More for ${String(h.intention)}`} items={hourItems(h)}/></>}/></section>}
   {selected&&<CloseOut key={selected} hour={hours.find(h=>h.id===selected)} energy={energy} setEnergy={setEnergy} onCancel={()=>{setSelected("");rowGone();}}
    onSave={(answers,next)=>{void act("hour.close",{id:selected,...answers}).then(async ok=>{if(!ok) return; setSelected("");rowGone(); if(next) await act("backlog.add",{title:next,category,energy,minutes:60,expectedOutput:""},`Added “${next}” to the backlog`);});}}/>}
-  <OtherDays hours={hours} today={day} items={hourItems} edit={edit} act={act} actAll={actAll} remove={remove} toToday={toToday}/></>;
+  {span === "day" && <OtherDays hours={hours} today={day} items={hourItems} edit={edit} act={act} actAll={actAll} remove={remove} toToday={toToday}/>}</>;
 }
