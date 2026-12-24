@@ -799,7 +799,7 @@ export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
 /** `allow_task_where`: a task yes bound to the request's place (`detail.bind`); `allow_task_site` binds only to a site. */
 export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_task_where" | "allow_always" | "deny" | "answer";
 /** Where a task yes can be bound, on a request that asks (`detail.bind`, TRUST-HOST.md). */
-export interface RequestBind { kind: "site" | "path" | "recipient"; value: string }
+export interface RequestBind { kind: "site" | "path" | "recipient" | "command"; value: string }
 /** Effective org policy (`GET /api/v1/policy`, CONTRACT § 4 "Org policy"). */
 export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
@@ -1177,7 +1177,8 @@ export type BridgeMessage =
   // Projects (labs, core setting `labs.projects`): the person pressed "Add to project…" in an app. The app names its own things by their
   // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
   // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).
-  | { mini: 1; type: "project.pick"; items: PickItem[]; at?: { x: number; y: number } }
+  // With `here` they go in the project the window is in, without the picker and with the shell's Undo; heard only from Schedule.
+  | { mini: 1; type: "project.pick"; items: PickItem[]; at?: { x: number; y: number }; here?: true }
   // "Choose from People" beside a box for names (`@mini/types/contactPick`). The shell opens its own list of the person's contacts, and
   // hands over the name of the one they press with `command contact.picked {id, name}`. Heard only from the apps the shell told
   // `command contact.pick.may {on: true}`, right after a press in that frame. A list closed without a press is not told.

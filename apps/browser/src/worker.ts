@@ -10,6 +10,7 @@ import { COPIES_MS, searchCopies } from "./keptCopies";
 import { parseKeptItemInput } from "@mini/sdk/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { readAcross, readReceipt, receiveTabs, takeBack } from "./core/across";
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
 import { profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
 import { emptyTabs, tabsReducer } from "./core/tabs";
@@ -24,6 +25,7 @@ import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 import { listPageChecks } from "./pagecheck/workerList";
 import { teamAnswer } from "./core/teamAnswer";
+import { teamWidget } from "./core/teamWidget";
 import { TEAM_PAGES_ROOM } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
@@ -83,6 +85,26 @@ async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { sta
 }
 
 class InvalidInput extends Error { code = "invalid_input"; }
+
+/**
+ * Tabs from another of the person's workspaces (Labs, Pages across workspaces) are only ever carried by the person, through Mini's own
+ * window: any app (the Browser itself included), agent, bot, guest agent and background call is refused here, and the host refuses the
+ * command line, which it knows and a worker does not (`release::MINI_WINDOW_ONLY`).
+ */
+function onlyThePerson(ctx: Ctx): void {
+  if (ctx.actor?.kind !== "user" || ctx.task) throw Object.assign(new Error("Only the person can move tabs between workspaces, in Mini itself."), { code: "forbidden" });
+}
+
+/** Keep the sidebar's rows true while no Browser view is open here to publish them. One that is open publishes its own. */
+async function tellSidebar(ctx: Ctx, state: TabsState, added: readonly string[], removed: readonly string[]): Promise<void> {
+  try {
+    if (removed.length) await ctx.cap("shell.sidebar", "remove", { ids: removed });
+    if (!added.length) return;
+    const held = ((await ctx.cap("shell.sidebar", "list"))?.entries ?? []) as SidebarEntry[];
+    const entries = wakeEntries(state, held, [...added], Date.now());
+    if (entries.length) await ctx.cap("shell.sidebar", "upsert", { entries });
+  } catch { /* the sidebar catches up when a Browser view opens */ }
+}
 
 /**
  * The person's project profiles, or null when the list cannot be read. Null, not an empty list: a tab in a project must not be
@@ -325,6 +347,40 @@ export default {
   },
 
   /**
+   * Tabs the person moves here from another of their workspaces: added in the background, asleep, with their title, own name and
+   * group (core/across.ts). The answer is what Undo takes back. A tab in a project profile that this workspace does not have is
+   * not added, and `stays` says so. A long list keeps its other parts as they are: the new tabs go in its first part, in one write.
+   */
+  async "browser.tabs.receive.v1"(input: { tabs?: unknown } | undefined, ctx: Ctx) {
+    onlyThePerson(ctx);
+    const tabs = readAcross(input?.tabs);
+    if (typeof tabs === "string") throw new InvalidInput(tabs);
+    // The list as it is saved, not "could not read it": a tab whose profile can't be checked must not be added, so a failed read throws.
+    const profiles = tabs.some((t) => t.profile) ? readProfiles(await get<unknown>(ctx, KV.profiles)) : [];
+    const now = Date.now();
+    const { state, result } = await updateSharedTabs(ctx, (current) => {
+      const { state, receipt } = receiveTabs(current, tabs, profiles, { now, id });
+      return { state: receipt.added.length ? state : current, result: receipt };
+    });
+    await tellSidebar(ctx, state, result.added.map((t) => t.id), []);
+    return result;
+  },
+
+  /** Undo of the above, with its own answer: the same tabs go out again, but for any the person has used since (`kept`). */
+  async "browser.tabs.receive.undo.v1"(input: { added?: unknown; groups?: unknown } | undefined, ctx: Ctx) {
+    onlyThePerson(ctx);
+    const receipt = readReceipt(input);
+    if (typeof receipt === "string") throw new InvalidInput(receipt);
+    const { state, result } = await updateSharedTabs(ctx, (current) => {
+      const { state, ...result } = takeBack(current, receipt, !(current as TabsState & { shards?: number }).shards);
+      return { state, result };
+    });
+    const gone = new Set(result.removed);
+    await tellSidebar(ctx, state, [], receipt.added.filter((t) => gone.has(t.index)).map((t) => t.id));
+    return result;
+  },
+
+  /**
    * Runs every minute while a tab is snoozed (the Browser sets the schedule). Brings back tabs whose time has come, even
    * with no Browser view open: the tab list and the sidebar entries are fixed up here, and a toast says what came back.
    */
@@ -368,6 +424,11 @@ export default {
   async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
     const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
     return recentPagesWidget(history, bookmarks);
+  },
+
+  /** The "Team pages" widget: what the person is still to read of the team's pages, from the copy this device keeps. */
+  async "browser.widget.team.v1"(_input: unknown, ctx: Ctx) {
+    return teamWidget(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), Date.now());
   },
 
   /** "Switch to a tab" in Mini's launcher: every shared tab, or the main list alone when a part of a long one cannot be read. */

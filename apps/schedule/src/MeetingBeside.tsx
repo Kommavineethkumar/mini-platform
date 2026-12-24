@@ -2,7 +2,7 @@
 // written down so far and what was kept ready, next to the call, the board or the page the meeting is about. With none on, the next one.
 import type { ComponentChildren } from "preact";
 import { Button, EmptyPanel, ErrorNote, Icon, Pill, Spinner } from "@mini/kit";
-import { dueSaid, isEmpty, type Left } from "./cameOfIt";
+import { isEmpty, stepDone, stepSaid, type Left } from "./cameOfIt";
 import type { Occurrence, Person } from "./model";
 
 /** The view's id in the manifest. */
@@ -45,7 +45,7 @@ export function MeetingBeside({ on, ready, about, when, live, acts, card, prep, 
           <h2 class="gr-title" id="bs-left">Written down so far</h2>
           <ul class="ear-lines">
             {left.outcomes.map((d) => <li key={d.id} class="ear-line"><span class="ear-mark"><Icon name="check" size={12} /></span><span class="ear-words"><span class="sr-only">Decided: </span><bdi>{d.text}</bdi>{d.about && <span class="ear-of">On “<bdi>{d.about}</bdi>”</span>}</span></li>)}
-            {left.steps.map((s) => <li key={s.id} class="ear-line"><span class="ear-mark"><Icon name={s.done ? "check" : "right"} size={12} /></span><span class="ear-words"><span class="sr-only">Next step: </span><bdi>{s.text}</bdi><span class="ear-of"><bdi>{s.who.id === me.id ? "You" : s.who.name}</bdi>{s.done ? ", done" : s.due ? `, by ${dueSaid(s.due)}` : ""}</span></span></li>)}
+            {left.steps.map((s) => <li key={s.id} class="ear-line"><span class="ear-mark"><Icon name={stepDone(s) ? "check" : "right"} size={12} /></span><span class="ear-words"><span class="sr-only">Next step: </span><bdi>{s.text}</bdi><span class="ear-of"><bdi>{stepSaid(s, me.id)}</bdi></span></span></li>)}
           </ul>
         </section>
       )}

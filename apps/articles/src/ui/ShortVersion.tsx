@@ -2,6 +2,7 @@
 // itself: a line is words (core/lines.ts), and pressing it opens the post it came from.
 import { Button, Skeleton } from "@mini/kit";
 import { useEffect } from "preact/hooks";
+import { playsText } from "../core/plays";
 import type { Story } from "../core/stories";
 import type { Post } from "../core/types";
 import { Sun } from "./marks";
@@ -102,11 +103,11 @@ function ShortRow({ story, run, state, reading, quiet, onOpen }: { story: Story<
         <button type="button" class="row-hit" data-row={key(post)} aria-current={current(post)} title={post.title} aria-label={line ? undefined : post.title} aria-busy={line ? undefined : "true"} onClick={() => onOpen(post)}>
           {line ? <span class="row-title brief-line" dir="auto" key="line">{line.text}</span> : <span class="brief-wait" key="wait"><Skeleton width="94%" height={11} /><Skeleton width="52%" height={11} /></span>}
         </button>
-        {(read || titled || (own && !quiet) || why.length > 0) && (
+        {(read || titled || post.plays || (own && !quiet) || why.length > 0) && (
           <p class="brief-also">
             {why.map((w) => w && <span key={w} dir="auto">{w}</span>)}
-            {read && <span>Read</span>}
-            {own && !quiet && <span>In its own words</span>}
+            {read && <span>{post.plays ? "Seen" : "Read"}</span>}
+            {post.plays ? <span>{playsText(post.plays)}</span> : own && !quiet && <span>In its own words</span>}
             {titled && <span dir="auto">{post.title}</span>}
           </p>
         )}
