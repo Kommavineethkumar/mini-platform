@@ -1,0 +1,221 @@
+// @vitest-environment happy-dom
+// The team's things in the real view, over the real worker and a team room in memory.
+import { createTestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { createTeam } from "./teamRoom";
+
+type Listener = (v: unknown) => void;
+const shell = vi.hoisted(() => ({
+  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
+  shown: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
+}));
+vi.mock("@mini/sdk", () => {
+  const call = (action: string, input: unknown) => shell.call(action, input);
+  return { mini: {
+    app: { id: "dev.mini.belongings" }, context: { workspace: "local:ws_1" }, view: { params: {} }, ui: { setTitle: () => {} }, typed: () => ({ call }), call, cap: async () => ({}),
+    on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    activeInterval: () => () => {}, get collab() { return shell.collab; },
+    shared: { show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+  } };
+});
+import { App } from "../src/App";
+
+const team = createTeam();
+let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement;
+const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const nameOf = (e: Element) => e.getAttribute("aria-label") ?? (e as HTMLElement).textContent?.replace(/\u00a0/g, " ").trim() ?? "";
+const buttons = () => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem],[role=tab]")];
+function button(name: string): HTMLElement {
+  const all = buttons(), hit = all.filter((b) => nameOf(b) === name).pop() ?? all.find((b) => nameOf(b).startsWith(name)) ?? all.find((b) => nameOf(b).includes(name));
+  if (!hit) throw new Error(`No “${name}” among ${all.map(nameOf).join(" | ")}`);
+  return hit;
+}
+const press = async (name: string) => { const b = button(name); await act(async () => { b.focus(); b.click(); }); await settle(); };
+const does = async (work: () => void) => { await act(async () => { work(); }); await settle(); };
+async function type(label: string, value: string) {
+  const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea")].filter((i) => [...(i.labels ?? [])].some((l) => l.textContent === label) || i.getAttribute("aria-label") === label).pop();
+  if (!el) throw new Error(`No field “${label}”`);
+  await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
+const rows = (heading: string) => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " "));
+async function mount(scope = team.scope()) { team.state.scope = scope; await act(async () => { render(<App />, root); }); await settle(); }
+
+const asha = { id: "u1", name: "Asha" }, me = { id: "me", name: "Ben" }, cleo = { id: "u3", name: "Cleo" };
+const drill = { kind: "item", name: "Drill", place: "Shelf", owner: asha }, camera = { kind: "item", name: "Camera", owner: asha, ask: true };
+
+beforeEach(() => {
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), kv: { money: { v: 1, currency: "EUR" } } });
+  restore = host.clock.install();
+  shell.call = (action, input) => host.run(worker, action, input);
+  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0;
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  Element.prototype.scrollIntoView = () => {};
+  root = document.body.appendChild(document.createElement("div"));
+});
+afterEach(async () => { await act(async () => { render(null, root); }); document.body.innerHTML = ""; team.reset(); restore(); vi.unstubAllGlobals(); });
+
+describe("a personal workspace", () => {
+  it("shows nothing of teams", async () => {
+    await mount(team.scope("owner", "personal"));
+    expect(document.querySelector("[role=tab]")).toBeNull();
+    expect(text()).toContain("What do you own, and where is it?");
+  });
+});
+
+describe("sharing a thing of one's own", () => {
+  it("sends the team only what the form shows, and takes it back", async () => {
+    await host.run(worker, "belongings.add.v1", { name: "Projector", place: "Cellar", price: 450, serial: "SN-77", note: "Gift from Dad" });
+    await mount();
+    await press("Projector");
+    await press("More for Projector");
+    await press("Share with Studio…");
+    expect(text()).toContain("The price, serial number, notes and photos stay with you.");
+    await type("Good to know (optional)", "The cable is in the box");
+    await press("Share it");
+    const [[key, value]] = Object.entries(team.values()) as [[string, object]];
+    expect(value).toEqual({ kind: "item", name: "Projector", place: "Cellar", about: "The cable is in the box", owner: me, ask: true });
+    expect(text()).toContain("Studio sees it.");
+    // The page of a thing of one's own is not an item others can open.
+    expect(shell.shown.at(-1)).toBeNull();
+    await press("Open");
+    expect(shell.shown.at(-1)).toEqual({ key, title: "Projector" });
+    expect(text()).toContain("Everyone in Studio sees this page.");
+    await press("More for Projector");
+    await press("Stop sharing");
+    expect(team.values()).toEqual({});
+    expect(shell.shown.at(-1)).toBeNull();
+    await press("Undo");
+    expect(Object.keys(team.values())).toEqual([key]);
+  });
+});
+
+describe("borrowing", () => {
+  it("takes a free thing, says when it is back, and returns it", async () => {
+    team.put("u1", "i:1", drill);
+    await mount();
+    await press("Studio");
+    expect(rows("Everything shared")).toEqual([expect.stringContaining("Free · Shelf")]);
+    await press("Drill");
+    await press("Take it");
+    expect(text()).toContain("You have it: Drill");
+    expect(team.values()["i:1"].holder).toEqual({ ...me, since: "2026-12-24" });
+    await press("Say when it's back");
+    await type("Back by", "2026-12-30");
+    await press("Save");
+    expect(text()).toContain("You have it since today, back by 30 Dec");
+    expect(rows("You have")).toHaveLength(1);
+    await press("It's back");
+    expect(team.values()["i:1"]).toEqual({ ...drill, had: [{ ...me, since: "2026-12-24", until: "2026-12-24" }] });
+    // The newest message comes first.
+    await does(() => buttons().find((b) => nameOf(b) === "Undo")?.click());
+    expect(team.values()["i:1"].holder).toEqual({ ...me, since: "2026-12-24", back: "2026-12-30" });
+  });
+
+  it("asks first where people ask first, and can take the ask back", async () => {
+    team.put("u1", "i:1", camera);
+    await mount();
+    await press("Studio");
+    await press("Camera");
+    expect(buttons().map(nameOf)).not.toContain("Take it");
+    await press("Ask for it");
+    await type("When or what for (optional)", "Friday's demo");
+    await press("Ask for it");
+    expect(team.values()["a:1~me"]).toEqual({ kind: "ask", name: "Ben", note: "Friday's demo" });
+    expect(text()).toContain("Asha sees that here.");
+    await does(() => team.put("u1", "a:1~me", { kind: "ask", name: "Ben", note: "Friday's demo", no: "Asha" }));
+    expect(text()).toContain("Asha said not now. You can ask again.");
+    await press("Ask again");
+    await press("Ask for it");
+    await press("I don't need it any more");
+    expect(team.values()).toEqual({ "i:1": camera });
+  });
+
+  it("hands a thing over from the list, and the answered ask goes away on its own", async () => {
+    team.put("me", "i:1", { ...camera, owner: me });
+    await mount();
+    await does(() => { team.put("u3", "a:1~u3", { kind: "ask", name: "Cleo", note: "Saturday" }); });
+    expect(nameOf(button("Studio"))).toBe("Studio1 for you");
+    await press("Studio");
+    expect(rows("For you")).toEqual([expect.stringContaining("Cleo asks for it: Saturday")]);
+    await press("Hand Camera to Cleo");
+    expect(team.values()["i:1"].holder).toEqual({ ...cleo, since: "2026-12-24" });
+    expect(rows("For you")).toEqual([]);
+  });
+
+  it("says no without taking the ask from its writer", async () => {
+    team.put("me", "i:1", { ...camera, owner: me });
+    team.put("u3", "a:1~u3", { kind: "ask", name: "Cleo" });
+    await mount();
+    await press("Studio");
+    await press("Camera");
+    await press("Not now, Cleo");
+    expect(team.values()["a:1~u3"]).toEqual({ kind: "ask", name: "Cleo", no: "Ben" });
+    expect(text()).not.toContain("Asked for by");
+  });
+
+  it("says who was first when two take it at once", async () => {
+    team.put("u1", "i:1", drill);
+    await mount();
+    await press("Studio");
+    await press("Drill");
+    team.state.refuse = "collab_conflict";
+    await press("Take it");
+    expect(text()).toContain("Someone changed this first.");
+    expect(team.values()["i:1"]).toEqual(drill);
+  });
+
+  it("keeps what was typed when someone takes the thing meanwhile", async () => {
+    team.put("me", "i:1", { ...camera, owner: me });
+    await mount();
+    await press("Studio");
+    await press("Camera");
+    await press("More for Camera");
+    await press("Change what Studio sees…");
+    await type("Where it is kept (optional)", "Safe");
+    await does(() => { team.put("u3", "i:1", { ...camera, owner: me, holder: { ...cleo, since: "2026-12-24" } }); });
+    await press("Save changes");
+    expect(team.values()["i:1"]).toEqual({ ...camera, owner: me, place: "Safe", holder: { ...cleo, since: "2026-12-24" } });
+  });
+});
+
+describe("when nothing can be changed", () => {
+  it("lets a viewer look and nothing else", async () => {
+    team.put("u1", "i:1", drill);
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    expect(text()).toContain("needs edit access to the workspace");
+    await press("Drill");
+    for (const no of ["Take it", "Add a shared thing", "More for Drill"]) expect(buttons().map(nameOf)).not.toContain(no);
+  });
+  it("shows the last known list offline, without its buttons", async () => {
+    team.put("u1", "i:1", drill);
+    await mount();
+    await press("Studio");
+    await press("Drill");
+    await does(() => team.setStatus("offline"));
+    expect(text()).toContain("nothing can be changed just now");
+    expect(buttons().map(nameOf)).not.toContain("Take it");
+    await does(() => team.setStatus("live"));
+    expect(button("Take it")).toBeTruthy();
+  });
+  it("says so when the list cannot be opened", async () => {
+    team.state.unreachable = true;
+    await mount();
+    await press("Studio");
+    expect(text()).toContain("could not be opened");
+  });
+});
+
+it("opens the thing a teammate sent, or says that it is gone", async () => {
+  team.put("u1", "i:1", drill);
+  await mount();
+  await does(() => shell.open?.("i:1"));
+  expect(text()).toContain("Everyone in Studio sees this page.");
+  await does(() => shell.open?.("i:9"));
+  expect(text()).toContain("That thing is no longer shared.");
+});

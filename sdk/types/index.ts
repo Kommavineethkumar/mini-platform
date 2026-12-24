@@ -44,6 +44,8 @@ export * from "./collab";
 export * from "./workspace";
 // Semantic zoom: levels, `condense/text` shapes and kept-word marking shared by the SDK, the kit and apps (./condense).
 export * from "./condense";
+// Translate a page: `condense/translate` shapes and the fixed list of languages (./translate).
+export * from "./translate";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).

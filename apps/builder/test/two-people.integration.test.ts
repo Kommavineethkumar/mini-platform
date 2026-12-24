@@ -28,12 +28,20 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await asha.setDone(said.id, true);
     await until("the tick at Ben's", () => ben.comments(first.key)[0]?.done);
 
+    await ben.answer(first, false);
+    await until("Ben's answer at Asha's", () => asha.answers(first.key)[0]?.good === false);
+    expect(asha.answers(first.key)[0]).toMatchObject({ mine: false, number: 1, version: first.version });
+
     // The next version takes the place of the one before, for someone who has it open and for someone who comes later.
     await show(2);
     const second = await until("version 2 at Vic's", () => vic.list().find((a) => a.number === 2));
     expect((await vic.page(second)).html).toContain(body(2));
     expect(vic.canWrite()).toBe(false);
     await expect(vic.say(second, "Hello")).rejects.toThrow();
+    await expect(vic.answer(second, true)).rejects.toThrow();
+    await ben.answer(second, true);
+    await until("the new answer at Asha's", () => asha.answers(first.key)[0]?.good);
+    expect(asha.answers(first.key)).toMatchObject([{ number: 2, version: second.version }]);
     expect(asha.comments(first.key)).toHaveLength(1);
 
     await asha.takeBack(first.key);
