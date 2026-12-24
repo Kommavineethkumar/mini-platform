@@ -3,6 +3,7 @@ import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
 import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
+import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
 import { AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useMakeApp, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
@@ -374,6 +375,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const arrivedList = useRef<{ id: number; draft: { current: string }; unsure: { current: UnsureItem | null }; made: string[] } | null>(null);
   const [arrivedMany, setArrivedMany] = useState<{ id: number; many: boolean } | null>(null);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
+  // The first project set up here, until it is undone: Mini may offer an hour for it in Schedule.
+  const [firstProject, setFirstProject] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => tellFirstDone(firstProject && local ? { what: "project.made", id: firstProject.id, name: firstProject.name } : null), [firstProject, local]);
   const [milestoneError, setMilestoneError] = useState<string | null>(null);
   const [retryingMilestones, setRetryingMilestones] = useState(false);
   const [msFilter, setMsFilter] = useState("");
@@ -1695,12 +1699,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const setUpProject = async (plan: ProjectPlan): Promise<boolean> => {
     const make = local?.api.setUpProject;
     if (!make) return false;
+    const before = milestones.length;
     const made = await write(() => make(plan));
     if (!made || liveBoardApi.current !== api) return false;
     await load(true);
     for (const t of latestBoard.current?.tasks ?? []) if (made.added.includes(t.id)) since.own(undefined, t);
     showAllTasks();
     if (view !== "board") chooseView("board");
+    if (!before) setFirstProject({ id: made.milestoneId, name: made.name });
     setUndo({ kind: "project", id: made.milestoneId, title: made.name, made, expires: Date.now() + UNDO_DELETE_MS });
     say(`Added ${made.added.length} tasks for ${made.name}. Press Z to undo.`);
     return true;
@@ -1709,6 +1715,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const back = local?.api.undoProject;
     const done = back && await write(() => back(u.made));
     if (!done || liveBoardApi.current !== api) return;
+    setFirstProject(null);
     await load(true);
     if (done.kept) mini.ui.toast(`Kept ${done.kept} ${done.kept === 1 ? "task" : "tasks"} you have changed since.`);
     say(undoAnnouncement(u));

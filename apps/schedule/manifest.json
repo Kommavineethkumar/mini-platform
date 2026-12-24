@@ -2145,6 +2145,41 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.dates.from.v1",
+      "title": "Show an app's dates in your schedule",
+      "description": "Says whether an app is among those picked under Dates from your apps, and with show picks it or leaves it out again. For Mini's own “Show them in Schedule” button; answered only to the person, and every other app and every assistant is refused. The Labs switch Dates from your apps has to be on for the dates to show.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The id of the app whose dates it is about."
+          },
+          "show": {
+            "type": "boolean",
+            "description": "Optional. true picks the app, false leaves it out."
+          }
+        },
+        "required": [
+          "app"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "The app is picked and its dates show."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.dates.morning.v1",
       "title": "Show a morning note with the dates from your apps",
       "description": "Runs once a day at the time the person chose under Dates from your apps, and shows one note with what the picked apps have on that day. Only that note itself runs it.",

@@ -34,7 +34,7 @@ import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinA
 import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingNow";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { labsOf } from "./labs";
-import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
+import { datesDay, datesFrom, mayAskDates, type DatesDay } from "./datesDay";
 import { sendMorning } from "./datesMorning";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
@@ -74,6 +74,7 @@ export type ScheduleActions = {
   "schedule.about.list.v1": { input: { app: string; tasks: string[]; todos?: { id: string; noteId: string; text: string }[] }; output: PlannedEvents };
   "schedule.from.list.v1": { input: Record<string, never> | undefined; output: FromApp };
   "schedule.dates.day.v1": { input: { from: string; to: string }; output: DatesDay };
+  "schedule.dates.from.v1": { input: { app: string; show?: boolean }; output: { on: boolean } };
   "schedule.dates.morning.v1": { input: Record<string, never> | undefined; output: { sent: boolean } };
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
   "schedule.origin.events.v1": { input: { app: string; params: Record<string, string>; ids?: string[] }; output: OriginEvents };
@@ -586,6 +587,12 @@ export default defineWorker<ScheduleActions>({
   async "schedule.dates.day.v1"(input, ctx) {
     if (!mayAskDates(ctx.actor, ctx.task)) throw Object.assign(new Error("These dates are only for the person."), { code: "forbidden" });
     return datesDay(input, ctx);
+  },
+
+  // Whether an app is among those, and picking it from outside Schedule (frame/nextSteps.ts of the shell): the person alone.
+  async "schedule.dates.from.v1"(input, ctx) {
+    if (!mayAskDates(ctx.actor, ctx.task)) throw Object.assign(new Error("Only you can choose whose dates show here."), { code: "forbidden" });
+    return datesFrom(input, ctx);
   },
 
   // One note a day with what those apps have on it, when the person asked for one (datesMorning.ts).
