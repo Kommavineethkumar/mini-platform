@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityDays, bare, firstName, fmtDate, fmtTime, hostOf, hourlyBuckets, inviteWhen, isLocalContext, parseEmails, restoreRefusal, slugify } from "./util";
+import { activityDays, badEmails, bare, firstName, fmtDate, fmtTime, hostOf, hourlyBuckets, inviteWhen, isLocalContext, parseEmails, restoreRefusal, slugify } from "./util";
 
 describe("ids and context", () => {
   it("strips the account prefix", () => {
@@ -15,9 +15,21 @@ describe("ids and context", () => {
   });
 });
 
+describe("badEmails", () => {
+  it("says what each wrong address needs, and counts the ones past three", () => {
+    expect(badEmails(["ana.acme.com"])).toBe("“ana.acme.com” has no @.");
+    expect(badEmails(["ana@acme", "@acme.com", "a@b@c.com"])).toBe("“ana@acme” needs an ending, like .com. “@acme.com” has nothing before the @. “a@b@c.com” has more than one @.");
+    expect(badEmails(["a", "b", "c", "d", "e"])).toContain("2 more cannot be used either.");
+  });
+});
+
 describe("parseEmails", () => {
+  it("reads lists copied from a mail program, where names stand before the addresses", () => {
+    expect(parseEmails('Ana Reyes <Ana@x.com>, "Smith, J." <j@x.com>; mailto:li@x.com.\nBo <bo@x.com>')).toEqual({ emails: ["ana@x.com", "j@x.com", "li@x.com", "bo@x.com"], invalid: [] });
+    expect(parseEmails("ana.x.com, Ben <ben@x.com>, cy@x")).toEqual({ emails: ["ben@x.com"], invalid: ["ana.x.com", "cy@x"] });
+  });
   it("splits pasted lists, lowercases, dedupes and reports rejects", () => {
-    const r = parseEmails("Ana@acme.com, joe@acme.com;\n li@acme.com  ana@acme.com not-an-email <bo@acme.com>");
+    const r = parseEmails("Ana@acme.com, joe@acme.com;\n li@acme.com  ana@acme.com <bo@acme.com> not-an-email");
     expect(r.emails).toEqual(["ana@acme.com", "joe@acme.com", "li@acme.com", "bo@acme.com"]);
     expect(r.invalid).toEqual(["not-an-email"]);
   });

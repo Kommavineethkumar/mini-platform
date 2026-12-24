@@ -181,36 +181,38 @@ export async function closeQuestion(t: Thread, m: Message, q: Question): Promise
     if (r?.status !== "ready" || r.scope.key !== scope.key) return NO_ANSWER;
     // First, so that nothing that does not count is left when it is closed. It is no reason not to close.
     await write(scope, tidyOps(r.entries.values(), Date.now(), { m, q })).catch(() => {});
-    const { people } = tallyOf(m, q, picks.peek()?.entries.values() ?? [], Date.now());
-    return (await write(scope, [{ op: "set", id: askId(m.id), value: askValue(m, { people }) }])) ? null : NO_ANSWER;
+    const { people, until } = tallyOf(m, q, picks.peek()?.entries.values() ?? [], Date.now());
+    return (await write(scope, [{ op: "set", id: askId(m.id), value: askValue(m, { people }, until) }])) ? null : NO_ANSWER;
   } catch (e) { return whyNot(e); }
 }
-/** Closed by mistake: open again, with what people had picked. */
-export async function reopenQuestion(t: Thread, m: Message): Promise<string | null> {
-  try { return (await write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m) }])) ? null : NO_ANSWER; } catch (e) { return whyNot(e); }
+/** Closed by mistake: open again, with what people had picked, until the time it had. */
+export async function reopenQuestion(t: Thread, m: Message, until?: number): Promise<string | null> {
+  try { return (await write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m, undefined, until && until > Date.now() ? until : undefined) }])) ? null : NO_ANSWER; } catch (e) { return whyNot(e); }
 }
 
 // ---------------------------------------------------------------- asking, and the words kept for as long as the window lives
 
-export interface AskDraft { text: string; people: Person[]; items?: PickedLink[]; answers: string[]; several: boolean; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
+export interface AskDraft { text: string; people: Person[]; items?: PickedLink[]; answers: string[]; several: boolean; /** Which of `closeChoices` it closes at; none: when they close it. */ closes?: string; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
 const drafts = new Map<string, AskDraft>();
 export const askDraft = (ref: string): AskDraft | undefined => drafts.get(ref);
 export function keepAsk(ref: string, d: AskDraft | null): void { if (d && (d.text || d.answers.some(Boolean))) drafts.set(ref, d); else drafts.delete(ref); }
 
 /** Send a question to the discussion. The words stay in the draft when it did not go. */
-export async function ask(t: Thread, d: AskDraft, q: Question): Promise<Said> {
+export async function ask(t: Thread, d: AskDraft, q: Question, until?: number): Promise<Said> {
   const body = questionBody({ ...q, text: wireBody(withLinks(q.text, d.items), d.people) }), clientId = d.sent?.body === body ? d.sent.clientId : newClientId();
   drafts.set(t.ref, { ...d, sent: { body, clientId } });
-  return (await sendQuestion(t, d.people, body, clientId, () => drafts.delete(t.ref))).said;
+  return (await sendQuestion(t, d.people, body, clientId, () => drafts.delete(t.ref), until)).said;
 }
 
-async function sendQuestion(t: Thread, people: readonly Person[], body: string, clientId: string, gone: () => void): Promise<{ said: Said; made?: Message }> {
+async function sendQuestion(t: Thread, people: readonly Person[], body: string, clientId: string, gone: () => void, until?: number): Promise<{ said: Said; made?: Message }> {
   let made: Message | undefined;
   const said = await sendWords(t, people, body, clientId, (m) => { made = m; gone(); }, QUESTION_SUBJECT);
   if (made && parseQuestion(made)) {
     const m = made, slots = picks.peek()?.entries.values() ?? [];
     // Where the question is, so that it is found when many comments have come after it. Without it, it still stands in the discussion.
-    void write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m) }, ...tidyOps(slots, Date.now())]).catch(() => {});
+    const told = write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m, undefined, until) }, ...tidyOps(slots, Date.now())]).catch(() => 0);
+    // The time is in that entry alone, so one that did not get in is said.
+    if (until && said.ok && !(await told)) return { said: { ...said, warning: said.warning ?? "Asked, but it does not close by itself: Mini could not save the time. Close it when you have your answers." }, made };
   }
   return { said, made };
 }
