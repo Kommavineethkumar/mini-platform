@@ -28,6 +28,23 @@ export function likelyKind(p: Pick<Project, "apps" | "items">): EnvKind {
   return code ? "development" : "research";
 }
 
+/**
+ * The environment's folder as a path from the workspace's own, for the Browser (a copy of a download goes there), or "" when it is
+ * not in there or that can't be told: an app never learns where the workspace's folder is, nor a folder outside it.
+ */
+export function envFolderInside(folder: string | undefined, workspaceFolder: string | undefined): string {
+  if (!folder) return "";
+  const parts = (p: string) => p.split(/[\\/]+/).filter((s) => s && s !== ".");
+  const full = /^(?:[\\/]|[A-Za-z]:)/.test(folder);
+  let mine = parts(folder);
+  if (full) {
+    const root = workspaceFolder ? parts(workspaceFolder) : [];
+    if (!root.length || root.length > mine.length || root.some((s, i) => s !== mine[i])) return "";
+    mine = mine.slice(root.length);
+  }
+  return mine.some((s) => s.startsWith(".") || s.startsWith("~") || s.startsWith("$")) ? "" : mine.join("/");
+}
+
 const quote = (v: string): string => `'${v.replace(/'/g, "'\\''")}'`;
 /** The setup as one line for a Unix shell: the variables, then each command if the one before it worked. */
 export function setupLine(env: ProjectEnv): string {

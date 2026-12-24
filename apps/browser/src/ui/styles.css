@@ -302,6 +302,13 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 /* Ask from where it asked (Labs): where a landed download came from, one quiet line that ends in an ellipsis when it is long. */
 .dll-from { display: block; }
 .dll-acts { flex: none; display: flex; align-items: center; }
+/* One press into the workspace's folder and its app, on a finished download's card and row (KeepDownload.tsx). */
+.dll-card:has(.keep) { width: 300px; }
+.keep { min-width: 0; margin-top: var(--sp-05); }
+.keep-acts, .keep-in { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.keep-in { margin-top: var(--sp-1); }
+.keep-in .inp { flex: 1 1 120px; min-width: 0; }
+.keep .keep-no { display: block; white-space: normal; overflow-wrap: anywhere; }
 @keyframes dll-land { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
 :root[data-motion="reduced"] .dll-card.fresh { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .dll-card.fresh { animation-name: mini-fade; } }

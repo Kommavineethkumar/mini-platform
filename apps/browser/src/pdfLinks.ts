@@ -1,10 +1,12 @@
 // Flow BRW-33, open a PDF link: the live half. When a download that this Browser view saw finishes as a PDF, Reader gets it through
 // the `open.file` intent (live.ts `openDownloadInReader`, the same path as the Downloads panel's "Open in Reader"), or a quiet note
-// offers it, as Settings › Browser › PDF links says (core/pdfLinks.ts). Nothing leaves the device: the file is already on disk and
+// offers it, as Settings › Browser › PDF links says (core/pdfLinks.ts). Where opening it means a copy in the workspace's folder
+// (Labs, src/keepDownload.ts) it is always offered: that copy waits for a press. Nothing leaves the device: the file is already on disk and
 // Reader is a local app. Private and agent tabs only keep the download.
 import { finishedPdf, pdfLinkAction, pdfLinkNote, readPdfLinks } from "./core/pdfLinks";
 import type { Download } from "./core/downloads";
-import { downloadChanges, openDownloadInReader, quietToast } from "./live";
+import { keepable, openPdf } from "./keepDownload";
+import { downloadChanges, quietToast } from "./live";
 import { settings, tabs } from "./state";
 
 export interface PdfLinkDeps {
@@ -13,7 +15,7 @@ export interface PdfLinkDeps {
 }
 
 const live: PdfLinkDeps = {
-  open: openDownloadInReader,
+  open: openPdf,
   note: (text, action) => { quietToast(text, action, action ? 8000 : 4200); },
 };
 
@@ -24,7 +26,7 @@ export function notePdfLink(before: readonly Download[], after: readonly Downloa
   const tab = pdf.tabId ? tabs.peek().tabs.find((t) => t.id === pdf.tabId) : undefined;
   const action = pdfLinkAction(pdf, { setting: readPdfLinks(settings.peek().pdfLinks), tab: tab ? { private: !!tab.private, agent: !!tab.agent } : null });
   if (action === "none") return;
-  if (action === "open") {
+  if (action === "open" && !keepable(pdf)) {
     d.note(pdfLinkNote("open", pdf.name));
     void d.open(pdf);
     return;

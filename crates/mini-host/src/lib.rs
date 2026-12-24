@@ -397,6 +397,7 @@ impl HostBuilder {
             binary_frame_sockets: Default::default(),
             wire: Default::default(),
             frame_source: Default::default(),
+            kept_downloads: Default::default(),
             decided,
             caps,
             worker: self.worker.take(),

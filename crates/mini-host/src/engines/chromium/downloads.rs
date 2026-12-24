@@ -118,7 +118,7 @@ impl Chromium {
                 .map(|(id, t)| (id.clone(), t.clone()));
             let Some((id, t)) = owner else { return true };
             let Ok(b) = self.browser_of(&t) else { return true };
-            let fields = json!({"downloadId":guid,"url":p["url"],"suggestedFilename":p["suggestedFilename"],"path":b.downloads_dir.join(guid),"state":"started","receivedBytes":0,"totalBytes":0});
+            let fields = json!({"downloadId":guid,"url":p["url"],"suggestedFilename":p["suggestedFilename"],"path":b.downloads_dir.join(guid),"state":"started","receivedBytes":0,"totalBytes":0,"store":store.as_str()});
             let waiting = t.hold_downloads;
             // Recorded before the app hears of it, so an answer that comes straight back finds it.
             self.downloads.lock().unwrap().insert(

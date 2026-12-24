@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { inProjectFirst, PROJECT_COMMAND, parseProjectHere, setProjectHere, watchProjectHere } from "../src/projectHere";
+import { inProjectFirst, PROJECT_COMMAND, parseProjectHere, projectHereNow, setProjectHere, watchProjectHere } from "../src/projectHere";
 
 afterEach(() => setProjectHere(null));
 describe("the project an app hears of", () => {
@@ -10,6 +10,10 @@ describe("the project an app hears of", () => {
     expect(parseProjectHere({ name: "T", ids: [], color: "url(x)" })?.color).toBe("");
     for (const bad of [null, undefined, {}, { name: "T" }, { ids: ["a"] }, "x"]) expect(parseProjectHere(bad)).toBeNull();
   });
+  it("hears a folder only when there is one", () => {
+    expect(parseProjectHere({ name: "T", ids: [], folder: " marketing " })?.folder).toBe("marketing");
+    for (const none of [undefined, "", 3, {}]) expect(parseProjectHere({ name: "T", ids: [], folder: none })).not.toHaveProperty("folder");
+  });
   it("listens to its own command only, and forgets on {}", () => {
     let say: (c: { name: string; args?: unknown }) => void = () => {};
     watchProjectHere({ on: vi.fn((_: "command", fn: typeof say) => { say = fn; return () => {}; }) } as never);
@@ -19,6 +23,8 @@ describe("the project an app hears of", () => {
     expect(inProjectFirst(list, null, (x) => x.id)).toEqual({ inside: [], rest: list });
     say({ name: "labs.other", args: { name: "T", ids: [] } });
     say({ name: PROJECT_COMMAND, args: { name: "T", ids: ["a"] } });
+    expect(projectHereNow()?.name).toBe("T");
     say({ name: PROJECT_COMMAND, args: {} });
+    expect(projectHereNow()).toBeNull();
   });
 });

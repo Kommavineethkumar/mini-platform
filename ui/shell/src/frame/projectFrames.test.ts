@@ -19,6 +19,16 @@ describe("what an app is told of the project", () => {
     expect(JSON.stringify(projectWord(p, N))).not.toMatch(/Tram|Packing|t1|c1/);
     expect(projectWord(p, B)).toMatchObject({ ids: ["t1"], pages: [{ id: "t1", title: "Tram", url: "https://a.test/" }] });
   });
+  it("tells the Browser alone the project's folder, from the workspace's own", () => {
+    const at = (folder: string, app = B, root: string | undefined = "/home/me/work") => projectWord({ ...p, env: { kind: "other", folder, vars: [], setup: [] } }, app, root).folder;
+    expect(at("marketing")).toBe("marketing");
+    expect(at("/home/me/work/marketing/q3/")).toBe("marketing/q3");
+    expect(at("marketing", N)).toBeUndefined();
+    for (const out of ["/home/me/other", "/home/me/work2/x", "../x", "a/../../x", "~/work/x", ".git", "/home/me/work"]) expect(at(out), out).toBeUndefined();
+    expect(at("/home/me/work/x", B, "")).toBeUndefined();
+    expect(at("C:\\Users\\me\\work\\x", B, "C:\\Users\\me\\work")).toBe("x");
+    expect(projectWord(p, B, "/home/me/work")).not.toHaveProperty("folder");
+  });
   it("is nothing for an app with nothing in it, for the Agent, for other apps, and with no project", () => {
     expect(projectWord(p, "dev.mini.creative")).toEqual({});
     expect(projectWord(p, "dev.mini.agent")).toEqual({});
