@@ -5,8 +5,11 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Radio, Select, Skeleton, TextArea, ago } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { WORDS_MAX, cleanWords, doneWord, freeTasks, helloSaid, mayTake, pressWord, tasksOf } from "../state/firstDay";
+import { countDone, doneWords } from "../state/firstSteps";
+import { readSteps, type Steps } from "../state/firstStepsStore";
 import { closeHelp, giveFirstDay, helpSheet, joined, readFirstDay, settled, undoFirstDay, type FirstDay } from "../state/firstDayStore";
 import { helloEvent, helloTimes } from "../state/firstDayTimes";
+import { openComing } from "../state/comingStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { dayFromKey } from "../state/starterSets";
@@ -25,15 +28,21 @@ const dueLine = (due: string | null): string => { const at = due ? dayFromKey(du
 
 function Help({ scope, to }: { scope: CollabScope; to: string }) {
   const place = placeName(scope), word = placeWord(scope), me = scope.self?.id ?? "", board = starterAppHere(STARTER_APPS.task.id), meets = starterAppHere(STARTER_APPS.event.id);
-  const [read, setRead] = useState<{ day: FirstDay; now: number } | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
+  const [read, setRead] = useState<{ day: FirstDay; steps: Steps; now: number } | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
   const [who, setWho] = useState(to), [taskId, setTask] = useState<string | null>(null), [start, setStart] = useState<number | null>(null), [words, setWords] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>();
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
     setFailed(false);
-    readFirstDay(scope).then((day) => { if (live.current) setRead({ day, now: Date.now() }); }, () => { if (live.current) setFailed(true); });
+    Promise.all([readFirstDay(scope), readSteps(scope)]).then(([day, steps]) => { if (live.current) setRead({ day, steps, now: Date.now() }); }, () => { if (live.current) setFailed(true); });
   }, [turn]);
+
+  // While it was reading, Cancel was the only thing to stand on: the keyboard goes on to the first question.
+  useEffect(() => {
+    const at = document.activeElement, box = read && document.querySelector(".first-day-help");
+    if (box && (at === document.body || at?.closest(".df"))) box.querySelector<HTMLElement>(".db select, .db button, .db input, .db textarea")?.focus();
+  }, [!!read]);
 
   const others = useMemo(() => (read?.day.members ?? []).filter((m) => m.userId !== me && m.name.trim()).sort((a, b) => a.name.localeCompare(b.name)), [read]);
   const them = others.find((m) => m.userId === who) ?? (others.length === 1 ? others[0] : null);
@@ -42,6 +51,7 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
   const times = useMemo(() => (read && them && meets ? helloTimes({ events: read.day.events, busy: read.day.busy, me: { id: me, name: scope.self?.name || "A teammate" }, them: { id: them.userId, name: them.name }, now: read.now }) : null), [read, them?.userId, meets]);
   const has = read && them ? tasksOf(read.day.board, them.userId) : [], taking = !!them && board && mayTake(them);
   const said = read && them ? read.day.hellos.filter((h) => h.to === them.userId).sort((a, b) => b.at - a.at).slice(0, 3) : [];
+  const list = read?.steps.list?.steps ?? [], begun = read?.steps.progress.find((p) => p.who.id === them?.userId), n = countDone(list, begun?.done ?? []);
   const task = taking ? tasks.shown.find((t) => t.id === taskId) : undefined, slot = times?.slots.find((s) => s.start === start), left = cleanWords(words);
   const chosen = { task: !!task, time: !!slot, words: !!left }, any = chosen.task || chosen.time || chosen.words;
   const choose = (id: string) => { setWho(id); setStart(null); setError(undefined); };
@@ -64,7 +74,7 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
   };
 
   return (
-    <Dialog class="first-day-help" title={them ? `Get ${them.name} started in ${place}` : `Get a teammate started in ${place}`} sub={`They see it on Home when they open this ${word}. Nothing is sent until you say so.`} width={560} onClose={busy ? undefined : closeHelp} footer={<>
+    <Dialog class="first-day-help" title={them ? `Get ${them.name} started in ${place}` : `Get a teammate started in ${place}`} sub={`They see it on Home in this ${word}. Nothing is sent until you say so.`} width={560} onClose={busy ? undefined : closeHelp} footer={<>
       <Button onClick={closeHelp} disabled={busy}>Cancel</Button>
       <Button kind="primary" onClick={() => void give()} disabled={busy || !them || !any}>{busy ? "Saving…" : pressWord(chosen)}</Button>
     </>}>
@@ -73,18 +83,21 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
       ) : !read ? (
         <div class="first-day-pick" role="status" aria-label={`Reading what is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
       ) : !others.length ? (
-        <Empty icon="users" title={`Nobody else is in ${place} yet`} sub="Add someone first. When they join, Home tells you." />
+        <Empty icon="users" title={`Nobody else is in ${place} yet`} sub="Add someone first. When they join, Home tells you. You can have their first day ready before that." action={<Button onClick={() => { closeHelp(); openComing(undefined, scope); }}>Get ready for someone…</Button>} />
       ) : <>
         {(!to || news > 1) && others.length > 1 && <Select label="Teammate" value={them?.userId ?? ""} disabled={busy} onChange={choose} options={[...(them ? [] : [{ value: "", label: "Choose a teammate" }]), ...others.map((m) => ({ value: m.userId, label: m.name }))]} />}
         {them && <>
-          {!!said.length && <ul class="first-day-said" aria-label="Done already">{said.map((h) => <li key={h.id}>{helloSaid(h, them.name, me)} {ago(h.at)}.</li>)}</ul>}
+          {(!!said.length || (n > 0 && !!begun)) && <ul class="first-day-said" aria-label="Done already">
+            {said.map((h) => <li key={h.id}>{helloSaid(h, them.name, me)} {ago(h.at)}.</li>)}
+            {n > 0 && begun && <li>First steps: {doneWords(n, list.length).toLowerCase()}, the last one {ago(begun.at)}.</li>}
+          </ul>}
           {board && (
             <fieldset class="first-day-pick" disabled={busy}>
               <legend class="lbl">A first task</legend>
               {!taking ? <p>{them.name} can look at this {word} but not change it, so a task is of no use to them.</p> : <>
                 {!!has.length && <p>{them.name} has {has.length === 1 ? `“${has[0].title}”` : `${has.length} tasks`} already.</p>}
                 {tasks.shown.length ? <>
-                  {tasks.shown.map((t) => <Radio key={t.id} name="first-day-task" checked={t.id === task?.id} onChange={() => setTask(t.id)} label={t.title} sub={dueLine(t.due)} disabled={busy} />)}
+                  {tasks.shown.map((t) => <Radio key={t.id} name="first-day-task" checked={t.id === task?.id} onChange={() => setTask(t.id)} label={t.title} sub={[dueLine(t.due), read.day.kept.has(t.id) ? `kept for ${read.day.kept.get(t.id)}` : ""].filter(Boolean).join(", ")} disabled={busy} />)}
                   <Radio name="first-day-task" checked={!task} onChange={() => setTask(null)} label="No task" disabled={busy} />
                   {tasks.more > 0 && <p>{tasks.more} more on the board {tasks.more === 1 ? "has" : "have"} nobody on {tasks.more === 1 ? "it" : "them"}.</p>}
                 </> : <p>Every open task on the board has someone, or there are none yet.</p>}

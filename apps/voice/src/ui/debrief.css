@@ -52,8 +52,10 @@
 .voice .deb-draft .deb-where { margin-top: calc(-1 * var(--sp-25)); }
 .voice .task-who > input.inp { flex: 0 1 180px; width: auto; min-width: 0; }
 
-/* Handoffs the team shared (Handoffs.tsx): the list under the card, and one opened. */
-.voice .ho-new { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--accent); }
+/* Handoffs the team shared (Handoffs.tsx): what is still open and the list under the card, and one opened. */
+.voice .ho-team { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.voice .ho-new { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.voice .ho-new::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--progress); }
 .voice .ho-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .voice .ho-home { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .voice .ho-home > .hist-status:empty { display: none; }
@@ -61,6 +63,8 @@
 .voice .vcard.ho-wait { gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); }
 .voice .ho-list .mini-lr { padding-block: var(--sp-2); }
 .voice .ho-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.voice .ho-title[data-finished] { color: var(--muted); font-weight: var(--fw-regular); }
+.voice .ho-from { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voice .ho-page { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .voice .ho-back { margin-inline-start: calc(-1 * var(--sp-2)); }
 .voice .vcard.ho-card { gap: var(--sp-5); padding: var(--sp-4); }
@@ -69,6 +73,8 @@
 .voice .ho-items, .voice .ho-answers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .voice .ho-item { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--line); }
 .voice .ho-item:last-child { padding-bottom: 0; }
+/* The line "Still open" led to. It has the keyboard, and is marked for a pointer too. */
+.voice .ho-item[tabindex]:focus { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-1); border-radius: var(--r-sm); }
 .voice .ho-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); min-width: 0; }
 .voice .ho-line > :last-child:not(.ho-text) { flex: none; }
 .voice .ho-text { flex: 1; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
@@ -80,4 +86,11 @@
 .voice .ho-note { color: var(--ink); }
 .voice .ho-words { padding: var(--sp-1) var(--sp-2); line-height: 1.6; }
 .voice .ho-foot { margin-inline-start: calc(-1 * var(--sp-2)); }
-@media (forced-colors: active) { .voice .ho-new { background: Highlight; } }
+@media (forced-colors: active) { .voice .ho-new::before { forced-color-adjust: none; background: Highlight; } }
+
+/* Messages to the team (Said.tsx). Listen is the reason to come here, so it does not wait for a pointer over its row. */
+.voice .say-list .mini-lr-actions { opacity: 1; }
+.voice .say-box, .voice .say-form { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.voice .say-box > .btns { align-items: center; }
+.voice .say-interim { overflow-wrap: anywhere; }
+.voice .say-words { flex: none; margin: 0; font-size: var(--fs-lg); }

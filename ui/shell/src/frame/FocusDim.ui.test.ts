@@ -21,6 +21,7 @@ vi.mock("../state/inbox", async (importOriginal) => {
 });
 
 import { api } from "../api/client";
+import { inboxItems } from "../state/inbox";
 import { labFocusDim } from "../state/labSignals";
 import { focusedId, layout, pendingRequests, reviewRequestId, toasts } from "../state/store";
 import { endFocus, focusDigest, focusDigestOpen, focusPrefs, focusRun, focusSheetOpen, resetFocusDimForTest, startFocus, wireFocusDim } from "../state/focusDim";
@@ -141,7 +142,7 @@ describe("Focus dims the world, drawn", () => {
       ],
     };
     vi.setSystemTime(T0 + 25 * 60_000);
-    act(() => { focusDigest.value = d; focusDigestOpen.value = true; });
+    act(() => { inboxItems.value = [{ key: "k1", note: {} } as never]; focusDigest.value = d; focusDigestOpen.value = true; });
     draw(h(FocusDigestMount, {}));
     const dig = must($("[data-testid=focus-digest]"));
     expect(dig.textContent).toContain("25 minutes focused. 3 things waited for you, and 2 notices were held. 1 request is still waiting for your answer; nothing was answered for you.");

@@ -1,8 +1,8 @@
 /* Apps shown to the team while they are being made (docs/design/builder-team-apps.md). Tokens only. */
 
 /* On Start: the cards of "Your apps", without its menu. */
-.bd-team-card { min-width: 0; padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
-.bd-team-card:hover { background: var(--hover); }
+.bd-team-card { min-width: 0; padding: calc(var(--sp-15) + 1px); border: 0; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--card-shadow); }
+.bd-team-card:hover { background-image: linear-gradient(var(--hover), var(--hover)); box-shadow: var(--card-lift); }
 .bd-team-card > .bd-app-open { width: 100%; }
 .bd-team-card .bd-app-meta[data-new] { color: var(--ink); font-weight: var(--fw-semibold); }
 .bd-team-card-ask { color: var(--ink); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -15,18 +15,19 @@
 .bd-team-id > p { margin: 0; }
 .bd-team-work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: var(--sp-3); }
 .bd-team-try { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.bd-team-frame { position: relative; flex: 1; min-height: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
+.bd-team-frame { position: relative; flex: 1; min-height: 0; overflow: hidden; border: 1px solid transparent; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--canvas-shadow); }
 .bd-team-frame[data-pointing] { border-color: var(--focus-ring); }
 .bd-team-frame > iframe { display: block; width: 100%; height: 100%; border: 0; }
 /* Drawn at the size of the app, under it and unseen: a frame that is not laid out has no parts to compare. */
 .bd-team-frame > .bd-team-unseen { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .bd-team-frame > iframe:not(.bd-team-unseen) { position: relative; }
-.bd-team-under { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.bd-team-under > p { margin: 0; flex: 1; min-width: 0; }
+.bd-team-under { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
+.bd-team-under > p { margin: 0; flex: 1 1 220px; min-width: 0; }
 .bd-team-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-team-question { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--wash); overflow-wrap: anywhere; }
 .bd-team-newer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
-.bd-team-newer > p { margin: 0; flex: 1 1 200px; min-width: 0; }
+.bd-team-newer > p { margin: 0; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.bd-team-which { display: block; }
 .bd-team-list { flex: 1; min-height: 0; overflow: auto; }
 .bd-team-list > p, .bd-team-look { margin: 0; }
 .bd-team-say { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-15); }
@@ -44,6 +45,17 @@ fieldset.bd-team-how { margin: 0; padding: 0; border: 0; min-width: 0; }
 /* What the team asks for, on Start. */
 .bd-team-asks > p { margin: 0; }
 
+/* What all the apps made there have in common, and the window to change it. */
+.bd-team-rules > p { margin: 0; overflow-wrap: anywhere; }
+.bd-rules { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.bd-rules > li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--hair); }
+.bd-rules p { margin: 0; }
+.bd-rules-add { display: flex; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-3); }
+.bd-rules-add > :first-child { flex: 1; min-width: 0; }
+.bd-rules-gone { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); overflow-wrap: anywhere; }
+.bd-rules-ideas { margin: var(--sp-2) 0 0; }
+.bd-rules-app { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-4); }
+
 /* The comments, here and in the maker's dialog. */
 .bd-says { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .bd-say { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
@@ -52,11 +64,14 @@ fieldset.bd-team-how { margin: 0; padding: 0; border: 0; min-width: 0; }
 .bd-say-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .bd-say[data-done] .bd-say-text { color: var(--muted); }
 .bd-say-part { max-width: 100%; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: start; overflow-wrap: anywhere; }
+.bd-say-part > b { margin-inline-end: var(--sp-1); color: var(--ink); }
+/* The one whose mark was pressed in the app. */
+.bd-say[data-lit] { border-radius: var(--r-in); background: var(--wash); box-shadow: 0 0 0 var(--sp-15) var(--wash); }
 button.bd-say-part { cursor: pointer; }
 button.bd-say-part:hover { background: var(--hover); color: var(--ink); }
 button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 .bd-say-replies { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-25); border-inline-start: 1px solid var(--hair); list-style: none; }
-.bd-say-reply { align-self: stretch; margin-top: var(--sp-1); }
+.bd-say-reply { align-self: stretch; margin-top: var(--sp-1); scroll-margin-block: var(--sp-4); }
 .bd-say-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
 .bd-team-dialog { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bd-team-dialog > p { margin: 0; }
@@ -70,3 +85,10 @@ button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline
   .bd-team-frame { flex: none; height: 60vh; }
   .bd-team-list { overflow: visible; }
 }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .bd-team-card { border: 1px solid CanvasText; } }
+/* A teammate has an app like the one being described. The words take the room; on a narrow screen the buttons go under them. */
+.bd-team-same { display: none; }
+.bd-team-same[data-on] { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.bd-team-same-text { flex: 1 1 14em; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }

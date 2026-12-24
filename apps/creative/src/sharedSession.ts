@@ -25,6 +25,12 @@ export function sharedSessionOf(row: ListRow | undefined, team: boolean, taken: 
   return { key: row.id, title: row.value.title };
 }
 
+/**
+ * This person changed the session on this screen by hand and it is saved: a line in the team's "What changed" list, after their
+ * name. What was done, never what a card says. Nothing is sent for a session that is not one of the team's.
+ */
+export const sessionDid = (words: string): void => sharedApi()?.did?.(words);
+
 /** Name the session on this screen, and hand on a teammate's (`onOpen`: null for a key that is no session's). */
 export function useSharedSession(row: ListRow | undefined, team: boolean, onOpen: (session: string | null) => void): void {
   const taken = useRef<string | null>(null);

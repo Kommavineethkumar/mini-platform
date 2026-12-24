@@ -6,7 +6,7 @@
 // With two panes of one app side by side a row opens in the pane that shows it already, else in the pane the person is using
 // (state/viewRows.ts); a tab whose page another pane holds without showing it is moved over, page and all.
 // `sidebar.create {}` comes from the plus on an open app's row.
-import { framesOf, frameById, callFrame, waitReady, type FrameCtx } from "../bridge";
+import { AGAIN_MS, framesOf, frameById, callFrame, starting, waitReady, type FrameCtx } from "../bridge";
 import type { Context } from "@mini/types";
 import { resolveContext, sameContext } from "../../state/contextSwitch";
 import { openBesideIn } from "../../state/otherWorkspace";
@@ -115,14 +115,6 @@ export async function sidebarCreate(appId: string): Promise<void> {
   if (res.error) { if (!isNoHandler(res.error)) toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return; }
   openAnother(appId, mainView, res.output);
 }
-
-/**
- * An app says it is ready before it has registered what answers its rows (the Browser reads its tabs first), and until then it
- * answers as one with no handler does. So a view that became ready less than this long ago is asked again.
- */
-const STARTING_MS = 6000;
-const AGAIN_MS = 120;
-const starting = (c: FrameCtx): boolean => c.readyAt !== undefined && performance.now() - c.readyAt < STARTING_MS;
 
 // The rows pressed last, so a press that still waits for its app gives way to a later one. Rows opened together count as one press.
 let press = 0, pressing = false;

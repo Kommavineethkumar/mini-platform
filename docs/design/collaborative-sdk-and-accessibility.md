@@ -230,7 +230,7 @@ export interface CollabEvents<T, A> {
   unsent: { writes: CollabUnsentWrite[]; message: string; stored: boolean };
   /** Changes made offline that were refused once the portal was back. Their promise resolved long ago (`pending: true`), so the
    *  room says it: once, with a sentence the app can show, and with the values, which are kept nowhere else. A write whose
-   *  promise is still awaited rejects instead. Held until the first listener. */
+   *  promise is still awaited rejects instead. Held until the first listener; for an app that listens to neither this nor `conflict`, Mini shows `message`. */
   refused: { writes: CollabRefusedWrite[]; message: string };
 }
 export type CollabRefusedWrite = CollabUnsentWrite;

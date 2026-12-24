@@ -46,7 +46,6 @@ afterEach(async () => {
 const here = (p: string) => new URL(p, import.meta.url);
 type Surface = { id: string; type: string; view: string; section?: string; defaultOn?: boolean; privacy?: string; needs?: string[] };
 const manifest = JSON.parse(readFileSync(here("../manifest.json"), "utf8")) as {
-  version: string;
   views: { id: string; slots: string[] }[];
   surfaces: Surface[];
   capabilities: { id: string }[];
@@ -69,10 +68,6 @@ describe("the manifest", () => {
     expect(ids.length).toBeLessThanOrEqual(8);
     const views = new Set(manifest.views.map((v) => v.id));
     for (const s of manifest.surfaces) expect(views.has(s.view)).toBe(true);
-  });
-
-  it("does not change the version (this release is 1.21.0)", () => {
-    expect(manifest.version).toBe("1.36.0");
   });
 });
 

@@ -21,6 +21,8 @@ function oneOf(input: Input, field: string, values: readonly string[]): string {
   if (!values.includes(value)) throw new Error(`Invalid ${field}`);
   return value;
 }
+/** The most hours one `hour.list` answers with: more than two years of full working days. */
+const HOURS_MAX = 5000;
 const modes = ["human", "agent", "oversight"];
 const energies = ["Low", "Medium", "High"];
 async function kv<T>(ctx: WorkerCtx, op: "get" | "set" | "delete", args: Input, workspace?: unknown): Promise<T> {
@@ -40,20 +42,33 @@ async function get(ctx: WorkerCtx, c: Collection, id: string, workspace?: unknow
 async function set(ctx: WorkerCtx, c: Collection, row: Row, workspace?: unknown) {
   await kv(ctx, "set", {key: key(c, row.id), value: row}, workspace);
 }
+/** The most rows one `getPrefix` returns, and the most keys one `getMany` takes (crates/mini-caps/src/kv.rs). */
+const PREFIX_ROWS = 2000, MANY_KEYS = 500;
+/** Every record of a collection, however many there are: a full page means more may follow, and those are read by key. */
 async function all(ctx: WorkerCtx, c: Collection): Promise<Row[]> {
-  const prefix = key(c, "");
+  const prefix = key(c, ""), found = new Map<string, Row | null | undefined>();
   try {
-    const res = await ctx.cap<{ entries?: Array<{ key: string; value?: Row }> }>("storage.kv", "getPrefix", { prefix });
+    // Without a `limit` the host answers with the first 500 only.
+    const res = await ctx.cap<{ entries?: Array<{ key: string; value?: Row }> }>("storage.kv", "getPrefix", { prefix, limit: PREFIX_ROWS });
     if (res && Array.isArray(res.entries)) {
-      return res.entries.map(e => e?.value).filter((row): row is Row => row !== null && row !== undefined);
+      for (const e of res.entries) if (e) found.set(e.key, e.value);
+      if (res.entries.length < PREFIX_ROWS) return present(found.values());
     }
   } catch {
     // Fall back to list + get when the host/mock does not support getPrefix.
   }
   const result = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix });
-  const rows = await Promise.all((result?.keys ?? []).map(k => get(ctx, c, k.slice(prefix.length))));
-  return rows.filter((row): row is Row => row !== null);
+  const rest = (result?.keys ?? []).filter(k => !found.has(k));
+  if (found.size) {
+    for (let i = 0; i < rest.length; i += MANY_KEYS) {
+      const values = (await ctx.cap<{ values?: Record<string, Row> }>("storage.kv", "getMany", { keys: rest.slice(i, i + MANY_KEYS) }))?.values ?? {};
+      for (const k of Object.keys(values)) found.set(k, values[k]);
+    }
+    return present(found.values());
+  }
+  return present(await Promise.all(rest.map(k => get(ctx, c, k.slice(prefix.length)))));
 }
+const present = (rows: Iterable<Row | null | undefined>): Row[] => [...rows].filter((row): row is Row => row !== null && row !== undefined);
 function newId(): string { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
 function now() { return new Date().toISOString(); }
 /** A new `updatedAt`, never the one it replaces, so a way back that names the record as a change left it is exact. */
@@ -160,7 +175,7 @@ export default defineWorker<Actions>({
     await set(c, "hours", hour, i.expectedWorkspace);
     return {hour};
   },
-  async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(1000, i.limit)) : 200)}; },
+  async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(HOURS_MAX, i.limit)) : 200)}; },
   async "capital.hour.delete.v1"(i,c) { return remove(c,"hours",i); },
   async "capital.hour.restore.v1"(i,c) { return restore(c,"hours",i); },
   async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw new Error("Invalid minutes"); const item = await insert(c,"backlog",i,{title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open"}); return withUndo({item}, undoMade("item", item, here(i,c))); },

@@ -24,7 +24,7 @@ After the tools, the toolbar holds the following controls, left to right. It sta
 | `Comment` | Starts a comment on the one selected frame. | While one frame is selected and you can comment. |
 | The zoom figure (its label reads `Zoom, now 100%` with the current figure) | Opens the zoom menu: `Zoom to fit`, `Zoom to 100%`, `Zoom to selection` (while something is selected), `Zoom in` and `Zoom out`. The zoom stays between 10% and 800%, and fitting never zooms in past 100%. | Always shown on a wide pane. |
 | Export, `Comments` (with the number of open threads), `Chat` (while there are unread messages) | See their own sections. | As described there. |
-| `More` | With a selection, first `Make an app from this`, `Start a session about this`, `Ask the Agent about this` and `Send to…`, with a line under them (and `Start from a layout…` and `New mind map` wait behind `More…`). Then `Present frames as slides`, `Start from a layout…`, `New mind map`, `Describe a diagram`, `Layers`, `Chat`, `Workshop`, `Inspect`, then `Command menu`, then `More…` for the rest (`Overview`, `Board history`, `Comment for the Agent`, `Pin this board`, `Keyboard shortcuts`). Each row shows only when it applies. | Always shown. |
+| `More` | With a selection, first `Make an app from this`, `Start a session about this`, `Ask the Agent about this` and `Send to…`, with a line under them (and `Start from a layout…` and `New mind map` wait behind `More…`). Then `Present frames as slides`, `Start from a layout…`, `New mind map`, `Describe a diagram`, `Layers`, `Chat`, `Workshop`, `Inspect`, then `Command menu`, then `More…` for the rest (`Add to a task…`, `Overview`, `Board history`, `Comment for the Agent`, `Pin this board`, `Keyboard shortcuts`). Each row shows only when it applies. | Always shown. |
 
 On a pane up to 1080 pixels wide the tool tabs show only their drawings (the name stays in the tooltip and for screen readers), so selecting a shape does not fold the bar onto a second row. On a narrow pane (560 pixels wide or less) the bar keeps one row: `Comments` moves into `More` (with the number of open threads beside it), `Zoom to fit`, `Zoom in` and `Zoom out` move into `More…`, and `Delete`, `Arrange`, `Comment` and `Copy link` float in a small bar at the foot of the board while something is selected. Every one of them is still in the command menu and keeps its key.
 
@@ -87,7 +87,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and behind `More…` the ones needed now and then: `Bring forward`, `Send backward`, `Change shape…`, `Put in a new frame`, `Remove frame, keep shapes` (for a frame), `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and behind `More…` the ones needed now and then: `Add to a task…` (see [Work on a task](#work-on-a-task)), `Bring forward`, `Send backward`, `Change shape…`, `Put in a new frame`, `Remove frame, keep shapes` (for a frame), `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -138,6 +138,8 @@ Paste a web address and it becomes a card: a plain sticky with the page's title 
 A shape can remember the page, PDF, note or chat its words came from. Select it by itself and one quiet button shows under it, `Open en.wikipedia.org`, `Open in Reader · p. 12`, `Open the note` or `Open the chat`; it opens the place, at the passage when the words are known. The command menu has the same as `Open where this came from`, and `Forget where this came from` takes it off. It works on a board you can only view.
 
 Link cards, `Quote into Canvas`, and what the Browser, the Reader, Notes and the Agent put on a board have one. On your own board it is kept on the shape. On a board other people can open, only a page's address goes on the shape; a PDF, a note or a chat is about your computer, so its place is kept on this device and nobody else sees a button (`src/shapeSource.ts`, `mini.canvas.sources.v1`, the newest 500).
+
+`Where you used this page` in the Browser and `Where you used this PDF` in the Reader list the boards here that hold a shape or link card from it. A row opens the board at those shapes, with them selected (`src/usedIn.ts`). A PDF on a shared board is found only on the device it was put there from.
 
 ### Frames and what they hold
 
@@ -262,7 +264,7 @@ With two or more shapes selected, align and distribute are in the toolbar's `Arr
 
 | Button | Shortcut | What it does |
 | --- | --- | --- |
-| `Tidy up` | `Alt+G` | Puts the shapes in even rows with equal gaps, in the order you read them, from the selection's top-left corner. A row stays a row and a column stays a column. The gap is the one they already use, between 12 and 64 units. It is also in the right-click menu. |
+| `Tidy up` | `Alt+G` | Puts the shapes in even rows with equal gaps, in the order you read them, from the selection's top-left corner. A row stays a row and a column stays a column. The gap is the one they already use, between 12 and 64 units. It is also in the right-click menu. With one frame selected it is `Tidy up this frame`: what is in the frame goes in rows, in as many columns as the frame has room for. |
 | `Align left` | `Alt+A` | Moves the selected shapes so their left edges line up with the leftmost edge of the selection. |
 | `Align horizontal centres` | `Alt+H` | Lines up their horizontal centres on the middle of the selection's width. |
 | `Align right` | `Alt+D` | Lines up their right edges with the rightmost edge. |
@@ -276,6 +278,7 @@ These work on the bounding box of each shape as drawn (a rotated shape by its ro
 
 ### Limits
 
+- With no neighbour's edge near, a side being resized also settles where the shape is as wide or as tall as an upright shape beside it, and a quiet mark with the size shows on both. Not while `Shift` or `Alt` is held.
 - Resizing a shape that is itself rotated snaps only its size: the width and height it is given land on the grid (multiples of 8). It does not snap to neighbours and draws no guides, because its sides are not parallel to anything a guide could mark. A size that would snap to zero is left as dragged. With snapping off the resize follows the pointer. A shape that is not rotated snaps when resized even inside a rotated frame, to its neighbours in that frame.
 - A shape that a clipping frame hides altogether is not snapped to. One that is partly hidden offers all of its edges and its centre, hidden ones included.
 - Guides are not shown to teammates, on purpose: a teammate sees the shape move and land, and a guide is a hint for the hand doing the dragging.
@@ -372,6 +375,9 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Save to Notes` | The board has shapes (not while presenting). |
 | `Open where this came from` | One shape is selected and it came from somewhere. |
 | `Forget where this came from` | The same, and you can edit. |
+| `Make an app from this`, `Start a session about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
+| `Add to a task…` | Something is selected (not while presenting). See [Work on a task](#work-on-a-task). |
+| `Add this board to a task…` | Always (except while presenting). |
 | `Open Layers`, `Open Comments`, `Open Inspect`, `Open Workshop`, `Open Chat` | The panel exists for this board and is not already open. `Inspect`, `Workshop` and `Chat` are offered only where those features are on. |
 | `Present frames as slides` | The board has at least one top-level frame. |
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
@@ -440,6 +446,22 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
 - A view-only board, a board showing its history, a presentation or a board without room says so in words and adds nothing.
   What another app sent more than 10 minutes ago, or cannot be read, is said and not added. The same send is put down once on
   this device, so a reload that brings the view back does not add it again.
+
+### Work on a task
+
+`Add to a task…` puts a place on the board beside a task in Board. It is behind `More…` in the right-click menu (for the selection)
+and in `More` (for the selection, or for the whole board when nothing is selected; the word beside it says which), and in the command
+menu, where `Add this board to a task…` is always the whole board. Board opens and asks which task; nothing is written until you
+choose there, and the board itself never changes, so a view-only member can do it too.
+
+- What goes: one line for a title and the way back (`apps/canvas/src/addWork.ts`). The title is the frame's name, or the words of the
+  first selected shape that has any, cut to 120 characters and without a vote count; else the board's name. No other text goes.
+- The way back is a Canvas link (`go`, `board`; `src/links.ts`). `{}` is the shared board and `{ board }` one on this device: a Canvas
+  already open on another board goes there, as for any link.
+- More than 24 shapes go as the one frame that holds them all; otherwise Canvas says how many a task can point to.
+- A board of your own is only on this device. In a team's workspace Canvas says so rather than put a link on the task that opens for
+  nobody else; in a personal workspace it works, as Board is on this device too.
+- When Board is not installed or is turned off, Canvas says so in words.
 
 ## Presenting frames as slides
 
@@ -541,6 +563,8 @@ When the Canvas has loaded the board it moves the view to the linked shapes, zoo
 If the link names a personal copy that is not on this device, the board on screen stays as it is and the Canvas says `That link is for a copy of a board that is not on this device. The board is open as usual.` The Canvas never creates a board from a link. If a link for another workspace reaches a Canvas that is already open, nothing changes and the Canvas says `That link is for another workspace. The board is open as usual.`
 
 A link can also be clicked outside Mini, in a chat, an email or a web page. The desktop app is registered for `mini://` links, so the click brings Mini to the front (starting it if it is not running) and the link opens the way a pasted one does, with the same rules and the same refusal messages. If Mini is locked, the link waits until you unlock it; a link that has waited more than 10 minutes is dropped and nothing opens. Only the newest clicked link is kept. This was tried in a built app on macOS only; the Linux and Windows registrations are written but were not run.
+
+The board of a shared workspace or project is also one of the team's shared items: Mini names it (`Design board`) in `Here now` and on the home page, a teammate can go there or follow, and it can be kept on the team shelf. Opening it from there goes to the board the way a link does. Mini offers no discussion of its own for the board and no `Hand to a teammate`: `Chat` is the one place to talk about the board as a whole, `Comments` about a frame, and `Add to a task…` gives someone work to do. Your own boards, copies and a chat's board are on your device only and are never named.
 
 ### What a link may carry
 
@@ -1453,6 +1477,7 @@ Other behaviour of editing: a new `Text` shape opens for typing immediately; any
 | Click empty ground | Clear the selection. |
 | Drag a shape | Move it, and the rest of the selection with it. |
 | Drag a handle on a single selected shape | Resize it. Dragging past the opposite edge flips it. |
+| Drag a corner of the box round several selected shapes | Resize them together: their sizes, places and the spaces between them follow the corner. `Shift` keeps the proportions, `Alt` keeps the middle where it is. With a turned shape among them the proportions always hold. |
 | Drag an end handle of a single selected connector | Re-attach or free that end. |
 | Left-drag with a drawing tool | Draw that shape, or that connector. A click without a drag places the default size. |
 | Double-click a shape | Edit its text. |
@@ -1595,6 +1620,8 @@ These keys apply while the focus is in the text box of the panel or dialog. In e
 | `F2` on a row of `Layers` | Type its name. |
 | `Alt+Up` / `Alt+Down` on a row of `Layers` | Move the shape one place, into a frame it comes to and out at its end. With several selected, all of them. |
 | Drag a row of `Layers` | Move the shape there. `Escape` leaves it where it was. |
+| The lock on a row of `Layers` | Lock the shape in place, or unlock it. A press, a selection rectangle, `Mod+A` and the arrow keys pass a locked shape by; it can still be selected from its row. What a locked frame holds can still be moved. |
+| The eye on a row of `Layers` | Hide the shape, or show it. A hidden shape is not drawn, exported or presented, and neither is what it holds or a line joined to it. |
 
 `Tab` stops once in the `Layers` list, on the row you were last on. The other board keys in the Board table above also work while the focus is there; its arrow keys go from row to row and move no shape. `Inspect` is behind the Labs setting `Labs: Review round`.
 
@@ -1697,7 +1724,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 
 | Feature | Files |
 |---|---|
-| Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
+| Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `groupResize.ts`, `layerFlags.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |

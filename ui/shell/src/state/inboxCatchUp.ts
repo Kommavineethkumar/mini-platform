@@ -3,9 +3,10 @@
 // says what came; back after a moment, a screen reader hears it once, as it would have. In a focus block the block's digest says it.
 import { announce } from "./announce";
 import { focusDimActive } from "./focusDimSignals";
-import { inboxHeard, inboxItems, inboxOpen, inboxTeam, openInbox, openInboxItem, refreshInbox } from "./inbox";
+import { counted, inboxBack, inboxHeard, inboxItems, inboxOpen, inboxSnoozed, inboxTeam, openInbox, openInboxItem, refreshInbox } from "./inbox";
 import { CATCH_UP_AFTER_MS, catchUp, since } from "./inboxCatchUpLogic";
-import { arrivalSentence, flatten, group } from "./inboxLogic";
+import { arrivalSentence, flatten, group, noteTitle, workKey } from "./inboxLogic";
+import { backWords, snoozeKey } from "./inboxSnoozeLogic";
 import { noteWords } from "./itemDiscussions";
 import { contexts, toast, windowAttended } from "./store";
 
@@ -24,7 +25,8 @@ function leave(): void {
   if (windowAttended()) return; // focus only moved into an app's frame
   clearTimeout(coming);
   try { localStorage.setItem(HERE_KEY, String(Date.now())); } catch { /* private mode: this window's own time counts */ }
-  left ??= { at: Date.now(), team: teamKey(), keys: new Set(inboxItems.peek().map((i) => i.key)) };
+  const asleep = new Set(inboxSnoozed.peek().map((a) => snoozeKey(a.snooze))); // one that is due meanwhile is news
+  left ??= { at: Date.now(), team: teamKey(), keys: new Set(inboxItems.peek().filter((i) => !asleep.has(workKey(i))).map((i) => i.key)) };
 }
 
 function back(): void {
@@ -37,10 +39,16 @@ async function say(was: NonNullable<typeof left>): Promise<void> {
   const long = Date.now() - Math.max(was.at, lastHere()) >= CATCH_UP_AFTER_MS;
   if (long) await refreshInbox(); // the connection may have slept too
   if (was.team !== teamKey() || inboxOpen.peek() || focusDimActive.peek()) return;
-  const fresh = since(was.keys, inboxHeard.peek());
+  const fresh = counted(since(was.keys, inboxHeard.peek()));
   if (!fresh.length) return;
   const now = Date.now();
-  if (!long) { announce(arrivalSentence(contexts.peek(), fresh, now, noteWords), { key: "inbox", coalesceMs: 6000 }); return; }
+  if (!long) {
+    // What the person snoozed is shown even after a moment: they asked for it at this time.
+    const due = fresh.filter((i) => inboxBack.peek().has(workKey(i)));
+    if (due.length) { const [one] = due; toast(backWords(noteTitle(one, noteWords), new Set(due.map(workKey)).size - 1), { icon: "clock", private: true, ttl: 12_000, action: "Open inbox", onAction: openInbox }); return; }
+    announce(arrivalSentence(contexts.peek(), fresh, now, noteWords), { key: "inbox", coalesceMs: 6000 });
+    return;
+  }
   const c = catchUp(flatten(group(contexts.peek(), fresh, now, noteWords)));
   toast(c.text, { icon: "bell", private: true, ttl: 12_000, action: c.open ? "Open" : "Open inbox", onAction: () => { if (c.open) openInboxItem(c.open); else openInbox(); } });
 }

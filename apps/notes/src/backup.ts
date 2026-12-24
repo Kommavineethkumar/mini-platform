@@ -56,13 +56,13 @@ export function backupFile(note: Note): BackupFile {
 }
 
 /** Takes notes in turn until the answer is full; `offer` says false for the first one that has to wait for the next call. */
-export function backupPage(ask: BackupAsk) {
+export function backupPage(ask: BackupAsk, fileOf: (note: Note) => BackupFile = backupFile) {
   const files: BackupFile[] = [];
   const room = ask.limit > BACKUP_MOST ? BACKUP_ALL_BYTES : BACKUP_BYTES;
   let bytes = 0, last = "", more = false;
   return {
     offer(note: Note): boolean {
-      const file = backupFile(note);
+      const file = fileOf(note);
       const size = byteLength(file.content);
       if (files.length >= ask.limit || (files.length > 0 && bytes + size > room)) { more = true; return false; }
       files.push(file);

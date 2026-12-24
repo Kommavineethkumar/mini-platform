@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), did: vi.fn(), refuse: null as string | null,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -21,9 +21,9 @@ vi.mock("@mini/sdk", () => {
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
-    call, typed: () => ({ call }), on, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
+    call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
-    shared: { show: h.show, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
+    shared: { show: h.show, did: h.did, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -52,7 +52,7 @@ async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await 
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
-  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear();
+  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear(); h.did.mockClear();
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -98,6 +98,18 @@ describe("whose list", () => {
     expect(items()).toEqual([]);
     await act(async () => { h.open?.("shopping"); }); await settle();
     expect(items()).toEqual(["Leeks"]);
+  });
+});
+
+describe("what is kept of the team's rooms", () => {
+  it("does not make the page ask for one's own cookbook again, while a change of one's own does", async () => {
+    await open("Yours");
+    const emit = async (key: string): Promise<void> => { await act(async () => { for (const fn of h.listeners.get("storage.changed") ?? []) fn({ key }); await new Promise((r) => setTimeout(r, 200)); }); await settle(); };
+    await run("cookbook.shopping.add.v1", { text: "bread" });
+    await emit("collab/v1/t/w:acc/org/ws/shopping/e/l:a1"); await emit("me:w:acc/org/ws");
+    expect(items()).toEqual([]);
+    await emit("shopping");
+    expect(items()).toEqual(["Bread"]);
   });
 });
 
@@ -151,13 +163,87 @@ describe("shopping together", () => {
     await press("Undo");
     expect(items()).toEqual(["x Leeks"]);
   });
+  it("tells teammates what was done by hand and never which things, and leaves out Undo and what others did", async () => {
+    await open();
+    await write("Add something to buy", "2 onions, milk"); await press("Add");
+    await press("Milk");
+    await put(lineKey("a1"), thing("Leeks")); await put(gotKey("a1"), { name: "Asha" });
+    await press("Clear ticked"); await press("Undo");
+    expect(h.did.mock.calls.map(([w]) => w)).toEqual(["added 2 things", "got something", "cleared what was bought"]);
+  });
+  it("tells nobody of a change to one's own list, or of one that was refused", async () => {
+    await open("Yours");
+    await write("Add something to buy", "milk"); await press("Add");
+    await press("Flat 4");
+    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "x", collabCode: "collab_conflict" });
+    await write("Add something to buy", "eggs"); await press("Add");
+    expect(text()).toContain("Someone else just changed this.");
+    expect(h.did).not.toHaveBeenCalled();
+  });
   it("tries again when two people add to the same thing at once, and says so if it cannot", async () => {
     await open();
-    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "collab_conflict" });
+    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "x", collabCode: "collab_conflict" });
     await write("Add something to buy", "milk");
     await press("Add");
     expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");
     expect((find("Add something to buy") as HTMLInputElement).value).toBe("milk");
+  });
+});
+
+describe("who goes shopping", () => {
+  const choose = async (name: string, value: string): Promise<void> => { const e = find(name) as HTMLSelectElement; await act(async () => { e.value = value; e.dispatchEvent(new Event("change", { bubbles: true })); }); };
+  const times = (): string[] => [...(find("Time") as HTMLSelectElement).options].map((o) => o.value);
+  const goes = async (person: string, value: object): Promise<void> => { await act(async () => { team.put("trips", person, `t:${person}`, value); }); await settle(); };
+  it("is said for oneself, seen by all, changed, and taken off again", async () => {
+    await open();
+    await press("More"); await press("Say when you go shopping");
+    expect(text()).toContain("Everyone in Flat 4 sees it above the list");
+    await choose("Time", "18:00"); await press("Save");
+    expect(team.all("trips")).toMatchObject([{ id: "t:me1", by: "me1", value: { name: "Ben", date: "2026-12-24", time: "18:00" } }]);
+    expect(text()).toMatch(/You go shopping today at 6:00\sPM/);
+    expect(text()).not.toContain("Add what you need before then.");
+    expect(h.did).toHaveBeenLastCalledWith("said when they go shopping");
+    await press("Change");
+    expect((find("Time") as HTMLSelectElement).value).toBe("18:00");
+    await choose("Time", ""); await press("Save");
+    expect(text()).toContain("You go shopping today");
+    await press("I’m back");
+    expect(team.all("trips")).toEqual([]);
+    await press("Undo");
+    expect(team.all("trips")).toMatchObject([{ value: { date: "2026-12-24" } }]);
+  });
+  it("names someone else's trip and asks for what is still needed until then", async () => {
+    await open();
+    await goes("asha", { name: "Asha", date: "2026-12-24", time: "18:00" });
+    expect(text()).toMatch(/Asha goes shopping today at 6:00\sPM/);
+    expect(text()).toContain("Add what you need before then.");
+    expect(has("I’m back")).toBe(false);
+    await goes("asha", { name: "Asha", date: "2026-12-24", time: "09:00" });
+    expect(text()).toMatch(/Asha was going shopping today at 9:00\sAM/);
+    expect(text()).not.toContain("Add what you need before then.");
+    await press("Yours");
+    expect(text()).not.toContain("Asha was going shopping");
+  });
+  it("offers no time that is over, and says so when it could not be saved", async () => {
+    await open();
+    await press("More"); await press("Say when you go shopping");
+    expect(times().slice(0, 2)).toEqual(["", "10:30"]);
+    await choose("Day", "2026-12-25"); await choose("Time", "09:00");
+    expect(times()).toContain("07:00");
+    await choose("Day", "2026-12-24");
+    expect((find("Time") as HTMLSelectElement).value).toBe("");
+    team.state.refuse = new Error("No answer.");
+    await press("Save");
+    expect(document.querySelector("[role=alert]")?.textContent).toBeTruthy();
+    expect(team.all("trips")).toEqual([]);
+  });
+  it("is not offered to someone who only looks, who still sees who goes", async () => {
+    team.say(team.scope({ role: "viewer" }));
+    await open();
+    await goes("asha", { name: "Asha", date: "2026-12-25" });
+    expect(text()).toContain("Asha goes shopping tomorrow");
+    expect(text()).not.toContain("Add what you need before then.");
+    expect(has("More")).toBe(false);
   });
 });
 

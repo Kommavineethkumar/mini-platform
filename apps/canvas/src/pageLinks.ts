@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { type PageLinks, pageLinksCollector, pagesIn, PAGE_LINKS_LIMITS } from "@mini/sdk/page-links";
 import { LINK_MAX_TARGETS, linkParams } from "./links";
 import type { ShapeId } from "./model";
-import { type BoardKind, KIND_LABEL, listOwnBoards, ownBoardsKey } from "./widgets";
+import { type BoardKind, BOARD_LABEL, listOwnBoards, ownBoardsKey } from "./widgets";
 
 /** Boards read for one answer, the ones opened last (which a changed one always is), and shapes over all of them. */
 export const LINK_BOARDS = 100;
@@ -82,7 +82,7 @@ export async function boardPageLinks(ctx: WorkerCtx): Promise<PageLinks> {
   const own = listOwnBoards(await get(ownBoardsKey(ctx.context.workspace)));
   const shared = sharedBoard(ctx);
   // A copy kept from before this person's access was taken away is not theirs to see.
-  if (!shared.removed || (await get(shared.removed)) !== true) await add(shared.prefix, null, KIND_LABEL[shared.kind]);
+  if (!shared.removed || (await get(shared.removed)) !== true) await add(shared.prefix, null, BOARD_LABEL[shared.kind]);
   for (const b of own.slice(0, LINK_BOARDS - 1)) await add(`collab/v1/p/${b.id}`, b.id, b.title, b.at);
   const answer = found.answer();
   return more ? { ...answer, more: true } : answer;

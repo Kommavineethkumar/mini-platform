@@ -57,8 +57,8 @@ export interface TeamState {
   looked(ids: readonly string[]): void;
   setView(v: "everyone" | "mine"): void;
   start(all: boolean): Promise<void>;
-  /** Stop sharing this document, or another one of mine. */
-  stop(doc?: string): Promise<void>;
+  /** Stop sharing this document, or another one of mine. False when the connection dropped: it stops once that is back. */
+  stop(doc?: string): Promise<boolean>;
   retry(): void;
   reply(to: string, text: string): Promise<void>;
   unreply(id: string): Promise<void>;
@@ -73,7 +73,7 @@ const NOTHING_NEW: readonly Fresh[] = [];
 /** What went wrong, in words for the person. Anything else is said by whoever asked. */
 export class TeamError extends Error {}
 export const FULL = (where: string): string => `${where} has no space for these. Stop sharing highlights in a document you are done with, then try again.`;
-const isFull = (e: unknown): boolean => (e as { code?: string } | null)?.code === "collab_too_large";
+const isFull = (e: unknown): boolean => (e as { collabCode?: string } | null)?.collabCode === "collab_too_large";
 const readKv = (key: string, workspace: string): Promise<unknown> => mini.kv.get(key, workspace);
 
 export function useTeamMarks(p: TeamDeps): TeamState {
@@ -230,12 +230,14 @@ export function useTeamMarks(p: TeamDeps): TeamState {
 
   const stop = useCallback(async (which?: string) => {
     const d = which ?? now.current.doc;
-    if (!d) return;
+    if (!d) return true;
     busy.current++;
     try {
-      const r = open();
-      await r.batch(stopOps(r.entries(), me, d).filter((o) => r.get(o.id))).catch(() => { throw new TeamError("Couldn't stop sharing. Your highlights are still shared. Try again."); });
+      const r = open(), ops = stopOps(r.entries(), me, d).filter((o) => r.get(o.id));
+      let gone = 0;
+      await r.batch(ops, { onApplied: () => { gone++; } }).catch(() => { throw new TeamError("Couldn't stop sharing. Your highlights are still shared. Try again."); });
       await keep(d, ({ share: _ended, ...k }) => k);
+      return gone >= ops.length;
     } finally { busy.current--; setTurn((n) => n + 1); }
   }, [me, where, keep]);
 

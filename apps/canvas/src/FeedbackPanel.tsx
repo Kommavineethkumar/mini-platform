@@ -3,7 +3,7 @@
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useListMotion, type CollabRoomState } from "@mini/kit";
+import { Button, Chip, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useListMotion, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -14,12 +14,14 @@ import { ReviewQueue, type ReviewQueueSource } from "./ReviewQueue";
 import { feedbackDraftKey, frameDraftPrefix, readRemovedFrameDrafts, useFeedbackDraft, type RemovedFrameDrafts } from "./frameDraft";
 import { useFeedbackRoom, type FeedbackRoom } from "./panelHooks";
 import { leavingProps } from "./useLeaving";
-import { BoardBotsBar, TagList, tagChoices } from "./BoardBotsBar";
+import { AskLine, AskNote, askIn, insertChoice, WhoList, whoChoices, type Choice } from "./AskPicker";
+import { BoardBotsBar } from "./BoardBotsBar";
 import "./feedback.css";
 import { ChangedMark } from "./ChangedMark";
 import { ASKED_BY, QuestionFrom, useQuestionArrival } from "./AskedMark";
-import { insertTag, isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
+import { isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
+import type { Asks } from "./useAsks";
 export { useFeedbackRoom, type FeedbackRoom };
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -67,6 +69,8 @@ export interface FeedbackProps {
   leaving?: boolean;
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
   tagBots?: BoardBotsView;
+  /** Asking a teammate to look (useAsks.ts); null where there is nobody to ask. */
+  asks?: Asks | null;
   /** Review round (Labs): names the shape a thread is pinned to, while it is on the canvas. */
   pinnedName?(id: ShapeId): string | null;
 }
@@ -75,6 +79,9 @@ const when = (t: number) => {
   const d = new Date(t), today = new Date().toDateString() === d.toDateString();
   return today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
 };
+/** Whom this text asks, as an ask to send with it. */
+const asked = (asks: Asks | null | undefined, text: string) => { const a = askIn(asks, text); return a && a !== "reading" ? a.who : null; };
+const askFor = (asks: Asks | null | undefined, text: string): Pick<Thread, "ask"> => { const who = asked(asks, text); return who && asks ? { ask: asks.start(who) } : {}; };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export function FeedbackPanel(p: FeedbackProps) {
@@ -366,17 +373,30 @@ export function FeedbackPanel(p: FeedbackProps) {
     }
   };
 
-  const shown = focus ? views.filter((v) => v.value.frame === focus) : views;
+  // "For you" is there while something waits for me; once chosen it stays, so the last one answered does not change the list under me.
+  const [forYou, setForYou] = useState(false);
+  const mine = p.asks?.mine, onlyMine = forYou && !focus && !!mine;
+  const shown = focus ? views.filter((v) => v.value.frame === focus) : onlyMine ? views.filter((v) => mine.has(v.id)) : views;
   // Open threads first; within each group, oldest first (the order `threads` gives).
   const ordered = [...shown.filter((v) => !v.value.resolved), ...shown.filter((v) => v.value.resolved)];
   // Resolving or reopening a thread moves it between the open and resolved groups, a new one arrives in the room the rest
   // make, and a reply box opens by pushing down what is under it. Another frame's comments are another list.
   const threadList = useRef<HTMLOListElement>(null);
-  useListMotion(threadList, ordered.map((v) => v.id), { view: focus ?? "", layout: replying?.thread ?? "" });
+  useListMotion(threadList, ordered.map((v) => v.id), { view: focus ?? (onlyMine ? "mine" : ""), layout: replying?.thread ?? "" });
   const resolutionPending = (v: ThreadView) => revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true);
   const open = shown.filter((v) => !v.pending && !resolutionPending(v) && !v.value.resolved).length;
   const resolved = shown.filter((v) => !v.pending && !resolutionPending(v) && !!v.value.resolved).length;
   const unconfirmed = shown.length - open - resolved;
+  // Sent here from the chat or the inbox: the thread takes the keyboard once it is in the list.
+  const goTo = p.asks?.shown, gone = useRef(0);
+  useEffect(() => {
+    if (!goTo || gone.current === goTo.n) return;
+    if (!shown.some((v) => v.id === goTo.thread)) { if (onlyMine && views.some((v) => v.id === goTo.thread)) setForYou(false); return; }
+    gone.current = goTo.n;
+    const row = threadList.current?.querySelector<HTMLElement>(`[data-flip-key="${goTo.thread}"]`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView?.({ block: "nearest" });
+  }, [goTo, shown]);
   const title = focus ? `Comments on ${p.frameName(focus)}` : "Comments";
 
   return (
@@ -406,13 +426,14 @@ export function FeedbackPanel(p: FeedbackProps) {
         </>}>
         <p>Closing drops the unsent text kept only in this Comments panel, including drafts on other frames. Discarding these drafts won’t send them.</p>
       </Dialog>}
-      <ErrorNote error={p.error ?? (accessEnded ? "Comments are no longer available here." : problem)} />
+      <ErrorNote error={p.error ?? (accessEnded ? "Comments are no longer available here." : problem ?? p.asks?.problem)} />
       {p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => { if (!closed.current) p.onRetryOpen?.(); }}>Retry opening comments</Button>}
       {roomVisible && room && p.tagBots?.on && <BoardBotsBar key={JSON.stringify([room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
       {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening comments</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {roomVisible && (
         <div class="chat-log">
+          {!focus && mine && (mine.size > 0 || forYou) && <div class="fb-filter"><Chip pressed={forYou} count={mine.size || undefined} onClick={() => setForYou(!forYou)}>For you</Chip></div>}
           {state.status === "offline" && <p class="chat-note" role="status">You are offline. Comments may be out of date.</p>}
           {shown.length > 0 && <p class="chat-note" role="status">
             {state.status === "offline"
@@ -420,10 +441,11 @@ export function FeedbackPanel(p: FeedbackProps) {
               : unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation`
                 : open ? `${plural(open, "open thread")}${resolved ? `, ${resolved} resolved` : ""}` : "Every thread is resolved"}
           </p>}
-          {!shown.length && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="chat" title={focus ? "No comments on this frame yet" : "No comments yet"}
+          {onlyMine && !shown.length && <div class="panel-empty"><EmptyState icon="check" title="Nothing is waiting for you" sub="Comments that ask you to look appear here." /></div>}
+          {!shown.length && !onlyMine && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="chat" title={focus ? "No comments on this frame yet" : "No comments yet"}
             sub={focus ? "Comments on this frame appear here."
               : readOnly ? "Comments on this board appear here." : "Select a frame on the board to comment on it."} /></div>}
-          {reviewQueue && views.length > 0 &&
+          {reviewQueue && views.length > 0 && !onlyMine &&
             <ReviewQueue source={reviewQueue.source} comments={reviewQueue.room} resolving={id => resolving.current.get(reviewQueue.room)?.has(id) === true}
               replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}
           <ol aria-label="Threads" ref={threadList}>
@@ -431,7 +453,7 @@ export function FeedbackPanel(p: FeedbackProps) {
               <ThreadItem key={v.id} view={v} readVisit={readVisit} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} roomFull={roomFull} replying={replying?.thread === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 resolutionPending={resolutionPending(v)}
-                {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
+                {...(p.asks ? { asks: p.asks } : {})} {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
                 canCheckReply={canReadCurrent}
@@ -443,8 +465,10 @@ export function FeedbackPanel(p: FeedbackProps) {
                   if (!room || !currentLocalFeedback() || localFeedback.sending.has(v.id) || !submitted ||
                       submitted.text.trim() !== t || replying?.thread !== v.id || liveReply.current !== replying) return;
                   if (!canReply(v.id)) { setProblem("This thread is no longer open for replies."); return; }
+                  const who = asked(p.asks, t);
                   const ticket: ReplySend = { id: noteId("r"), note: newReply(v.id, me, t, Date.now()), draft: submitted, editor: replying, waiting: false };
                   localFeedback.sending.set(v.id, ticket);
+                  if (who) p.asks?.reply(ticket.id, v.id, who);
                   repaintLocalFeedback(n => n + 1);
                   setProblem(null);
                   try {
@@ -476,10 +500,10 @@ export function FeedbackPanel(p: FeedbackProps) {
       {roomVisible && room && focus && (
         draftKey && draftStorage
           ? <SavedFeedbackComposer key={JSON.stringify([draftStorage.workspace, draftKey])} storageKey={draftKey} storage={draftStorage} room={room}
-              target={{ kind: "frame", id: focus }} me={me} canSend={canAddThread} frameExists={p.frameExists} {...(tags ? { tags } : {})}
+              target={{ kind: "frame", id: focus }} me={me} canSend={canAddThread} frameExists={p.frameExists} {...(tags ? { tags } : {})} {...(p.asks ? { asks: p.asks } : {})}
               inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
               copyLabel={readOnly || roomFull ? `Saved draft for ${p.frameName(focus)}` : undefined} />
-          : !readOnly && (!roomFull || finishAtCapacity) && <Composer {...(tags && !finishAtCapacity ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
+          : !readOnly && (!roomFull || finishAtCapacity) && <Composer {...(tags && !finishAtCapacity ? { tags } : {})} {...(p.asks && !finishAtCapacity ? { asks: p.asks } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
               draft={(finishAtCapacity ? composer.current?.value : frameDraft?.text) ?? ""} setDraft={updateFrameDraft} onComposition={frameComposition} submit="Comment"
               pending={!!frameSend || finishAtCapacity} pendingText={finishAtCapacity ? "Finish typing to keep your unsent comment." : frameSend?.waiting ? "Waiting for Canvas to confirm this comment…" : undefined}
               onSubmit={async t => {
@@ -487,8 +511,9 @@ export function FeedbackPanel(p: FeedbackProps) {
                 if (!currentLocalFeedback() || liveFocus.current !== focus || localFeedback.sendingFrame.has(focus) ||
                     !draft || t !== draft.text.trim() || !canAddThread()) return;
                 if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return; }
-                const ticket: FrameSend = { id: noteId("t"), note: newThread(focus, me, t, Date.now()), draft, waiting: false };
+                const ticket: FrameSend = { id: noteId("t"), note: { ...newThread(focus, me, t, Date.now()), ...askFor(p.asks, t) }, draft, waiting: false };
                 localFeedback.sendingFrame.set(focus, ticket);
+                if (ticket.note.ask) p.asks?.thread(ticket.id);
                 repaintLocalFeedback(n => n + 1);
                 setProblem(null);
                 try {
@@ -560,6 +585,7 @@ function SavedFeedbackComposer(p: {
   inputRef?: { current: HTMLTextAreaElement | null }; label: string; onCancel?(): void; visible?: boolean; copyLabel?: string | undefined;
   checkingCopy?: boolean;
   tags?: readonly BoardBot[];
+  asks?: Asks;
 }) {
   const d = useFeedbackDraft(p.storage.kv, p.storage.workspace, p.storageKey);
   const { kind, id: targetId } = p.target;
@@ -614,7 +640,7 @@ function SavedFeedbackComposer(p: {
           <label class="chat-input">{p.copyLabel}<textarea class="inp" rows={2} value={d.text} readOnly /></label>
           {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>Close reply</Button>}
         </div>
-      : <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true, keepOutsideFocus: restoringReply } : {})}
+      : <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.asks ? { asks: p.asks } : {})} {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true, keepOutsideFocus: restoringReply } : {})}
         label={p.label} draft={d.text} setDraft={text => { confirmDiscard(); d.edit(text); }} submit={kind === "reply" ? "Reply" : "Comment"}
         readOnly={!d.ready || !!d.sending || d.discarding} onSubmit={async (text) => {
           if (!p.canSend()) return;
@@ -634,8 +660,10 @@ function SavedFeedbackComposer(p: {
             }
           };
           await d.submit(id, verify, async () => {
-            const now = Date.now();
-            const note = target.kind === "reply" ? newReply(target.id, p.me, text, now) : newThread(target.id, p.me, text, now);
+            const now = Date.now(), who = asked(p.asks, text);
+            const note = target.kind === "reply" ? newReply(target.id, p.me, text, now) : { ...newThread(target.id, p.me, text, now), ...askFor(p.asks, text) };
+            if (who && target.kind === "reply") p.asks?.reply(id as ReplyId, target.id, who);
+            else if (who) p.asks?.thread(id as ThreadId);
             const entry = await p.room.update(id, note, { ifSeq: 0 });
             const saved = entry?.value;
             if (numberedReceipt(entry, id) && saved?.text === note.text && saved.created === note.created && saved.author?.id === note.author?.id &&
@@ -670,7 +698,7 @@ function ThreadItem(p: {
   view: ThreadView; readVisit: object; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; roomFull: boolean; replying: boolean;
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
-  tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
+  asks?: Asks; tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
   localDraft: { text: string } | undefined;
   localSend: ReplySend | undefined;
   onLocalDraft(text: string): void;
@@ -771,6 +799,7 @@ function ThreadItem(p: {
           ))}
         </ol>
       )}
+      {p.asks && <AskLine asks={p.asks} view={v} readOnly={p.readOnly} />}
       {p.tagStatus?.map((s) => <p key={s.key} class="fb-tagstatus" role="status" data-kind={s.kind}>{statusLine(s)}</p>)}
       {p.resolutionPending ? <p class="fb-resolved" role="status">Waiting for Canvas to confirm this thread.</p>
         : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {v.value.resolved.by.id === p.me.id ? "you" : name(v.value.resolved.by)}</Pill></p>}
@@ -795,11 +824,11 @@ function ThreadItem(p: {
       )}
       {editorKey && localKey && p.localReply
         ? (showReply || showSavedReply || openedKey === editorKey) && <SavedFeedbackComposer key={editorKey} storageKey={localKey}
-            storage={p.localReply.storage} room={p.localReply.room} target={{ kind: "reply", id: v.id }} me={p.me} canSend={p.canSend} {...(p.tags ? { tags: p.tags } : {})}
+            storage={p.localReply.storage} room={p.localReply.room} target={{ kind: "reply", id: v.id }} me={p.me} canSend={p.canSend} {...(p.tags ? { tags: p.tags } : {})} {...(p.asks ? { asks: p.asks } : {})}
             visible={showReply || showSavedReply} label={`Reply to ${name(v.value.author)}`}
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} checkingCopy={checkingCopy}
             {...(!checkingCopy ? { onCancel: closeReply } : {})} />
-        : showReply ? <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
+        : showReply ? <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.asks ? { asks: p.asks } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
             setDraft={p.onLocalDraft} onComposition={(field, active) => {
               if (active) composingReply.current = { field, keep: p.onLocalDraft };
               else if (composingReply.current?.field === field) composingReply.current = undefined;
@@ -826,6 +855,8 @@ function Composer(p: {
   onComposition?(field: HTMLTextAreaElement, active: boolean): void;
   /** Bots this board can tag (Labs): typing `@` lists them. */
   tags?: readonly BoardBot[];
+  /** People who can be asked to look: the same list, before the bots. */
+  asks?: Asks;
 }) {
   const [busy, setBusy] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -846,29 +877,43 @@ function Composer(p: {
     if (p.keepOutsideFocus && activeElement && activeElement !== body && !field.closest(".fb-thread")?.contains(activeElement)) return;
     field.focus();
   }, []);
-  const choices = p.readOnly ? null : tagChoices(p.tags, p.draft, caret);
+  const { asks } = p, ask = askIn(asks, p.draft), hold = ask === "reading" || (!!ask && !asks?.online);
+  const names = !!asks && !p.readOnly && p.draft.includes("@");
+  useEffect(() => { if (names && asks?.people === null) asks.load(); }, [names, asks?.people]);
+  const choices = p.readOnly ? null : whoChoices(p.tags, asks?.people, p.draft, caret);
   const listed = choices && dismissed !== `${choices.at.start}:${p.draft}` ? choices : null;
   const selected = (value: typeof active) => value?.draft === p.draft && value.caret === caret ? value : null;
   const highlight = selected(active);
-  const highlightedIndex = highlight ? listed?.bots.findIndex(b => b.key === highlight.key) ?? -1 : 0;
+  const highlightedIndex = highlight ? listed?.list.findIndex(b => b.key === highlight.key) ?? -1 : 0;
   const at = (e: Event) => {
     const position = (e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0;
     if (selection.current && selection.current.caret !== position) setActive(null);
     setCaret(position);
   };
-  const pickTag = (b: BoardBot) => {
+  const pickTag = (b: Choice) => {
     if (composing.current || !listed || lastDismissed.current === `${listed.at.start}:${p.draft}` ||
         pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
     pickedFrom.current = p.draft;
-    const next = insertTag(p.draft, listed.at, b);
+    const next = insertChoice(p.draft, listed.at, b);
     p.setDraft(next.text);
     setCaret(next.caret);
     setActive(null);
     queueMicrotask(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(next.caret, next.caret); } });
   };
+  // "Ask someone" types the "@" for them: the list that opens is the same one.
+  const askSomeone = () => {
+    const el = ref.current;
+    if (!el || composing.current || el.value !== p.draft) return;
+    const before = p.draft.slice(0, el.selectionStart ?? p.draft.length), typed = `${before}${!before || /\s$/.test(before) ? "" : " "}@`;
+    p.setDraft(typed + p.draft.slice(before.length));
+    setCaret(typed.length);
+    setDismissed(null);
+    asks?.load();
+    queueMicrotask(() => { const f = ref.current; if (f) { f.focus(); f.setSelectionRange(typed.length, typed.length); } });
+  };
   const go = async () => {
     const text = p.draft.trim();
-    if (composing.current || p.readOnly || p.pending || submitting.current || pickedFrom.current === p.draft ||
+    if (hold || composing.current || p.readOnly || p.pending || submitting.current || pickedFrom.current === p.draft ||
         ref.current?.value !== p.draft || textProblem(text)) return;
     submitting.current = true;
     setBusy(true);
@@ -877,7 +922,7 @@ function Composer(p: {
   return (
     <form class="chat-compose" aria-label={p.label} onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <div class="chat-input">
-        {listed && <TagList bots={listed.bots} active={highlightedIndex} onPick={pickTag} />}
+        {listed && <WhoList list={listed.list} active={highlightedIndex} onPick={pickTag} />}
         <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.submit === "Reply" ? "Write a reply" : p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
           onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(null); }}
           onKeyUp={at} onClick={at}
@@ -892,19 +937,19 @@ function Composer(p: {
                 setDismissed(lastDismissed.current);
                 return;
               }
-              const n = listed.bots.length;
+              const n = listed.list.length;
               const explicit = selected(selection.current);
-              const index = explicit ? listed.bots.findIndex(b => b.key === explicit.key) : 0;
+              const index = explicit ? listed.list.findIndex(b => b.key === explicit.key) : 0;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
                 const next = index < 0 ? (e.key === "ArrowDown" ? 0 : n - 1) : (index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
-                const bot = listed.bots[next];
+                const bot = listed.list[next];
                 if (bot) setActive({ key: bot.key, draft: p.draft, caret });
                 return;
               }
               if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
                 e.preventDefault();
-                const bot = listed.bots[index];
+                const bot = listed.list[index];
                 if (bot && !e.repeat) pickTag(bot);
                 return;
               }
@@ -923,9 +968,11 @@ function Composer(p: {
             else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) p.onCancel(); }
           }} />
       </div>
+      {asks && !p.readOnly && <AskNote asks={asks} ask={ask} text={p.draft} />}
+      {asks && !p.readOnly && !p.pending && !ask && !listed && <Button size="sm" kind="ghost" class="flush fb-ask-someone" icon="user" onClick={askSomeone}>Ask someone</Button>}
       {p.onCancel && <Button size="sm" kind="ghost" class="flush" onClick={p.onCancel}>{p.cancelLabel ?? "Cancel"}</Button>}
       {p.pending && <span role="status">{p.pendingText ?? (p.submit === "Comment" ? "Sending comment…" : "Sending reply…")}</span>}
-      <Button type="submit" kind="primary" size="sm" disabled={p.readOnly || p.pending || busy || !p.draft.trim()}>{p.submit}</Button>
+      <Button type="submit" kind="primary" size="sm" class={ask && ask !== "reading" ? "fb-ask-send" : undefined} disabled={p.readOnly || p.pending || busy || hold || !p.draft.trim()}>{ask && ask !== "reading" ? <span class="ell">Ask {ask.who.person.name}</span> : p.submit}</Button>
     </form>
   );
 }

@@ -38,6 +38,8 @@ export interface Req {
   headers: Pair[]; body: Body; signIn: SignIn; checks: Check[]; keeps: Keep[]; options: Options;
   /** Set: this row runs a page check in the Browser, and nothing above but the name is used. */
   page?: PageRef;
+  /** Places in the answer that may differ between two servers (`$.teas[].price`, `header:cache-control`). Labs, "Compare two servers". */
+  ignore?: string[];
 }
 export interface Collection { id: string; name: string; requests: Req[]; stopOnFail?: boolean }
 

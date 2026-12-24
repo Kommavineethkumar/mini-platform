@@ -17,7 +17,12 @@ export interface RemoteBootstrapMeta {
 import type { SayDigest } from "./sayland";
 import type { HandDigest } from "./remotehand";
 import type { RunCardDigest } from "./runcard";
+import type { ToPhone } from "./tophone";
+import type { Today } from "./today";
 import type { PadDigest } from "./phonepad";
+import type { StatusDigest } from "./mystatus";
+import type { MatesDigest } from "./mates";
+import type { TeamDigest } from "./teamcard";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
 
@@ -66,6 +71,9 @@ export interface RemoteStatusItem {
 }
 
 /** Sent by the desktop or Relay shell (`PUT /api/v1/remote/shell-state`) whenever focus, open views, activities, status items, or Presenting changes. */
+/** An item a pane shows that teammates can open too, and where it is. `front`: the one the person was in last. */
+export interface ShellSharedItem { app: string; view: string; key: string; title: string; front?: true; account: string; org: string; workspace: string; project?: string }
+
 export interface ShellRemoteStatePayload {
   /** Most recently focused non-Remote app open in the shell (Touch Bar follow target). */
   activeAppId: string | null;
@@ -74,6 +82,11 @@ export interface ShellRemoteStatePayload {
   activities: RemoteLiveActivity[];
   statusItems: RemoteStatusItem[];
   presenting: boolean;
+  /**
+   * The team's items this window's panes show, for the person's own agent ("hand this to Ben"). The host keeps it and never sends
+   * it to a phone. Absent while Mini is locked.
+   */
+  shared?: ShellSharedItem[];
   /** Relay shells only: whether this Relay session mirrors host app opens/changes. */
   followHostApps?: boolean;
   updatedAt?: number;
@@ -304,8 +317,21 @@ export interface RemoteSnapshot {
    * there (title, pane or app, step titles and progress only). Taken out of `shell.statusItems` (as `RUNCARD_STATUS`).
    */
   runcard?: RunCardDigest | null;
+  /**
+   * Send to my phone: the few links and texts the person sent to their phone, held by the desktop shell until Done or for three
+   * days. Taken out of `shell.statusItems` (as `TOPHONE_STATUS`), so the top bar never shows it. Checked again as it arrives.
+   */
+  tophone?: ToPhone | null;
+  /** Labs, Today on your phone: the next events and what is due, while the switch is on. Taken out of `shell.statusItems` (as `TODAY_STATUS`). */
+  today?: Today | null;
   /** The pad an app on the computer puts on the paired phone (`mini.phone`). Taken out of `shell.statusItems` (as `PHONEPAD_STATUS`). */
   phonepad?: PadDigest | null;
+  /** What teammates handed to the person, and who asks them to join. Taken out of `shell.statusItems` (as `TEAM_STATUS`). */
+  team?: TeamDigest | null;
+  /** What the person says to their team of how things are with them. Taken out of `shell.statusItems` (as `MYSTATUS_STATUS`). */
+  mystatus?: StatusDigest | null;
+  /** Who is here, and whom the person can write to. Taken out of `shell.statusItems` (as `MATES_STATUS`). */
+  mates?: MatesDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands
@@ -376,6 +402,10 @@ export interface PairingStatus {
   localPortalRunning: boolean;
   availablePortals: { id: string; url: string; status: string }[];
   devices: PairedDeviceInfo[];
+  /** What the paired phones may do (absent while nothing is shared, and on an older host). */
+  scope?: string;
+  /** How long a phone stays paired from when it paired (absent while nothing is shared). */
+  deviceTtlMinutes?: number;
 }
 
 export interface StartPairingRequest {

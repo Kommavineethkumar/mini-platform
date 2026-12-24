@@ -4,8 +4,10 @@ import { mini } from "@mini/sdk";
 import { platformKind } from "@mini/kit";
 import { toBase64 } from "../add/addFiles";
 import { explain } from "../api";
+import { tellOwn, wrote } from "../newhere/own";
 import { joinPath, parentPath, pathSafety, WORKSPACE } from "../policy";
 import { crc32, readZip, ZipProblem, type Source, type Zip } from "./format";
+import { KEPT_DIR } from "../keepfolder/keep";
 import type { HereSteps, Listed } from "./here";
 import { layOut, stemOf, type Item, type Layout } from "./paths";
 import type { PackSteps } from "./make";
@@ -31,11 +33,15 @@ export async function openZip(path: string): Promise<OpenZip> {
 export const packSteps: PackSteps = {
   list, read,
   names: async (folder) => (await mini.fs.list(at(folder))).map((entry) => entry.name),
-  folder: async (path) => (await mini.cap<{ created?: boolean }>("host.fs", "mkdir", { path: at(path), recursive: false }))?.created === true,
-  create: async (path, bytes) => { await mini.cap("host.fs", "create", { path: at(path), content: base64(bytes), encoding: "base64" }); },
-  append: async (path, bytes) => { await mini.cap("host.fs", "write", { path: at(path), content: base64(bytes), encoding: "base64", append: true }); },
-  rename: async (from, to) => { await mini.cap("host.fs", "rename", { from: at(from), to: at(to) }); },
-  drop: async (path) => { await mini.cap("host.fs", "remove", { path: at(path) }); },
+  folder: async (path) => {
+    const made = (await mini.cap<{ created?: boolean }>("host.fs", "mkdir", { path: at(path), recursive: false }))?.created === true;
+    if (made) wrote(path);
+    return made;
+  },
+  create: async (path, bytes) => { await mini.cap("host.fs", "create", { path: at(path), content: base64(bytes), encoding: "base64" }); wrote(path); },
+  append: async (path, bytes) => { await mini.cap("host.fs", "write", { path: at(path), content: base64(bytes), encoding: "base64", append: true }); wrote(path); },
+  rename: async (from, to) => { await mini.cap("host.fs", "rename", { from: at(from), to: at(to) }); tellOwn({ did: "moved", from, to }); },
+  drop: async (path) => { await mini.cap("host.fs", "remove", { path: at(path) }); tellOwn({ did: "gone", path }); },
   words: explain,
 };
 
@@ -58,6 +64,6 @@ export const hereSteps = (go: () => boolean): HereSteps => ({
 export function goalOf(path: string, layout: Layout, items: readonly Item[], whole: boolean): Goal {
   const beside = parentPath(path), stem = stemOf(path);
   if (items.length === 1 && !(whole && layout.empty.length)) return { kind: "file", beside };
-  const fits = (name: string | undefined): name is string => !!name && !pathSafety(joinPath(beside, name)).blocked && name.toLowerCase() !== ".mini-trash";
+  const fits = (name: string | undefined): name is string => !!name && !pathSafety(joinPath(beside, name)).blocked && ![".mini-trash", KEPT_DIR].includes(name.toLowerCase());
   return { kind: "folder", beside, name: [layout.top, stem, `${stem} unpacked`].find(fits) ?? "Unpacked" };
 }

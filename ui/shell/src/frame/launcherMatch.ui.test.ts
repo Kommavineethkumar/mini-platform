@@ -30,7 +30,7 @@ describe("what leads", () => {
   it.each([
     // the thing itself
     ["browser", "Browser"], ["terminal", "Terminal"], ["notes", "Notes"], ["settings", "Settings"], ["vault", "Vault"], ["focus", "Focus"], ["board", "Board"], ["agent", "Agent"],
-    ["recipes", "Recipes"], ["reader", "Reader"], ["library", "Library"], ["te", "Terminal"], ["ag", "Agent"], ["inbox", "Open inbox"], ["themes", "Themes"], ["widget gallery", "Widget gallery"],
+    ["recipes", "Recipes"], ["reader", "Reader"], ["library", "Library"], ["ter", "Terminal"], ["ag", "Agent"], ["inbox", "Open inbox"], ["themes", "Themes"], ["widget gallery", "Widget gallery"],
     // the word people have for it
     ["web", "Browser"], ["todo", "Board"], ["code", "Editor"], ["shell", "Terminal"], ["command line", "Terminal"], ["pdf", "Reader"], ["password", "Vault"], ["timer", "Focus"], ["pomodoro", "Focus"],
     ["meeting", "Schedule"], ["meetings", "Schedule"], ["calendar", "Schedule"], ["preferences", "Settings"], ["screenshot", "Capture an area of the screen"], ["whiteboard", "Canvas"], ["dark mode", "Settings · Appearance › Look"],
@@ -43,11 +43,20 @@ describe("what leads", () => {
     ["new note", "Start a new note"], ["delete note", "Delete a note"], ["empty trash", "Empty Trash"], ["trash empty", "Empty Trash"],
   ])("%s: %s", (q, title) => { expect(titles(q)[0]).toBe(title); });
 
+  it("te: the two apps that start with it, Tests and Terminal", () => { expect(titles("te").slice(0, 2).sort()).toEqual(["Terminal", "Tests"]); });
+
   it.each([
     ["tms", "Open a terminal session"], ["fullscreen", "Hide side panels"], ["color", "Theme strength: Low"], ["colour", "Theme strength: Low"],
     ["organization", "Settings · Accounts › Accounts and organisations"], ["organisation", "Settings · Accounts › Accounts and organisations"], ["to-dos", "List open to-dos"], ["todos", "List open to-dos"],
     ["shortcts", "Change keyboard shortcuts…"], ["notifcation", "Settings · Notifications"], ["bookmark", "Search bookmarks and history"], ["cafés", null], ["nótes", "Notes"],
   ])("%s has %s in it", (q, title) => { if (title) expect(titles(q)).toContain(title); else expect(titles(q)).toEqual([]); });
+
+  it("of two apps that begin alike, the one used most, whatever the length of its name", () => {
+    const lead = (usage?: Map<string, number>) => pinCommandTitleMatch(groupByKind(rankItems(rows, "te", "all", 6, usage)), "te")[0]?.items[0]?.title;
+    const id = (title: string) => rows.find((r) => r.kind === "app" && r.title === title)?.id ?? "";
+    expect(lead(new Map([[id("Tests"), 7]]))).toBe("Tests");
+    expect(lead(new Map([[id("Tests"), 1], [id("Terminal"), 15]]))).toBe("Terminal");
+  });
 });
 
 describe("what is not listed", () => {

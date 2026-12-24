@@ -248,8 +248,28 @@ describe("sync", () => {
     const told: any[] = [];
     again.subscribe("refused", (e) => told.push(e));
     await vi.waitFor(() => expect(told).toHaveLength(1));
-    expect(told[0]).toMatchObject({ writes: [{ id: "a", value: { title: "mine" }, code: "forbidden" }], message: "A change you made offline could not be saved: you can only look here now." });
+    expect(told[0]).toMatchObject({ writes: [{ id: "a", value: { title: "mine" }, code: "forbidden" }], message: "A change you made offline could not be saved: you can only look here now. It said “mine”." });
     again.close();
+  });
+
+  it("has Mini say it for an app that does not listen, and leaves it to an app with its own words for a conflict", async () => {
+    const go = async (listens: boolean) => {
+      const portal = fakePortal();
+      portal.set("a", { title: "one" });
+      const h = fakeCollabHost(teamScope("member"), { kv: fakeKv("ws_1"), request: portal.request });
+      const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+      if (listens) room.subscribe("conflict", () => {});
+      portal.up = false;
+      await room.update("a", { title: "mine" });
+      portal.set("a", { title: "theirs" });
+      portal.up = true;
+      h.hostEmit("portal.resync", { orgId: "org_1" });
+      await vi.waitFor(() => expect(room.get("a")?.value.title).toBe("theirs"));
+      await new Promise((r) => setTimeout(r, 1600));
+      room.close();
+      return h.postsOf("toast").map((p) => p.payload.text);
+    };
+    expect(await Promise.all([go(false), go(true)])).toEqual([["A change you made offline could not be saved: someone changed it first. It said “mine”."], []]);
   });
 
   it("keeps edits from an offline device private after deletion and reuse of a room name", async () => {
@@ -804,6 +824,19 @@ describe("sync", () => {
       expect(cursors).toEqual([1]);
       expect(room.get("peer")).toMatchObject({ value: { title: "peer" }, seq: 2 });
       expect(room.get("local")).toMatchObject({ value: { title: "local" }, seq: 3 });
+    } finally { room.close(); }
+  });
+
+  it("shows whoever wrote first by the time an own write is answered", async () => {
+    const { portal, request } = deltaPortal();
+    portal.set("start", { title: "here" });
+    const slowReads = async (method: string, path: string, body?: unknown) => { if (method === "GET") await new Promise((done) => setTimeout(done, 20)); return request(method, path, body); };
+    const room = await createCollabRoom<Card>(fakeCollabHost(teamScope("member"), { request: slowReads }).host, "board", { presenceMs: 0 });
+    try {
+      // A teammate's claim reaches the Portal first, and its event has not arrived here yet.
+      portal.set("claim~them", { title: "mine" });
+      await room.update("claim~me", { title: "mine" });
+      expect(room.entries().sort((a, b) => a.seq - b.seq).map((e) => e.id)).toEqual(["start", "claim~them", "claim~me"]);
     } finally { room.close(); }
   });
 

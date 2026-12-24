@@ -67,7 +67,7 @@ fn timers() -> &'static Mutex<HashMap<(String, String), i64>> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Kind {
+pub(crate) enum Kind {
     Tasks,
     Mail,
     /// A local workspace's personal board (the key's org is the workspace, its account empty).
@@ -91,7 +91,7 @@ struct Flight {
     again: bool,
 }
 
-type Key = (String, String, Kind);
+pub(crate) type Key = (String, String, Kind);
 
 fn flights() -> &'static Mutex<HashMap<Key, Flight>> {
     static F: OnceLock<Mutex<HashMap<Key, Flight>>> = OnceLock::new();
@@ -100,23 +100,20 @@ fn flights() -> &'static Mutex<HashMap<Key, Flight>> {
 
 /// Pulls and drives passed over while background work was paused, made once each when it ends; and the pause end a timer waits
 /// for (a pause that runs out says nothing, unlike Resume).
-fn held() -> &'static Mutex<(HashSet<Key>, Option<i64>)> {
-    static H: OnceLock<Mutex<(HashSet<Key>, Option<i64>)>> = OnceLock::new();
-    H.get_or_init(Default::default)
-}
+pub(crate) type Held = (HashSet<Key>, Option<i64>);
 
 /// Keep `key` for the end of the pause, and make sure something wakes then: Resume does (`on_resumed`), and a timer at the
 /// pause's end for one that runs out.
 fn hold(state: &S, key: Key) {
     let Some(until) = state.background.paused_until() else { return };
-    held().lock().unwrap().0.insert(key);
+    state.caches.bot_held.lock().unwrap().0.insert(key);
     arm(state, until);
 }
 
 /// A timer at the pause's end `until`, unless one already waits for it.
 fn arm(state: &S, until: i64) {
     {
-        let mut h = held().lock().unwrap();
+        let mut h = state.caches.bot_held.lock().unwrap();
         if h.1 == Some(until) {
             return;
         }
@@ -127,7 +124,7 @@ fn arm(state: &S, until: i64) {
         tokio::time::sleep(std::time::Duration::from_millis((until - now_ms()).max(0) as u64 + 50)).await;
         let Some(state) = weak.upgrade() else { return };
         let mine = {
-            let mut h = held().lock().unwrap();
+            let mut h = state.caches.bot_held.lock().unwrap();
             let mine = h.1 == Some(until);
             if mine {
                 h.1 = None;
@@ -145,12 +142,12 @@ fn arm(state: &S, until: i64) {
 /// longer): what is held waits for the new end, with a timer for it.
 pub fn on_resumed(state: &S) {
     if let Some(until) = state.background.paused_until() {
-        if !held().lock().unwrap().0.is_empty() {
+        if !state.caches.bot_held.lock().unwrap().0.is_empty() {
             arm(state, until);
         }
         return;
     }
-    let keys: Vec<Key> = std::mem::take(&mut held().lock().unwrap().0).into_iter().collect();
+    let keys: Vec<Key> = std::mem::take(&mut state.caches.bot_held.lock().unwrap().0).into_iter().collect();
     for (account, org, kind) in keys {
         wake(state, &account, &org, kind);
     }

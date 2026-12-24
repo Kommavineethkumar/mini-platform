@@ -1,6 +1,7 @@
 // The phone remote: a status bar, the selected tab, the Touch Bar strip at thumb reach, and a tab bar.
 import { LiveOutput } from "./LiveOutput";
 import { PhoneTerminal } from "./PhoneTerminal";
+import type { ComponentChildren } from "preact";
 import { useCallback, useRef, useState } from "preact/hooks";
 import { Icon, SETTLE_SM, useSettle } from "@mini/kit";
 import type { LinkSource } from "../client";
@@ -17,14 +18,24 @@ import { Hand } from "./Hand";
 import { handCommand, type HandWire } from "../remotehand";
 import { PhonePad } from "./PhonePad";
 import { padCommand, type PadWire } from "../phonepad";
+import { MyStatus } from "./MyStatus";
+import { Mates } from "./Mates";
+import { TeamCards } from "./TeamCards";
+import { statusCommand, type StatusWire } from "../mystatus";
+import { matesCommand, type MatesWire } from "../mates";
+import { teamCommand, type TeamWire } from "../teamcard";
 import { RunCards } from "./RunCards";
 import { runCardCommand, type RunCardWire } from "../runcard";
 import { REMINDER_SET, actionProvided, deviceName } from "../model";
 import { RunningNow, SetTimer } from "./RunningNow";
+import { toPhoneCommand, type ToPhoneWire } from "../tophone";
+import { FromComputer, useFromComputer } from "./FromComputer";
+import { Today } from "./Today";
 
 type Tab = "controls" | "needs" | "apps" | "capture" | "hand";
 
-export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void }) {
+/** `top`: inside Mini in a narrow pane, what was sent to the phone (SentToPhone), above the rest. */
+export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => void; top?: ComponentChildren }) {
   const [tab, setTab] = useState<Tab>("controls");
   // Labs, Pocket Mini: a one-thumb fan of the bar's own commands, floating above the strip or docked into it.
   const [pocketPrefs, setPocketPrefs] = usePocketPrefs();
@@ -32,12 +43,14 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   const s = ctl.snapshot;
   const activeShell = ctl.target.source === "relay" && s.relayShell ? s.relayShell : s.shell;
   const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
-  const needs = s.requests.length;
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
   const [timing, setTiming] = useState(false);
   // Say it, land it (labs.sayland): only on a paired phone, and only while the Mac publishes its Rooms. With the lab
   // off there is no tab at all: captures still on their way stay in this phone's queue and go when the lab is back.
   const phone = ctl.via !== "mini";
+  // What teammates handed over or ask counts too: only on a paired phone.
+  const team = phone ? s.team ?? null : null;
+  const needs = s.requests.length + (team?.count ?? 0);
   const sendSay = useCallback((params: SayWire) => ctl.source.send(wireCommand(params), null), [ctl.source]);
   const land = useSayLand({
     sessionId: sessionOf(ctl.source), digest: phone ? (s.sayland ?? null) : null,
@@ -49,8 +62,17 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   const capture = phone && land.on;
   // The run on the phone (labs.runcard): pinned run cards, only on a paired phone and only while the Mac publishes them.
   const sendRunCard = useCallback((params: RunCardWire) => ctl.source.send(runCardCommand(params), null), [ctl.source]);
+  // Send to my phone: what the person sent from their computer, on the paired phone only.
+  const sendFrom = useCallback((w: ToPhoneWire) => ctl.source.send(toPhoneCommand(w), null), [ctl.source]);
+  const from = useFromComputer({
+    sessionId: sessionOf(ctl.source), digest: phone ? (s.tophone ?? null) : null,
+    online: phone && ctl.conn === "live" && s.hostOnline !== false, send: sendFrom,
+  });
   // The pad an app puts on the phone while it presents: only on a paired phone.
   const sendPad = useCallback((params: PadWire) => ctl.source.send(padCommand(params), null), [ctl.source]);
+  const sendTeam = useCallback((params: TeamWire) => ctl.source.send(teamCommand(params), null), [ctl.source]);
+  const sendMates = useCallback((params: MatesWire) => ctl.source.send(matesCommand(params), null), [ctl.source]);
+  const sendStatus = useCallback((params: StatusWire) => ctl.source.send(statusCommand(params), null), [ctl.source]);
   // Presenting and the top bar are one tap away in the strip: its alerts pill, or More → "Top bar and system".
   const toggleDnd = () => {
     ctl.haptic();
@@ -59,12 +81,12 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
     void ctl.send({ op: "set_dnd", enabled }, "set_dnd");
   };
   const tabs: { id: Tab; label: string; icon: string; badge?: number }[] = [
-    { id: "controls", label: "Controls", icon: "keyboard" },
+    { id: "controls", label: "Controls", icon: "keyboard", badge: tab === "controls" ? 0 : from.fresh },
     // Needs you only while something does (or while it is the open tab, so answering the last one does not jump away).
     ...(needs > 0 || tab === "needs" ? [{ id: "needs" as const, label: "Needs you", icon: "bell", badge: needs }] : []),
     { id: "apps", label: "Apps", icon: "grid" },
     ...(capture ? [{ id: "capture" as const, label: "Capture", icon: "mic", badge: land.queue.filter((x) => x.state === "waiting").length }] : []),
-    ...(hand ? [{ id: "hand" as const, label: "Hand", icon: "cursor" }] : []),
+    ...(hand ? [{ id: "hand" as const, label: "Trackpad", icon: "cursor" }] : []),
   ];
   // A tab that has gone (its lab switched off) falls back to Controls.
   const shownTab: Tab = tabs.some((t) => t.id === tab) ? tab : "controls";
@@ -78,7 +100,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
           {desktopApp ? <><AppGlyph app={desktopApp} size={14} via={ctl.via} /><span>{desktopApp.name}</span></> : <span class="muted">{s.context.workspaceName ?? "Mini"}</span>}
         </span>
         {ctl.via !== "mini" && s.apps.length > 0 && actionProvided(s, REMINDER_SET) && (
-          <button type="button" class={`tb-btn icon${timing ? " on" : ""}`} aria-expanded={timing} aria-label="Set a timer" onClick={() => { pick("controls"); setTiming(!timing || shownTab !== "controls"); }}><Icon name="clock" size={15} /></button>
+          <button type="button" class={`tb-btn icon${timing ? " on" : ""}`} aria-expanded={timing} aria-label="Timers and reminders" onClick={() => { pick("controls"); setTiming(!timing || shownTab !== "controls"); }}><Icon name="clock" size={15} /></button>
         )}
         <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" onClick={toggleDnd}><Icon name="bell" size={15} /></button>
         {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" onClick={onPair}><Icon name="qr" size={15} /></button>}
@@ -88,18 +110,28 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
       <main ref={body} class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === shownTab)!.label}>
         {shownTab === "controls" && (
           <>
+            {top}
             {phone && <PhonePad digest={s.phonepad ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendPad} haptic={ctl.haptic} />}
+            {phone && <Today ctl={ctl} online={ctl.conn === "live" && s.hostOnline !== false} onNeeds={() => pick("needs")} />}
+            {phone && <FromComputer from={from} apps={s.apps} say={ctl.say} haptic={ctl.haptic} />}
             {phone && <RunCards digest={s.runcard ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendRunCard} haptic={ctl.haptic} />}
             {timing && <SetTimer ctl={ctl} onClose={() => setTiming(false)} />}
             {phone && <RunningNow ctl={ctl} runCards={!!s.runcard?.runs.length} />}
             <FocusedApp ctl={ctl} />
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
+            {phone && <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />}
+            {phone && <Mates digest={s.mates ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendMates} haptic={ctl.haptic} />}
             <h2 class="m-h">Actions</h2>
             <ActionsList ctl={ctl} />
             <AppOptions ctl={ctl} />
           </>
         )}
-        {shownTab === "needs" && <NeedsList ctl={ctl} />}
+        {shownTab === "needs" && (
+          <>
+            <NeedsList ctl={ctl} empty={!team?.count} />
+            {phone && <TeamCards digest={team} online={ctl.conn === "live" && s.hostOnline !== false} send={sendTeam} haptic={ctl.haptic} />}
+          </>
+        )}
         {shownTab === "capture" && <Capture land={land} say={ctl.say} haptic={ctl.haptic} />}
         {shownTab === "hand" && (
           <Hand send={sendHand} digest={s.remotehand ?? null} online={ctl.conn === "live" && s.hostOnline !== false} haptic={ctl.haptic}

@@ -1,0 +1,28 @@
+// Where a row of "Find in your organisation" (launcher.ts) opens the Portal: on a person, on a new message to someone, or on a
+// project whose board opens next. (A project alone and a shared page have readers of their own: place.ts, orgPages.ts.) Params are
+// someone else's text, and Mini keeps them with the pane: writing a message and going on to Board count only for a few minutes
+// after the row was made, so a pane that starts again tomorrow does neither.
+import { bare } from "./util";
+
+export interface LauncherPlace { section: "people" | "messages" | "projects"; params: Record<string, string> }
+
+export const FRESH_MS = 10 * 60_000;
+const ID = /^[A-Za-z0-9_-]{1,100}$/;
+const TO_MAX = 200;
+const isId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
+const fresh = (v: unknown, now: number): boolean => typeof v === "string" && /^[0-9]{1,16}$/.test(v) && Math.abs(now - Number(v)) <= FRESH_MS;
+
+export function launcherPlace(params: unknown, now = Date.now()): LauncherPlace | undefined {
+  const p = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+  if (p.section === "people" && isId(p.person)) return { section: "people", params: { person: p.person } };
+  // One recipient on one line: a name or an address, never a list.
+  if (p.section === "messages" && typeof p.to === "string" && p.to.trim() && p.to.length <= TO_MAX && !/[\p{Cc}\p{Cf},;]/u.test(p.to) && fresh(p.at, now)) return { section: "messages", params: { to: p.to.trim() } };
+  if (p.section === "projects" && isId(p.project) && fresh(p.board, now)) return { section: "projects", params: { project: p.project, board: "1" } };
+  return undefined;
+}
+
+/** The workspace a project's board is in, from the person's own tree; undefined when they cannot see the project. */
+export const boardOf = (project: string, workspaces: readonly { id: string; projects?: readonly { id: string }[] }[]): { workspaceId: string; projectId: string } | undefined => {
+  const w = workspaces.find((x) => x.projects?.some((p) => bare(p.id) === project));
+  return w && { workspaceId: bare(w.id), projectId: project };
+};

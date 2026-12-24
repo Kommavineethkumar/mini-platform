@@ -55,5 +55,7 @@ describe("the steps", () => {
 
   it("counts what was not really done", () => {
     expect(sideFacts(side({ simulated: 1 }))).toContain("1 change not made");
+    // A call that failed before it said what it used is counted at the most it could have cost.
+    expect(sideFacts(side({ tokens: { inputTokens: 0, outputTokens: 0 }, usd: 0.083 }))).toContain("0 tokens · up to $0.08");
   });
 });

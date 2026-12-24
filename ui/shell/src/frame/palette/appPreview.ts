@@ -22,7 +22,7 @@ export function rowAction(item: PaletteItem | undefined, formValues: Readonly<Re
     const action = item.data as ActionInfo | undefined;
     return action ? { action, values: formValues } : null;
   }
-  if (item.kind === "verb") {
+  if (item.kind === "verb" || item.kind === "typed") {
     const d = item.data as { action?: ActionInfo; input?: Record<string, unknown> } | undefined;
     return d?.action ? { action: d.action, values: d.input ?? {} } : null;
   }

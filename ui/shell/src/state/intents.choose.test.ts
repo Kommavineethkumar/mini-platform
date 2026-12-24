@@ -3,28 +3,31 @@
 import type { IntentHandler } from "@mini/types";
 import { beforeEach, describe, expect, it } from "vitest";
 import { must } from "../testSupport";
-import { lastHandler, noteHandler } from "./intentLast";
-import { copyable, eventWhen, filterHandlers, lastFirst, needsFacts, sentPreview, usable } from "./intents";
+import { lastHandler, noteHandler, usedHandlers } from "./intentLast";
+import { copyable, eventWhen, filterHandlers, needsFacts, ranked, sentPreview, offered } from "./intents";
 
 const h = (id: string, appName: string, title: string): IntentHandler => ({ id, appId: id.split("/")[0] ?? "", appName, title, intent: "share.text", kind: "view", icon: "/i.svg" });
 const ALL = [h("a/view:m", "Agent", "Ask the Agent about it"), h("e/view:m", "Editor", "Edit as a draft"), h("n/view:c", "Notes", "Save to Notes")];
 
+const lines = (...text: string[]) => text.map((t) => ({ text: t }));
+
 describe("what is being sent", () => {
-  it("shows a text by its title and first three lines, and says how long it is", () => {
-    const text = ["Line one", "", "Line  two", "Line three", "Line four"].join("\n");
-    expect(sentPreview("share.text", { title: "Plan", text })).toEqual({ title: "Plan", lines: "Line one\nLine two\nLine three", also: `${text.length} characters` });
-    const long = sentPreview("share.text", { text: "word ".repeat(2000) });
-    expect(must(long.lines).length).toBeLessThanOrEqual(240);
-    expect(long.also).toBe("10,000 characters");
-    expect(sentPreview("share.text", { text: "Short" })).toEqual({ lines: "Short" });
+  it("shows a text by its title and first lines, and says how long it is", () => {
+    const text = ["Line one", "", "Line  two", "Line three", "Line four", "Line five"].join("\n");
+    expect(sentPreview("share.text", { title: "Plan", text })).toEqual({ title: "Plan", lines: lines("Line one", "Line two", "Line three", "Line four"), also: "10 words" });
+    const long = sentPreview("share.text", { text: "word ".repeat(1200) });
+    expect(must(long.lines?.[0]).text.length).toBeLessThanOrEqual(260);
+    expect(long.also).toBe("1,200 words");
+    expect(sentPreview("share.text", { text: "Short" })).toEqual({ lines: lines("Short") });
+    expect(sentPreview("share.text", { title: "Short", text: "Short" })).toEqual({ lines: lines("Short") });
   });
 
   it("shows a link by its title and address, and that words of the page go with it", () => {
-    expect(sentPreview("share.url", { url: "https://a.example/x?y=1", title: "Fares", excerpt: "abc" })).toEqual({ title: "Fares", address: "https://a.example/x?y=1", also: "With 3 characters from the page" });
+    expect(sentPreview("share.url", { url: "https://a.example/x?y=1", title: "Fares", excerpt: "abc" })).toEqual({ title: "Fares", address: "https://a.example/x?y=1", also: "With words from the page" });
   });
 
   it("names what goes with a question to the Agent", () => {
-    expect(sentPreview("ask.agent", { prompt: "Why?", attachments: [{ title: "Fares" }, { title: "Map" }] })).toEqual({ lines: "Why?", also: "With Fares and 1 more" });
+    expect(sentPreview("ask.agent", { prompt: "Why?", attachments: [{ title: "Fares" }, { title: "Map" }] })).toEqual({ lines: lines("Why?"), also: "With Fares and 1 more" });
   });
 
   it("copies only a text or a link, whole", () => {
@@ -44,9 +47,12 @@ describe("which app leads", () => {
     expect(filterHandlers(ALL, " ")).toHaveLength(3);
   });
 
-  it("puts the app used last first and leaves the others as they were", () => {
-    expect(lastFirst(ALL, "n/view:c").map((x) => x.appName)).toEqual(["Notes", "Agent", "Editor"]);
-    expect(lastFirst(ALL, "gone/view:x")).toEqual(ALL);
+  it("is the one used last, then the ones used often, then the others as they were", () => {
+    const names = (r: ReturnType<typeof ranked>) => [r.handlers.map((x) => x.appName), r.known];
+    const all = [...ALL, h("t/view:m", "Trips", "Add to a trip")];
+    expect(names(ranked(all, "n/view:c"))).toEqual([["Notes", "Agent", "Editor", "Trips"], 1]);
+    expect(names(ranked(all, "n/view:c", { "t/view:m": 5, "e/view:m": 7, "a/view:m": 1 }))).toEqual([["Notes", "Editor", "Trips", "Agent"], 3]);
+    expect(ranked(all, "gone/view:x", { "gone/view:x": 9 })).toEqual({ handlers: all, known: 0 });
   });
 
   it("remembers it per kind of thing, as ids and nothing else", () => {
@@ -56,24 +62,39 @@ describe("which app leads", () => {
     noteHandler("share.text", "some words that were sent");
     expect(lastHandler("share.text")).toBe("e/view:m");
     expect(lastHandler("open.url:mail")).toBeUndefined();
-    expect(localStorage.length).toBe(1);
-    expect(JSON.parse(must(localStorage.getItem(must(localStorage.key(0)))))).toEqual({ "open.url:web": "b/view:main", "share.text": "e/view:m" });
+    expect(JSON.parse(must(localStorage.getItem("mini.intents.last.v1")))).toEqual({ "open.url:web": "b/view:main", "share.text": "e/view:m" });
+    expect(JSON.parse(must(localStorage.getItem("mini.intents.used.v1")))).toEqual({ "open.url:web": { "b/view:main": 1 }, "share.text": { "n/view:c": 1, "e/view:m": 1 } });
+    expect(localStorage.length).toBe(2);
+  });
+
+  it("counts how often, and what is done now outweighs what was done long ago", () => {
+    for (let i = 0; i < 40; i++) noteHandler("share.text", "n/view:c");
+    noteHandler("share.text", "e/view:m");
+    noteHandler("share.text", "n/view:c");
+    expect(usedHandlers("share.text")).toEqual({ "n/view:c": 20 });
+    for (let i = 0; i < 20; i++) noteHandler("share.text", `x${i}/view:m`);
+    expect(Object.keys(usedHandlers("share.text"))).toHaveLength(12);
+    expect(usedHandlers("share.text")).toMatchObject({ "n/view:c": 20, "x19/view:m": 1 });
+    expect(usedHandlers("open.url:web")).toEqual({});
   });
 
   it("reads damaged storage as nothing remembered", () => {
     localStorage.setItem("mini.intents.last.v1", "{oops");
     expect(lastHandler("share.text")).toBeUndefined();
     expect(lastHandler("constructor")).toBeUndefined();
+    localStorage.setItem("mini.intents.used.v1", JSON.stringify({ "share.text": { "n/view:c": "many", "e/view:m": -1, "a/view:m": 3 }, x: [1] }));
+    expect(usedHandlers("share.text")).toEqual({ "a/view:m": 3 });
+    expect(usedHandlers("constructor")).toEqual({});
   });
   it("shows a note's first lines without its marks, and its title once", () => {
-    expect(sentPreview("share.text", { title: "Budget", text: "# Budget\n\n- [x] Venue **deposit**\n> Keep some aside\n" })).toEqual({ title: "Budget", lines: "Venue deposit\nKeep some aside", also: expect.any(String) });
+    expect(sentPreview("share.text", { title: "Budget", text: "# Budget\n\n- [x] Venue **deposit**\n> Keep some aside\n" })).toEqual({ title: "Budget", lines: [{ text: "Venue deposit", mark: "done" }, { text: "Keep some aside" }] });
   });
 });
 
 describe("an event or a focus block being sent", () => {
   it("says when it is, and a day with no time is a whole day here", () => {
     const at = new Date(2026, 11, 28, 10).getTime();
-    expect(sentPreview("create.event", { title: "Review", notes: "Bring the plan", start: at, end: at + 3_600_000 })).toEqual({ title: "Review", lines: "Bring the plan", also: eventWhen(at, at + 3_600_000) });
+    expect(sentPreview("create.event", { title: "Review", notes: "Bring the plan", start: at, end: at + 3_600_000 })).toEqual({ title: "Review", lines: lines("Bring the plan"), also: eventWhen(at, at + 3_600_000) });
     expect(eventWhen(at, at + 3_600_000)).toMatch(/28.*10.*to.*11/);
     expect(eventWhen("2026-12-28", undefined)).toMatch(/28/);
     expect(eventWhen("2026-12-28", undefined)).not.toMatch(/:/);
@@ -83,13 +104,21 @@ describe("an event or a focus block being sent", () => {
   });
 });
 
-describe("an app that cannot take it yet", () => {
-  it("is offered once what it needs is there, and only for the kinds that need it", () => {
-    const phone = h("dev.mini.remote/view:main", "Remote", "Send to my phone");
+describe("an app that needs a step first", () => {
+  const phone = h("dev.mini.remote/view:main", "Remote", "Send to my phone");
+  it("says which, only for the kinds that need it, and is left out where it cannot work", () => {
     expect(needsFacts(ALL)).toBe(false);
     expect(needsFacts([...ALL, phone])).toBe(true);
-    expect(usable([...ALL, phone], { phonePaired: false })).toEqual(ALL);
-    expect(usable([...ALL, phone], { phonePaired: true })).toEqual([...ALL, phone]);
-    expect(usable([{ ...phone, intent: "open.url" }], { phonePaired: false })).toHaveLength(1);
+    expect(offered([...ALL, phone], { phonePaired: "yes" })).toEqual([...ALL, phone]);
+    expect(offered([...ALL, phone], { phonePaired: "not-yet" })).toEqual([...ALL, { ...phone, first: "Pair a phone first" }]);
+    expect(offered([...ALL, phone], { phonePaired: "no" })).toEqual(ALL);
+    expect(offered([{ ...phone, intent: "open.url" }], { phonePaired: "no" })).toEqual([{ ...phone, intent: "open.url" }]);
+  });
+  it("stands last, however lately or often it was used, until the step is done", () => {
+    const list = [phone, ...ALL], used = { [phone.id]: 9 };
+    const wait = ranked(offered(list, { phonePaired: "not-yet" }), phone.id, used);
+    expect([wait.handlers.at(-1)?.id, wait.handlers.length, wait.known]).toEqual([phone.id, list.length, 0]);
+    const there = ranked(offered(list, { phonePaired: "yes" }), phone.id, used);
+    expect([there.handlers[0]?.id, there.known]).toEqual([phone.id, 1]);
   });
 });

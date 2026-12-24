@@ -5,6 +5,7 @@ import { displayHost, displayUrl, hostOf, isWebUrl, parseInput, searchUrl } from
 import { historyUrlKey } from "./history";
 import { siteRows, type SiteSearch } from "./siteSearch";
 import { completion, suggest, type Suggestion, type SuggestInput } from "./suggest";
+import { linkFor, linkSuggestions, type TeamLinkRow } from "./teamLinks";
 import type { SearchChoice, Tab } from "./types";
 
 function canSuggestTab(t: Tab, tab: Tab | null): boolean {
@@ -17,7 +18,7 @@ export function isCurrentTabPick(row: Pick<Suggestion, "url" | "tabId">, tab: Ta
 }
 
 /** Both address fields pass the visits for this profile. On focus, show a few recent destinations without searching the current URL. */
-export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine"> & { /** Sites that can be searched from here: their rows come last, so nothing above them moves. */ sites?: readonly SiteSearch[] }): Suggestion[] {
+export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine" | "team"> & { /** Sites that can be searched from here: their rows come last, so nothing above them moves. */ sites?: readonly SiteSearch[]; /** The team's short names, looked at only for "go/…". */ links?: readonly TeamLinkRow[] }): Suggestion[] {
   const tabs = source.tabs.filter(t => canSuggestTab(t, tab));
   if (TAB_SEARCH_PREFIX.test(text)) {
     if (tab?.agent) return [];
@@ -46,7 +47,12 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
   }
   // An empty new tab is no destination: without this, typing in one lists the very tab the person is typing in ("mini://newtab").
   if (text.trim()) {
-    const rows = suggest(text, { ...source, tabs: tabs.filter(t => t.url && t.url !== "mini://newtab"), currentTab: tab?.id });
+    const rows = suggest(text, { ...source, team: tab?.private || tab?.agent ? undefined : source.team, tabs: tabs.filter(t => t.url && t.url !== "mini://newtab"), currentTab: tab?.id });
+    // "go/…" asks for one of the team's names, so those lead. A tab an agent works in has none.
+    const links = tab?.agent || !source.links ? [] : linkSuggestions(text, source.links);
+    const search = rows.filter((r) => r.kind === "search");
+    // The row that Enter takes leads, since that one is highlighted.
+    if (links.length) return links[0]?.link ? [...links, ...search] : [...search, ...links];
     return source.sites?.length ? [...rows, ...siteRows(text, source.sites, completion(text, rows[0]) !== null)] : rows;
   }
   if (tab?.agent) return [];
@@ -100,6 +106,8 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
 export function enterPick(text: string, rows: readonly Suggestion[], sel: number, moved: boolean, engine: SearchChoice): Suggestion | undefined {
   if (moved) return rows[sel];
   if (TAB_SEARCH_PREFIX.test(text)) return rows[0];
+  const link = rows.find((r) => r.link);
+  if (link) return link;
   const q = text.trim().toLowerCase();
   const top = rows.find((r) => r.top);
   const strong = !!top && top.kind !== "search" && (top.title.toLowerCase().startsWith(q) || displayUrl(top.url).toLowerCase().startsWith(q));
@@ -132,11 +140,13 @@ export function resolveCommit(text: string, row: Suggestion | undefined, mods: {
 /** Most characters Paste and go takes (an extra rule: typing has none). A copy of a whole page is not an address or a question, and it would only become a navigation that is megabytes long. Real addresses are far below this. */
 export const PASTE_MAX = 32768;
 export type Pasted = { kind: "go"; url: string } | { kind: "empty" } | { kind: "long" };
-/** Paste and go: the clipboard text read as if it were typed and sent with Return: trimmed, then `parseInput`, nothing more (a line break inside the text makes it a search, as when typed). Never a tab search, an Ask Mini query or a suggestion pick. */
-export function pasteAndGo(clip: string, engine: SearchChoice): Pasted {
+/** Paste and go: the clipboard text read as if it were typed and sent with Return: trimmed, one of the team's "go/name"s, then `parseInput`, nothing more (a line break inside the text makes it a search, as when typed). Never a tab search, an Ask Mini query or a suggestion pick. */
+export function pasteAndGo(clip: string, engine: SearchChoice, links: readonly TeamLinkRow[] = []): Pasted {
   if (clip.length > PASTE_MAX) return { kind: "long" };
   const text = clip.trim();
   if (!text) return { kind: "empty" };
+  const link = linkFor(text, links);
+  if (link) return { kind: "go", url: link.url };
   const p = parseInput(text, engine);
   return p.kind === "empty" ? { kind: "empty" } : { kind: "go", url: p.url };
 }

@@ -75,7 +75,7 @@ export function useWriter(
         return { id, before: cur.text, after };
       } catch (e) {
         // Someone wrote the note between the read and the save: read it again, once.
-        const raced = (e as { code?: string })?.code === "collab_conflict" || String((e as Error)?.message).includes(CHANGED_SINCE);
+        const raced = (e as { collabCode?: string })?.collabCode === "collab_conflict" || String((e as Error)?.message).includes(CHANGED_SINCE);
         if (raced && attempt === 0 && at.here()) continue;
         return { id, why: raced ? `${name} is being changed right now. Try again in a moment.` : explain(e) };
       }

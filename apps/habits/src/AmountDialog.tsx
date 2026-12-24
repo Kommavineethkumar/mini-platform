@@ -21,8 +21,8 @@ export function AmountDialog({ habit, was, day, today, onSave, onClose }: { habi
     <Dialog title={habit.name} sub={longDate(day, today)} width={340} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
-        <div ref={box} class="amount"><NumberField label="How much you did" value={amount} min={0} max={9999} onInput={setAmount} width={110} /><span class="muted num">{`of ${habit.amount}${habit.unit ? ` ${habit.unit}` : ""}`}</span></div>
-        <ErrorNote error={error} />
+        <div ref={box} class="amount"><NumberField label="How much you did" value={amount} min={0} max={9999} onInput={setAmount} width={110} invalid={!!error && amount === null} describedBy="amount-says" /><span class="muted num">{`of ${habit.amount}${habit.unit ? ` ${habit.unit}` : ""}`}</span></div>
+        <ErrorNote id="amount-says" error={error} />
       </form>
     </Dialog>
   );

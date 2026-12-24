@@ -35,7 +35,7 @@ describe("Lasso a region layer (BRW-22)", () => {
     const layer = root.querySelector<HTMLElement>(".region-layer") as HTMLElement;
     expect(layer.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,UEFHRQ==");
     expect(layer.textContent).toContain("Drag over the part you want · Esc cancels");
-    expect(occlude).toHaveBeenCalledWith("Lasso a region");
+    expect(occlude).toHaveBeenCalledWith("Select part of the page");
     await act(async () => { layer.dispatchEvent(pointer("pointerdown", 120, 308)); });
     await act(async () => { layer.dispatchEvent(pointer("pointermove", 740, 512)); });
     expect(root.querySelector(".region-rect")).not.toBeNull();

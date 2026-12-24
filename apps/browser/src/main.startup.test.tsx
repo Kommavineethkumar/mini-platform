@@ -45,6 +45,8 @@ vi.mock("./highlightsLive", () => ({ startHighlightsLive: vi.fn() }));
 vi.mock("./duplicate", () => ({ startDuplicate: vi.fn() }));
 vi.mock("./windowMemory", () => ({ startWindowMemory: vi.fn() }));
 vi.mock("./pdfLinks", () => ({ startPdfLinks: vi.fn() }));
+vi.mock("./openPdf", () => ({ startOpenPdf: vi.fn() }));
+vi.mock("./tellRecipes", () => ({ startTellingRecipes: vi.fn() }));
 vi.mock("./loginOffer", () => ({ startLoginOffer: vi.fn() }));
 vi.mock("./loginSave", () => ({ startLoginSave: vi.fn() }));
 vi.mock("./articles", () => ({ startArticles: vi.fn() }));
@@ -58,6 +60,7 @@ vi.mock("./shell", () => ({ postShell: vi.fn() }));
 vi.mock("./pagePlaceRun", () => ({ watchPagePlaceUndo: vi.fn() }));
 vi.mock("./kinPage", () => ({ watchKinPage: vi.fn() }));
 vi.mock("./pagecheck/actions", () => ({ registerPageChecks: vi.fn() }));
+vi.mock("./noticesLab", () => ({ watchNotices: vi.fn() }));
 
 let root: HTMLDivElement;
 beforeEach(() => {

@@ -88,7 +88,11 @@ export function MakeTaskDialog(p: MakeTaskProps) {
           <Select label="Who (optional)" value={fields.who} disabled={busy || !Array.isArray(people)} options={people === "loading" ? [{ value: "", label: "Finding the people here…" }] : whoOptions(list, p.me)} onChange={(v) => set({ who: v })} />
           {people === "failed" && <p role="status">The people here could not be read. You can still make the task, for nobody yet. <LinkButton size="inline" onClick={load}>Try again</LinkButton></p>}
         </div>
-        <Field label="When (optional)" type="date" value={fields.due} disabled={busy} onInput={(v) => set({ due: v })} />
+        <div>
+          <Field label="When (optional)" type="date" value={fields.due} disabled={busy} onInput={(v) => set({ due: v })} />
+          {/* An empty date field shows today's date in grey in some browsers, which reads as one that was chosen. */}
+          {!fields.due && <p>No date yet.</p>}
+        </div>
         <details class="set-disc" open={!!p.start.notes}>
           <summary>Notes</summary>
           <TextArea ariaLabel="Notes" rows={3} value={fields.notes} maxLength={NOTES_MAX} disabled={busy} onInput={(v) => set({ notes: v })} />
@@ -123,6 +127,8 @@ const CREATE_MS = MAKING_MS - 30_000;
 export interface BoardTasks {
   /** The row of the shape's menu: make its task, or open the one it has. Null when neither applies. */
   row: ContextRow | null;
+  /** The shapes that show a mark, for what else stands under them (PlanTime.tsx). */
+  marked: ReadonlySet<ShapeId>;
   marks: preact.ComponentChild;
   dialog: preact.ComponentChild;
 }
@@ -215,6 +221,7 @@ export function useBoardTasks(o: {
   const askingHere = asking && asking.canvas === canvas ? asking : null;
   return {
     row,
+    marked: new Set((tasks ?? []).map((t) => t.shape)),
     marks: <TaskMarks tasks={tasks} layer={o.layer} place={o.place} stage={o.stage} vp={o.vp} bounds={o.bounds} open={(t) => open(t.task)} />,
     dialog: askingHere && place && <MakeTaskDialog key={askingHere.shape} from={askingHere.from} start={askingHere.start} me={me}
       where={scope?.label.project ?? scope?.label.workspace ?? "this workspace"} taken={taskOf(askingHere.shape)} gone={!doc.has(askingHere.shape)}

@@ -87,9 +87,12 @@ export interface PresentedActivity extends Activity {
 }
 /**
  * `hold`: a press and hold on the pill opens the shell's island control centre (the shell's lab `labs.islandcc`); while it is
- * false a press on the pill is only a click, as it always was.
+ * false a press on the pill is only a click, as it always was. `timers`: the shell starts a timer when it is told
+ * `act("action", ISLAND_TIMER.key, "<minutes>")`, one of `ISLAND_TIMER.minutes`; `act("open", ISLAND_TIMER.key)` shows the reminders.
  */
-export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean; hold: boolean }
+export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean; hold: boolean; timers: boolean }
+/** The entry that is not there yet: a timer the person starts from the island while nothing runs. */
+export const ISLAND_TIMER = { key: "core.timer/@new", minutes: [5, 10, 25] } as const;
 export const DOCK_LIMITS = { maxW: 560, maxH: 440, pillH: 36 } as const;
 
 /**
@@ -106,7 +109,7 @@ const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) 
 export function parseIslandState(m: Record<string, unknown>): IslandStateEvent | null {
   if (m.v !== 1 || !Array.isArray(m.items) || m.items.length > 64) return null;
   const items = m.items.filter((a): a is PresentedActivity => isRecord(a) && typeof a.key === "string" && typeof a.appId === "string" && typeof a.title === "string");
-  return { v: 1, now: num(m.now, Date.now()), items, reduceMotion: m.reduceMotion === true, hold: m.hold === true };
+  return { v: 1, now: num(m.now, Date.now()), items, reduceMotion: m.reduceMotion === true, hold: m.hold === true, timers: m.timers === true };
 }
 
 export interface MiniIsland {

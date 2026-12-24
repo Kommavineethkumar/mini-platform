@@ -65,7 +65,7 @@ function RuleFields({ r, onChange, onRemove, removable, onChip, onPress, chipRef
         <Select label="" ariaLabel="Decision" value={r.decision} options={RULE_DECISIONS} onChange={(v) => onChange({ decision: v })} />
         {r.decision === "admin" && <>
           <Select label="" ariaLabel="Goes to" value={r.routeTo} options={ROUTES} onChange={(v) => onChange({ routeTo: v })} />
-          <NumberField ariaLabel="SLA in minutes" min={1} width={80} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => onChange({ slaMinutes: v ?? Number.NaN })} />
+          <NumberField ariaLabel="Answer within, in minutes" min={1} width={80} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => onChange({ slaMinutes: v ?? Number.NaN })} />
         </>}
         {removable && <IconButton icon="trash" label={`Remove draft rule ${r.action.trim() || "with no action"}`} onClick={onRemove} />}
       </div>

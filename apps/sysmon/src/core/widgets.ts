@@ -32,9 +32,11 @@ export function summaryWidget(snap: MetricsSnapshot, hist: MetricsHistory): Widg
 /** The parts of Mini that hold the most memory. */
 export function groupsWidget(snap: MetricsSnapshot): WidgetData {
   const top = [...snap.groups].sort((a, b) => b.rssBytes - a.rssBytes).slice(0, 5);
+  // "316 MB": the figure and its unit stand apart, so the card leads with the memory and not with how many parts are listed.
+  const [total = "0", unit = ""] = bytes(snap.totals.rssBytes).split(" ");
   return {
-    kind: "list", title: "Memory use", subtitle: `${bytes(snap.totals.rssBytes)} of memory in all`, updatedAt: snap.t,
-    items: top.map((g) => ({ id: g.id, title: groupName(g, appName), subtitle: `${pct(g.cpu)} processor`, badge: bytes(g.rssBytes), open: OPEN })),
+    kind: "list", title: "Memory use", value: total, unit: `${unit} in use`, updatedAt: snap.t,
+    items: top.map((g) => ({ id: g.id, title: groupName(g, appName), subtitle: `${pct(g.cpu)} processor`, badge: bytes(g.rssBytes), icon: "cpu", open: OPEN })),
     footer: { text: "Open diagnostics", open: OPEN },
   };
 }

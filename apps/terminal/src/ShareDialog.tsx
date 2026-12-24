@@ -13,7 +13,7 @@ const WHY: Record<string, string> = {
 };
 
 /** Sends once, however often it is pressed. When it does not go, the dialog stays with its words and says why. */
-function useSend() {
+export function useSend() {
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +27,7 @@ function useSend() {
 }
 
 /** Asks about what looks like a secret in `text`, until it is covered or the person has looked at that very text and called it fine. */
-function useSecretAsk(found: number, text: string, cover: (() => void) | null) {
+export function useSecretAsk(found: number, text: string, cover: (() => void) | null) {
   const [fine, setFine] = useState<string | null>(null);
   const asks = found > 0 && fine !== text;
   return {
@@ -60,11 +60,11 @@ export function ShareDialog(p: {
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box); // the warning goes with the button that answers it
   const inOutput = useMemo(() => secretsIn("", output), [output]);
-  const found = useMemo(() => secretsIn(command, ""), [command]) + inOutput;
-  const cover = () => { setCommand(coverText(command).text); setOutput(coverText(output).text); };
-  const { asks, banner } = useSecretAsk(found, `${command}\n${output}`, found > 0 && inOutput + coverText(command).n > 0 ? cover : null);
+  const inWords = useMemo(() => secretsIn(command, note), [command, note]);
+  const cover = () => { setNote(coverText(note).text); setCommand(coverText(command).text); setOutput(coverText(output).text); };
+  const { asks, banner } = useSecretAsk(inWords + inOutput, `${note}\n${command}\n${output}`, inOutput + coverText(command).n + coverText(note).n > 0 ? cover : null);
   const wrong = problemWith(command, output);
-  const gone = useMemo(() => p.makesWay(stored(command) + stored(output)), [p.makesWay, command, output]);
+  const gone = p.makesWay(stored([note, command, output]));
   const ran = runLine(draft.run);
 
   const share = () => { if (!asks && !wrong) void send(() => p.onShare({ command, output, left: draft.left, run: draft.run, note })); };

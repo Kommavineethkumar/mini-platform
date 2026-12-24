@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.13.0",
+  "version": "0.18.1",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
+  "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
@@ -19,10 +19,10 @@
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
-    { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" },
-    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included" },
+    { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard, and list the people of this workspace or project so you can ask one of them to look at a comment and see who changed the board" },
+    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, and read when the meetings that have a frame on the canvas are)" },
     { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
-    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
+    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
     { "id": "shell.sidebar", "create": "New board", "reason": "Show your boards in Mini's sidebar, so you can go from one to another" }
   ],
   "actions": [
@@ -88,6 +88,15 @@
       "input": { "type": "object", "properties": { "session": { "type": "string", "minLength": 1, "maxLength": 200 } }, "required": ["session"] },
       "output": { "type": "object", "properties": { "forgotten": { "type": "boolean" } }, "required": ["forgotten"] },
       "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.meeting.ready.v1",
+      "title": "Can a meeting have a board",
+      "description": "Whether Canvas opens a board for a meeting here: on is true while Time on the board (Labs) is turned on. Says nothing about any board or meeting. Schedule asks before it shows Open its board on an event.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "on": { "type": "boolean" } }, "required": ["on"] },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
@@ -400,6 +409,117 @@
       },
       "sideEffect": "none",
       "handler": "ui"
+    },
+    {
+      "id": "canvas.kept.list.v1",
+      "title": "List your boards",
+      "description": "For Notes (kept.items): the boards of this workspace or project by name, each opening in Canvas. Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets none. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kept.about.v1",
+      "title": "Boards with something from a page or PDF",
+      "description": "For Notes (kept.items 1.2): the boards of this workspace or project that hold a shape or link card made from the page or PDF that source names, each opening at those shapes. Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
+      "input": {
+        "type": "object",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "subject": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "page",
+                  "chat",
+                  "document"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "chatId": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 2100,
+            "description": "The page or PDF as a sourceKey: page:<address> or document:<path>."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array"
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -497,14 +617,14 @@
     {
       "key": "labsDoorway",
       "type": "boolean",
-      "title": "Labs: Show people arriving and leaving",
+      "title": "Labs: People arriving and leaving",
       "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
       "default": false
     },
     {
       "key": "labsPour",
       "type": "boolean",
-      "title": "Labs: Pour in from the top",
+      "title": "Labs: Quick Add on a board",
       "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -649,6 +769,13 @@
       "default": false
     },
     {
+      "key": "labsBoardTime",
+      "type": "boolean",
+      "title": "Labs: Time on the board",
+      "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",
@@ -658,7 +785,7 @@
     {
       "key": "labsSprout",
       "type": "boolean",
-      "title": "Labs: Sprout",
+      "title": "Labs: Add the next shape",
       "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -679,21 +806,21 @@
     {
       "key": "labsLoops",
       "type": "boolean",
-      "title": "Labs: Loops",
+      "title": "Labs: Lines that go back",
       "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsPorts",
       "type": "boolean",
-      "title": "Labs: Side dots",
+      "title": "Labs: Attach a line to a side",
       "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsLantern",
       "type": "boolean",
-      "title": "Labs: Lit grid",
+      "title": "Labs: See where everyone points",
       "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -735,7 +862,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "page.links", "version": "1.0.0", "features": [] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.11.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board"] }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "page.links", "version": "1.0.0", "features": [] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true },

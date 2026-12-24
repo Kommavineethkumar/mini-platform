@@ -25,8 +25,15 @@ export function createLabHost() {
     params: undefined as Args | undefined,
     /** Asked before another app's action runs: true lets it run, an error refuses it. */
     rule: undefined as undefined | ((name: string, waiting: () => void) => Promise<true | { code: string; message: string }>),
+    /** The pane the view is in, the apps the host lists, what was handed to other apps, and who asks for an action. */
+    instance: "pane-1",
+    apps: [] as unknown[],
+    sent: [] as unknown[],
+    /** Steps told to a recipe being recorded. */
+    did: [] as { name: string; input: Args }[],
+    actor: { kind: "user" } as { kind: string; appId?: string },
   };
-  type Handed = (params: Args, handoff: { initial: boolean; resume: boolean }) => void;
+  type Handed = (params: Args, handoff: { initial: boolean; resume: boolean }) => unknown;
   const paramsFns = new Set<Handed>();
   const ticks = new Set<() => void>();
   const store = (ws = state.context.workspace) => {
@@ -74,12 +81,15 @@ export function createLabHost() {
       return () => { set.delete(fn); };
     },
     ui: { setTitle: () => {}, openView: (o: unknown) => { state.opened.push(o); } },
-    actions: { did: () => true },
+    actions: { did: (name: string, input: Args) => { state.did.push({ name, input }); return true; } },
+    get view() { return { instance: state.instance }; },
+    request: async () => state.apps,
+    intents: { send: async (req: unknown) => { state.sent.push(req); return { ok: true, handler: null }; } },
     cap,
     call: async (name: string, input: Args = {}): Promise<unknown> => {
       state.calls.push({ name, input });
       const own = (worker as unknown as Record<string, (i: Args, c: WorkerCtx) => Promise<unknown>>)[name];
-      if (own) return structuredClone(await own(input, { actor: { kind: "user" }, context: { ...state.context }, settings: {}, log: () => {}, invoke: async () => ({}), cap } as unknown as WorkerCtx));
+      if (own) return structuredClone(await own(input, { actor: state.actor, context: { ...state.context }, settings: {}, log: () => {}, invoke: async () => ({}), cap } as unknown as WorkerCtx));
       const other = state.actions.get(name);
       if (!other) throw new Error(`No app provides ${name}.`);
       return other(input);
@@ -97,8 +107,10 @@ export function createLabHost() {
   };
   return {
     mini, state, store, emit,
+    /** A block was finished before today: Focus is not new to this person. */
+    finishedBefore: () => { store().set("focus.digests", [{ id: "d0", title: "Earlier", completedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), focusedMin: 25, summary: "25 min on Earlier" }]); },
     /** Hand the open view new params, as `openView` from another app does. */
-    hand: (params: Args, handoff = { initial: false, resume: false }) => { for (const fn of [...paramsFns]) fn(params, handoff); },
+    hand: async (params: Args, handoff = { initial: false, resume: false }): Promise<void> => { await Promise.all([...paramsFns].map((fn) => fn(params, handoff))); },
     onInvoke: (fn: (args: Args) => unknown) => { invoke = fn; },
     callsTo: (name: string) => state.calls.filter((c) => c.name === name),
     /** Run what `activeInterval` holds once, as if each one's time had come. */
@@ -109,7 +121,7 @@ export function createLabHost() {
     setContext: (context: Context) => { state.context = context; emit("context", context); },
     reset: () => {
       stores.clear(); listeners.clear(); ticks.clear(); invoke = () => ({ status: "ok", output: {} });
-      Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [], params: undefined, rule: undefined }); paramsFns.clear();
+      Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [], params: undefined, rule: undefined, instance: "pane-1", apps: [], sent: [], did: [], actor: { kind: "user" } }); paramsFns.clear();
     },
   };
 }

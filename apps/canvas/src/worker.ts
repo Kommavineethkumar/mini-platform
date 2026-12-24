@@ -7,13 +7,16 @@ import type { BoardKit } from "@mini/boardkit";
 import { chatBoard } from "./chatBoard";
 import { chatRooms, goneKey } from "./chatGone";
 import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
+import type { KeptActions } from "@mini/sdk/kept";
+import { keptBoards, usedInBoards } from "./usedIn";
 import { boardPageLinks } from "./pageLinks";
 import { READ_CAP, boardPrefixes, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, type Board, type BoardKind, type CanvasWidget } from "./widgets";
 
-export type CanvasActions = {
+export type CanvasActions = KeptActions<"canvas"> & {
   "canvas.widget.boards.v1": { input: Record<string, never> | undefined; output: CanvasWidget };
   "canvas.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "canvas.board.forget.v1": { input: { session: string }; output: { forgotten: boolean } };
+  "canvas.meeting.ready.v1": { input: Record<string, never> | undefined; output: { on: boolean } };
   "canvas.kit.save.v1": { input: { kit: unknown; use?: boolean }; output: { saved: boolean; id?: string; problems?: string[] } };
   "canvas.kit.list.v1": { input: { inUse?: boolean } | undefined; output: { kits: BoardKit[]; using: string | null; broken?: BrokenKit[] } };
   "canvas.kit.use.v1": { input: { id?: string | null } | undefined; output: { using: string | null } };
@@ -91,6 +94,11 @@ export default defineWorker<CanvasActions>({
     if (!board) throw Object.assign(new Error("session must be a chat's id"), { code: "invalid_input" });
     return { forgotten: await forgetChatBoard(ctx, board) };
   },
+  // `kept.items` (usedIn.ts): your boards, and which of them hold something from a page or PDF, for Notes' own panel and nobody else.
+  async "canvas.kept.list.v1"(input, ctx) { return keptBoards(input, ctx); },
+  async "canvas.kept.about.v1"(input, ctx) { return usedInBoards(input, ctx); },
+  /** Whether a press on "Open its board" in Schedule would open one here (meetingFrames.ts): the Labs switch, and nothing about any board. */
+  async "canvas.meeting.ready.v1"(_input, ctx) { return { on: ctx.settings?.labsBoardTime === true }; },
   async "canvas.kit.save.v1"(input, ctx) { return saveKit(kitStore(ctx), input?.kit, input?.use === true); },
   async "canvas.kit.list.v1"(input, ctx) { return listKits(kitStore(ctx), input?.inUse === true); },
   async "canvas.kit.use.v1"(input, ctx) { return useKit(kitStore(ctx), input?.id); },

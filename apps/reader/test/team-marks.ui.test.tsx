@@ -142,6 +142,17 @@ it("carries a reply both ways, and only its writer can remove it", async () => {
   await vi.waitFor(() => expect(asha.all(".team-text").map((e) => e.textContent)).toEqual(["Yes"]));
 });
 
+it("says when there is no space left for a reply", async () => {
+  await ashaShares();
+  const ben = await open(fakeMini(space, personScope("Ben")));
+  await ben.press("Show");
+  space.refuse("collab_too_large");
+  await ben.press("Reply to Asha's highlight");
+  await ben.type(ben.root.querySelector(".team-write textarea"), "Is Monday firm?");
+  await ben.press("Send");
+  await ben.says("has no space for these");
+});
+
 it("keeps a copy as one's own, which is never shared on", async () => {
   await ashaShares();
   const ben = await open(fakeMini(space, personScope("Ben")));
@@ -177,6 +188,22 @@ it("sends a changed note and a removed highlight, and stopping takes everything 
   await asha.says("Only you see your highlights.");
   expect(space.entries()).toEqual([]);
   expect([marks(ben).length, asha.all(".study-card").length]).toEqual([0, 1]);
+});
+
+it("does not say that sharing has stopped while the connection is gone and teammates still see it", async () => {
+  const { mini, p: asha } = await ashaShares();
+  space.drop(true);
+  await asha.press("Stop sharing…");
+  await asha.press("Stop sharing");
+  await vi.waitFor(() => expect(mini.toasts.at(-1)).toBe("Not connected right now. Studio can see your highlights until the connection is back, then they go away."));
+  expect(asha.root.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(kinds()).toEqual(["mark:asha", "share:asha"]);
+  await act(async () => { space.drop(false); });
+  expect(space.entries()).toEqual([]);
+  // Nothing goes out again by itself.
+  await asha.highlight(1);
+  await settle();
+  expect(space.entries()).toEqual([]);
 });
 
 it("lets a viewer look and nothing more", async () => {

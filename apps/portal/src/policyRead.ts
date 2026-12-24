@@ -40,7 +40,7 @@ const bytes = (n: number): string => {
   while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; }
   return i === 0 ? `${n.toLocaleString("en")} bytes` : `${Number.isInteger(x) ? x : x.toFixed(1)} ${units[i]}`;
 };
-const minutes = (n: number): string => n % 1440 === 0 ? days(n / 1440) : n % 60 === 0 ? `${n / 60} ${n === 60 ? "hour" : "hours"}` : `${n} ${n === 1 ? "minute" : "minutes"}`;
+export const minutes = (n: number): string => n % 1440 === 0 ? days(n / 1440) : n % 60 === 0 ? `${n / 60} ${n === 60 ? "hour" : "hours"}` : `${n} ${n === 1 ? "minute" : "minutes"}`;
 
 const RETENTION_THING: Record<string, [string, string]> = {
   transcripts: ["Chats and transcripts", "chats and transcripts"],

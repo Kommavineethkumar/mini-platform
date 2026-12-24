@@ -2,9 +2,10 @@
 // says a teammate shares highlights here, the questions before sharing and before stopping, and, handed to the Study panel and
 // the page view through `onApi`, the teammates' cards, marks and replies. Fetched only with the switch on and in a team.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, LinkButton, peerHue, peerShape, Radio, Segmented } from "@mini/kit";
 import type { CollabScope } from "@mini/sdk";
+import { focusLost, useFocusBack } from "../keepFocus";
 import type { DocState, ReaderSession } from "../session";
 import { studyMap, turnBoxes, type Excerpt } from "../study/model";
 import type { StudyApi } from "../study/useStudy";
@@ -113,7 +114,7 @@ export function TeamMarks(p: {
         </div>
       )}
       {asking?.kind === "share" && <ShareDialog st={st} title={s.title || s.name} onClose={close} onDone={() => { close(); p.say(`Shared with ${st.where}.`); }} />}
-      {asking?.kind === "stop" && <StopDialog st={st} share={asking.share} onClose={close} onDone={() => { close(); p.tell(`No longer shared with ${st.where}.`); }} />}
+      {asking?.kind === "stop" && <StopDialog st={st} share={asking.share} onClose={close} onDone={(now) => { close(); p.tell(now ? `No longer shared with ${st.where}.` : `Not connected right now. ${st.where} can see your highlights until the connection is back, then they go away.`); }} />}
       {asking?.kind === "list" && (
         <Dialog title="Documents you share highlights in" sub={`Everyone in ${st.where} who has the same file sees your highlights in it.`} width={460} onClose={close}
           footer={<Button kind="ghost" onClick={close}>Close</Button>}>
@@ -136,6 +137,7 @@ function ShareDialog({ st, title, onClose, onDone }: { st: TeamState; title: str
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useFocusBack(busy);
   const name = useId(), head = useId();
   const go = async () => {
     if (busy) return;
@@ -170,16 +172,17 @@ function ShareDialog({ st, title, onClose, onDone }: { st: TeamState; title: str
   );
 }
 
-function StopDialog({ st, share, onClose, onDone }: { st: TeamState; share?: Share; onClose(): void; onDone(): void }) {
+function StopDialog({ st, share, onClose, onDone }: { st: TeamState; share?: Share; onClose(): void; onDone(now: boolean): void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useFocusBack(busy);
   const n = st.team.own.size;
   const what = share ? `Your highlights in “${share.title || "Untitled PDF"}”` : n ? `Your ${count(n)}` : "Your highlights";
   const go = async () => {
     if (busy) return;
     setBusy(true);
     setError("");
-    try { await st.stop(share?.doc); onDone(); }
+    try { onDone(await st.stop(share?.doc)); }
     catch (e) { setError(why(e, "Couldn't stop sharing. Your highlights are still shared. Try again.")); setBusy(false); }
   };
   return (
@@ -274,7 +277,9 @@ function Replies({ st, to, about }: { st: TeamState; to: string; about: string }
   const [all, setAll] = useState(false);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
-  const opener = useRef<HTMLSpanElement>(null);
+  const opener = useRef<HTMLSpanElement>(null), said = useRef<HTMLUListElement>(null);
+  // "Show all" goes away with the press: the keyboard goes on in the replies it brought.
+  useLayoutEffect(() => { if (all && focusLost()) said.current?.focus({ preventScroll: true }); }, [all]);
   // The newest are the ones to read first, in the order they were written; a new one is never folded away, nor is one that was
   // new a moment ago.
   const fresh = new Set(st.fresh.map((f) => f.id)), from = useRef<string>();
@@ -292,7 +297,7 @@ function Replies({ st, to, about }: { st: TeamState; to: string; about: string }
     <div class="team-replies" onClick={(ev) => ev.stopPropagation()}>
       {list.length > seen.length && <LinkButton size="inline" onClick={() => setAll(true)}>Show all {list.length} replies</LinkButton>}
       {seen.length > 0 && (
-        <ul class="team-reply-list" aria-label={`Replies to ${about}`}>
+        <ul ref={said} tabIndex={-1} class="team-reply-list" aria-label={`Replies to ${about}`}>
           {seen.map((r) => (
             <li key={r.id}>
               <p class="team-who"><Who id={r.by} name={r.by === st.me ? "You" : r.name} />{fresh.has(r.id) && <NewMark />}
@@ -314,6 +319,7 @@ function ReplyBox({ st, to, about, onDone }: { st: TeamState; to: string; about:
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useFocusBack(busy);
   const box = useRef<HTMLTextAreaElement>(null), hint = useId();
   useEffect(() => { box.current?.focus(); }, []);
   const send = async () => {

@@ -140,7 +140,9 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
     return () => { live = false; };
   }, [c, attempt]);
 
-  if (!who.projectId) return <div class="pb-page"><Empty icon="book" title="Playbooks belong to a project" sub="Open the Agent in a project to use its playbooks." /></div>;
+  if (!who.projectId) return <div class="pb-page"><Empty icon="book" title="Playbooks are for projects"
+    sub="A playbook is a way of working saved from a finished chat, so the next one can follow the same steps. Switch to a project to save or run one."
+    action={onOpenChat && <Button onClick={onOpenChat}>Back to chat</Button>} /></div>;
   if (picked) return <div ref={pageRef} class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
   return (
     <div ref={pageRef} class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>

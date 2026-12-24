@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.8.0",
+  "version": "1.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -240,6 +240,36 @@
       "handler": "worker"
     },
     {
+      "id": "reader.launcher.find.v1",
+      "title": "Find words in your PDFs in the launcher",
+      "description": "Passages from the PDFs Reader has looked in before, as a screen of Mini's launcher, for the person only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "reader.widget.continue.v1",
       "title": "Continue reading widget",
       "input": {
@@ -258,6 +288,7 @@
     },
     {"id": "reader.kept.list.v1", "title": "List recent PDFs for Notes", "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. With Labs: Study on, also the excerpts you kept, each opening at its passage. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any other document text.", "input": {"type": "object", "properties": {"source": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}}, "output": {"type": "object", "properties": {"sources": {"type": "array"}, "items": {"type": "array"}, "total": {"type": "number"}, "nextCursor": {"type": "string"}}, "required": ["sources", "items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.kept.about.v1", "title": "Where you stopped reading a PDF", "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs, and with Labs: Study on, the excerpts you kept from it. Answers only the Notes app acting for you. Other subjects answer no sections.", "input": {"type": "object", "properties": {"subject": {"type": "object", "properties": {"kind": {"type": "string"}, "url": {"type": "string"}, "chatId": {"type": "string"}, "path": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "required": ["subject"]}, "output": {"type": "object", "properties": {"sections": {"type": "array"}}, "required": ["sections"]}, "sideEffect": "none", "handler": "worker"},
+    {"id": "reader.cite.details.v1", "title": "Citation details of PDFs for Notes", "description": "The title, authors, year, publisher, DOI, arXiv id and web address of the PDFs named by path, as the Reader found them in the files or as you corrected them, for a note's reference list. Answers only the Notes app acting for you; any other caller gets nothing. Never a document's text.", "input": {"type": "object", "properties": {"paths": {"type": "array", "items": {"type": "string"}, "maxItems": 100}}, "required": ["paths"]}, "output": {"type": "object", "properties": {"documents": {"type": "array"}}, "required": ["documents"]}, "sideEffect": "none", "handler": "worker"},
     {
       "id": "reader.open.v1",
       "title": "Open a PDF in the Reader",
@@ -284,6 +315,29 @@
         "template": "Opens {path} in the Reader at page {page}, or where you left off; the PDF open now is put away with its place kept"
       },
       "handler": "ui"
+    },
+    {
+      "id": "reader.kept.item.v1",
+      "title": "One kept thing in full",
+      "description": "For Notes (kept.items 1.1): one row of reader.kept.list.v1 again, and with Labs: Study on, an excerpt's whole words, its PDF and page, and your note on it. Answers only the Notes app acting for you; any other caller gets item null. Read-only.",
+      "input": {
+        "type": "object",
+        "required": ["source", "id"],
+        "properties": {
+          "source": { "type": "string", "maxLength": 32 },
+          "id": { "type": "string", "maxLength": 128 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": { "type": ["object", "null"] },
+          "text": { "type": "string" },
+          "facts": { "type": "array" }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "reader.info.v1",
@@ -519,6 +573,21 @@
         ],
         "mode": "screen",
         "action": "reader.launcher.continue.v1"
+      },
+      {
+        "id": "find",
+        "title": "Find words in your PDFs",
+        "subtitle": "Passages from the PDFs Reader has looked in",
+        "icon": "search",
+        "keywords": [
+          "search pdf",
+          "inside pdf",
+          "all pdfs",
+          "passage",
+          "quote"
+        ],
+        "mode": "screen",
+        "action": "reader.launcher.find.v1"
       }
     ]
   },
@@ -664,7 +733,7 @@
       "view": "main"
     }
   ],
-  "provides": [{ "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] }],
   "settings": [
     {
       "key": "copyParagraphs",
@@ -723,6 +792,13 @@
       "default": false
     },
     {
+      "key": "labsFormBlanks",
+      "type": "boolean",
+      "title": "Labs: Blanks in a form",
+      "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file. To type in a form, use Fill in and sign (Labs). Read on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsReferences",
       "type": "boolean",
       "title": "Labs: See what a reference points to",
@@ -730,10 +806,17 @@
       "default": false
     },
     {
+      "key": "labsChapterTime",
+      "type": "boolean",
+      "title": "Labs: Time left in this chapter",
+      "description": "Next to the time left in the whole PDF, see how long the chapter you are reading still takes, and in Contents how long each chapter takes. Chapters come from the PDF's own outline, or from its headings when it has none. Worked out on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsReviewMarks",
       "type": "boolean",
       "title": "Labs: Review notes on the page",
-      "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. Off by default; also in Settings › Labs.",
+      "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. In a team, whoever shared a review can also ask teammates to look at it: each person says whether a revision looks good or needs changes, and everyone in the project sees who has looked. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -741,6 +824,20 @@
       "type": "boolean",
       "title": "Labs: Team highlights",
       "description": "In a team workspace, share the passages you highlight in a PDF, and your notes on them. Teammates who have the same file and share theirs see each other's highlights on the page, in the reading view and in the Study panel, each in the person's colour with a mark of its own, and can reply. What came since you last looked is marked new. Nothing is sent until you choose to share, and the file itself never is. PDFs only. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFillSign",
+      "type": "boolean",
+      "title": "Labs: Fill in and sign",
+      "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReadAloud",
+      "type": "boolean",
+      "title": "Labs: Read a PDF aloud",
+      "description": "More › Read aloud reads a PDF to you from the page you are on, or from the words you selected, and marks the sentence being read. The page follows until you scroll away. Pause, go back or forward one sentence, and choose the speed and the voice. It uses only a voice on this computer, never an online one, so the PDF's words stay here. A scanned page has no words to read. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
@@ -755,7 +852,14 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, and the details and signature you ask it to keep, on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "actions": [
+        "files.pdf.keep.v1"
+      ],
+      "reason": "Save a filled copy of a form beside the original, through the Files app, when you press Save a filled copy (Labs)"
     },
     {
       "id": "portal.api",
@@ -763,13 +867,17 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, and the Browser when you choose Open the web page"
+      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, and the Browser when you choose Open the web page"
     },
     {
       "id": "shell.sidebar",
       "create": "Open a PDF",
       "reason": "Show the PDFs you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
+    },
+    {
+      "id": "web.pdf",
+      "reason": "Save a PDF into the PDFs folder of your workspace when you choose Open in Reader in the Browser or Get this PDF here. Nothing else on the web or in your folders is reached, and no sign-in is sent"
     }
   ]
 }

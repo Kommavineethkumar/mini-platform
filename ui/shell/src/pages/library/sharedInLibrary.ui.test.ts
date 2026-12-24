@@ -44,10 +44,10 @@ it("stands on top with who shares it, and no address of a server", async () => {
 it("from the inbox, one press adds it for the person alone, and the end offers a way on", async () => {
   list(mini, entry());
   await show({ tab: "apps", add: ID });
-  await vi.waitFor(() => expect(sheet()).toContain("Add Team lunch?"));
+  await vi.waitFor(() => expect(sheet()).toContain("Install Team lunch?"));
   expect(sheet()).toContain("Shared by Asha");
   expect(install).not.toHaveBeenCalled();
-  await press("Add");
+  await press("Install");
   expect(install).toHaveBeenCalledExactlyOnceWith({ kind: "catalog", packageId: ID, from: "acc", version: "1.0.2" }, { kind: "user" }, false);
   expect(sheet()).toContain("Team lunch is ready");
 });
@@ -64,7 +64,7 @@ it("an app shared a moment ago is looked for once more; one that is gone is said
   const read = list(mini);
   read.mockResolvedValueOnce({ entries: [mini], uncheckedUpdates: [] } as never).mockResolvedValue({ entries: [mini, entry()], uncheckedUpdates: [] } as never);
   await show({ tab: "apps", add: ID });
-  await vi.waitFor(() => expect(sheet()).toContain("Add Team lunch?"));
+  await vi.waitFor(() => expect(sheet()).toContain("Install Team lunch?"));
   act(() => render(null, root));
   list(mini);
   await show({ tab: "apps", add: ID });
@@ -75,7 +75,7 @@ it("someone who may add apps for the whole workspace still chooses who it is for
   contexts.value = tree("admin");
   list(entry());
   await show({ tab: "apps" });
-  await press("Get Team lunch");
+  await press("Install Team lunch");
   expect(sheet()).toContain("Who is this for?");
 });
 

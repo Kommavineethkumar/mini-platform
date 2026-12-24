@@ -123,6 +123,18 @@ export function botExtras(x: BotExtrasInput, clear = false, priorTriggers?: read
   return out;
 }
 
+const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs", "identity"] as const satisfies readonly (keyof BotConfig)[];
+
+/** What saving a whole config writes besides the role and instructions: a v2 part only when the config has it. */
+export function configExtras(cfg: BotConfig): BotExtrasInput {
+  const v2: BotExtrasInput = {};
+  for (const k of V2_KEYS) if (k in cfg) Object.assign(v2, { [k]: cfg[k] });
+  return { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel ?? "", scopes: cfg.scopes, ...v2 };
+}
+
+/** The bot as saving this config would leave it (`BotActions.updateBot`), without saving it. */
+export const withConfig = (bot: Conversation, cfg: BotConfig): Conversation => ({ ...bot, botRole: cfg.role.trim(), botInstructions: cfg.instructions.trim(), ...botExtras(configExtras(cfg), true, bot.botTriggers) });
+
 /**
  * What this view knows of the bots' runs. `deadLetters` is the view's loaded list: it is capped and may be one bot's.
  * `botPictures` are the bots' own pictures this view has read.
@@ -401,7 +413,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Team Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
     checkIn: { when: "Weekdays at 08:30", prompt: "Write this morning's briefing." },
     identity: {
-      tagline: "Your day in one short briefing",
+      tagline: "Tells you what is due today and what changed",
       greeting: "I read your tasks, notes and the Team Board and tell you what is due today, what changed and what needs you. I only read; I never change anything.",
       starters: ["Write this morning's briefing", "What is due today?", "What changed since the last briefing?"],
     },
@@ -413,7 +425,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     instructions: "Review Team Board cards that have no owner or no priority. For each, suggest an owner and a priority with a one-line reason. Ask before changing any card. Group the suggestions by urgency.",
     checkIn: { when: "Every 2 hours", prompt: "Triage new unassigned Team Board cards." },
     identity: {
-      tagline: "Suggests an owner and a priority for each new card",
+      tagline: "Suggests who should take each new Team Board card, and how urgent it is",
       greeting: "I look at Team Board cards that have no owner or no priority and suggest both, with a one-line reason. I ask before I change any card.",
       starters: ["Triage the unassigned cards", "Which cards have no priority?", "What is most urgent on the board?"],
     },
@@ -437,7 +449,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     instructions: "Track the topics I give you. For each, find what is new, read the sources and write a structured brief: summary, key points, sources with links, open questions. Keep briefs in my notes and say what changed since the last one.",
     checkIn: { when: "Daily at 17:00", prompt: "Write today's digest for my topics." },
     identity: {
-      tagline: "Follows your topics and writes short briefs",
+      tagline: "Looks up what is new on the topics you choose",
       greeting: "Give me a topic and I find what is new, read the sources and write a brief: a summary, the key points, links and open questions. I keep the briefs in your notes.",
       starters: ["Write today's digest", "Follow a new topic", "What is new on my topics?"],
     },
@@ -711,7 +723,7 @@ export function routinesFor(output: unknown, convId: string): BotRoutine[] {
 }
 
 /** A past moment as a day and a time, in the person's own format: "23 Nov, 14:05". */
-export const stampText = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+export const stampText = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** When a routine runs next, in words: "in 5 min", "today 08:30", "tomorrow 08:30", "Mon 08:30". */
 export function whenText(at: number | undefined, now = Date.now()): string {

@@ -14,13 +14,19 @@ export const SAVE_LIMITS = {
   entries: 500,
   /** Characters of values in one call. */
   size: 4_000_000,
+  /** The same for one part of a batch, which is not tried again in smaller ones. */
+  part: 1_000_000,
   /** Bytes that may still go out while the page is closed: a browser takes 64 KB for all such calls together. */
   leaving: 60_000,
+  /** More changes than this on their way (an import) do not all go out in the moment a page has when it is closed. */
+  many: 200,
   /** A first change goes out this soon (ms); while someone types, one call every `everyMs`. */
   soonMs: 40,
   everyMs: 300,
   /** No answer for this long is said, while the call goes on. */
   slowMs: 5_000,
+  /** What was saved takes longer than this to read: the page says so. */
+  openingMs: 700,
   /** A call is given up after this long, twice as long each time, up to `patienceMax`. */
   patienceMs: 15_000,
   patienceMax: 120_000,
@@ -56,7 +62,8 @@ export interface SaveState {
 export type SaveQueue = ReturnType<typeof saveQueue>;
 
 export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
-  type Entry = { value?: unknown; gone: boolean };
+  /** `from`: a record as it was where this change began, when only the fields changed here are to go over what is stored by then. */
+  type Entry = { value?: unknown; gone: boolean; from?: object };
   /** Not sent yet, or sent without an answer that settles it. The newest value of a key is the only one that counts. */
   const waiting = new Map<string, Entry>();
   const going = new Map<string, Entry>();
@@ -121,11 +128,40 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
         await deliver(part.slice(half));
         return;
       }
-      for (const [k, entry] of part) {
+      for (const [k, sent] of part) {
+        const entry = going.get(k) ?? sent;
         going.delete(k);
         refused.set(k, { entry, error });
       }
     }
+  };
+  /**
+   * Two open copies of an app that change different fields of one record at the same moment both keep theirs. Not when the page is
+   * going away (`leave`), where there is no time to look first. What is kept here stays as the page has it: the next try looks again.
+   */
+  const merged = async (): Promise<Map<string, Entry>> => {
+    const out = new Map(going);
+    const keys = Array.from(going).filter(([, e]) => e.from).map(([k]) => k);
+    for (let i = 0; i < keys.length; i += limits.entries) {
+      const part = keys.slice(i, i + limits.entries);
+      const res = (await cap("getMany", { keys: part }, { ms: Math.min(limits.patienceMs * 2 ** tries, limits.patienceMax) }).catch((err: SaveError) => {
+        if (!isNo(err)) throw err;
+        return null;
+      })) as { values?: Record<string, unknown> } | null;
+      for (const k of part) {
+        const entry = going.get(k);
+        const now = res?.values?.[k] as Record<string, unknown> | null | undefined;
+        const mine = entry?.value as Record<string, unknown> | undefined;
+        const from = entry?.from as Record<string, unknown> | undefined;
+        if (!now || typeof now !== "object" || !mine || !from || now.updatedAt === from.updatedAt) continue;
+        const next: Record<string, unknown> = { ...now };
+        for (const f of new Set([...Object.keys(mine), ...Object.keys(from)])) if (JSON.stringify(mine[f]) !== JSON.stringify(from[f])) next[f] = mine[f];
+        // Like neither of the two, so that the next change here, made to what this page still shows, is looked at as well.
+        next.updatedAt = Math.max(Number(mine.updatedAt) || 0, Number(now.updatedAt) || 0) + 1;
+        out.set(k, { value: next, gone: false });
+      }
+    }
+    return out;
   };
   const round = async () => {
     for (const [k, e] of waiting) going.set(k, e);
@@ -135,7 +171,7 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
       tell();
     }, limits.slowMs);
     try {
-      const [sets, drops] = split(going);
+      const [sets, drops] = split(await merged());
       for (const part of [...parts(sets, limits.size), ...parts(drops, limits.size)]) await deliver(part);
       tries = 0;
       failure = null;
@@ -145,7 +181,9 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
       // What was changed again meanwhile is newer than what did not arrive.
       const newer = Array.from(waiting);
       waiting.clear();
-      for (const [k, e] of [...going, ...newer]) waiting.set(k, e);
+      for (const [k, e] of going) waiting.set(k, e);
+      // What it was changed from did not arrive either.
+      for (const [k, e] of newer) waiting.set(k, going.has(k) && e.from ? { ...e, from: going.get(k)?.from } : e);
       going.clear();
     }
     clearTimeout(late);
@@ -170,16 +208,60 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
       refused.delete(key);
       tell();
     }
+    // Several changes before one is stored: from where the first began.
+    const had = waiting.get(key) ?? (going.has(key) ? undefined : refused.get(key)?.entry);
+    if (had && entry.from) entry = { ...entry, from: had.from };
     // Taken out first, so that the newest change is the last to go.
     waiting.delete(key);
     waiting.set(key, entry);
     if (opened && tries === 0) later(Math.max(limits.soonMs, last + limits.everyMs - Date.now()));
-    if (tries > 0 || !opened) tell();
+    if (tries > 0 || !opened || waiting.size + going.size === limits.many + 1) tell();
+  };
+  /**
+   * Changes that belong together (an import, its undo, a copy put back), for a caller that tells the person how it went. They go
+   * out now, behind what waited, in parts that Mini keeps whole or not at all. The first part that does not arrive ends it, and
+   * none of it is tried again. `kept` hears of each part; `sure` is false for one without an answer, which may be there. A value
+   * of null removes.
+   */
+  const batch = async (changes: Array<[string, unknown]>, kept: (keys: string[], sure: boolean) => void): Promise<void> => {
+    await flush();
+    while (running) await running;
+    // What waits by now was changed after this began (the app draws, and keeps its widget): it is newer, and goes after.
+    if (!opened || tries > 0) throw new Error("Mini could not save the last change yet. Try again in a moment.");
+    const entries = new Map(changes.map(([k, value]): [string, Entry] => [k, value === null ? { gone: true } : { value, gone: false }]));
+    const run = async () => {
+      const [sets, drops] = split(entries);
+      for (const part of [...parts(sets, limits.part), ...parts(drops, limits.part)]) {
+        const keys = part.map(([k]) => k);
+        // On its way like any other change, so what Mini tells about these keys meanwhile is looked at afterwards.
+        for (const [k, e] of part) going.set(k, e);
+        try {
+          await send(part, { ms: limits.patienceMs });
+          for (const k of keys) refused.delete(k);
+        } catch (err) {
+          if (!isNo(err as SaveError)) kept(keys, false);
+          throw err;
+        } finally {
+          for (const k of keys) going.delete(k);
+        }
+        kept(keys, true);
+      }
+    };
+    const done = run();
+    running = done.catch(() => undefined).then(() => {
+      running = null;
+      last = Date.now();
+      if (waiting.size > 0) later(limits.soonMs);
+      tell();
+    });
+    const now = running;
+    await now;
+    await done;
   };
   const find = (key: string): Entry | undefined => waiting.get(key) ?? going.get(key) ?? refused.get(key)?.entry;
 
   return {
-    put: (key: string, value: unknown) => change(key, { value, gone: false }),
+    put: (key: string, value: unknown, from?: object) => change(key, { value, gone: false, ...(from ? { from } : {}) }),
     drop: (key: string) => change(key, { gone: true }),
     /** Too large to send at all: the app was told at once, and what Mini has under the key stays. Kept here to be said and copied. */
     full: (key: string, value: unknown, error: Error) => {
@@ -187,6 +269,7 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
       tell();
     },
     flush,
+    batch,
     /** What was saved before is known now: what waited goes out. */
     open: () => {
       opened = true;
@@ -222,6 +305,8 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
         void send(part, { keepalive }).catch(() => undefined);
       }
     },
+    /** So much is on its way that closing the page now would lose some of it. */
+    much: () => opened && waiting.size + going.size > limits.many,
     watch: (fn: () => void) => void watchers.push(fn),
     state: (): SaveState => {
       const newest = Array.from(refused.values()).pop();
@@ -246,10 +331,11 @@ export type SaveNotice = ReturnType<typeof saveNotice>;
  */
 export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, retry: () => Promise<void>) {
   const doc = win.document;
-  type Note = { head: string; more: string; copy?: string; again?: boolean; reload?: boolean; got?: () => void };
+  type Note = { head: string; more: string; calm?: boolean; copy?: string; again?: boolean; reload?: boolean; got?: () => void };
   /** Said once, until the person has read it: a change that the app did not take, or that others did not get. */
   const said: Array<{ head: string; more: string; copy?: string }> = [];
   let load: { why: SaveWhy; message: string } | null = null;
+  let opening = false;
   let hidden = "";
   let busy = false;
   let copied = "";
@@ -303,6 +389,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       if (load.why === "away") return { head: "What you saved isn't here yet", more: `Mini isn't answering. Nothing is lost: it opens by itself when Mini is back.`, again: true };
       return { head: "What you saved didn't open", more: `Nothing in it was changed, but what you add now isn't saved.${says}`, reload: true, ...(copy ? { copy } : {}) };
     }
+    if (opening) return { head: "Opening what you saved…", more: "", calm: true };
     if (!s.why || s.unsaved === 0) return null;
     const one = s.unsaved === 1;
     const head = one ? "Your latest change isn't saved" : "Your latest changes aren't saved";
@@ -320,6 +407,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   const css = [
     ":host{all:initial;position:fixed;inset:auto 0 0 0;z-index:2147483000;display:flex;justify-content:center;padding:0 12px 12px;pointer-events:none}",
     "section{pointer-events:auto;box-sizing:border-box;width:min(560px,100%);display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border:1px solid var(--danger,#dc2626);border-radius:12px;background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:0 12px 40px rgba(0,0,0,.2);font:400 13px/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif)}",
+    "section[data-calm]{width:auto;border-color:var(--border,currentColor)}",
     "section[data-small]{width:auto;padding:0;border-radius:999px}",
     "div{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}",
     "strong{display:block;font-weight:600}",
@@ -370,7 +458,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   };
   function draw() {
     // The shell keeps a view with something unsaved in it, whatever else it would do with it (CONTRACT § 5, `unsaved`).
-    const now = queue.state().unsaved > 0;
+    const now = queue.state().unsaved > 0 || queue.much();
     if (now !== told) {
       told = now;
       try {
@@ -403,7 +491,8 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     const style = doc.createElement("style");
     style.textContent = css;
     const box = doc.createElement("section");
-    box.setAttribute("role", "alert");
+    box.setAttribute("role", n.calm ? "status" : "alert");
+    if (n.calm) box.setAttribute("data-calm", "");
     if (small) {
       box.setAttribute("data-small", "");
       box.append(button("Not saved", () => { hidden = ""; draw(); }));
@@ -413,7 +502,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       head.textContent = n.head;
       const more = doc.createElement("span");
       more.textContent = n.more;
-      text.append(head, more);
+      text.append(head, ...(n.more ? [more] : []));
       const row = doc.createElement("p");
       if (n.again) {
         const b = button(busy ? "Trying…" : "Try again", () => {
@@ -429,8 +518,8 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       if (n.reload) row.append(button("Reload", () => win.location.reload(), "data-primary"));
       const { copy, got } = n;
       if (copy) row.append(button(copied === copy ? "Copied" : "Copy it", () => void copyOut(copy)));
-      row.append(got ? button("Got it", () => { got(); draw(); }) : button("Hide", () => { hidden = n.head; draw(); }, "data-hide"));
-      box.append(text, row);
+      if (!n.calm) row.append(got ? button("Got it", () => { got(); draw(); }) : button("Hide", () => { hidden = n.head; draw(); }, "data-hide"));
+      box.append(text, ...(n.calm ? [] : [row]));
     }
     root.replaceChildren(style, box);
     // The pressed button is another one now: a person on the keyboard goes on from the same place.
@@ -446,10 +535,15 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   if (typeof Observer === "function") new Observer(() => { if (drawn) place(); }).observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
   // Reloading or closing the window would lose what is not saved: the browser asks first.
   win.addEventListener("beforeunload", (event) => {
-    if (queue.state().unsaved > 0 && typed()) event.preventDefault();
+    if ((queue.state().unsaved > 0 && typed()) || queue.much()) event.preventDefault();
   });
 
   return {
+    /** The app has not started: what was saved is still being read. */
+    opening: (on: boolean) => {
+      opening = on;
+      draw();
+    },
     /** What was saved before could not be read yet, or at all; null: it is here. */
     load: (why: SaveWhy | null, message = "") => {
       load = why ? { why, message } : null;

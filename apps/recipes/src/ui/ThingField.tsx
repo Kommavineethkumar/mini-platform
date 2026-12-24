@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { formatWhen, deviceTzOffset } from "../core";
+import { useRowKeys } from "./focus";
 
 export interface ThingFieldProps {
   label: string;
@@ -55,9 +56,16 @@ export function Closed({ label, shown, empty, icon, onClear, children }: { label
         </button>
         {onClear && <IconButton icon="x" size={13} label={`Clear ${label}`} onClick={() => { onClear(); ref.current?.focus(); }} />}
       </div>
-      {at && <Popover role="dialog" modal x={at.x} y={at.y} width={at.width} label={empty} onClose={() => setAt(null)}><div class="tf-pop">{children(() => { setAt(null); ref.current?.focus({ preventScroll: true }); })}</div></Popover>}
+      {at && <Popover role="dialog" modal x={at.x} y={at.y} width={at.width} label={empty} onClose={() => setAt(null)}><Panel>{children(() => { setAt(null); ref.current?.focus({ preventScroll: true }); })}</Panel></Popover>}
     </div>
   );
+}
+
+/** The open list: its rows are one Tab stop. */
+function Panel({ children }: { children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  const keys = useRowKeys(box, ".tf-row");
+  return <div ref={box} class="tf-pop" {...keys}>{children}</div>;
 }
 
 /** `on`: whether it is the one chosen; absent on a row that only moves to another folder. */

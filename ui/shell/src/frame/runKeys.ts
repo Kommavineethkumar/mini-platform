@@ -87,7 +87,7 @@ const boundChords = computed<(RunChord & { cmd: string })[]>(() => {
   }
   return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 });
-const plain = (l: readonly (RunChord & { cmd: string })[]): RunChord[] => l.map(({ cmd: _, ...c }) => c);
+const plain = (l: readonly (RunChord & { cmd: string })[]): RunChord[] => l.map(({ cmd, ...c }) => (cmd === TOAST_GO ? { ...c, toast: true } : c));
 export const runChordsOn = computed<RunChord[]>(() => plain(boundChords.value));
 
 /** What a window of its own (PopWindow.tsx) runs of these keys: into its sidebar or to a notification of its own, and back. The others act on the main window's workspaces and apps. */

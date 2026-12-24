@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.tables",
   "name": "Tables",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change a cell and save back to the same file.",
+  "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Start a new table, paste one, or take one from a web page.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -25,6 +25,15 @@
     {
       "id": "tables.choose.v1",
       "title": "Choose a table to open",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "tables.new.v1",
+      "title": "New table",
+      "description": "Shows the person an empty table to type into. It is no file until they save it.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object" },
       "sideEffect": "none",
@@ -65,6 +74,50 @@
       "sideEffect": "local",
       "preview": { "kind": "text", "template": "Takes {path} off the list of tables opened lately; the file itself is never touched" },
       "handler": "worker"
+    },
+    {
+      "id": "tables.remember.v1",
+      "title": "Put a table back on the recent list",
+      "description": "Takes back tables.forget.v1, for the person only. The file itself is never touched.",
+      "input": { "type": "object", "properties": { "file": { "type": "object" } }, "required": ["file"] },
+      "output": { "type": "object" },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Puts the file back on the list of tables opened lately; the file itself is never touched" },
+      "handler": "worker"
+    },
+    {
+      "id": "tables.widget.recent.v1",
+      "title": "Recent tables widget",
+      "description": "The names of the table files opened lately and how many changes wait to be saved, for the person only. Nothing that is in a file is answered.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "recent",
+      "title": "Recent tables",
+      "description": "The CSV and Excel files you opened last, the ones with changes to save first. What is in them is not shown.",
+      "action": "tables.widget.recent.v1",
+      "sizes": ["s", "m"],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "placements": ["sidebar", "dashboard"],
+      "preview": {
+        "kind": "list", "title": "Recent tables", "private": true, "value": 1, "unit": "to save", "glance": { "text": "1 to save", "icon": "grid" },
+        "items": [
+          { "id": "t0", "title": "Household budget.xlsx", "subtitle": "3 changes not saved", "icon": "grid", "tint": "warn", "private": true, "open": { "app": "dev.mini.tables", "view": "main", "params": { "path": "Household budget.xlsx" } } },
+          { "id": "t1", "title": "Guest list.csv", "subtitle": "Wedding", "icon": "grid", "time": 1798080000000, "private": true, "open": { "app": "dev.mini.tables", "view": "main", "params": { "path": "Wedding/Guest list.csv" } },
+            "more": [{ "id": "tables.forget.v1", "label": "Take off the list", "icon": "x", "input": { "path": "Wedding/Guest list.csv" }, "done": "Taken off the list" }] },
+          { "id": "t2", "title": "Orders 2026.csv", "subtitle": "Shop", "icon": "grid", "time": 1797900000000, "private": true, "open": { "app": "dev.mini.tables", "view": "main", "params": { "path": "Shop/Orders 2026.csv" } },
+            "more": [{ "id": "tables.forget.v1", "label": "Take off the list", "icon": "x", "input": { "path": "Shop/Orders 2026.csv" }, "done": "Taken off the list" }] }
+        ],
+        "actions": [{ "id": "tables.choose.v1", "label": "Open a table", "icon": "folder" }]
+      }
     }
   ],
   "launcher": {
@@ -77,6 +130,15 @@
         "keywords": ["spreadsheet", "excel", "csv", "xlsx", "sheet", "workbook", "budget", "total", "add up", "average", "filter", "ask"],
         "mode": "screen",
         "action": "tables.launcher.open.v1"
+      },
+      {
+        "id": "new",
+        "title": "New table",
+        "subtitle": "Type into an empty table, and save it as CSV or Excel",
+        "icon": "grid",
+        "keywords": ["spreadsheet", "excel", "csv", "blank", "list", "create"],
+        "mode": "run",
+        "action": "tables.new.v1"
       }
     ]
   },
@@ -94,7 +156,8 @@
       "view": "main",
       "types": ["text/csv", "text/tab-separated-values", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
       "extensions": ["csv", "tsv", "xlsx"]
-    }
+    },
+    { "intent": "open.table", "title": "Open in Tables", "view": "main" }
   ],
   "settings": [
     {
@@ -106,8 +169,8 @@
     }
   ],
   "capabilities": [
-    { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Open the CSV and Excel files in your workspace, and save the ones you change and the answers you keep" },
-    { "id": "storage.kv", "reason": "Remember the tables you opened, where you were in them, and changes you have not saved yet, on this device" },
+    { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Open the CSV and Excel files in your workspace, and save the ones you change, the tables you make and the answers you keep" },
+    { "id": "storage.kv", "reason": "Remember the tables you opened, where you were in them, and changes and new tables you have not saved yet, on this device" },
     { "id": "model", "reason": "Work out what you mean when a question about a table is not clear. Your model gets the question, the column names and a few of their values, never your rows. You can switch this off in Tables' settings" },
     { "id": "shell.sidebar", "create": "Open a table", "reason": "Show the tables you have open in Mini's sidebar", "privacy": "private" }
   ]

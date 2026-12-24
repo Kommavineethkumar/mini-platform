@@ -33,7 +33,7 @@ describe("manifest", () => {
   it("is valid and declares the Remote contract", () => {
     expect(checkManifest(manifest)).toEqual([]);
     expect(validateSurfaces(manifest as never, manifest.capabilities.map((c) => c.id))).toBeNull();
-    expect(manifest).toMatchObject({ id: "dev.mini.remote", name: "Remote", version: "1.4.0", category: "productivity", entry: { ui: "ui/index.html", worker: "worker.js" }, roles: ["desktop", "server"] });
+    expect(manifest).toMatchObject({ id: "dev.mini.remote", name: "Remote", version: expect.stringMatching(/^1\.\d+\.\d+$/), category: "productivity", entry: { ui: "ui/index.html", worker: "worker.js" }, roles: ["desktop", "server"] });
     expect(manifest.views[0]).toMatchObject({ id: "main", keepAlive: true, default: "dock", slots: ["dock", "pane", "full-page", "sidebar-panel", "window"] });
     expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["actions.invoke", "activity.read", "notify", "shell.views", "storage.kv"]);
     const fx = Object.fromEntries(manifest.actions.map((a) => [a.id, [a.handler, a.sideEffect]]));

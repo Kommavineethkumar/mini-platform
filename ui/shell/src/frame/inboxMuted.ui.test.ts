@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import type { OrgNotification } from "@mini/types";
 import { HostError, api } from "../api/client";
 import * as say from "../state/announce";
-import { inboxHeard, inboxItems, inboxOpen, inboxUnread, refreshInbox } from "../state/inbox";
+import { inboxHeard, inboxItems, inboxOpen, inboxUnread, refreshInbox, wireInbox } from "../state/inbox";
 import { toItems } from "../state/inboxLogic";
 import { MUTES_KEY } from "../state/inboxMuteLogic";
 import { mutes, wireMutes } from "../state/inboxMutes";
@@ -25,7 +25,7 @@ const panel = () => must(document.querySelector<HTMLElement>('[role="dialog"][ar
 const row = (id: string) => panel().querySelector<HTMLElement>(`[data-inbox-row$="${id}"]`);
 const buttons = (where: ParentNode) => [...where.querySelectorAll<HTMLButtonElement>("button")];
 const button = (where: ParentNode, words: string) => must(buttons(where).find((b) => b.textContent === words || b.getAttribute("aria-label") === words) ?? null);
-const muted = () => panel().querySelector<HTMLElement>(".inbox-muted");
+const muted = () => document.getElementById("inbox-muted")?.closest<HTMLElement>(".inbox-aside") ?? null;
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 4)); };
 const click = async (el: HTMLElement) => { act(() => el.click()); await settle(); };
 const show = async (...notes: OrgNotification[]) => {
@@ -34,7 +34,7 @@ const show = async (...notes: OrgNotification[]) => {
   act(() => { inboxOpen.value = true; });
   await settle();
 };
-const choose = async (id: string, name: string, words: string) => { await click(button(must(row(id)), `Mute options for ${name}`)); await click(button(must(row(id)), words)); };
+const choose = async (id: string, name: string, words: string) => { await click(button(must(row(id)), `Snooze or mute ${name}`)); await click(button(must(row(id)), words)); };
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root); kept = {}; served = [];
@@ -64,16 +64,12 @@ it("mutes an item from its row: it leaves the list and the count, and waits unde
 
 it("offers what to mute in the row, and Escape leaves the inbox open", async () => {
   await show(said("n1", "cv_1", "general", 10));
-  await click(button(must(row("n1")), "Mute options for general"));
-  expect(document.activeElement?.textContent).toBe("Mute this conversation");
+  await click(button(must(row("n1")), "Snooze or mute general"));
+  expect(document.activeElement?.textContent).toBe("In an hour");
   act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await settle();
   expect(row("n1")?.querySelector("fieldset")).toBeNull();
   expect(document.activeElement).toBe(row("n1"));
-  // With one thing to mute there is nothing to choose.
-  await show({ ...said("n7", "cv_7", "Ben", 10), workspaceId: null, projectId: null });
-  await click(button(must(row("n7")), "Mute Ben"));
-  expect(row("n7")).toBeNull();
 });
 
 it("mutes everything in a project, and still shows what is given to the person", async () => {
@@ -133,4 +129,25 @@ it("follows a mute made in another window", async () => {
   act(() => { for (const tap of eventTaps) tap({ type: "settings.changed", keys: [MUTES_KEY] } as never); });
   await settle();
   expect(row("n1")).toBeNull();
+});
+
+it("lets go of a muted name with its place, and reads again when what the person sees changed", async () => {
+  await show(said("n1", "cv_1", "general", 10), said("n2", "cv_2", "random", 5));
+  await choose("n1", "general", "Mute this conversation");
+  expect(must(muted()).textContent).toContain("general");
+  // They were taken out of the project: the Portal answers without its rows, and nobody touched the inbox.
+  served = [];
+  act(() => { contexts.value = { ...must(contexts.value), accounts: must(contexts.value).accounts.map((a) => ({ ...a, orgs: a.orgs.map((o) => ({ ...o, workspaces: o.workspaces.map((w) => ({ ...w, projects: [] })) })) })) }; });
+  expect(muted()).toBeNull();
+  wireInbox();
+  await settle();
+  for (const type of ["contexts.changed", "portal.resync", "events.lagged"]) {
+    const before = vi.mocked(api.portal).mock.calls.length;
+    for (const tap of eventTaps) tap({ type } as never);
+    await new Promise((r) => setTimeout(r, 430));
+    expect(vi.mocked(api.portal).mock.calls.length, type).toBeGreaterThan(before);
+  }
+  expect(inboxItems.value).toEqual([]);
+  // The mute itself is kept for when they are back.
+  expect((kept[MUTES_KEY] as unknown[]).length).toBe(1);
 });
