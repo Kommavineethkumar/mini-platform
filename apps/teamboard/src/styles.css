@@ -172,6 +172,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .panel .sec { padding: var(--sp-25) var(--sp-15) var(--sp-1); }
 .panel-skel { display: flex; flex-direction: column; gap: var(--sp-35); padding: var(--sp-25) var(--sp-25); }
 .mine { display: flex; align-items: center; gap: var(--sp-2); width: 100%; box-sizing: border-box; text-align: left; border: 0; background: transparent; border-radius: var(--c-row-r, var(--r-sm)); padding: var(--sp-15) var(--sp-2); color: var(--ink); }
+.handed { margin-top: var(--sp-2); }
+.handed > summary { padding: 0 var(--sp-15); gap: var(--sp-15); }
 .mine:hover { background: var(--c-row-hov-c, var(--hover)); }
 .mine > svg { color: var(--faint); flex: none; }
 .mine-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }

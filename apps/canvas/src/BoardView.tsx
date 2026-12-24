@@ -112,6 +112,8 @@ export interface BoardViewProps {
   peerSays?: boolean;
   /** Quick reactions (Labs, Cheer.tsx): the reactions rising on the board, and the row that sends one. Absent: none. */
   cheer?: import("preact").ComponentChild;
+  /** Tasks made from the board (MakeTask.tsx): the shape menu's row, and the dialog while it is open. */
+  tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog">;
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
   /** Board timer (Labs): the clock in the corner. */
@@ -1131,8 +1133,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order, selection, readOnly, inList: menuUp.inList }, menuActs) : boardRows({ count, readOnly }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order, selection, readOnly, inList: menuUp.inList, task: p.tasks?.row }, menuActs) : boardRows({ count, readOnly }, menuActs)} />}
       {nav.overlay}
+      {p.tasks?.dialog}
       {mermaid.overlay}
       {past.overlay}
       {diagram.overlay}

@@ -1,0 +1,36 @@
+/* Who waits (whoWaits.ts): the offer to tell people under the board, and in the task sheet what was done, who has a blocker and
+   what waits on the task. */
+.done-tell { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-4) calc(var(--sp-2) + var(--safe-bottom)); border-top: 1px solid var(--hair); background: var(--ground); font-size: var(--fs-body); outline: none; }
+.done-tell-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); min-width: 0; min-height: var(--hit); }
+.done-tell-words { flex: none; max-width: 100%; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.done-tell-words > .muted { font-weight: var(--fw-regular); }
+.done-tell[tabindex] .done-tell-words { flex: 1; min-width: 0; }
+.done-tell-names { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; max-height: 96px; overflow-y: auto; }
+.done-tell-about { flex: 0 1 auto; max-width: min(100%, 260px); font-size: var(--fs-sm); }
+.done-tell-line > .done-tell-what { flex: 1 1 200px; min-width: 0; max-width: 420px; }
+.done-tell-acts { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+/* The undo of the same move stands above the offer, so that it covers nothing and the offer stays still when it goes. */
+.tb-undo:has(+ .done-tell) { position: relative; left: auto; bottom: auto; transform: none; align-self: center; flex: none; margin: var(--sp-2) var(--sp-4); animation: none; }
+@media (max-width: 640px) { .done-tell { padding-left: var(--sp-3); padding-right: var(--sp-3); } .done-tell-line > .done-tell-what { flex-basis: 100%; max-width: none; } }
+
+.done-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--ok-wash); }
+.done-note > .cap, .waits-on > .cap { margin: 0; font-family: inherit; }
+.done-note-words { max-width: 100%; font-size: var(--fs-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.done-note-words[data-cut] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.done-note-words a { color: var(--link); text-underline-offset: var(--sp-05); }
+.done-note-by { display: flex; align-items: center; gap: var(--sp-1); max-width: 100%; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+.waits-on { align-items: flex-start; }
+.waits-on > .dep-list { align-self: stretch; }
+.dep-by { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.waits-on .dep-by { flex: 0 1 auto; max-width: 45%; text-align: right; }
+.dep-list li:has(> .dep-who) { flex-wrap: wrap; }
+.dep-list li > .dep-who { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; }
+.dep-who > .dep-ask { max-width: 100%; min-width: 0; }
+.dep-asked { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); color: var(--ok-ink); overflow-wrap: anywhere; }
+.dep-ask-form { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding-bottom: var(--sp-15); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.dep-ask-line { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
+.dep-ask-line > .inp { flex: 1 1 180px; min-width: 0; max-width: none; }
+.dep-ask-line > .btn { max-width: 100%; min-width: 0; }
+@media (pointer: coarse) { .dep-who .btn, .done-tell .btn { min-height: 44px; } }
+@media (forced-colors: active) { .done-note { border: 1px solid CanvasText; } }
