@@ -277,7 +277,7 @@ describe("worker actions in a local workspace", () => {
     await update(two?.action?.undo.input as Input, ctx);
     expect(await titles()).toEqual(before);
     // Begun again elsewhere since it was ticked: the old Undo does not take it from there, nor does the old card's button.
-    const id = (two?.action?.input as { id: string }).id;
+    const id = two?.action?.input?.id as string;
     await update({ id, column: "doing" }, ctx);
     await expect(update(two?.action?.undo.input as Input, ctx)).rejects.toThrow("changed since you read it");
     await expect(update(two?.action?.input as Input, ctx)).rejects.toThrow("changed since you read it");

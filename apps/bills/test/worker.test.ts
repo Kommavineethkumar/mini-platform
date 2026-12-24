@@ -186,10 +186,11 @@ describe("what is asked", () => {
     host.clock.set(new Date(2026, 11, 24, 10));
     const oldest = async () => (await run("bills.widget.upcoming.v1", {})).items?.find((r) => r.id === bill.id)?.action;
     const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "bills.paid.v1", a?.input as Actions["bills.paid.v1"]["input"]);
+    const at = (a: { input?: unknown } | undefined) => (a?.input as { date?: string } | undefined)?.date;
     const waits = async () => (await list()).bills.find((b) => b.id === bill.id)?.waiting;
     expect(await waits()).toBe(2);
     const nov = await oldest(), first = await press(nov), dec = await oldest(), second = await press(dec);
-    expect([(nov?.input as { date: string }).date, (dec?.input as { date: string }).date, await waits()]).toEqual(["2026-11-05", "2026-12-05", 0]);
+    expect([at(nov), at(dec), await waits()]).toEqual(["2026-11-05", "2026-12-05", 0]);
     // The first card once more: it was marked already, so there is nothing to take back.
     expect((await press(nov)).undo).toBeNull();
     await undo(first.undo);
