@@ -84,6 +84,25 @@ describe("a comment becomes a task", () => {
     expect(portal.tasks.map((t) => t.title)).toEqual(["Later"]);
   });
 
+  it("keeps a half-written task while the panel is closed or another revision opens", async () => {
+    const a = reviewMini(space, portal, "Asha"), asha = await open(a);
+    const field = () => asha.root.querySelector<HTMLInputElement>('input[aria-label="Task"]');
+    await asha.press(MAKE);
+    await asha.says("No one yet");
+    await asha.type(field(), "Ask for this year's totals");
+    portal.revise();
+    await asha.press("Refresh comments");
+    await asha.press("Open revision 2");
+    await asha.says("Revision 2 of 2");
+    await settle();
+    expect(field()?.value).toBe("Ask for this year's totals");
+    // It was not asked for just now: the keyboard stays where it is.
+    expect(document.activeElement).not.toBe(field());
+    await asha.press("Cancel");
+    expect(field()).toBeNull();
+    expect(asha.root.textContent).toContain("Make a task…");
+  });
+
   it("still says that no task was made when the panel was closed on the way", async () => {
     const a = reviewMini(space, portal, "Asha"), toastError = vi.fn(), ask = a.request;
     Object.assign(a.ui, { toastError });
