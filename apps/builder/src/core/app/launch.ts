@@ -167,14 +167,17 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     });
 
   const cards = async (t: TableSpec, rowsOf: Rows, linked: Map<string, Map<string, AppRecord>>, query: string, shared: boolean) => {
-    for (const f of t.fields) if (f.type === "link" && f.table && !linked.has(f.table)) linked.set(f.table, new Map((await rowsOf(f.table, true)).map((r) => [r.id, r])));
+    const own = await rowsOf(t.name);
+    // Searching every table, a full one is not read a second time for the names in it, nor at all for a table with nothing in it.
+    if (tables.some((o) => o.fields.some((f) => f.type === "link" && f.table === t.name))) linked.set(t.name, new Map(own.map((r) => [r.id, { id: r.id, [t.title]: r[t.title] } as AppRecord])));
+    if (own.length > 0) for (const f of t.fields) if (f.type === "link" && f.table && !linked.has(f.table)) linked.set(f.table, new Map((await rowsOf(f.table, true)).map((r) => [r.id, r])));
     const wanted = fold(query).split(/\s+/).filter(Boolean);
     const at = (title: string): number => {
       const s = fold(title);
       const q = wanted.join(" ");
       return !q ? 0 : s.startsWith(q) ? 3 : s.includes(` ${q}`) ? 2 : wanted.every((w) => s.includes(w)) ? 1 : 0;
     };
-    const found = (await rowsOf(t.name))
+    const found = own
       .filter((r) => {
         if (wanted.length === 0) return true;
         const hay = fold(t.fields.map((f) => (f.type === "yesno" ? (r[f.name] === true ? tools.say(f.name) : "") : said(f, r, linked))).join(" "));
