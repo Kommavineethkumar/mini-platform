@@ -286,6 +286,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .run-body { flex: 1; min-width: 0; min-height: 0; display: flex; }
 /* The header wraps its buttons under the title before the title gets narrow. */
 .run-head { display: flex; align-items: flex-start; gap: var(--sp-3); flex-wrap: wrap; }
+.run-head > .btn { min-height: var(--hit); }
 .run-head-text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 /* In a narrow pane the run is one column: details first, then what it can touch, scrolling together. */
 @container ag-run (max-width: 760px) {
