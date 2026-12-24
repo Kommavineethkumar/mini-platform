@@ -42,7 +42,7 @@ describe("the takeaways of each page", () => {
   });
   it("find their page in the team’s search, and are told to an agent with who wrote each", () => {
     const all = [entry("p:tide", page()), entry("h:tide:one1", take()), entry("h:tide:mine", take({ by: asha, take: "Take the early boat", at: 3_000 }))];
-    const lists = { pages: pagesOf(all), passages: {}, takes: rowsOf(all), groups: [], links: [], sites: [] };
+    const lists = { pages: pagesOf(all), passages: {}, takes: rowsOf(all), groups: [], links: [], sites: [], watches: [] };
     expect(searchTeam(lists, searchWords("early boat")).pages.map((p) => p.id)).toEqual(["p:tide"]);
     expect(searchTeam(lists, searchWords("late boat")).pages).toEqual([]);
     expect(teamAnswer({ me: asha.id, place: "Harbour", readAt: 1, entries: all }, 4_000).pages[0]?.takeaways).toEqual([{ by: "Ben", text: "Friday is fine" }, { by: "you", text: "Take the early boat" }]);

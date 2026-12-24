@@ -18,7 +18,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Export tabs and bookmarks as Markdown](#export-tabs-and-bookmarks-as-markdown) | Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. | Reads |
 | [Search history](#search-history) | Searches pages visited (private tabs are never recorded). | Reads |
 | [List bookmarks](#list-bookmarks) | Lists bookmarks and their folders, all of them or only the newest, those added since a time, those in one folder or those with given addresses. | Reads |
-| [See the team's pages](#see-the-teams-pages) | Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. | Reads |
+| [See the team's pages](#see-the-teams-pages) | Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, and the notes the team keeps on whole sites. | Reads |
 | [Say what a page watch would look for](#say-what-a-page-watch-would-look-for) | Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. | Reads |
 | [List watched pages](#list-watched-pages) | The pages Mini checks for the person, what each looks for, how the last check went and when the next one is. | Reads |
 | [List watched pages to choose from](#list-watched-pages-to-choose-from) | The pages that are watched now, by name and address, for the person to choose one in Recipes. | Reads |
@@ -497,7 +497,7 @@ const out = await ctx.invoke("browser.bookmarks.list.v1", {});
 
 `browser.team.pages.v1`
 
-Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.
+Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.
 
 **Changes nothing. Nobody is asked.**
 
