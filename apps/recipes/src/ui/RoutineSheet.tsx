@@ -9,6 +9,7 @@ import { BotPicker } from "./BotPicker";
 import { eventCooldown, eventWhen, fillFor, knownEvent, startsItself, suggestedFill } from "../events";
 import { InputsForm, initialValues } from "./Detail";
 import { useHeld } from "./drafts";
+import { OnlyMe } from "./OnlyMe";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
 import type { RoutineStart } from "../offer";
@@ -213,6 +214,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, actions, in
         {onEvent ? <EventInputs recipe={recipe} event={trigger} fill={fill} onFill={setFill} values={values} onChange={setValues} onComposition={composing} />
           : <InputsForm recipe={recipe} values={values} onChange={setValues} onComposition={composing} />}
       </div>}
+
+      <OnlyMe recipe={recipe} event={trigger} />
 
       {onEvent ? null : formError ? <div class="rc-err">{formError}</div> : (
         <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now(), form.timeZone)).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now(), form.timeZone)}` : "Mini works out the next run when you save."}</div>
