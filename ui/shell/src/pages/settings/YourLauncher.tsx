@@ -8,7 +8,7 @@ import { LAUNCHER_ALIAS_MAX, type LauncherChange, type LauncherOwnCommand, type 
 import { shellAppActions } from "../../state/nativeAppMenu";
 import { changeLauncherSettings, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
 import { pinName } from "../../frame/palette/pins";
-import { ownSentence } from "../../frame/picker/rows";
+import { ownSentence, plain } from "../../frame/picker/rows";
 import type { PageProps } from "../common/shell";
 import { useLauncherTitles } from "./launcherTitles";
 import { PalettePins } from "./PalettePins";
@@ -99,7 +99,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
               <div class="tx">
                 <div class="ti">{c.title}</div>
                 <div class="su">{ownSentence(c, shellAppActions.value)}</div>
-                {c.madeBy && <div class="su">Made by {c.madeBy.name}. Mini asks you before it runs the first time.</div>}
+                {c.madeBy && <div class="su">Made by {plain(c.madeBy.name)}. Mini asks you before it runs the first time.</div>}
               </div>
               <Button size="sm" icon="trash" label={`Delete ${c.title}`} onClick={() => void remove(c)}>Delete</Button>
             </div>

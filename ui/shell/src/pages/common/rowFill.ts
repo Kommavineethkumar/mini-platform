@@ -5,6 +5,7 @@
 // lists can fill the same way (`useRowFill`). No module-level effect, listener or subscription: a list's listeners are added while it
 // is open and filling, and removed once every row is drawn or the list closes.
 import { options } from "preact";
+import { isTab } from "./rowKeys";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 /** Rows drawn at once as a long list first fills; the rest come after the first paint, `ROWS_PER_CHUNK` at a time. */
@@ -97,7 +98,7 @@ export function useRowFill(total: number, start: unknown, whole = false, refill?
     let unmark: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {
       if (isFindKey(e)) drawAllNow();
-      if (e.key !== "Tab" || !e.shiftKey) return;
+      if (!isTab(e) || !e.shiftKey) return;
       shiftTabbing.current = true;
       clearTimeout(unmark);
       unmark = setTimeout(() => { shiftTabbing.current = false; }, 0);
@@ -121,7 +122,7 @@ export function useRowFill(total: number, start: unknown, whole = false, refill?
     }
     drawAll();
   };
-  const tabInList = (e: KeyboardEvent) => { if (e.key === "Tab") drawAllNow(); };
+  const tabInList = (e: KeyboardEvent) => { if (isTab(e)) drawAllNow(); };
   useLayoutEffect(() => {
     const below = enteredFromBelow.current;
     if (!allDrawn || !below) return;

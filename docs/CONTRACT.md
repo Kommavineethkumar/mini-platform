@@ -185,7 +185,7 @@ Any package with actions or views may add up to 20 rows to Mini's launcher. Deve
 | Field | Rule |
 |---|---|
 | `id` | `^[a-z0-9][a-z0-9._-]{0,39}$`, unique. What a person sets on the row (alias, pin, hide) is kept under `<app id>/<id>` |
-| `title`, `subtitle?` | one line, 60 and 120 characters |
+| `title`, `subtitle?` | one line, 60 and 120 characters, with something in it a person can see and no zero-width, line-separator or bidi-override characters |
 | `icon?`, `keywords?` | a kit icon name; at most 12 words of 40 characters |
 | `mode` | `run` (an own `action`), `screen` (an own `action` with `sideEffect: "none"` that answers a `LauncherScreen`, § 5) or `open` (an own `view`) |
 | `arguments?` | at most 3 of `{name, title, required?, options?: [{value, title}]}`. A value reaches the action's input, or the view's params, under `name` |
@@ -995,7 +995,7 @@ Both routes also take an optional `stain: { from: string[], to?: string, washed?
 * `watch {path}` → `{watchId, pollMs}` for one file or one folder (its direct entries, not subfolders). The owning app receives the event `fs.changed {watchId, path, changes: [{name?, kind}]}` (`kind`: `created`, `modified`, `removed`; `name` only for a folder entry; `path` as the app wrote it), at most one event per poll. Changes are found by polling size and mtime every 250 ms, so an edit that restores both within one poll is not seen. Up to 16 watches per app (`conflict`, `detail.reason: "too_many_watches"`); the path must exist (`not_found`) and be inside the roots. Watches end on `unwatch` or when the host stops; they do not survive a restart, so apps watch again on start.
 * `unwatch {watchId}` → `{ok, stopped}` (an id the app does not own is `stopped: false`).
 * SDK: `mini.fs.watch(path, onChange)` starts a watch, delivers only that watch's `changes`, and resolves with the function that calls `unwatch`. The Editor watches the folders of its open files (refresh on a 300 ms quiet time) and Files watches the folder on screen; an app whose watch cannot start falls back to checking when it is shown again.
-* No folder: when the workspace has no folder or the granted folders do not exist, every op fails `forbidden` with `detail.reason: "no_workspace_folder"` (the message stays the same). A team workspace has the folder the person gave it on this computer (Settings › Workspaces, D104), or none: then `detail.unboundWorkspace` names it.
+* No folder: when the workspace has no folder or the granted folders do not exist, every op fails `forbidden` with `detail.reason: "no_workspace_folder"` (the message stays the same). A team workspace has the folder the person gave it on this computer (Settings › Workspaces, D104), or none. `detail.unboundWorkspace` names the workspace, team or personal, only when it is known to have no folder at all, never when its folder is set but missing or could not be looked up. The Agent then has no project hooks to read and runs as usual; any other refused read of `.mini/hooks.json` keeps the turn read-only.
 
 ### 3.13 `host.metrics`: Mini's own resource use (decided 2026-11-08, for the System Monitor app; implemented in `mini-host/src/metrics.rs`)
 
@@ -1159,7 +1159,7 @@ Reads one window of a declared program as text and presses a control or sets a f
 **The setting.** `launcher` is one core setting for all of the person's windows: `{aliases: {row: alias}, hidden: [row], shown: [row], pins: [row], commands: [command]}`. `shown` holds rows that start hidden (`default: false`) and the person shows. At most 200 aliases, 500 hidden, 500 shown, 9 pins and 100 commands.
 
 - **A row** is named by its id: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>`, at most 200 characters. A row that no longer exists is kept and does nothing.
-- **An alias** is one word of at most 20 characters in lower case, and one row's only.
+- **An alias** is one word of at most 20 characters in lower case, and one row's only. It only brings its row first, whoever gave it: what the row asks before it runs stays the same.
 - **A command** has `id`, `title`, `subtitle?`, `icon?`, `keywords?` and one of: `do: "ask"` with `prompt`; `do: "run"` with `action`, `input?`; `do: "open"` with `app`, `view?`, `params?`; `do: "link"` with `url` (web or mail). `{input}` in a prompt or an address is what the person types.
 - **`madeBy`** `{kind: "agent"|"app", name}` is on a command that the person did not make, until they agree to it: the first press shows what it does and asks.
 
@@ -1421,8 +1421,8 @@ What an action behind a `screen` command (§ 2 "Launcher commands") answers, and
 - **Asked** with the command's `input` and arguments, plus `query` (a list with `search: "app"`, as the person types) and `cursor` (the `next` of the answer before). It has 10 s.
 - **List** `{screen: "list", title?, layout?: "list" | "grid", placeholder?, search?: "mini" | "app", items | sections: [{title?, items}], empty?: {title, text?}, next?}`. **Item** `{id, title, subtitle?, icon? | mark? | color?, keywords?, tags?: [{text, tone?, icon?}], detail?, actions?}`. **Detail** `{screen: "detail", title?, heading?, text?, facts?: [{label, value}], actions?}`.
 - **Action** `{title, icon?, key?, tone?: "danger", section?}` and one of `do: "run" | "form"` `{action, input?, after?: "close" | "stay" | "refresh" | "back"}`, `"screen"` `{action, input?}`, `"open"` `{view, params?}`, `"copy" | "insert"` `{text}`, `"link"` `{url}` (`https:`, `http:`, `mailto:`). The first is what Return does.
-- **Bounds** (`LAUNCHER_SCREEN`): 200 items, 20 sections, 12 actions, 3 tags, 20 facts, 512 KB. `readLauncherScreen` leaves out an entry that is not well formed and unknown fields; an answer that is no screen shows an error. `checkLauncherScreen` gives an app's tests the first problem.
-- **Reach.** An action or view on a screen must be the package's own, and the action of a `screen` step must have `sideEffect: "none"` (`launcherActionAllowed`). The shell checks when it draws and again when it is pressed. `run` and `form` go through the dispatcher as the person, with the same confirmation as the action's own row.
+- **Bounds** (`LAUNCHER_SCREEN`): 200 items, 20 sections, 12 actions, 3 tags, 20 facts, 512 KB. `readLauncherScreen` leaves out an entry that is not well formed and unknown fields; an answer that is no screen shows an error. Zero-width, line-separator and bidi-override characters are left out of a screen's one-line texts, and a row whose title then draws nothing is left out. `checkLauncherScreen` gives an app's tests the first problem.
+- **Reach.** An action or view on a screen must be the package's own, and the action of a `screen` step must have `sideEffect: "none"` (`launcherActionAllowed`). The shell checks when it draws and again when it is pressed. `run` and `form` go through the dispatcher as the person, with the same confirmation as the action's own row. A `link` of an app that came with Mini opens at once, with its site beside the action; for any other app the launcher shows the whole address and opens it only on a yes.
 
 ### Ink commands (Circle it, labs)
 

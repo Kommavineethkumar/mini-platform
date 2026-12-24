@@ -50,6 +50,7 @@ import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool, Viewport } from "./tools";
 import { alignOps, distributeOps, tidyTargets } from "./align";
 import { createSnapper } from "./snap";
+import { panned, placedRect, resizeStepOps } from "./keyMoves";
 import { useBoardKeys, useFindKey, useLineUpKey, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
 import type { TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
@@ -1390,8 +1391,20 @@ export function App() {
     else if (what === "actual") zoomBy(1 / vpRef.current.zoom);
     else if (selRef.current.length) nav.goTo(selRef.current);
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, mindKey: mind.key };
+  /** The keyboard's pan, resize and place (keyMoves.ts), for the same keys on every board. */
+  const pan = (dir: Dir, far: boolean) => setViewport(panned(vpRef.current, dir, far));
+  const resize = (dir: Dir) => { const [id, more] = selRef.current; if (id && !more) commit(resizeStepOps(store.current.doc, id, dir)); };
+  const place = (): boolean => {
+    const t = toolRef.current;
+    if (t === "select") return false;
+    if (t !== "connector") { create(t, placedRect(viewMiddle(), DEFAULT_SIZE[t], [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? []))); return true; }
+    const [a, b, more] = selRef.current;
+    if (a && b && !more) connect({ type: "connect", id: null, end: "to", fixed: { shape: a }, tip: { shape: b } });
+    else setToast("Select two shapes to join them.");
+    return true;
+  };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
