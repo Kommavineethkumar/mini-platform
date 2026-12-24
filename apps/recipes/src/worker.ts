@@ -141,6 +141,8 @@ import { type EventFacts, FLOOD_REASON, eventOf, fits, whyWords } from "./when";
 import { AGAIN_ACTION, ONLY_YOU_AGAIN, type MissedWhy, addMissed, againName, checkAgainCaller, eventAgain, keepAgain, ranAgain, thingOf } from "./whenAgain";
 import { type EventAnswers, type Happened, appFacts, askedBy, contextOf, eventAnswers, fileContext, fileFacts, filesRan, happenedOf, hideEvent, onSchedule, oneFile, usesOneFile } from "./whenFire";
 import { whenHost } from "./whenHost";
+import { recipePageLinks } from "./pageLinks";
+import { isPageLinksActor } from "@mini/sdk/page-links";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
 import { withWholeText } from "@mini/sdk/wholeText";
@@ -2208,6 +2210,14 @@ export default withWholeText(defineWorker<RecipesActions>({
     const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
     const titles = new Map(recipes.map((r) => [r.id, r.title]));
     return routinesScreen(routines, (id) => titles.get(id));
+  },
+
+  /** `page.links` v1: which recipes and routines name a web page, for the Browser acting for the person and nobody else (pageLinks.ts). */
+  async "recipes.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    // The routines as they are kept: there is no need to ask the host's scheduler for this.
+    const [recipes, routines] = await Promise.all([allRecipes(ctx), listRoutinesOnly(ctx)]);
+    return recipePageLinks(recipes, routines);
   },
 
   async "recipes.activity.v1"(input, ctx) {

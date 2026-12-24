@@ -56,7 +56,7 @@ export function useSteps(start: StepDraft[], prompt: () => string, setPrompt: (t
     const card = [...box.current?.querySelectorAll<HTMLElement>("[data-step]") ?? []].find((c) => c.dataset.step === to.key);
     // The button that was pressed, where the step is now; at the top or the bottom that one is off, so the other.
     const same = to.act && [to.act, to.act === "up" ? "down" : "up"].map((a) => card?.querySelector<HTMLButtonElement>(`[data-act="${a}"] button`)).find((b) => b && !b.disabled);
-    const el = same || (to.head && card?.querySelector<HTMLElement>(".rc-step-h")) || card?.querySelector<HTMLElement>(".rc-step-in:not([hidden]) select") || card?.querySelector<HTMLElement>("button") || box.current?.querySelector<HTMLElement>("[data-add] button:not(:disabled)");
+    const el = same || (to.head && card?.querySelector<HTMLElement>(".rc-step-h")) || card?.querySelector<HTMLElement>('[data-field="question"] textarea, [data-field="question"] input') || card?.querySelector<HTMLElement>(".rc-step-in:not([hidden]) select") || card?.querySelector<HTMLElement>("button") || box.current?.querySelector<HTMLElement>("[data-add] button:not(:disabled)");
     el?.focus();
     // After a step is added, what usually comes next is under it; the step itself stays in sight first.
     if (!to.act) box.current?.querySelector("[data-add]")?.scrollIntoView?.({ block: "nearest" });
