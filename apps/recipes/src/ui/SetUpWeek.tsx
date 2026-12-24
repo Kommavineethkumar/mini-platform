@@ -159,7 +159,7 @@ export function SetUpWeek({ recipes, routines, actions, starts, onChanged, onClo
         title: made.length ? `Turned on ${plural(made.length)}` : "Nothing was turned on",
         sub: made.length ? "They run while Mini is open. Change or pause them under Routines." : undefined,
         body: <Outcomes made={made} not={not} />,
-        footer: made.length ? <><Button icon="history" disabled={busy !== null} onClick={() => void undo()}>{busy ? "Undoing…" : made.length > 1 ? "Undo all" : "Undo"}</Button><span style={{ flex: 1 }} /><Button kind="primary" disabled={busy !== null} onClick={onDone}>Show routines</Button></>
+        footer: made.length ? <><Button icon="undo" disabled={busy !== null} onClick={() => void undo()}>{busy ? "Undoing…" : made.length > 1 ? "Undo all" : "Undo"}</Button><span style={{ flex: 1 }} /><Button kind="primary" disabled={busy !== null} onClick={onDone}>Show routines</Button></>
           : <Button icon="left" onClick={() => setDid(null)}>Back</Button>,
       }
     : {
