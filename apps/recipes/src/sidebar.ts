@@ -24,6 +24,11 @@ export const rowId = (recipeId: string): string => `${ROW}${recipeId}`;
 /** The recipe a row names, or undefined for any other id. */
 export const recipeOfRow = (id: unknown): string | undefined => (typeof id === "string" && id.startsWith(ROW) && id.length > ROW.length ? id.slice(ROW.length) : undefined);
 
+/** What the ids of the drafts' rows start with (src/ui/drafts.ts): the view that holds one publishes it, never the worker. */
+export const DRAFT_ROW = "draft:";
+/** The draft a row names, or undefined for any other id. */
+export const draftOfRow = (id: unknown): string | undefined => (typeof id === "string" && id.startsWith(DRAFT_ROW) && id.length > DRAFT_ROW.length ? id.slice(DRAFT_ROW.length) : undefined);
+
 /** Is this mark a run still going at `now`? */
 export const isLive = (m: RunningMark, now: number): boolean => now - m.at < RUNNING_STALE_MS && m.at <= now + 60_000;
 

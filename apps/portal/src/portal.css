@@ -172,7 +172,7 @@
 .portal-chart-node { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; }
 .portal-chart-spacer { width: var(--icon-hit); flex: none; }
 /* A name that opens another person: a real button that reads as a link. */
-.portal-linkbtn { border: 0; margin: 0; padding: 0; background: none; font: inherit; color: var(--link, var(--accent)); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+.portal-linkbtn { border: 0; margin: 0; padding: 0; background: none; font: inherit; color: var(--accent-text); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
 .portal-linkbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 
 .portal-cardbtn:focus-visible, .portal-rowbtn:focus-visible {
@@ -254,7 +254,7 @@
 .portal-drill-back {
   display: inline-flex; align-items: center; gap: var(--sp-1); flex: none;
   padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-md);
-  background: transparent; color: var(--link, var(--accent)); font: inherit; cursor: pointer;
+  background: transparent; color: var(--accent-text); font: inherit; cursor: pointer;
 }
 .portal-drill-back:hover { background: var(--hover); }
 .portal-drill-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -266,7 +266,7 @@
 /* One count style everywhere in the Portal (the kit's .num pill look): a neutral pill, accent text because every count here
    is something waiting on you. No solid accent fill. Use .pt-count for new counts. */
 .pt-count, .portal-navtabs-count, .portal-drill-badge {
-  display: inline-block; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--link, var(--accent));
+  display: inline-block; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--accent-text);
   font-size: var(--pt-fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: 1.5;
 }
 
@@ -299,9 +299,9 @@
 .portal-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .portal-choice {
   border: 0; margin: 0; padding: 3px; border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; font: inherit; color: inherit;
-  box-shadow: inset 0 0 0 1px var(--hair2); transition: box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); opacity: .75;
+  box-shadow: inset 0 0 0 1px var(--hair2); transition: box-shadow var(--dur-fast) var(--ease);
 }
-.portal-choice[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent); opacity: 1; }
+.portal-choice[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent); }
 .portal-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Organisation: the form beside its about column; stacks in narrow panes. */
@@ -316,9 +316,9 @@
 .portal-roadmap-lane:first-child { border-top: 0; }
 .portal-roadmap-track { position: relative; height: 100%; min-height: 24px; }
 .portal-roadmap-month, .portal-roadmap-todaylabel { position: absolute; top: 4px; font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; padding-left: var(--sp-1); }
-.portal-roadmap-todaylabel { color: var(--accent); font-weight: var(--fw-semibold); transform: translateX(-50%); padding: 0; }
+.portal-roadmap-todaylabel { color: var(--accent-text); font-weight: var(--fw-semibold); transform: translateX(-50%); padding: 0; }
 .portal-roadmap-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hair); }
-.portal-roadmap-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: .55; transform: translateX(-1px); }
+.portal-roadmap-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); transform: translateX(-1px); }
 .portal-roadmap-bar { position: absolute; top: 50%; height: 10px; border-radius: 5px; transform: translateY(-50%); }
 .portal-roadmap-mark {
   position: absolute; top: 50%; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: var(--r-round);
@@ -380,7 +380,8 @@
 .portal-meter:has(> div) { height: auto; border-radius: 0; background: none; overflow: visible; }
 .portal-meter[data-level="warn"] > span { background: var(--warn-ink); }
 .portal-meter[data-level="danger"] > span { background: var(--danger); }
-.portal-meter[data-level="none"] > span { background: var(--agent); opacity: 0.55; }
+/* No limit to measure against: stripes, not a paler colour, say this bar is not a share of anything. */
+.portal-meter[data-level="none"] > span { background: repeating-linear-gradient(-45deg, var(--agent) 0 3px, transparent 3px 6px); }
 .portal-provider {
   display: grid;
   grid-template-columns: 170px minmax(0, 1fr);
@@ -505,28 +506,36 @@
 @media (forced-colors: active) {
   .portal-page .card, .portal-stats > *, .portal-provider, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
   .portal-shell > nav .row[aria-current="page"] { outline: 1px solid CanvasText; box-shadow: none; }
+  .portal-cardbtn[aria-pressed="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  /* Drawn fills carry the data here, so they keep a system colour (a meter's level) or their own (the roadmap's legend). */
+  .portal-meter { border: 1px solid CanvasText; }
+  .portal-meter > span { forced-color-adjust: none; background: Highlight; }
+  .portal-meter[data-level="none"] > span { background: repeating-linear-gradient(-45deg, CanvasText 0 2px, transparent 2px 6px); }
+  .portal-roadmap-bar, .portal-roadmap-diamond, .portal-roadmap-dot, .portal-roadmap-late, .portal-roadmap-swatch { forced-color-adjust: none; outline: 1px solid CanvasText; }
+  .portal-roadmap-today { forced-color-adjust: none; background: Highlight; }
 }
 
 /* Network */
 .net-toolbar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin: 0 0 var(--sp-25); min-width: 0; }
 .net-tabs { display: flex; align-items: center; gap: var(--sp-05); flex-wrap: wrap; min-width: 0; }
 .net-tab {
-  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm));
+  display: inline-flex; align-items: center; gap: 5px; min-height: var(--hit); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm));
   background: transparent; color: var(--ink); font: inherit; font-size: var(--pt-fs-sm); font-weight: var(--fw-medium); cursor: pointer;
 }
 .net-tab:hover { background: var(--fill2); box-shadow: var(--c-btn-hov-sh, none); }
-.net-tab[aria-pressed="true"] { background: var(--c-tab-sel-c, var(--fill2)); }
+/* The chosen filter has an edge as well as a tint, as the team button beside it does: the tint alone is 1.1:1. */
+.net-tab[aria-pressed="true"] { background: var(--c-tab-sel-c, var(--fill2)); box-shadow: inset 0 0 0 1px var(--ink); }
 .net-tab-n { color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .net-tools { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; min-width: 0; flex-wrap: wrap; }
 .net-search {
-  display: inline-flex; align-items: center; gap: var(--sp-15); height: 28px; padding: 0 9px; border: 1px solid var(--hair); border-radius: var(--c-field-r, var(--r-md));
+  display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); box-sizing: border-box; padding: 0 9px; border: 1px solid var(--hair); border-radius: var(--c-field-r, var(--r-md));
   background: var(--raised); color: var(--muted); width: 210px; max-width: 100%;
 }
 .net-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .net-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--pt-fs-sm); padding: 0; }
 .net-search input::placeholder { color: var(--muted); }
 .net-tbtn {
-  display: inline-flex; align-items: center; gap: var(--sp-15); height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-btn-r, var(--r-md));
+  display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-btn-r, var(--r-md));
   background: var(--raised); color: var(--ink); font: inherit; font-size: var(--pt-fs-sm); cursor: pointer; white-space: nowrap;
 }
 .net-tbtn:hover { background: var(--fill2); box-shadow: var(--c-btn-hov-sh, none); }
@@ -590,6 +599,10 @@
   border: 1px solid var(--hair); border-radius: var(--r-round); background: var(--raised); color: var(--muted); cursor: pointer;
   opacity: 0; transition: opacity 120ms var(--ease);
 }
+/* The circle is 18 px to the eye and 26 px to the pointer. */
+.net-info::after { content: ""; position: absolute; inset: -5px; }
+:root[data-pointer="coarse"] .net-info { opacity: 1; }
+:root[data-pointer="coarse"] .net-info::after { inset: -12px; }
 .net-info.show, .net-info:focus-visible, .net-info:hover { opacity: 1; }
 .net-info.show.dim { opacity: .18; }
 .net-info:hover, .net-info[aria-expanded="true"] { color: var(--ink); border-color: var(--hair3, var(--line)); }
@@ -655,6 +668,7 @@
 :root[data-motion="reduced"] :is(.net-canvas.easing, .net-canvas.easing .net-world, .net-link, .net-node, .net-orb, .net-info) { transition: none; }
 @media (forced-colors: active) {
   .net-curve { stroke: CanvasText; }
+  .net-tab[aria-pressed="true"], .net-tbtn[aria-pressed="true"], .net-node.sel { outline: 2px solid Highlight; outline-offset: -2px; }
   .net-hub, .net-hint { border: 1px solid CanvasText; }
   .net-legend, .net-zoom, .net-pop { border: 1px solid CanvasText; }
 }
@@ -710,7 +724,7 @@
 .pt-facts-caps { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .pt-finding { display: flex; gap: var(--sp-2); font-size: var(--pt-facts-small-size); align-items: flex-start; }
 .pt-finding-mark { display: flex; padding-top: 1px; }
-.pt-finding-ok { color: var(--ok); }
+.pt-finding-ok { color: var(--ok-ink); }
 .pt-finding-warn { color: var(--warn-ink); }
 .pt-finding-err { color: var(--danger); }
 .pt-finding-text { min-width: 0; overflow-wrap: anywhere; }
@@ -757,8 +771,8 @@
 .pt-touch-tile[data-state="lit"][data-wider] { outline: 2px dashed var(--accent); outline-offset: 1px; }
 .pt-touch-tile[data-dropped] { color: var(--muted); }
 .pt-touch-tag { flex: none; padding: 0 var(--sp-1); border-radius: var(--c-chip-r, var(--r-sm)); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--muted); }
-.pt-touch-tag[data-k="new"] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
-.pt-touch-tag[data-k="wider"] { background: none; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pt-touch-tag[data-k="new"] { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
+.pt-touch-tag[data-k="wider"] { background: none; color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
 .pt-touch-tag[data-k="dropped"] { background: none; box-shadow: inset 0 0 0 1px var(--hair); }
 .pt-touch-says { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
 .pt-touch-says-h { font-weight: var(--fw-semibold); font-size: var(--fs-sm); margin-bottom: var(--sp-1); }
