@@ -606,7 +606,8 @@ select.inp { padding-right: var(--sp-2); }
 .ship > .muted { padding: 0 var(--sp-25); }
 .ship > .stack > :not(.srow) { padding-inline: var(--sp-25); }
 .ship > .files { margin-inline: var(--sp-25); }
-.ship > .stack:last-child { padding-bottom: var(--sp-2); }
+.ship > :last-child { padding-bottom: var(--sp-2); }
+.ship > .budget:last-child { padding-bottom: var(--sp-3); }
 
 /* ---- readiness */
 .rd-ready { display: grid; gap: var(--sp-2); }

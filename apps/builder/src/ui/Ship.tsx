@@ -87,7 +87,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
     try { download(`${slug}.minipkg`, installPackage(draft)); setError(null); } catch (e) { setError((e as Error).message || "Could not make the file."); }
   };
 
-  const why = !ok ? "Fix the errors above to export." : undefined;
+  const why = !ok ? "Fix what is listed under Problems, then export." : undefined;
   return (
     <>
     {set && <FirstLookEditor draft={draft} set={set} />}

@@ -130,10 +130,10 @@ export function VisualStudio({
           width={220}
           value={draft.projectId ?? `legacy:${draft.blueprint}`}
           options={[
-            { value: draft.projectId ?? `legacy:${draft.blueprint}`, label: draft.name },
+            { value: draft.projectId ?? `legacy:${draft.blueprint}`, label: draft.name.trim() || "Untitled app" },
             ...projects
               .filter((p) => p.id !== (draft.projectId ?? `legacy:${draft.blueprint}`))
-              .map((p) => ({ value: p.id, label: p.name })),
+              .map((p) => ({ value: p.id, label: p.name.trim() || "Untitled app" })),
           ]}
           onChange={(id) => void openProject(id)}
         />
@@ -142,6 +142,7 @@ export function VisualStudio({
         </button>
         <Field
           ariaLabel="Project name"
+          placeholder="Project name"
           width={260}
           value={draft.name}
           onInput={(name) => {
