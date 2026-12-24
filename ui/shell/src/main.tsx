@@ -26,7 +26,7 @@ import "./motion.css";
 import "./frame/unfold.css";
 import "./frame/fledge.css";
 import "./frame/linux.css";
-import { isLabKey, isRecentAct, isRunName, isShellKey } from "@mini/types/shellKeys";
+import { isLabKey, isRecentAct, isBrowserKey, isRunName, isShellKey } from "@mini/types/shellKeys";
 import { installNewWindowLinks } from "@mini/types/newWindowLinks";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
@@ -74,6 +74,7 @@ function bootShell() {
       shellKey(combo: unknown): boolean;
       recentTabs(act: unknown): boolean;
       shellRun(key: unknown): boolean;
+      browserKey(key: unknown): boolean;
       windowResult(r: unknown): boolean;
       windows(l: unknown, meta?: unknown): boolean;
       popBack(v: unknown): boolean;
@@ -128,6 +129,12 @@ function bootShell() {
     shellRun(key: unknown) {
       if (!windowModule.peek() || !isRunName(key)) return false;
       void import("./frame/runKeys").then((m) => { m.runPageRunKey(key); }, () => {});
+      return true;
+    },
+    // One of the Browser's own keys (Find in page, a new tab, zoom) pressed in one of its pages, by name (Windows and Linux).
+    browserKey(key: unknown) {
+      if (!windowModule.peek() || !isBrowserKey(key)) return false;
+      void import("./frame/pageBrowserKeys").then((m) => { m.runPageBrowserKey(key); }, () => {});
       return true;
     },
     // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
