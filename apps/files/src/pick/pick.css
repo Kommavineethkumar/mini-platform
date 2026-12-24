@@ -37,6 +37,11 @@
 .pick-result { align-items: flex-start; }
 .pick-result > svg { margin-top: var(--sp-15); }
 .pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
+/* With somewhere to go beside its Undo, the words have the first line to themselves. */
+.pick-result.wide { flex-wrap: wrap; }
+.pick-result.wide > .pick-grow { flex: 1 0 calc(100% - 64px); }
+.pick-result.wide > .btn { order: 1; }
+.pick-result.wide > .btn:first-of-type { margin-left: var(--sp-5); }
 .pick-failed { margin: 0 0 var(--sp-05) var(--sp-5); max-height: 9rem; overflow: auto; color: var(--ink2); }
 .pick-failed > summary { cursor: pointer; }
 .pick-failed ul { margin: var(--sp-05) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }

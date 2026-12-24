@@ -15,8 +15,8 @@ export const pickedWords = (rows: readonly { kind: string; size: number }[]) => 
   return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
 };
 
-export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare }: {
-  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void;
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare, onReady }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void;
 }) {
   const { count, size } = pickedWords(picks.picked);
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
@@ -37,6 +37,7 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
       <Button size="sm" disabled={busy} onClick={onCopy}>Copy to…</Button>
       <Button size="sm" disabled={busy} onClick={onRename}>Rename…</Button>
       <Button size="sm" disabled={busy} onClick={onTrash}>Move to Trash</Button>
+      {onReady && <Button size="sm" disabled={busy} style={{ gridColumn: "1 / -1" }} onClick={onReady}>Get ready to send…</Button>}
     </div>
   </fieldset>;
 }
@@ -51,12 +52,13 @@ export function JobProgress({ job, onStop }: { job: Running; onStop: () => void 
   </div>;
 }
 
-export function JobLine({ job, busy, onUndo, onDismiss }: { job: JobResult; busy: boolean; onUndo: () => void; onDismiss: () => void }) {
+export function JobLine({ job, busy, onUndo, onDismiss, onShow }: { job: JobResult; busy: boolean; onUndo: () => void; onDismiss: () => void; onShow?: () => void }) {
   const wrong = job.failed.length > 0;
   return <div class="pick-bar" data-mini-region="file-column/job-result" data-mini-region-label="What happened">
-    <div class="pick-head pick-result">
+    <div class={`pick-head pick-result${onShow ? " wide" : ""}`}>
       <Icon name={wrong ? "warn" : "check"} size={14} />
       <span class="pick-grow">{resultWords(job)}</span>
+      {onShow && <Button size="sm" onClick={onShow}>{job.done.length === 1 ? "Show it" : "Show them"}</Button>}
       {!job.undo && job.done.length > 0 && <Button size="sm" disabled={busy} onClick={onUndo}>Undo</Button>}
       <IconButton icon="x" label="Dismiss" onClick={onDismiss} />
     </div>

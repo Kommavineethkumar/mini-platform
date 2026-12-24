@@ -29,6 +29,8 @@ export interface PickHost extends JobHost {
   copy: (text: string) => Promise<boolean>;
   /** Compare two files, while Labs' Compare two files is on. */
   compare?: (a: string, b: string) => void;
+  /** Get the picked pictures ready to send, while Labs' Pictures ready to send is on. */
+  ready?: { some: (rows: readonly PickRow[]) => boolean; open: (rows: readonly PickRow[], started: () => void) => void };
 }
 
 export interface Picking {
@@ -108,13 +110,13 @@ export function usePicking(host: PickHost): Picking {
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
-        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} />
+        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} onReady={host.ready?.some(picks.picked) ? () => { if (host.available()) host.ready?.open(picks.picked, picks.clear); } : undefined} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";
     return <>
       <span class="sr-only" role="status">{said}</span>
-      {result && !running && <JobLine job={result} busy={busy} onUndo={undo} onDismiss={() => { jobs.dismiss(); host.focusList(); }} />}
+      {result && !running && <JobLine job={result} busy={busy} onUndo={undo} onShow={jobs.ended?.show} onDismiss={() => { jobs.dismiss(); host.focusList(); }} />}
       {state}
     </>;
   };

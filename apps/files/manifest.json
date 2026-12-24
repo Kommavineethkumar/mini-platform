@@ -189,6 +189,13 @@
       "title": "Labs: Ask this folder",
       "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsSendReady",
+      "type": "boolean",
+      "title": "Labs: Pictures ready to send",
+      "description": "Adds “Get ready to send…” to a picture's menu in Files, and to a folder that holds several. It makes copies that are small enough for a message or a form, takes out what a photo says about you, like where it was taken, on which phone and when, and shows you each copy beside the original. Your originals stay as they are, and one Undo takes the copies away. Everything happens on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ]
 }
