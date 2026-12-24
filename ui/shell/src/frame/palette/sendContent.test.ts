@@ -70,7 +70,7 @@ describe("the exact fields that leave", () => {
 
   it("keeps to the host's limits, in bytes", async () => {
     const { got } = await gather(hit("note"), { note: { title: "é".repeat(600), text: "x" } });
-    expect(new TextEncoder().encode(got.ok ? got.data.title : "é".repeat(600)).length).toBeLessThanOrEqual(500);
+    expect(new TextEncoder().encode(got.ok ? String(got.data.title) : "é".repeat(600)).length).toBeLessThanOrEqual(500);
     expect((await gather(hit("note"), { note: { title: "Long", text: "é".repeat(600_000) } })).got).toEqual({ ok: false, message: "That is too long to send to another app." });
   });
 });

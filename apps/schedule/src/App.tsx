@@ -1000,10 +1000,10 @@ export function App() {
   };
   const closeNew = (request: NewEvent) => { if (request.sent) settleArrival(request.sent.key); setOpen(null); };
 
-  /** The event with where it was made from, when that is kept beside it on this device. */
+  /** The event with where it was made from: on it when nobody else can write there, else what this device kept, never what a shared one says. */
   const withFrom = (s: Stored): ScheduleEvent => {
-    const from = s.value.from ?? originOf(s.id);
-    return from ? { ...s.value, from } : s.value;
+    const own = s.private || scope.kind === "personal", from = own ? s.value.from : originOf(s.id), { from: _said, ...value } = s.value;
+    return from ? { ...value, from } : own ? s.value : value;
   };
 
   /** Opens what an event was made from: the thing in its own app, else the page it was about. */

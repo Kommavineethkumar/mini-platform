@@ -176,7 +176,7 @@ it("says plainly when nothing can be added here", async () => {
 });
 
 it("an event leads back to what it was made from, and never to an app that is not here", async () => {
-  lab.shared.rows = [
+  lab.mine.rows = [
     row("e1", { title: "Launch review", start: on(24, 14), end: on(24, 15), from: { app: "dev.mini.notes", title: "Launch plan", back } }),
     row("e2", { title: "Old one", start: on(24, 16), end: on(24, 17), from: { app: "com.acme.planner", title: "Roadmap", back } }),
     row("e3", { title: "Page one", start: on(23, 16), end: on(23, 17), from: { app: "dev.mini.browser", title: "Launch week", url: "https://example.com/launch" } }),
@@ -193,6 +193,14 @@ it("an event leads back to what it was made from, and never to an app that is no
   await pressEvent("Page one");
   await click(origin(), "the origin");
   expect(lab.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.url", data: { url: "https://example.com/launch" } });
+});
+
+it("what a team's event itself says of where it came from is not shown: anyone here could have written it", async () => {
+  lab.shared.rows = [row("e1", { title: "Launch review", start: on(24, 14), end: on(24, 15), host: me, from: { app: "dev.mini.notes", title: "Press me", back } })];
+  await start();
+  await pressEvent("Launch review");
+  expect(origin()).toBeFalsy();
+  expect(dialog()?.textContent).not.toContain("Press me");
 });
 
 it("sends an event on, with the way back to it and nobody's name", async () => {
