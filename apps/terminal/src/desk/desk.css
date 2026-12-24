@@ -25,6 +25,7 @@
   .desk-dot[data-state="ended"] { background: Canvas; border-color: CanvasText; }
 }
 .term .desk-in { font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); overflow-wrap: anywhere; }
+.term .hist-top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-inline-end: var(--sp-1); }
 /* Where a past command ran, at the end of its row (HistoryPicker.tsx). The command has the room: in a narrow view the project's name goes first and its tile stays, then the words of the button, then the time. */
 .term .histlist[data-past] { container-type: inline-size; }
 .term .hist-of { padding: var(--sp-15) var(--sp-2) var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }

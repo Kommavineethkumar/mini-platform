@@ -1,3 +1,4 @@
+import { PROJECT_WAITS } from "../core/hook-projects";
 import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
@@ -743,7 +744,7 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
   const words = markWords(mark);
   return (
     <div class="step-mark">
-      <button type="button" class="lnk" aria-label={`${words}. Open it in the Trust ledger`} title="Open it in the Trust ledger"
+      <button type="button" class="lnk" aria-label={`${words}. Open it in What you've allowed`} title="Open it in What you've allowed"
         onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>
         <Icon name="shield" size={11} />{words}
       </button>
@@ -1020,7 +1021,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
 }
 
 /** What Mini says in the thread: the person's steering messages and notices (a page tried to instruct the agent). */
-export function ThreadNote({ kind, text, live }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean }) {
+export function ThreadNote({ kind, text, live, onChecks }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean; /** Opens Automatic checks, for the notice that a project's commands wait there. */ onChecks?: () => void }) {
   if (kind === "steer") {
     return (
       <div class="steer-note" role="note">
@@ -1031,7 +1032,8 @@ export function ThreadNote({ kind, text, live }: { kind: "steer" | "guard" | "in
     );
   }
   return (
-    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" && live ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}>{text}</Banner>
+    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" && live ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}
+      action={onChecks && text === PROJECT_WAITS ? <Button size="sm" onClick={onChecks}>Look at them</Button> : undefined}>{text}</Banner>
   );
 }
 
@@ -1084,6 +1086,8 @@ export interface RunHooks {
   onApplyFix?: (run: Run, prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
   /** The ⋯ menu under a finished run (Save to Notes, Fork from here; the copy icon is beside it), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;
+  /** The row under the chat's latest answer when it is a list of things to do or one moment (AnswerNext.tsx). */
+  next?: (run: Run, reply: string) => ComponentChildren;
 }
 
 /**
@@ -1310,7 +1314,7 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   );
 }
 
-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, next, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -1339,7 +1343,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
     <>
       {groups.map((g, i) =>
         g.kind === "note" ? (
-          <ThreadNote key={i} kind={g.note} text={g.text} live={live} />
+          <ThreadNote key={i} kind={g.note} text={g.text} live={live} onChecks={c.hooks ? () => c.hooks.open() : undefined} />
         ) : g.kind === "thinking" ? (
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
@@ -1367,6 +1371,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {!compact && reply && next?.(run, reply)}
       {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">

@@ -1280,7 +1280,7 @@ it.each(["same page", "next page", "different PDF"])("keeps the reopened menu af
   try {
     await act(() => more().click());
     await act(() => { copyItem()!.click(); });
-    expect(write).toHaveBeenCalledExactlyOnceWith("[Long, p. 1]");
+    expect(write).toHaveBeenCalledExactlyOnceWith("Long. (n.d.).");
     if (destination !== "same page") await act(() => {
       if (destination === "different PDF") {
         session().state = { ...session().state, title: "Replacement PDF", generation: session().state.generation + 1 };
@@ -1291,8 +1291,8 @@ it.each(["same page", "next page", "different PDF"])("keeps the reopened menu af
     expect(copyItem()).toBeDefined();
     await act(async () => { refuse(new Error("Clipboard not available")); await pending.catch(() => {}); });
     expect(copyItem()).toBeDefined();
-    if (destination === "same page") expect(host.textContent).toContain("[Long, p. 1]");
-    else expect(host.textContent).not.toContain("[Long, p. 1]");
+    if (destination === "same page") expect(host.textContent).toContain("Long. (n.d.).");
+    else expect(host.textContent).not.toContain("Long. (n.d.).");
     expect(h.toasts).toEqual([]);
   } finally {
     refuse(new Error("Fixture cleanup"));
@@ -1373,6 +1373,8 @@ it("sends the passage selected on the pages with Send to…, which is there only
     // The page the words are on, not the one being read.
     await act(() => select(page));
     await vi.waitFor(() => expect(row()).toBeDefined());
+    // "Send to…" on the shell's card beside the selection gets the same words.
+    expect(await h.handled["selection.words"]?.({})).toEqual({ text: "> Exact quotation\n\n[Long, p. 2]", title: "Long, p. 2", back: { view: "main", params: { path: "docs/long.pdf", page: 2 } } });
     await act(() => row()?.click());
     expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: {
       text: "> Exact quotation\n\n[Long, p. 2]", title: "Long, p. 2", back: { view: "main", params: { path: "docs/long.pdf", page: 2 } } } });

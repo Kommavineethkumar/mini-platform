@@ -1174,7 +1174,7 @@ it("local milestone add lives in a fold once a milestone exists", async () => {
   const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add milestone");
   await act(async () => { render(<App />, host); });
   await act(() => view("Release gates").click());
-  await vi.waitFor(() => expect(host.textContent).toContain("No active milestones."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No active milestones"));
   expect(add()?.className).toContain("primary");
   render(null, host);
 
@@ -1297,20 +1297,31 @@ it("an empty feed offers one next step that puts the cursor in the form", async 
   expect(document.activeElement).toBe(host.querySelector(".composer textarea"));
 });
 
+it("opens the check-in it was sent from again, and says when that one is gone", async () => {
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), [{ id: "c2", body: "Second", health: "on_track", createdAt: 200 }, { id: "c1", body: "Shipped login", health: "on_track", createdAt: 100 }]);
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Shipped login"));
+  await act(async () => { must(listeners.get("command"), "command")({ name: "view.params", args: { update: "c1" } }); });
+  await vi.waitFor(() => expect(host.querySelector(".entry-marked")?.textContent).toContain("Shipped login"));
+  await act(async () => { must(listeners.get("command"), "command")({ name: "view.params", args: { update: "gone" } }); });
+  await vi.waitFor(() => expect(host.textContent).toContain("That check-in is not in this list any more."));
+});
+
 it("copies a past check-in as text", async () => {
   const writeText = vi.fn(async () => {});
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   mocks.store.set(key({ workspace: "local:one" }, "updates"), [{ id: "c1", body: "Shipped login", health: "on_track", createdAt: 100 }]);
   await act(async () => { render(<App />, host); });
   await vi.waitFor(() => expect(host.textContent).toContain("Shipped login"));
-  await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="Copy as text"]'), "copy").click(); });
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="More for this check-in"]'), "more").click(); });
+  await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Copy as text"), "copy").click(); });
   await vi.waitFor(() => expect(host.textContent).toContain("Check-in copied."));
   expect(writeText).toHaveBeenCalledWith("Shipped login");
 });
 
 it("shows a worked example in the empty boxes until the first check-in, never as part of the draft, and says who will see a post", async () => {
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
   const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s);
   const boxes = () => [...host.querySelectorAll("textarea")];
   expect(host.textContent).toContain("Only you can see what you post here.");
@@ -1322,7 +1333,7 @@ it("shows a worked example in the empty boxes until the first check-in, never as
   // The person's own words stand in the place of the example, and only they are posted.
   await act(async () => { const b = must(boxes()[0], "Completed"); b.value = "Wrote the plan"; b.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { must(button("Post check-in"), "Post").click(); });
-  await vi.waitFor(() => expect(host.textContent).not.toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).not.toContain("No check-ins yet"));
   expect(JSON.stringify([...mocks.store.values()])).not.toContain("budget draft");
   expect(button("See an example")).toBeUndefined();
   expect(button("Hide the example")).toBeUndefined();

@@ -43,7 +43,7 @@ export class FakeRoom {
   }
   async update(id: string, value: unknown): Promise<unknown> {
     this.guard();
-    const why = this.validate(id, value);
+    const why = this.validate(id, value), seen = this.shared.entries.get(id)?.seq ?? 0;
     if (why) throw new Error(why);
     // As the SDK's room does: the entry shows at once as pending, and again when the portal has it.
     this.queue = [...this.queue.filter((q) => q.id !== id), { id, value }];
@@ -51,6 +51,11 @@ export class FakeRoom {
     if (this.status === "offline") return this.get(id);
     await Promise.resolve();
     this.queue = this.queue.filter((q) => q.id !== id);
+    // Somebody else's write of the same entry was there first.
+    if ((this.shared.entries.get(id)?.seq ?? 0) !== seen) {
+      this.emit("change", { entries: [this.get(id) as FakeEntry], removed: [] });
+      throw Object.assign(new Error("changed by someone else"), { collabCode: "collab_conflict" });
+    }
     // Refused by the portal after it showed here.
     if (this.refuse) {
       const e = this.get(id), refusal = this.refuse;

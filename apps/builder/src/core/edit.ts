@@ -88,6 +88,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
+    ...(r.noTeamRules === true ? { noTeamRules: true as const } : {}),
     ...(icon ? { icon } : {}),
     ...(drawn?.ok ? { drawn: drawn.art } : {}),
     ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),

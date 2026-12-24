@@ -15,8 +15,9 @@ export type { PeekBlock } from "./peekText";
 export interface PeekWith { query: string; actions: readonly Pick<ActionInfo, "id" | "title">[] }
 
 export interface PeekSource {
-  /** The app's own read action. It is asked only while the catalog says it has no side effect. */
-  action: string;
+  /** The app's own read action. It is asked only while the catalog says it has no side effect. Absent: no app is asked, and what the
+   *  found row carries is all that is shown. */
+  action?: string;
   /** Which app answers, when it is not the one the thing was found by. */
   appId?: string;
   /** What to ask it for this thing. */
@@ -175,6 +176,12 @@ function recipeBlocks(out: unknown, h: CrossHit, w: PeekWith): PeekBlock[] {
   return [...steps, about(lead), ...readable(said).slice(0, BLOCKS)];
 }
 
+/** What a session came to, as its row in the sidebar says it. */
+const liveCarried = (h: CrossHit): PeekBlock[] => [
+  ...(h.about?.line ? [about(h.about.line)] : []),
+  ...(h.about?.points ?? []).map((t): PeekBlock => ({ is: "item", depth: 0, mark: "•", spans: [{ t }] })),
+];
+
 const readFile: PeekSource = {
   action: "files.read.v1",
   appId: FILES_APP,
@@ -194,15 +201,21 @@ export const PEEKS: Readonly<Partial<Record<CrossKind, PeekSource>>> = {
   event: { action: EVENTS_LIST, input: (h) => ({ from: str(h.params?.day), to: str(h.params?.day), limit: 100 }), blocks: eventBlocks },
   chat: { action: "agent.conversations.read.v1", input: (h) => ({ id: h.ref, turns: true }), blocks: chatBlocks },
   recipe: { action: "recipes.list.v1", input: (h) => ({ q: h.title }), blocks: recipeBlocks },
+  // Creative offers no action that reads a session, so that no agent can use one: the row has it already.
+  live: { input: () => ({}), blocks: (_out, h) => liveCarried(h), carried: liveCarried },
 };
 
 /** What to ask for `h`, or null: no preview for its kind, nothing to name it by, private, or no installed app reads it without side effects. */
 export function peekAsk(h: CrossHit, actions: readonly ActionInfo[]): { action: string; input: Record<string, unknown> } | null {
   const s = PEEKS[h.kind];
   if (!s || !h.ref || (h as { private?: unknown }).private === true) return null;
+  if (!s.action) return null;
   const app = s.appId ?? h.appId;
   return actions.some((a) => a.id === s.action && a.appId === app && a.sideEffect === "none") ? { action: s.action, input: s.input(h) } : null;
 }
+
+/** Is `h` shown from what its row carries, with no app asked? */
+export const peekCarried = (h: CrossHit): boolean => !!PEEKS[h.kind] && !PEEKS[h.kind]?.action;
 
 /** The blocks for `h` from its app's answer, or from the row itself when there was none. Never throws: an answer in a shape that is not known shows nothing. */
 export function peekBlocks(h: CrossHit, out: unknown, w: PeekWith): PeekBlock[] {

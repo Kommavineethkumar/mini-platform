@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import * as say from "./announce";
 import { focusDimActive } from "./focusDimSignals";
 import { inboxItems, inboxOpen, refreshInbox } from "./inbox";
+import { bellWaiting } from "./inboxBell";
 import { wireCatchUp } from "./inboxCatchUp";
 import { CATCH_UP_AFTER_MS } from "./inboxCatchUpLogic";
 import { contexts, toasts } from "./store";
@@ -77,4 +78,21 @@ it("leaves it to the open inbox and to a focus block, and says nothing when noth
   inboxOpen.value = false; served = [...served, note("3")]; focusDimActive.value = true;
   await away();
   expect(texts()).toEqual([]);
+});
+
+it("brings up only what waits on the person when the bell counts only that", async () => {
+  bellWaiting.value = true;
+  go(false);
+  served = [...served, note("4", { kind: "task", commentId: "c" })];
+  await later(CATCH_UP_AFTER_MS);
+  go(true);
+  await later(400);
+  expect(texts()).toEqual([]);
+  go(false);
+  served = [...served, note("5"), note("6", { kind: "task", commentId: "d" })];
+  await later(CATCH_UP_AFTER_MS);
+  go(true);
+  await later(400);
+  expect(texts()).toEqual(["While you were away, Ana assigned you Card 5."]);
+  bellWaiting.value = false;
 });

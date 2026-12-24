@@ -189,11 +189,12 @@ function agentLine(a: AgentInfo): string {
 
 /**
  * The side list's quiet second line, in words; the process id and exit code live in the row's tooltip (`rowTip`). `inView`:
- * its pane is on the screen now. `pane`: its place in a split tab, which tells panes with one name apart.
+ * its pane is on the screen now. `serving`: where its running command serves (servers.tsx). `pane`: its place in a split tab, which tells panes with one name apart.
  */
-export function subline(v: SessionView, inView: boolean, pane?: number, now = Date.now()): string {
+export function subline(v: SessionView, inView: boolean, pane?: number, now = Date.now(), serving?: string): string {
   const state = v.ended ? (typeof v.exitCode === "number" && v.exitCode !== 0 ? "Ended with an error" : "Ended")
     : v.agent ? agentLine(v.agent)
+    : serving ? `Serving ${serving}`
     : v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? "Last command failed"
     : inView ? "In view" : v.startedAt ? startedText(v.startedAt, now) : "Background";
   return pane ? `Pane ${pane} · ${state}` : state;

@@ -99,6 +99,8 @@ export interface ThreadProps {
   onAnother?: () => void;
   /** App notes (Labs): the quiet line above the box, and a note offered from the last ask. Absent: the lab is off. */
   notes?: ThreadNotes;
+  /** The rules that the team has for all its apps (core/teamRules.ts), in a line. Absent: there are none. */
+  rules?: { line: string; on: boolean; onOpen: () => void };
   /**
    * Words to put in the box, for the person to read, edit and send (Feedback comes home's Change this). A new `key` fills it
    * again; nothing is sent until they send it.
@@ -442,7 +444,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -736,6 +738,11 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <Button kind="ghost" size="sm" onClick={notes.offer.onSkip}>No thanks</Button>
           </div>
         </div>
+      )}
+      {rules && (
+        <button type="button" class={`bd-notes-line${rules.on ? " has-notes" : ""}`} onClick={rules.onOpen} title="See your team's rules for apps">
+          <Icon name="users" size={12} /><span class="ell">{rules.line}</span>
+        </button>
       )}
       {notes && (
         <button type="button" class={`bd-notes-line${notes.count > 0 ? " has-notes" : ""}`} onClick={notes.onOpen}

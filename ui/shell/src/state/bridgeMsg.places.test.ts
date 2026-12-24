@@ -1,0 +1,43 @@
+// An app's own room in the person's other places (state/elsewhereStore.ts): the messages the shell reads for it, checked strictly.
+import { describe, expect, it } from "vitest";
+import { parseAppMessage } from "./bridgeMsg";
+
+const win = {};
+const ok = (data: Record<string, unknown>) => parseAppMessage({ data: { mini: 1, ...data }, source: win, origin: "null" }, win, "http://127.0.0.1:7410");
+
+describe("places.count and places.read", () => {
+  it("need an id, because the answer is matched by it", () => {
+    expect(ok({ type: "places.count", id: "p1" })).toEqual({ type: "places.count", id: "p1" });
+    expect(ok({ type: "places.count" })).toBeNull();
+    expect(ok({ type: "places.read", room: "sessions" })).toBeNull();
+    expect(ok({ type: "places.read", id: "", room: "sessions" })).toBeNull();
+  });
+  it("read takes a plain room name only, and carries nothing else", () => {
+    expect(ok({ type: "places.read", id: "p1", room: "sessions", context: { workspace: "x" }, app: "dev.mini.notes" })).toEqual({ type: "places.read", id: "p1", room: "sessions" });
+    for (const room of [undefined, null, 5, "", "Sessions", "1a", "a/b", "../x", "a b", "a?b", "a%2f", "a\n", "a".repeat(41), ["sessions"]]) expect(ok({ type: "places.read", id: "p1", room })).toBeNull();
+  });
+});
+
+describe("places.take", () => {
+  const ASK = { type: "places.take", id: "p1", view: "main", params: { carry: { v: 1 } }, carries: "words", what: { title: "Names", lines: ["One", "Two"], count: 2 } };
+  it("passes what it is made of and nothing else", () => {
+    expect(ok({ ...ASK, context: { workspace: "x" }, app: "dev.mini.notes", what: { ...ASK.what, by: "u" } })).toEqual(ASK);
+    expect(ok({ ...ASK, carries: "shape", what: { title: "Names" } })).toEqual({ ...ASK, carries: "shape", what: { title: "Names" } });
+  });
+  it("needs an id, a short view, one of the two kinds and a title", () => {
+    for (const over of [{ id: "" }, { id: undefined }, { view: "" }, { view: "a/b" }, { view: "a b" }, { view: "a".repeat(41) }, { view: 5 }, { carries: "both" }, { carries: undefined }, { what: undefined }, { what: "Names" }, { what: {} }, { what: { title: " " } }, { what: { title: 5 } }]) expect(ok({ ...ASK, ...over })).toBeNull();
+  });
+  it("takes a plain object of at most 64 KB of JSON as params", () => {
+    const loop: Record<string, unknown> = {}; loop.me = loop;
+    for (const params of [undefined, null, "x", [], new Map(), new Date(), loop, { n: 1n }, { t: "é".repeat(33_000) }, { t: "a".repeat(65_536) }]) expect(ok({ ...ASK, params })).toBeNull();
+    expect(ok({ ...ASK, params: { t: "a".repeat(65_000), gone: undefined } })).toMatchObject({ params: { t: "a".repeat(65_000) } });
+  });
+  it("takes at most 1 KB for a shape, which may leave the organisation", () => {
+    expect(ok({ ...ASK, carries: "shape", params: { t: "a".repeat(1000) } })).toBeTruthy();
+    expect(ok({ ...ASK, carries: "shape", params: { t: "a".repeat(1024) } })).toBeNull();
+  });
+  it("cuts what the dialog shows, and drops control and direction characters", () => {
+    expect(ok({ ...ASK, what: { title: `A\n\u202eB${"x".repeat(200)}`, lines: ["y".repeat(200), "", "b", "c"] } })).toMatchObject({ what: { title: `A B${"x".repeat(117)}`, lines: ["y".repeat(140), "b"] } });
+    for (const what of [{ title: "N", lines: "x" }, { title: "N", lines: [1] }, { title: "N", count: -1 }, { title: "N", count: 1.5 }, { title: "N", count: "2" }]) expect(ok({ ...ASK, what })).toBeNull();
+  });
+});

@@ -1,0 +1,56 @@
+/* The reading shelf (Shelf.tsx). Every board is --shelf-row high, so one repeating background draws a board under each row of books
+   however they wrap. A spine is the project's colour in a little of the kit's solid surface, so ink reads on it in light, dark and glass. */
+.shelf { --shelf-row: 162px; --shelf-foot: 10px; --shelf-tint: var(--shelf-c, var(--accent)); }
+.shelf-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.empty-state .shelf-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-head .btn { flex: none; }
+.shelf-boards {
+  display: flex; flex-wrap: wrap; column-gap: var(--sp-4); padding-inline: var(--sp-2);
+  --shelf-wood: color-mix(in srgb, var(--ink) 16%, transparent);
+  background-image: linear-gradient(transparent calc(100% - var(--shelf-foot)), var(--shelf-wood) calc(100% - var(--shelf-foot)), var(--shelf-wood) calc(100% - var(--shelf-foot) / 2), transparent calc(100% - var(--shelf-foot) / 2));
+  background-size: 100% var(--shelf-row); background-position: 0 0; background-repeat: repeat-y;
+}
+.shelf-run { position: relative; display: flex; flex-wrap: wrap; max-width: 100%; }
+.shelf-done { margin-inline-start: auto; }
+.shelf-word { position: absolute; top: 0; inset-inline-start: 1px; font-size: var(--fs-meta); color: var(--muted); }
+/* The button is the whole height of its board, a little wider than the spine: easy to press, and it stays put while the spine lifts. */
+.shelf-book {
+  display: flex; align-items: flex-end; height: var(--shelf-row); padding: 0 1px var(--shelf-foot);
+  border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; outline: none;
+}
+.shelf-spine {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  min-width: calc(var(--lh-tight) * var(--fs-meta) + var(--sp-2));
+  padding-block: var(--sp-2); border-radius: var(--r-2xs);
+  background: color-mix(in srgb, var(--shelf-tint) 24%, var(--pop));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shelf-tint) 34%, transparent);
+  transition: transform var(--dur-layout) var(--ease);
+}
+/* Neighbours differ a little, as books do. */
+.shelf-book:nth-of-type(3n) .shelf-spine { background: color-mix(in srgb, var(--shelf-tint) 17%, var(--pop)); }
+.shelf-book[data-state="new"] .shelf-spine { background: color-mix(in srgb, var(--shelf-tint) 5%, var(--pop)); color: var(--muted); }
+.shelf-title { writing-mode: vertical-rl; max-height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: var(--lh-tight); }
+.shelf-ribbon {
+  position: absolute; top: 0; inset-inline-end: var(--sp-05); width: 4px; min-height: 8px;
+  background: color-mix(in srgb, var(--shelf-tint) 70%, var(--ink));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 3px), 0 100%);
+}
+.shelf-book:not([data-state="new"]) .shelf-spine { padding-inline-end: var(--sp-15); }
+/* The one to go on with is pulled forward, over the edge of the board. */
+.shelf-book[data-next] .shelf-spine { transform: translateY(4px); box-shadow: var(--card-lift), inset 0 0 0 1px color-mix(in srgb, var(--shelf-tint) 60%, transparent); }
+.shelf-book:focus-visible .shelf-spine { transform: translateY(-6px); outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (hover: hover) { .shelf-book:hover .shelf-spine { transform: translateY(-6px); } }
+/* Room for a title and its page, so pointing along the shelf moves nothing under it. */
+.shelf-line { display: flex; flex-direction: column; min-height: calc(2 * var(--lh) * var(--fs-sm)); margin: var(--sp-1) var(--sp-05) 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.shelf-line b { font-weight: var(--fw-medium); color: var(--ink); overflow-wrap: anywhere; }
+.shelf-note { margin: var(--sp-1) var(--sp-05) 0; font-size: var(--fs-sm); color: var(--muted); }
+.shelf-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+.shelf-acts:empty { display: none; }
+.shelf-go { max-width: 100%; }
+.shelf-go > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .shelf-spine { transition: none; } }
+@media (forced-colors: active) {
+  .shelf-spine { border: 1px solid ButtonText; }
+  .shelf-book[data-next] .shelf-spine { border-width: var(--bw-strong); }
+  .shelf-ribbon { forced-color-adjust: none; background: Highlight; }
+}
