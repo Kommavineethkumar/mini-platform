@@ -30,22 +30,24 @@ export const NOTE_MAX = 600;
 
 // ---------------------------------------------------------------- history
 
-export interface History { past: readonly Doc[]; now: Doc; next: readonly Doc[]; tag?: string }
-export const startHistory = (doc: Doc = EMPTY_DOC): History => ({ past: [], now: doc, next: [] });
+export interface History<T = Doc> { past: readonly T[]; now: T; next: readonly T[]; tag?: string }
+export function startHistory(): History;
+export function startHistory<T>(doc: T): History<T>;
+export function startHistory(doc: unknown = EMPTY_DOC): History<unknown> { return { past: [], now: doc, next: [] }; }
 const DEPTH = 200;
 /** One step. Edits in a row with the same `tag` (typing in one remark, one drag, a run of arrow keys on one mark) are one step. */
-export function edit(h: History, doc: Doc, tag?: string): History {
+export function edit<T>(h: History<T>, doc: T, tag?: string): History<T> {
   if (doc === h.now) return h;
   if (tag && tag === h.tag) return { past: h.past, now: doc, next: [], tag };
   return { past: [...h.past, h.now].slice(-DEPTH), now: doc, next: [], ...(tag ? { tag } : {}) };
 }
-export function undo(h: History): History {
+export function undo<T>(h: History<T>): History<T> {
   const last = h.past.at(-1);
-  return last ? { past: h.past.slice(0, -1), now: last, next: [h.now, ...h.next] } : h;
+  return last !== undefined ? { past: h.past.slice(0, -1), now: last, next: [h.now, ...h.next] } : h;
 }
-export function redo(h: History): History {
+export function redo<T>(h: History<T>): History<T> {
   const [first, ...rest] = h.next;
-  return first ? { past: [...h.past, h.now], now: first, next: rest } : h;
+  return first !== undefined ? { past: [...h.past, h.now], now: first, next: rest } : h;
 }
 
 // ---------------------------------------------------------------- rectangles

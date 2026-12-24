@@ -3723,7 +3723,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
+      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
     },
     {
       "id": "host.webview",
@@ -3977,6 +3977,13 @@
       "type": "boolean",
       "title": "Labs: Mark up a page",
       "description": "Take a picture of a page, what shows or all of it, and point at things with numbered arrows and boxes. What you say about each one stays text beside the picture. Cover what others should not see, then hand it to the Agent, a note, a task or Files. What is under a cover is never sent, and private tabs are never pictured. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGuide",
+      "type": "boolean",
+      "title": "Labs: Make a how-to guide",
+      "description": "Do something on a website once, and Mini writes the guide: a sentence and a picture for each step, with a ring around what to press. What you type is never kept, fields for passwords, cards and codes are always covered, and other personal details are covered until you say otherwise. Change anything, then save it to Notes or as a page to send. Private tabs are never recorded. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
