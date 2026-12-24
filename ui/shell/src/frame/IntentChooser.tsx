@@ -18,7 +18,7 @@ import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { askingApp } from "../state/askWords";
-import { expectBeside } from "../state/besideSend";
+import { expectGlowOpen } from "../state/glowOpen";
 import { activeWorkspaceId, appById, openView, readSetting, relaySessionId, failToast, toast } from "../state/store";
 import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, pinnedView, pressedAction, ranked, rememberedChoice, offered, type Fact, type Offered, withDefault } from "../state/intents";
 import { lastHandler, noteHandler, usedHandlers } from "../state/intentLast";
@@ -115,8 +115,11 @@ async function hand(from: string, intent: string, data: Record<string, unknown>,
 /** What the sending app is told: never `open`. */
 const answered = (r: Delivered): Result => ({ ok: r.ok, handler: r.handler, status: r.status, ...(r.output !== undefined ? { output: r.output } : {}), ...(r.error ? { error: r.error } : {}) });
 
-async function deliver(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean, fromItem?: string, place?: SeamPlace, started: Element | null = null): Promise<Result> {
+async function deliver(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean, fromItem?: string, place?: SeamPlace, started: Element | null = null, arrive?: "glow"): Promise<Result> {
+  // The host's `view.open` does not say how the pane arrives, so the ask waits for it (state/glowOpen.ts), as for `openView`.
+  const unasked = arrive && h.kind === "view" && h.view ? expectGlowOpen(h.appId, h.view) : undefined;
   const r = await hand(from, intent, data, h, fromItem, place);
+  if (!r.ok) unasked?.();
   if (r.ok) {
     if (h.kind === "view") focusAppView(h.appId, undefined, started);
     const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
@@ -163,11 +166,10 @@ async function toSeveral(picked: IntentHandler[], give: (h: IntentHandler) => Pr
  * shortcut that names one). `fromItem` is the sending pane's layout item, when known (the Living seams log), and `place` where in
  * that app the send was made (`mini.seam.place`, ids only), kept on the seam's log only with the lab on. `replyTo` limits it to one
  * app, which must have handed `appId` something in this window (`mayAnswer`). `everyTime`: ask whatever was remembered, and remember
- * nothing. `pressed`: the person just pressed something in the sending app (`pressedIn`), so the one app that takes it may do it at
- * once (`pressedAction`). `beside`: the sender asked for the view to open next to what is on screen; it counts after a press, and only
- * where the view opens at once, without the chooser. Never throws.
+ * nothing. `arrive`: a view this opens comes beside the app, not in its place. `pressed`: the person just pressed something in the sending app (`pressedIn`), so the one app that takes it may do it at
+ * once (`pressedAction`). Never throws.
  */
-export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, replyTo?: string, everyTime = false, pressed = false, beside = false): Promise<Result> {
+export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, replyTo?: string, everyTime = false, pressed = false, arrive?: "glow"): Promise<Result> {
   if (replyTo !== undefined && !mayAnswer(appId, replyTo)) return fail("not_found", "No installed app handles this.", "none");
   const name = askingApp(appId), started = document.activeElement;
   let handlers: IntentHandler[];
@@ -189,18 +191,16 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     // And so is any send that only one of Mini's own views takes (`onlyView` says why an action still asks), and an action of Mini's own
     // that only changes things here, right after a press in the sending app (`pressedAction`).
     const direct = opensDirectly(intent, handlers) || onlyView(handlers) || ((!!only || replyTo !== undefined) && pinnedView(handlers)) || (!only && replyTo === undefined && pressed && pressedAction(handlers)) ? handlers[0] : undefined;
-    const next = (h: IntentHandler) => (beside && pressed && h.kind === "view" && h.view ? expectBeside(h.appId, h.view) : undefined);
-    const at = async (h: IntentHandler, remembered: boolean) => { const drop = next(h), r = await deliver(appId, intent, data, h, remembered, fromItem, place, started); if (!r.ok) drop?.(); return r; };
-    if (direct) return at(direct, false);
+    if (direct) return deliver(appId, intent, data, direct, false, fromItem, place, started, arrive);
     const remembered = rememberedChoice(await readDefaults(), intent, data, handlers);
-    if (remembered) return at(remembered, true);
+    if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place, started, arrive);
   }
   if (queueFull()) return fail("conflict", "Too many requests are waiting for a choice.");
   const picked = await askWhich(name, intent, data, handlers, choose, everyTime), one = picked[0];
   if (!one) return fail("not_found", "Nothing was chosen.", "cancelled");
   const note = (h: IntentHandler, r: Result) => { if (r.ok || r.status === "pending") noteHandler(defaultKey(intent, data), h.id); return r; };
   if (picked.length > 1) return toSeveral(picked, async (h) => note(h, await hand(appId, intent, data, h, fromItem, place)), started);
-  return note(one, await deliver(appId, intent, data, one, false, fromItem, place, started));
+  return note(one, await deliver(appId, intent, data, one, false, fromItem, place, started, arrive));
 }
 
 /** Ask the person which app, and keep "Always use this" when they turned it on. Several when they picked several, none when they chose none. */
@@ -244,8 +244,8 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
 }
 
 /** Handle `intent.send` from a frame. */
-export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; replyTo?: string; place?: SeamPlace; beside?: boolean }) {
-  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, msg.replyTo, asksForSite(appById.value.get(ctx.appId), msg.intent, msg.data), pressedIn(ctx.itemId), msg.beside === true));
+export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; replyTo?: string; place?: SeamPlace; arrive?: "glow" }) {
+  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, msg.replyTo, asksForSite(appById.value.get(ctx.appId), msg.intent, msg.data), pressedIn(ctx.itemId), msg.arrive));
 }
 
 /**

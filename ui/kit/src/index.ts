@@ -22,6 +22,7 @@ export * from "./hoverIntent";
 export * from "./controls";
 export * from "./presence";
 export * from "./botAvatar";
+export * from "./botIcons";
 export * from "./toasts";
 export * from "./overlay";
 export * from "./motion";

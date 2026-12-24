@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.16.0",
+    "version": "0.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -539,7 +539,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.13.1",
+    "version": "0.14.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -583,7 +583,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.27.0",
+    "version": "1.28.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

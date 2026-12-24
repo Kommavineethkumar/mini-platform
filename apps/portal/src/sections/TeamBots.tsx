@@ -7,7 +7,7 @@ import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run,
 import { useSession } from "../session";
 import { Fold } from "../fold";
 import { bare, fmtTime, plural } from "../util";
-import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, botAccessLine, blankBot, botFace, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
+import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, botAccessLine, blankBot, botDrawn, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
 import type { TeamBot, Workspace } from "../types";
 import { Rows } from "../moves";
 
@@ -112,7 +112,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
-        <BotAvatar {...botFace(bot)} size="lg" />
+        <BotAvatar {...botDrawn(bot)} size="lg" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h3 style={{ margin: 0, fontSize: "var(--pt-fs-lead)", fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
           <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{bot.role}</div>

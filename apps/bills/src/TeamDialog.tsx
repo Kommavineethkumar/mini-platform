@@ -7,13 +7,13 @@ import { capital, type BillOut } from "./outlook";
 import { dayOfMonth, isDay, lastDayOf, monthOf, rhythmText, type Unit } from "./days";
 import { readMoney } from "./money";
 import { moneyOf, sayPrice, symbolOf } from "./Price";
-import { ABOUT_MAX, cashOf, NAME_MAX, type Row, showsCard, type Sub, type Told, type Wish } from "./teamSubs";
+import { ABOUT_MAX, cashOf, NAME_MAX, type Row, SEATS_MAX, showsCard, type Sub, type Told, type Wish } from "./teamSubs";
 import { typedAmount } from "./amounts";
 import { explain } from "./useBills";
 import { asSub } from "./wishes";
 
 const USUAL: readonly [number, Unit][] = [[1, "month"], [3, "month"], [6, "month"], [1, "year"], [2, "year"], [1, "week"]];
-type Problem = { at?: "name" | "amount" | "next" | "about"; text: string };
+type Problem = { at?: "name" | "amount" | "next" | "days" | "seats" | "about"; text: string };
 
 /** `bill`: it comes from this person's own bills, so say what stays behind. `wish`: one that was asked for: its words change, or with
  *  `start` the team pays for it now. */
@@ -28,6 +28,7 @@ export function TeamDialog({ team, row, bill, wish, start, currency: usual, toda
   const was = `${sub?.every ?? bill?.every ?? 1} ${sub?.unit ?? bill?.unit ?? "month"}`, [often, setOften] = useState(was);
   const [next, setNext] = useState(row?.next ?? bill?.next ?? ""), [last, setLast] = useState(sub ? !!sub.last : !!bill?.lastDayOfMonth);
   const [days, setDays] = useState<number | null>(sub?.cancelDays ?? bill?.cancelDaysBefore ?? null), [about, setAbout] = useState(sub?.about ?? "");
+  const [seats, setSeats] = useState<number | null>(row?.seats ?? null);
   /** Why the amount is another one now. */
   const [price, setPrice] = useState<"new" | "mistake">("new");
   const [busy, setBusy] = useState(false), [wrong, setWrong] = useState<Problem | null>(null);
@@ -47,9 +48,11 @@ export function TeamDialog({ team, row, bill, wish, start, currency: usual, toda
     if ("help" in money) return { at: "amount", text: money.help };
     if (!asks && !isDay(next)) return { at: "next", text: "Choose the day it renews next." };
     if (!asks && next < today) return { at: "next", text: "Choose today or a later day." };
+    if (!asks && days !== null && !(Number.isInteger(days) && days >= 0 && days <= 365)) return { at: "days", text: "Type a whole number up to 365." };
+    if (!asks && seats !== null && !(Number.isInteger(seats) && seats >= 1 && seats <= SEATS_MAX)) return { at: "seats", text: "Type a whole number, 1 or more." };
     if (about.trim().length > ABOUT_MAX) return { at: "about", text: `Shorten this to ${ABOUT_MAX} characters.` };
     if (showsCard(about) || showsCard(name)) return { at: "about", text: "That looks like a whole card number. Leave it out." };
-    return { name, amount: money.minor, currency, varies: varies && !asks, every, unit, next, last: (unit === "month" || unit === "year") && (shortEnd ? last : last && dayOfMonth(next) === 31), cancelDays: days, about, ...(askPrice && price === "mistake" ? { mistake: true } : {}) };
+    return { name, amount: money.minor, currency, varies: varies && !asks, every, unit, next, last: (unit === "month" || unit === "year") && (shortEnd ? last : last && dayOfMonth(next) === 31), cancelDays: days, about, ...(seats && !asks ? { seats } : {}), ...(askPrice && price === "mistake" ? { mistake: true } : {}) };
   }
   async function save() {
     if (busy) return;
@@ -59,7 +62,7 @@ export function TeamDialog({ team, row, bill, wish, start, currency: usual, toda
     try { await onSave(told, asks); } catch (e) { setWrong({ text: explain(e) }); setBusy(false); }
   }
   return (
-    <Dialog title={wish ? (start ? `${team} pays for ${wish.name}` : "Change what you asked for") : row ? `Change what ${team} sees` : bill ? `Share with ${team}` : "Add a subscription"} width={440} typed={[name, currency, amount, varies, often, next, last, days, about, price, asks]} onClose={onClose}
+    <Dialog title={wish ? (start ? `${team} pays for ${wish.name}` : "Change what you asked for") : row ? `Change what ${team} sees` : bill ? `Share with ${team}` : "Add a subscription"} width={440} typed={[name, currency, amount, varies, often, next, last, days, seats, about, price, asks]} onClose={onClose}
       sub={bill ? `Everyone in ${team} sees only what is written here. How you pay it, your past payments and your note stay with you.` : row || asks ? `Everyone in ${team} sees it.` : `Everyone in ${team} sees it. You look after it until someone else does.`}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row || (wish && !start) ? "Save changes" : asks ? `Ask ${team}` : bill ? "Share it" : "Add it"}</BusyButton></>}>
       <form ref={box} class="bi-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -81,7 +84,10 @@ export function TeamDialog({ team, row, bill, wish, start, currency: usual, toda
           <DateField label="Renews next" value={next} min={today} onInput={put(setNext)} error={err("next")} />
         </div>
         {shortEnd && <Checkbox checked={last} onChange={put(setLast)} label="Always on the last day of the month" />}
-        <NumberField label="Last day to cancel" unit="days before" value={days} onInput={put(setDays)} min={0} max={365} placeholder="Not set" /></>}
+        <div class="bi-pair">
+          <NumberField label="Last day to cancel" unit="days before" value={days} onInput={put(setDays)} min={0} max={365} placeholder="Not set" error={err("days")} />
+          <NumberField label="Seats paid for" value={seats} onInput={put(setSeats)} min={1} max={SEATS_MAX} placeholder="Not set" hint={!err("seats") && seats && seats > 1 ? `The amount is for all ${seats}.` : undefined} error={err("seats")} />
+        </div></>}
         <TextArea label={asks ? "What it is for (optional)" : "Good to know (optional)"} rows={2} value={about} onInput={put(setAbout)} placeholder={asks ? "What we would do with it, and what we use now" : "Where to cancel, and what it is for"} hint={err("about") ? undefined : asks ? "The team says who would use it." : "Everyone sees this. Leave out passwords."} error={err("about")} />
         <ErrorNote error={wrong && !wrong.at ? wrong.text : ""} />
         <button type="submit" hidden>Save</button>

@@ -55,7 +55,7 @@ afterEach(async () => { render(null, root); await settle(); vi.clearAllMocks(); 
 describe("a workspace", () => {
   it("opens on its Home though its board has no task, makes no card for it, and says nothing about its health", async () => {
     await follow({ openWorkspace: "ws2", workspace: "ws1" });
-    expect(sheet()?.getAttribute("aria-label")).toBe("<b>Sales</b> board");
+    expect(sheet()?.getAttribute("aria-label")).toBe("<b>Sales</b>");
     expect(tab()).toBe("Home");
     expect(sheet()?.textContent).toContain("Nothing is going on here right now.");
     expect(sheet()?.textContent).not.toContain("On track");
