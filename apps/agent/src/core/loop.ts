@@ -90,13 +90,9 @@ import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speak
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { FailedCalls, changedNothing, failureForModel, inputHint, inputProblems, mayHaveLanded, readFailure, saidItFailed } from "./step-failure";
-<<<<<<< HEAD
-import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
-import { UNSURE_CHOICES, afterCut, callAgain, helpersAfterCut, lookFirst, lookers, mayRepeat, unsureQuestion, wentOnLine, wentOnNote } from "./after-restart";
-=======
 import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, hostTries, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { type BackupPick, backAt, backupFor, chatModel, lateTrouble, moveCost, nameOf, noteAnswered, noteTrouble, tookOver, troubleOf } from "./backup-model";
->>>>>>> origin/main
+import { UNSURE_CHOICES, afterCut, callAgain, helpersAfterCut, lookFirst, lookers, mayRepeat, unsureQuestion, wentOnLine, wentOnNote } from "./after-restart";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock, usable } from "./skills";
@@ -228,15 +224,13 @@ import type {
   SubagentDelivery,
   ToolResultContentBlock,
   Usage,
-<<<<<<< HEAD
-  WaitResult, ResumeTool, UnsureStep } from "./types";
-=======
+  ResumeTool,
+  UnsureStep,
   WaitResult,
   ModelInfo,
   ModelTrouble,
   RunAttempt,
 } from "./types";
->>>>>>> origin/main
 
 export { botStateKey, clearBotState, readBotState } from "./bot-state";
 export { AgentSession, chatScope, errMessage, type Admit, type FollowUp, type Queued, type SendOptions, type SessionState } from "./session";
