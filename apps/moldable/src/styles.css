@@ -45,6 +45,9 @@
 .mo-coach { padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--sp-2); }
 .mo-coach ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
 .mo-coach li { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
+.mo-coach li[hidden] { display: none; }
+.mo-coach-t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.mo-coach .mo-coach-t + .mo-note { margin: 0; padding: 0; }
 .mo-coach li[aria-current="step"] { font-weight: var(--fw-semibold); }
 .mo-coach li.done { color: var(--ok-ink); }
 .mo-coach li > span { flex: 1; }
