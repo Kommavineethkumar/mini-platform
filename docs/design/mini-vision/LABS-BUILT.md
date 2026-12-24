@@ -68,6 +68,7 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | Project set-ups | Terminal app setting `labsSetups` | Terminal, More › Save these tabs as a set-up… and Open a set-up… | Off: profiles and SSH connections are not saved; not yet seen in a running Mini |
 | Ideas from what you repeat | Recipes app setting `labsRecipeIdeas` | Recipes, a fold above the recipes when something repeats | Off: not yet tried on a real activity log; not yet seen in a running Mini |
 | See what a reference points to | Reader app setting `labsReferences` | Reader, point at a reference, or press an underlined one in the reading view | Off: English words only; not yet seen in a running Mini |
+| Review notes on the page | Reader app setting `labsReviewMarks` | Reader, with a review open: a marker in the margin, or a comment in the panel | Off: only comments on the revision shown; not yet seen in a running Mini |
 | Comments on a line | Editor app setting `labsComments` | Editor, in a team workspace: More › Comment on this line, and More › Comments | Off: no mentions, none in Preview, Table or Diff |
 | Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files | Off: copies up to 2 MB, no notice outside Files |
 

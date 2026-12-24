@@ -125,8 +125,9 @@ function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean,
 /**
  * `addOns`: opened from the shell's Add-on performance warning (core/addOns.ts): the page shows Numbers with those add-ons'
  * parts of Mini marked, and a note that can be closed. A new hand-off (a new object) shows again.
+ * `cachesAsk`: opened from the System use widget's "Free up" (core/showCaches.ts): the Disk card, with its question asked.
  */
-export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null, openLibrary }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null; openLibrary?: () => void }) {
+export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null, cachesAsk = null, openLibrary }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null; cachesAsk?: object | null; openLibrary?: () => void }) {
   useLive(live);
   const [view, setView] = useState<PondView>("pond");
   const [focus, setFocus] = useState<AddOnFocus | null>(addOns);
@@ -167,6 +168,15 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const copyButton = useRef<HTMLButtonElement>(null);
   const reportText = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => { if (confirm) diskCard.current?.querySelector<HTMLElement>(".confirm button")?.focus(); }, [confirm]);
+  // The widget's "Free up", once for each press: the Disk card comes into view and, when there still is something to clear, asks.
+  const askedFor = useRef<object | null>(null);
+  useEffect(() => {
+    if (!cachesAsk || askedFor.current === cachesAsk || !snap?.disk.scannedAt || live.taken) return;
+    if (shown !== "numbers") { setView("numbers"); return; }
+    askedFor.current = cachesAsk;
+    if ((snap.disk.categories.find((c) => c.id === "caches" && c.clearable)?.clearableBytes ?? 0) > 0) setConfirm(true);
+    diskCard.current?.scrollIntoView?.({ block: "center" });
+  }, [cachesAsk, snap, shown]);
   const keepCaches = () => { setConfirm(false); diskCard.current?.querySelector<HTMLElement>(".bar-actions button:not(.bar-ask)")?.focus(); };
   const [busy, setBusy] = useState(false);
   // Results are quiet lines, not banners: `said` under the header for Copy, `diskSaid` in the Disk card for the cache actions.
