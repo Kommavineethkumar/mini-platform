@@ -3,7 +3,7 @@
 // With the Hyper key lab on: a Hyper chord per action, Caps Lock as Hyper inside this window, and the Hyper map.
 // Gestures (Gestures.tsx) sit above the list: they run the same actions.
 // The keys and the dispatch live in state/shortcuts.ts; the rules in state/shortcutsModel.ts.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, Field, Kbd, Section, Segmented, Toggle, textPx } from "@mini/kit";
 import { labHyper } from "../../state/labs";
 import { launcherApps } from "../../state/launcher";
@@ -99,6 +99,16 @@ export function Shortcuts(props: PageProps) {
   // "/" anywhere on the page jumps to Find an action. Typing in a field keeps its "/".
   useSlashFind(findBox, () => recordingChord.peek());
   useEffect(() => { if (rec && !rec.taken) box.current?.focus(); else if (rec?.taken) moveBtn.current?.focus(); }, [rec?.cmd, rec?.slot, !!rec?.taken]);
+  // Recording over (saved, cancelled, or the same key again): the box goes, so the keyboard returns to the row's Record button. Not
+  // when it is already on something else, as after a Tab out of the box.
+  const recWas = useRef<string>();
+  useLayoutEffect(() => {
+    const was = recWas.current;
+    recWas.current = rec?.cmd;
+    if (rec || !was) return;
+    const row = findBox.current?.closest(".set-group")?.querySelector<HTMLElement>(`.sc-row[data-cmd="${CSS.escape(was)}"]`), a = document.activeElement;
+    if (row && (!a || a === document.body || row.contains(a))) row.querySelector<HTMLElement>(".sc-ctl button")?.focus();
+  }, [rec?.cmd]);
 
   const opts = { os, hyper };
   const titleOf = (cmd: string) => catalog?.find((e) => e.cmd === cmd)?.title ?? cmd;
@@ -120,12 +130,13 @@ export function Shortcuts(props: PageProps) {
     void save(next, `${titleOf(r.cmd)} is now ${formatChord(chord, os)}.${moved}`, moveFrom ? before : undefined);
   };
 
+  const cancelRecord = () => { setRec(null); say("Recording cancelled. The key did not change."); };
   const onRecordKey = (e: KeyboardEvent) => {
     if (!rec) return;
     if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) return; // Tab moves on, as everywhere
     e.preventDefault(); e.stopPropagation();
     if (e.repeat || isModifierKey(e)) return;
-    if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { setRec(null); say("Recording cancelled. The key did not change."); return; }
+    if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { cancelRecord(); return; }
     const key = eventKey(e);
     const chord = rec.slot === "hyper" ? (key ? `Hyper+${key}` : null) : chordFromEvent(e, os, false);
     if (!chord) return;
@@ -191,7 +202,10 @@ export function Shortcuts(props: PageProps) {
           {recHere?.message && <div class="su sc-msg" id="sc-rec-help">{recHere.message}</div>}
           {recHere && !recHere.message && <div class="su sc-msg" id="sc-rec-help">{recHere.slot === "hyper" ? "Press a key; Hyper is added for you. Esc cancels." : "Press the new chord. Esc cancels."}</div>}
           {recHere?.taken && (
-            <div class="sc-taken" role="group" aria-label="Resolve the conflict">
+            // No key runs anything while this waits (recordingChord), so Escape and leaving the row end it, as they do in the box.
+            <div class="sc-taken" role="group" aria-label="Resolve the conflict"
+              onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); cancelRecord(); } }}
+              onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (to && !e.currentTarget.closest(".sc-row")?.contains(to)) setRec((cur) => (cur?.taken ? null : cur)); }}>
               <button type="button" class="btn primary sm" ref={moveBtn} onClick={() => finish(recHere, recHere.taken!.chord, recHere.taken!.by)}>Move it here</button>
               <Button size="sm" onClick={() => setRec({ cmd: recHere.cmd, slot: recHere.slot })}>Pick another</Button>
             </div>
