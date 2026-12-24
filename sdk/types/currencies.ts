@@ -1,4 +1,4 @@
-// The currencies an invoice can be in, and which one to start with. A table of our own, not `Intl`: the worker's
+// The currencies the apps that keep amounts know, and which one to start with. A table of our own, not `Intl`: the worker's
 // `Intl` knows eight currencies and English only (docs/CONTRACT.md, "Worker globals"), and the worker, the view and the tests
 // have to agree on what a currency's smallest part is. Pure.
 

@@ -1,6 +1,6 @@
 // The sentences of the app: who gets back what, who paid, for whom. The person who keeps the group is "you" in a sentence.
 // `Say` writes an amount: plainly in the worker, as the person's own language does in the view. Pure.
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dayInWords } from "./days";
 import { andWords, type Cost, effectsOf, type Entry, type Group, isPayment, type Person, type Share, type Sums } from "./group";
 import { type Item, sumOf } from "./items";
