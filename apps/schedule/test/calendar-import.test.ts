@@ -3,7 +3,7 @@ import { zipFile } from "@mini/bring/zip";
 import { describe, expect, it } from "vitest";
 import { isCalendarCsv, minutesOf, parseCalendarCsv, type CalendarCsv } from "../src/calendarCsv";
 import { readCalendars, withDayFirst } from "../src/calendarFiles";
-import { ROOM_MAX, addEvents, chosenEvents, isPast, readLastImport, takeBackEvents, takenBackWords, type Calendar, type ImportRoom } from "../src/calendarImport";
+import { ROOM_MAX, addEvents, chosenEvents, isPast, readLastImport, takeBackEvents, takenBackWords, type Calendar, type ImportRoom } from "../src/calendarPlan";
 import { parseIcs, planImport, toIcs, type IcsEvent, type IcsRead } from "../src/ics";
 import { startOfDay, type Person, type ScheduleEvent } from "../src/model";
 

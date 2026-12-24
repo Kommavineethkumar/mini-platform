@@ -132,7 +132,7 @@ async function readMany(ctx: WorkerCtx, keys: string[]): Promise<Map<string, unk
     try {
       for (let i = 0; i < keys.length; i += MANY) {
         const part = keys.slice(i, i + MANY);
-        const { values } = await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys: part });
+        const values = (await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: part }))?.values ?? {};
         for (const k of part) if (Object.hasOwn(values, k)) out.set(k, values[k]);
       }
       return out;

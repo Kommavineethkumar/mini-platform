@@ -3,7 +3,7 @@
 import { toCsv } from "@mini/bring/csv";
 import { dayString, groupByColumn, valueWords, visibleFields } from "./core";
 import type { BoardData, Milestone } from "./core";
-import { stepsIn } from "./steps";
+import { stepsOf } from "./steps";
 
 /** The last column: which task a row is, so a file that comes back does not add what is still here. */
 export const ID_COLUMN = "Board task";
@@ -28,7 +28,7 @@ export function splitLabels(cell: string): string[] {
 export function boardCsv(d: Pick<BoardData, "board" | "tasks" | "people">, milestones: readonly Pick<Milestone, "id" | "title">[] = []): string {
   const defs = visibleFields(d.board.fields), groups = groupByColumn(d.board.columns, d.tasks);
   const rows = d.board.columns.flatMap((c) => (groups[c.id] ?? []).map((t) => {
-    const steps = stepsIn(t.notes);
+    const steps = stepsOf(t.notes);
     return [
       t.title, c.name, t.due ?? "", joinLabels(t.labels), t.notes, steps.length ? `${steps.filter((s) => s.done).length} of ${steps.length} done` : "",
       ...defs.map((f) => valueWords(f, t.fields?.[f.id], d.people).join(", ")),

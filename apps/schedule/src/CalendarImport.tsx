@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { type MutableRef, useEffect, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
-import { LAST_IMPORT_KEY, addEvents, readLastImport, takeBackEvents, takenBackWords, type ImportRoom, type LastImport } from "./calendarImport";
+import { LAST_IMPORT_KEY, addEvents, readLastImport, takeBackEvents, takenBackWords, type ImportRoom, type LastImport } from "./calendarPlan";
 import type { IcsEvent } from "./ics";
 import { ImportDialog } from "./ImportDialog";
 import type { Person } from "./model";

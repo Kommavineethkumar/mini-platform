@@ -4,7 +4,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { decodeText, FileRefusal, fileTitle, readBytes, refusalWords } from "@mini/bring/text";
 import { isZip, openZip } from "@mini/bring/unzip";
 import { isCalendarCsv, parseCalendarCsv } from "./calendarCsv";
-import type { Calendar } from "./calendarImport";
+import type { Calendar } from "./calendarPlan";
 import { ICS_LIMITS, parseIcs } from "./ics";
 import type { Person } from "./model";
 

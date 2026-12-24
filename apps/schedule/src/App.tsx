@@ -36,7 +36,7 @@ import { WeekWentDialog } from "./WeekWentDialog";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { CalendarImport, TAKE_BACK } from "./CalendarImport";
 import { ExportDialog } from "./ExportDialog";
-import { isPast } from "./calendarImport";
+import { isPast } from "./calendarPlan";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_MIME, toIcs } from "./ics";
@@ -851,7 +851,7 @@ export function App() {
   // The open event as one of the team's shared items (sharedEvent.ts): only one that is on the shared schedule, by its title there.
   const openShared = shared && open?.mode === "edit" && !open.reviewed.private && ownsOverlayRoom() ? stored.find((s) => !s.private && s.id === open.reviewed.id) : undefined;
   useSharedEvent(openShared ? { key: openShared.id, title: openShared.value.title } : null, {
-    ready: !!room && rs.status !== "loading", busy: !!open || !!importReview || sharing,
+    ready: !!room && rs.status !== "loading", busy: !!open || !!moving || sharing,
     onWait: (key) => {
       const title = shared && stored.find((s) => !s.private && s.id === key)?.value.title;
       if (!title) return;

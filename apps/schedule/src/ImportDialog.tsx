@@ -5,7 +5,7 @@ import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton
 import { useMemo, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
 import { readCalendars, withDayFirst } from "./calendarFiles";
-import { ASK_FROM, ROOM_MAX, chosenEvents, type Calendar, type LastImport } from "./calendarImport";
+import { ASK_FROM, ROOM_MAX, chosenEvents, type Calendar, type LastImport } from "./calendarPlan";
 import { planImport, skippedSaid, type IcsEvent } from "./ics";
 import { startOfDay, type Person, type ScheduleEvent } from "./model";
 
