@@ -7,10 +7,10 @@ import { PRINT_BUILD_TEXT } from "./print";
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import { type AppHeader, documentOf } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
-import { notesText } from "../appnotes";
+import { type Minded, notesText } from "../appnotes";
 import { MAX_SOURCE_BYTES } from "./history";
 import { APP_KIT_CLASS_TEXT } from "./kit";
-import { DEFAULT_STYLE, frameFor, type Style } from "./look";
+import { DEFAULT_STYLE, frameFor, HELPER_SIGNATURES, type Style } from "./look";
 import { clip, withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
 import { RECORDS_BUILD_TEXT, TEAM_PLAN_TEXT } from "./records";
@@ -173,6 +173,9 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 
 Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. To rename the app, add one line before the blocks: @@NAME followed by the new name (its title and main heading then change by themselves); to change its icon to a symbol, one line: @@ICON followed by an icon name from the header's list; when the change makes its description in the header wrong, one line: @@ABOUT followed by the new one (one sentence, under 90 characters). Any of these lines can be the whole reply. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Mini draws the app's icon and its pictures (<use href="#art-…">): never draw them yourself. When the change asks for one of them to be made or changed, add a line before the blocks, @@DRAW icon: <what it should show> or @@DRAW art-empty: <what it should show>, and no blocks when that is all. To rename a word of a choice field, keep the old word last in its list and change the saved records that have it once at start, so records with either word show. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
 
+Functions Mini supplies. The file may call them and mostly does not hold them; that is right, so never write one yourself. A change that adds a form, board, calendar, chart or filter uses them:
+${HELPER_SIGNATURES}
+
 Change: `;
 
 /**
@@ -279,7 +282,7 @@ export function briefSystemPrompt(): string {
  * STYLE line never reaches the builder: code writes the style, and the builder only sees the structure it resolves to.
  * `others` is how the app may hand things to other apps (`sendsText`, sends.ts), when it may.
  */
-export function createMessages(request: string, notes?: readonly string[], brief?: string, style: Style = DEFAULT_STYLE, others = ""): PromptMessage[] {
+export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = ""): PromptMessage[] {
   const asked = fitAsk(request) + notesText(notes) + (others ? `\n\n${others}` : "");
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
@@ -310,7 +313,7 @@ export interface BriefAsk {
 }
 
 /** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
-export function briefMessages(request: string, notes?: readonly string[], ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
+export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
   // The other apps' actions this Mini has (`catalogText`, core/app/crossApp.ts), shown when there are any.
   const others = catalog ? `\n\n${catalog}` : "";
   const rule = ask.answered
@@ -382,7 +385,7 @@ export function fitBrief(brief: string, used: number, budget: number = BUILD_PRO
  * A later turn: the first request, then the current file as if the model had just written it,
  * then the change. Older turns and older sources are left out on purpose.
  */
-export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[], plan: EditPlan = {}): PromptMessage[] {
+export function editMessages(history: PromptHistory, current: string, change: string, notes?: Minded, plan: EditPlan = {}): PromptMessage[] {
   const first = fitAsk(history.turns[0]?.ask ?? change);
   change = fitAsk(change);
   const size = sizeText(current, plan.limit ?? SMALLER_SOURCE_BYTES);

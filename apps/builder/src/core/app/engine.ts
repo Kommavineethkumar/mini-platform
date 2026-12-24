@@ -10,6 +10,7 @@
 import type { ModelChunk } from "@mini/sdk";
 import { faceOf } from "../appIcon";
 import { namingOf, renameInPage, withNaming } from "../naming";
+import type { Minded } from "../appnotes";
 import type { AppDraft, CapDraft, Draft, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
@@ -107,8 +108,8 @@ export interface TurnRequest {
   approve?: (added: readonly string[], asks: readonly CapDraft[]) => Promise<boolean>;
   /** The model's context window from `mini.models.catalog()`, when known (§1.4). */
   contextWindow?: number;
-  /** App notes (Labs): the person's notes for this app, sent below the change. Absent or empty: nothing is added. */
-  appNotes?: readonly string[];
+  /** The person's notes for this app (Labs) and their team's rules for all of its apps, sent below the change. Absent or empty: nothing is added. */
+  appNotes?: Minded;
   /**
    * Plan first: before a new app is written, one extra model turn works the request out into a full build brief (the
    * use case, the data, each feature, what Mini offers for it), and the app is written from that. Only for a new app

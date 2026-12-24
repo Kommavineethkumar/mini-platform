@@ -135,6 +135,12 @@ describe("files, folders and terminals from other apps", () => {
     // The type wins over the ending, and a type that says nothing does not.
     expect([kind("/w/a.ts", "video/mp4"), kind("/w/a.ts", "application/octet-stream")]).toEqual(["media", "text"]);
   });
+  it("counts a CSV among spreadsheets, so an app chosen for code is not chosen for it", () => {
+    const kinds = [{ path: "/w/a.csv", mime: "text/csv" }, { path: "/w/a.csv" }, { path: "/w/A.TSV", mime: "text/plain" }, { path: "/w/a.xlsx" }, { path: "/w/a", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }].map(fileKind);
+    expect(kinds).toEqual(Array(5).fill("table"));
+    expect([choiceNoun("open.file", { path: "/w/a.csv" }), defaultKey("open.file", { path: "/w/a.csv" })]).toEqual(["spreadsheets", "open.file:table"]);
+    expect(rememberedChoice({ "open.file:text": "editor/view:main" }, "open.file", { path: "/w/a.csv" }, [h("editor/view:main", { intent: "open.file" })])).toBeUndefined();
+  });
   it("remembers the app for one kind of file only, and an older choice for all files still counts", () => {
     const reader = h("reader/view:main", { intent: "open.file" }), editor = h("editor/view:main", { intent: "open.file" });
     const pdf = { path: "/w/a.pdf" }, code = { path: "/w/a.ts" };
@@ -147,7 +153,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(linkChoices(d)).toEqual([]); // the Settings card is about links
   });
   it("opens at once with one app that shows it, and never an action", () => {
-    for (const intent of ["open.file", "show.file", "open.terminal", "show.changes", "open.places"]) {
+    for (const intent of ["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places"]) {
       expect(opensDirectly(intent, [h("a/view:main")])).toBe(true);
       expect(opensDirectly(intent, [h("a/view:main"), h("b/view:main")])).toBe(false);
       expect(opensDirectly(intent, [h("a/do.v1", { kind: "action" })])).toBe(false);
