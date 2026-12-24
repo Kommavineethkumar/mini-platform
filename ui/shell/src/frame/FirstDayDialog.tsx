@@ -9,6 +9,7 @@ import { countDone, doneWords } from "../state/firstSteps";
 import { readSteps, type Steps } from "../state/firstStepsStore";
 import { closeHelp, giveFirstDay, helpSheet, joined, readFirstDay, settled, undoFirstDay, type FirstDay } from "../state/firstDayStore";
 import { helloEvent, helloTimes } from "../state/firstDayTimes";
+import { openComing } from "../state/comingStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { dayFromKey } from "../state/starterSets";
@@ -82,7 +83,7 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
       ) : !read ? (
         <div class="first-day-pick" role="status" aria-label={`Reading what is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
       ) : !others.length ? (
-        <Empty icon="users" title={`Nobody else is in ${place} yet`} sub="Add someone first. When they join, Home tells you." />
+        <Empty icon="users" title={`Nobody else is in ${place} yet`} sub="Add someone first. When they join, Home tells you. You can have their first day ready before that." action={<Button onClick={() => { closeHelp(); openComing(undefined, scope); }}>Get ready for someone…</Button>} />
       ) : <>
         {(!to || news > 1) && others.length > 1 && <Select label="Teammate" value={them?.userId ?? ""} disabled={busy} onChange={choose} options={[...(them ? [] : [{ value: "", label: "Choose a teammate" }]), ...others.map((m) => ({ value: m.userId, label: m.name }))]} />}
         {them && <>
@@ -96,7 +97,7 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
               {!taking ? <p>{them.name} can look at this {word} but not change it, so a task is of no use to them.</p> : <>
                 {!!has.length && <p>{them.name} has {has.length === 1 ? `“${has[0].title}”` : `${has.length} tasks`} already.</p>}
                 {tasks.shown.length ? <>
-                  {tasks.shown.map((t) => <Radio key={t.id} name="first-day-task" checked={t.id === task?.id} onChange={() => setTask(t.id)} label={t.title} sub={dueLine(t.due)} disabled={busy} />)}
+                  {tasks.shown.map((t) => <Radio key={t.id} name="first-day-task" checked={t.id === task?.id} onChange={() => setTask(t.id)} label={t.title} sub={[dueLine(t.due), read.day.kept.has(t.id) ? `kept for ${read.day.kept.get(t.id)}` : ""].filter(Boolean).join(", ")} disabled={busy} />)}
                   <Radio name="first-day-task" checked={!task} onChange={() => setTask(null)} label="No task" disabled={busy} />
                   {tasks.more > 0 && <p>{tasks.more} more on the board {tasks.more === 1 ? "has" : "have"} nobody on {tasks.more === 1 ? "it" : "them"}.</p>}
                 </> : <p>Every open task on the board has someone, or there are none yet.</p>}

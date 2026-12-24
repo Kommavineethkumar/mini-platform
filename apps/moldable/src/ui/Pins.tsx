@@ -1,11 +1,11 @@
 // Results pinned under a snippet of a shared page. A pin is words and numbers that someone else's device sent: it is only drawn, and
 // nothing in it can be pressed, inspected or run.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { ago, Button, Disclosure, ErrorNote, Segmented } from "@mini/kit";
 import { copyOf, cutSaid, drawn, type Copy, type Pin } from "../core/pins";
 import type { Session } from "../core/session";
 import { sourceMark } from "../core/teamViews";
-import { asSpec, type ViewSpec } from "../core/views";
+import type { ViewSpec } from "../core/views";
 import { ChartView, toTable } from "./ChartViews";
 import { hasResult, type DoneRun, type SnippetRun } from "./snippetRuns";
 import { nothing, StillTable, StillView } from "./StillView";
@@ -34,7 +34,7 @@ export function PinnedCopy({ copy, label }: { copy: Copy; label: string }) {
     <section class="sf-pin-copy" aria-label={label} tabIndex={0}>
       {spec.kind === "table" ? <StillTable spec={spec} caption={rowsSaid(copy, spec.rows.length)} />
         : spec.kind === "list" ? <StillView still={spec} caption={rowsSaid(copy, spec.rows.length)} />
-        : spec.kind === "text" ? <><pre class="mo-text">{spec.text}</pre>{cut && <p class="sf-muted">{cut}</p>}</>
+        : spec.kind === "text" ? <><pre class="mo-text" dir="auto">{spec.text}</pre>{cut && <p class="sf-muted">{cut}</p>}</>
         : <Drawing copy={copy} spec={spec} cut={cut} />}
     </section>
   );
@@ -69,31 +69,43 @@ export function Pins({ pins, source, run, session, onRemove, all }: Props) {
   const now = sourceMark(source);
   return (
     <section class="sf-pins" aria-label="Pinned results">
-      {pins.map((pin, i) => (
-        <Disclosure key={pin.key} defaultOpen={i === 0} title={pin.mine ? "Pinned by you" : `Pinned by ${pin.by}`}
-          sub={[ago(pin.at), pin.mark !== now && "for an older version of this snippet", pin.waiting && "waiting for a connection"].filter(Boolean).join(", ")}>
-          <PinBody pin={pin} mine={hasResult(run) ? run : undefined} old={run?.source !== source} session={session} onRemove={pin.mine || all ? onRemove : undefined} />
-        </Disclosure>
-      ))}
+      {pins.map((pin, i) => <PinRow key={pin.key} pin={pin} first={i === 0} older={pin.mark !== now} mine={hasResult(run) ? run : undefined} old={run?.source !== source} session={session} onRemove={pin.mine || all ? onRemove : undefined} />)}
     </section>
   );
 }
 
-function PinBody({ pin, mine, old, session, onRemove }: { pin: Pin; mine?: DoneRun; /** What this person ran is not what the snippet says now. */ old: boolean; session: Session; onRemove?: Props["onRemove"] }) {
+const whose = (pin: Pin): string => (pin.mine ? "Pinned by you" : `Pinned by ${pin.by}`);
+
+/** A folded one is not drawn until it is first opened: a snippet can have one from everyone in the team. */
+function PinRow({ first, older, ...body }: BodyProps & { first: boolean; older: boolean }) {
+  const [opened, setOpened] = useState(first), { pin } = body;
+  return (
+    <Disclosure defaultOpen={first} onToggle={() => setOpened(true)} title={whose(pin)}
+      sub={[ago(pin.at), older && "for an older version of this snippet", pin.waiting && "waiting for a connection"].filter(Boolean).join(", ")}>
+      {opened && <PinBody {...body} />}
+    </Disclosure>
+  );
+}
+
+interface BodyProps { pin: Pin; mine?: DoneRun; /** What this person ran is not what the snippet says now. */ old: boolean; session: Session; onRemove?: Props["onRemove"] }
+
+function PinBody({ pin, mine, old, session, onRemove }: BodyProps) {
   const [comparing, setComparing] = useState(false);
   const [error, setError] = useState("");
   const beside = comparing && mine;
-  const spec = useDrawn(beside || undefined, session), own = spec && copyOf(asSpec(spec));
+  const spec = useDrawn(beside || undefined, session), own = spec && copyOf(spec);
+  // The page is drawn again at each key typed in it; the pin is the same.
+  const theirs = useMemo(() => <PinnedCopy copy={pin} label={whose(pin)} />, [pin]);
   const same = own && !cutSaid(own) && !cutSaid(pin) && JSON.stringify(own.spec) === JSON.stringify(pin.spec);
   const remove = () => { setError(""); onRemove?.(pin).catch((e: Error) => setError(e.message)); };
   return (
     <div class="sf-pin">
       {beside ? (
         <div class="sf-pin-sides">
-          <div><h4>{pin.by}</h4><PinnedCopy copy={pin} label={`Pinned by ${pin.by}`} /></div>
+          <div><h4 dir="auto">{pin.by}</h4>{theirs}</div>
           <div><h4>{old ? "Yours, from before the snippet changed" : "Yours"}</h4>{own && <PinnedCopy copy={own} label="Yours" />}</div>
         </div>
-      ) : <PinnedCopy copy={pin} label={pin.mine ? "Pinned by you" : `Pinned by ${pin.by}`} />}
+      ) : theirs}
       {beside && same && <p class="sf-muted" role="status">Both are the same.</p>}
       {mine && !pin.mine && <Button size="sm" onClick={() => setComparing(!comparing)}>{comparing ? "Hide mine" : "Compare with mine"}</Button>}
       {onRemove && <Button size="sm" onClick={remove}>{pin.mine ? "Remove my pin" : `Remove ${pin.by}’s pin…`}</Button>}
