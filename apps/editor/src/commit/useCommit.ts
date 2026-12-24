@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "p
 import { mini } from "@mini/sdk";
 import { useLabSwitch } from "../labSwitch";
 import { toHostPath } from "../paths";
+import { repoHere } from "../repos/here";
+import { useRepoDir } from "../repos/useRepoHere";
 import { type CommitHost, type CommitState, type EditorSide, makeCommitHost } from "./job";
 import { foldersOf, marksOf, MOST_FOLDERS, NO_TICKS, type Ticks, type TreeMarks } from "./model";
 
@@ -13,7 +15,7 @@ const GIT_CAP = "host.git";
 const SETTLE_MS = 300;
 
 /** The person's ticks and the file they were on, kept while the view is closed, for the workspace they are in. */
-export interface ViewMemory { ticks: Ticks; at: string | null; /** Opens with the keyboard in the message. */ write?: boolean }
+export interface ViewMemory { ticks: Ticks; at: string | null; /** Opens with the keyboard in the message. */ write?: boolean; /** Opens on that file's change where the list and the change take turns. */ read?: boolean; /** What was waved off for this commit (leftovers.ts). */ fine?: ReadonlySet<string> }
 
 export interface CommitView {
   on: boolean;
@@ -55,7 +57,7 @@ export function useCommit(side: EditorSide & { taken: boolean; covered: boolean;
   const openRef = useRef(shown);
   openRef.current = shown;
   const memory = useRef<ViewMemory>({ ticks: NO_TICKS, at: null });
-  const running = on && !taken;
+  const running = on && !taken, dir = useRepoDir();
   const hidden = useRef(false);
   /** Hidden, nothing is asked: coming back looks once. */
   const look = useCallback(() => { if (!hidden.current) void host.look(); }, [host]);
@@ -91,6 +93,8 @@ export function useCommit(side: EditorSide & { taken: boolean; covered: boolean;
       mini.on("visibility", (v) => { hidden.current = !v; if (v) void host.look(true); }),
       // Another workspace: what was known, typed or pressed here is not of it. The Editor's own part follows in the same turn.
       mini.on("context", () => { host.reset(); memory.current = { ticks: NO_TICKS, at: null }; setOpen(false); setMarked({ key: "", marks: undefined, folders: NONE }); soon(); }),
+      // Another project of this folder came to the front: the view stays, and shows that one.
+      repoHere.subscribe(() => { host.reset(); memory.current.at = null; soon(); }),
       mini.on("access", (c: { lost: readonly string[]; back: readonly string[] }) => { if ([...c.lost, ...c.back].includes(GIT_CAP)) soon(); }),
     ];
     const focus = () => { if (!hidden.current) void host.look(); };
@@ -102,9 +106,9 @@ export function useCommit(side: EditorSide & { taken: boolean; covered: boolean;
   useEffect(() => {
     if (!running || !seen) return;
     let ended = false, off: (() => void) | undefined, timer: ReturnType<typeof setTimeout> | undefined;
-    void (async () => mini.fs.watch(toHostPath(".git"), () => { clearTimeout(timer); timer = setTimeout(look, SETTLE_MS); }))().then((stop) => { if (ended) stop(); else off = stop; }, () => { /* coming back to the Editor looks again */ });
+    void (async () => mini.fs.watch(toHostPath(repoHere.git()), () => { clearTimeout(timer); timer = setTimeout(look, SETTLE_MS); }))().then((stop) => { if (ended) stop(); else off = stop; }, () => { /* coming back to the Editor looks again */ });
     return () => { ended = true; clearTimeout(timer); off?.(); };
-  }, [running, seen, look]);
+  }, [running, seen, look, dir]);
 
   useEffect(() => { if (rev && running) look(); }, [rev]);
   useEffect(() => { if (covered) setOpen(false); }, [covered]);

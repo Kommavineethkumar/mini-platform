@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.portal",
   "name": "Portal",
-  "version": "0.19.0",
+  "version": "0.21.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
   "icon": "icon.svg",
@@ -51,9 +51,9 @@
     { "id": "portal.api", "reason": "Manage your organisations" },
     { "id": "notify", "reason": "Show pending approvals in the island" },
     { "id": "shell.views", "reason": "Open project boards and apps in their workspace" },
-    { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule or a note to your Notes from a message when you ask" },
+    { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule or a note to your Notes from a message when you ask, and show your team's coming events on a project's Home" },
     { "id": "collab.messages", "reason": "Read and send your channels, direct messages and mail in Messages" },
-    { "id": "storage.kv", "reason": "Keep the messages you send offline until the portal can be reached, and the conversations you put aside in Messages" }
+    { "id": "storage.kv", "reason": "Keep the messages you send offline until the portal can be reached, what you have written and not sent, and the conversations you put aside in Messages" }
   ],
   "settings": [
     {

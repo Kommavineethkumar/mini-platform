@@ -26,7 +26,7 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [Delete a cost or payment](#delete-a-cost-or-payment) | Deletes one cost or payment. | Changes |
 | [Bring back a cost or payment](#bring-back-a-cost-or-payment) | Brings back a cost or payment deleted in the last 7 days. | Changes |
 | [Make a group](#make-a-group) | Makes a group of people who share costs, like a trip or a flat. | Changes |
-| [Change a group](#change-a-group) | Renames a group, archives it or takes it out of the archive, or changes its currency while it has no costs. | Changes |
+| [Change a group](#change-a-group) | Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs. | Changes |
 | [Bring back a group](#bring-back-a-group) | Brings back a group deleted in the last 7 days. | Changes |
 | [Add or rename a person](#add-or-rename-a-person) | Adds a person to a group, or renames one when person is given. | Changes |
 | [Remove a person](#remove-a-person) | Removes a person who is in no cost or payment of the group. | Changes |
@@ -76,6 +76,7 @@ const out = await ctx.invoke("sharedcosts.groups.list.v1", {});
 | `groups[].mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `groups[].intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `groups[].trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `groups[].settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `groups[].shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `groups[].shared.with` | string |  |
 | `groups[].shared.by` | string |  |
@@ -131,6 +132,7 @@ const out = await ctx.invoke("sharedcosts.balances.v1", {});
 | `payments[].text` | string |  |
 | `intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `shared.with` | string |  |
 | `shared.by` | string |  |
@@ -226,6 +228,10 @@ const out = await ctx.invoke("sharedcosts.costs.list.v1", {});
 | `entries[].shares[].person` | string |  |
 | `entries[].shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entries[].shares[].part` | number | The person's part in the group's currency. |
+| `entries[].items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entries[].items[].what` | string |  |
+| `entries[].items[].amount` | number | What it cost, in the cost's currency. |
+| `entries[].items[].for` | list of strings | Who had it, by name. |
 | `entries[].rate` | string |  |
 | `entries[].rateOtherWay` | boolean |  |
 | `entries[].from` | string | Who paid, for a payment. |
@@ -247,6 +253,7 @@ const out = await ctx.invoke("sharedcosts.costs.list.v1", {});
 | `lastPayer` | string or null |  |
 | `intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `shared.with` | string |  |
 | `shared.by` | string |  |
@@ -438,6 +445,10 @@ const out = await ctx.invoke("sharedcosts.cost.add.v1", { what: "…", amount: "
 | `shares` | list of objects | Each person's share, when split is parts, amounts or percent. |
 | `shares[].person` | string |  |
 | `shares[].value` | string or number | Their number of parts (2 for a couple), exact amount, or percent. |
+| `items` | list of objects | A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares. |
+| `items[].what` | string |  |
+| `items[].amount` | string or number |  |
+| `items[].for` | list of strings | Who had it, by name. Without it, everyone in the group. |
 | `currency` | string | For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up. |
 | `rate` | string or number | How much one unit of that currency is in the group's currency, like 90.5. |
 | `rateOtherWay` | boolean | True when rate says how much of that currency one unit of the group's currency buys. |
@@ -465,6 +476,10 @@ const out = await ctx.invoke("sharedcosts.cost.add.v1", { what: "…", amount: "
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -496,6 +511,7 @@ const out = await ctx.invoke("sharedcosts.cost.add.v1", { what: "…", amount: "
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -536,6 +552,10 @@ const out = await ctx.invoke("sharedcosts.cost.update.v1", { id: "<its id>" });
 | `shares` | list of objects | Each person's share, when split is parts, amounts or percent. |
 | `shares[].person` | string |  |
 | `shares[].value` | string or number | Their number of parts (2 for a couple), exact amount, or percent. |
+| `items` | list of objects | A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares. |
+| `items[].what` | string |  |
+| `items[].amount` | string or number |  |
+| `items[].for` | list of strings | Who had it, by name. Without it, everyone in the group. |
 | `currency` | string | For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up. |
 | `rate` | string or number | How much one unit of that currency is in the group's currency, like 90.5. |
 | `rateOtherWay` | boolean | True when rate says how much of that currency one unit of the group's currency buys. |
@@ -563,6 +583,10 @@ const out = await ctx.invoke("sharedcosts.cost.update.v1", { id: "<its id>" });
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -594,6 +618,7 @@ const out = await ctx.invoke("sharedcosts.cost.update.v1", { id: "<its id>" });
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -644,6 +669,10 @@ const out = await ctx.invoke("sharedcosts.cost.again.v1", { id: "<its id>" });
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -675,6 +704,7 @@ const out = await ctx.invoke("sharedcosts.cost.again.v1", { id: "<its id>" });
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -727,6 +757,10 @@ const out = await ctx.invoke("sharedcosts.cost.question.v1", { id: "<its id>" })
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -758,6 +792,7 @@ const out = await ctx.invoke("sharedcosts.cost.question.v1", { id: "<its id>" })
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -809,6 +844,10 @@ const out = await ctx.invoke("sharedcosts.cost.answer.v1", { id: "<its id>" });
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -840,6 +879,7 @@ const out = await ctx.invoke("sharedcosts.cost.answer.v1", { id: "<its id>" });
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -896,6 +936,10 @@ const out = await ctx.invoke("sharedcosts.payment.add.v1", { to: "…", amount: 
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -927,6 +971,7 @@ const out = await ctx.invoke("sharedcosts.payment.add.v1", { to: "…", amount: 
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -982,6 +1027,10 @@ const out = await ctx.invoke("sharedcosts.payment.update.v1", { id: "<its id>" }
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -1013,6 +1062,7 @@ const out = await ctx.invoke("sharedcosts.payment.update.v1", { id: "<its id>" }
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1064,6 +1114,10 @@ const out = await ctx.invoke("sharedcosts.payment.confirm.v1", { id: "<its id>" 
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -1095,6 +1149,7 @@ const out = await ctx.invoke("sharedcosts.payment.confirm.v1", { id: "<its id>" 
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1145,6 +1200,10 @@ const out = await ctx.invoke("sharedcosts.entry.delete.v1", { id: "<its id>" });
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -1176,6 +1235,7 @@ const out = await ctx.invoke("sharedcosts.entry.delete.v1", { id: "<its id>" });
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1227,6 +1287,10 @@ const out = await ctx.invoke("sharedcosts.entry.restore.v1", { id: "<its id>" })
 | `entry.shares[].person` | string |  |
 | `entry.shares[].value` | number | What was given: parts, an exact amount or percent. |
 | `entry.shares[].part` | number | The person's part in the group's currency. |
+| `entry.items` | list of objects | The items of a bill that is split by who had what; split is amounts then. |
+| `entry.items[].what` | string |  |
+| `entry.items[].amount` | number | What it cost, in the cost's currency. |
+| `entry.items[].for` | list of strings | Who had it, by name. |
 | `entry.rate` | string |  |
 | `entry.rateOtherWay` | boolean |  |
 | `entry.from` | string | Who paid, for a payment. |
@@ -1258,6 +1322,7 @@ const out = await ctx.invoke("sharedcosts.entry.restore.v1", { id: "<its id>" })
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1308,6 +1373,7 @@ const out = await ctx.invoke("sharedcosts.group.add.v1", { name: "Trip", people:
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1323,7 +1389,7 @@ const out = await ctx.invoke("sharedcosts.group.add.v1", { name: "Trip", people:
 
 `sharedcosts.group.update.v1`
 
-Renames a group, archives it or takes it out of the archive, or changes its currency while it has no costs.
+Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -1341,6 +1407,7 @@ const out = await ctx.invoke("sharedcosts.group.update.v1", { group: "…" });
 | `archived` | boolean |  |
 | `intoSpending` | boolean | True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it. |
 | `trip` | string | The id of the trip in the Trips app that these costs are for. Empty takes the link away. At most 64 characters. |
+| `settleBy` | string | A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away. |
 
 **What comes back**
 
@@ -1360,6 +1427,7 @@ const out = await ctx.invoke("sharedcosts.group.update.v1", { group: "…" });
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1407,6 +1475,7 @@ const out = await ctx.invoke("sharedcosts.group.restore.v1", { id: "<its id>" })
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1456,6 +1525,7 @@ const out = await ctx.invoke("sharedcosts.person.save.v1", { group: "…", name:
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1504,6 +1574,7 @@ const out = await ctx.invoke("sharedcosts.person.remove.v1", { group: "…", per
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1663,6 +1734,7 @@ const out = await ctx.invoke("sharedcosts.group.delete.v1", { group: "…" });
 | `group.mine` | string | The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing. |
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
+| `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |

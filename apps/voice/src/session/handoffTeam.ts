@@ -53,7 +53,7 @@ export async function openHandoffTeam(collab: Pick<MiniCollab, "scope" | "room">
   return {
     ...place,
     onReturned,
-    list: () => readHandoffs(entries(), me, now()),
+    list: () => readHandoffs(entries(), me, now(), by),
     async share(id, content) {
       const problem = contentProblem(content);
       if (problem) throw new Error(problem);

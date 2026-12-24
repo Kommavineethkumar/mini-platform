@@ -9,13 +9,16 @@ The week of your workspace or project, shared with your team: meetings, brainsto
 | [Read my schedule](#read-my-schedule) | Reads the events on the person's Schedule for a few days: title, start and end (local time), who is invited and what they answered, who leads it when people take turns, notes, join link and whether it repeats. | Reads |
 | [Read one event](#read-one-event) | One event on the schedule in full: when it is, who is on it and what its notes say, as separate values and as text. | Reads |
 | [Find open times on my schedule](#find-open-times-on-my-schedule) | The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM, local time), soonest first, at most one before noon and one after it each day. | Reads |
+| [My working hours, for Mini's own apps](#my-working-hours-for-minis-own-apps) | The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. | Reads |
+| [Pages your events link to](#pages-your-events-link-to) | For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. | Reads |
+| [Private events with someone](#private-events-with-someone) | The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. | Reads |
 | [My day, for Mini's own screens](#my-day-for-minis-own-screens) | The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. | Reads |
 | [Join meeting](#join-meeting) | Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. | Changes |
 | [Add an event to my schedule](#add-an-event-to-my-schedule) | Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). | Changes |
 | [Add an event from one line](#add-an-event-from-one-line) | Adds one event to the person's Schedule from one line they typed, such as "Lunch with Sam tomorrow 1pm" or "Standup every weekday 9:30 15 min". | Changes |
 | [Take back an event that was just added](#take-back-an-event-that-was-just-added) | Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. | Changes |
 
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `create.event` (Add to Schedule), `share.text` (Add to Schedule) and `share.url` (Add to Schedule).
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `show.event` (Open the event), `create.event` (Add to Schedule), `share.text` (Add to Schedule) and `share.url` (Add to Schedule).
 
 ## Read my schedule
 
@@ -33,10 +36,10 @@ const out = await ctx.invoke("schedule.events.list.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `from` | string | Optional. First day, YYYY-MM-DD, local. Default today. |
-| `to` | string | Optional. Last day, YYYY-MM-DD, local, included. Default six days after from. At most 31 days from from. |
-| `limit` | number | Optional. Most events to return. Default 40, at most 100. |
-| `person` | string | Optional. A person's user id: only the events they host or are asked to, and your own Only me events. |
+| `from` | string | The first day, like 2026-12-24 (YYYY-MM-DD, local). Today when left out. |
+| `to` | string | The last day, like 2026-12-31 (YYYY-MM-DD, local). It counts too. Left out, six days after the first; at most 31 days after it. |
+| `limit` | number | The most events to list. 40 when left out, 100 at most. |
+| `person` | string | A person’s user id: only events they host or are asked to, and your own Only me events. |
 | `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
 
 **What comes back**
@@ -148,6 +151,87 @@ const out = await ctx.invoke("schedule.time.open.v1", { minutes: 1 });
 | `incomplete` | boolean |  |
 | `problem` | string |  |
 
+## My working hours, for Mini's own apps
+
+`schedule.hours.read.v1`
+
+The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. Refused to every other app, to assistants and to guests.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("schedule.hours.read.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `from` | string | Optional. First day, YYYY-MM-DD, local. Default today. |
+| `to` | string | Optional. Last day, YYYY-MM-DD, local, included. Default six days after from. At most 31 days. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `own` | boolean | false when the person has set none: then these are the common hours, Monday to Friday, 8 AM to 6 PM. |
+| `days` | list of objects |  |
+| `days[].day` | string | YYYY-MM-DD. |
+| `days[].off` | boolean |  |
+| `days[].hours` | list of objects |  |
+| `days[].hours[].start` | string | local time, YYYY-MM-DDTHH:mm. |
+| `days[].hours[].end` | string | local time, YYYY-MM-DDTHH:mm. |
+
+## Pages your events link to
+
+`schedule.page.links.v1`
+
+For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. Only me events are left out unless Chat may read them. Answers only the Browser acting for you; everyone else hears nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("schedule.page.links.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `more` | boolean |  |
+
+## Private events with someone
+
+`schedule.with.person.v1`
+
+The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("schedule.with.person.v1", { who: [], from: "2026-12-28", to: "2026-12-28" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `who` (needed) | list of strings | Full names and email addresses of one person, at most 6. |
+| `from` (needed) | string | First day, YYYY-MM-DD, local. |
+| `to` (needed) | string | Last day, YYYY-MM-DD, local, included. At most 200 days. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `events` | list of objects |  |
+| `off` | boolean | true when the person keeps these titles in Schedule. |
+| `incomplete` | boolean |  |
+| `problem` | string |  |
+
 ## My day, for Mini's own screens
 
 `schedule.day.v1`
@@ -229,16 +313,17 @@ const out = await ctx.invoke("schedule.event.create.v1", { title: "Call the plum
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `title` (needed) | string | What the event is called, up to 120 characters. |
-| `date` (needed) | string | The day, YYYY-MM-DD, local time. |
-| `time` (needed) | string | The start time, HH:mm, 24-hour, local time. |
-| `minutes` | number | Optional. How long it lasts. Default 30, at least 5. |
-| `notes` | string | Optional. Up to 2000 characters. |
-| `link` | string | Optional. An https link to join somewhere outside Mini. |
-| `about` | object | Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there and the task's title. Refused from anyone else. |
+| `title` (needed) | string | The name of the event, up to 120 characters. |
+| `date` (needed) | string | The day, like 2026-12-24 (YYYY-MM-DD, local time). |
+| `time` (needed) | string | The time it starts, like 14:30 (HH:mm, 24-hour, local time). |
+| `minutes` | number | How long it lasts, at least 5 minutes. 30 when left out. |
+| `notes` | string | Anything to keep with the event, up to 2000 characters. |
+| `link` | string | A web address to join it at, starting with https, for a call somewhere outside Mini. |
+| `about` | object | Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there, the task's title and, for Board, the id of the project it is in (empty for the workspace's own board). Refused from anyone else. |
 | `about.app` | string |  |
 | `about.task` | string |  |
 | `about.title` | string |  |
+| `about.project` | string |  |
 
 **What comes back**
 

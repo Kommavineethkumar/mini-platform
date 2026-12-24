@@ -9,6 +9,9 @@ import type { ActionInfo } from "@mini/types";
 import { EDITOR_APP, FILES_APP, hitTarget, type CrossHit, type CrossKind } from "../../state/crossSearch";
 import { fileVerbs, folderVerbs } from "./fileActions";
 import type { MakePick } from "./make";
+import { quickOf, quickRow } from "./quickAdd";
+import { addDays, atMinute, clockSaid, dateOrder, parseQuickAdd, startOfDay, type QuickReminder } from "../../state/quickAdd";
+import { REMINDER_REMOVE, REMINDER_SET } from "../../state/reminderTimersModel";
 
 type Input = Record<string, unknown>;
 /** Words picked from an answer: what is copied, and what is said when it is not all of it. */
@@ -97,7 +100,7 @@ const task: Rows = (h, c) => {
       ({ do: "run", action: TASK_UPDATE, input: { id: h.ref, ...input }, said, question, back: { input: { id: h.ref, ...before }, said: `Put ${name} back.` } });
     const move = (to: { id: string; name: string }): HitDo => change({ column: to.id }, { column: at.id }, `Moved ${name} to ${line(to.name)}.`, `Move ${name} to ${line(to.name)}?`);
     const last = columns.find((x) => x.id === doneColumn), first = columns[0];
-    if (done && first) out.push({ id: "undone", title: "Mark as not done", icon: "rotate-left", key: DONE, does: change({ column: first.id }, { column: at.id }, `${name} is open again.`, `Mark ${name} as not done?`) });
+    if (done && first) out.push({ id: "undone", title: "Mark as not done", icon: "undo", key: DONE, does: change({ column: first.id }, { column: at.id }, `${name} is open again.`, `Mark ${name} as not done?`) });
     else if (last && !f.reviewed && columns.length > 1) out.push({ id: "done", title: "Mark as done", icon: "check", key: DONE, does: change({ column: last.id }, { column: at.id }, `Marked ${name} as done.`, `Mark ${name} as done?`) });
     const others = columns.filter((x) => x.id !== at.id && x.id !== f.reviewed).slice(0, COLUMNS_MAX);
     // Not a list of one that says what the row above says.
@@ -155,7 +158,7 @@ const tab: Rows = (h, c) => [
   { id: "close", title: "Close it", icon: "x", danger: true, does: { do: "close" } },
 ];
 
-/** A bookmark or a visited page. One its app keeps out of other apps is not saved in Notes from here. */
+/** A bookmark, a page the team shares or a visited page. One its app keeps out of other apps is not saved in Notes from here. */
 const saveAsNote: Rows = (h, c) => (isWeb(h.url) && !h.facts?.private && c.has(NOTE_CREATE) ? [{
   id: "note", title: "Save it as a note", icon: "note",
   does: { do: "run", action: NOTE_CREATE, input: { text: line(h.title) || h.url, url: h.url, sourceTitle: line(h.title), ...ws(h) }, question: `Save ${named(h.title)} as a note?`, said: `Saved ${named(h.title)} as a note.` },
@@ -197,15 +200,51 @@ const event: Rows = (h, c) => {
 const BY_KIND: Partial<Record<CrossKind, Rows>> = {
   task, note, tab, event, recent: file, file, folder, chat, recipe, bot,
   bookmark: (h, c) => [...copyAddress(h), ...saveAsNote(h, c)],
+  teampage: (h, c) => [...copyAddress(h), ...saveAsNote(h, c), ...bookmark(h, c)],
   history: (h, c) => [...copyAddress(h), ...saveAsNote(h, c), ...bookmark(h, c)],
 };
+
+const REMINDED: ReadonlySet<CrossKind> = new Set(["note", "task", "chat", "file", "recent", "folder", "document", "tab", "bookmark", "teampage", "history"]);
+/** A reminder that opens the thing again. A web page is kept by its address, and one its app keeps to itself is not offered. */
+function remind(h: CrossHit, c: HitContext): HitVerb[] {
+  const set = c.actions.find((a) => a.id === REMINDER_SET) as ActionInfo | undefined, to = hitTarget(h, c.installed);
+  const takes = !!(set?.input as { properties?: Record<string, unknown> } | undefined)?.properties?.about;
+  const about = isWeb(h.url) ? { app: h.appId, url: h.url } : to ? { app: to.appId, params: to.params } : null;
+  if (!takes || !set || !about || !REMINDED.has(h.kind) || h.facts?.private) return [];
+  const title = line(h.title).slice(0, 200) || "Untitled", name = named(h.title);
+  const at = (q: Omit<QuickReminder, "kind" | "title" | "notes" | "needsTime">): HitDo | null => {
+    const made = quickOf(quickRow({ kind: "reminder", title, needsTime: false, notes: [], ...q }, () => set, c.now) ?? undefined);
+    return made && {
+      do: "run", action: REMINDER_SET, input: { ...made.input, about: { ...about, ...(h.workspace ? { workspace: h.workspace } : {}) } }, said: made.made, question: `Set a reminder about ${name}?`,
+      backFrom: (o) => { const id = str(obj(o).id); return id ? { action: REMINDER_REMOVE, input: { id }, said: "Took the reminder off." } : null; },
+    };
+  };
+  const once = (id: string, words: string, when: number): HitVerb[] => { const does = at({ at: when, repeat: null }); return does ? [{ id: `remind:${id}`, title: words, icon: "clock", does }] : []; };
+  const today = startOfDay(c.now), evening = atMinute(today, 18 * 60), monday = addDays(today, ((8 - new Date(today).getDay()) % 7) || 7);
+  return [{
+    id: "remind", title: "Remind me about it…", icon: "bell",
+    does: { do: "pick", title: `Remind me about ${name}`, find: "Find a time", from: [
+      ...once("hour", "In an hour", c.now + 60 * 60_000),
+      ...(evening - c.now > 60 * 60_000 ? once("evening", `This evening at ${clockSaid(evening)}`, evening) : []),
+      ...once("tomorrow", `Tomorrow at ${clockSaid(atMinute(addDays(today, 1), 9 * 60))}`, atMinute(addDays(today, 1), 9 * 60)),
+      ...(monday > addDays(today, 1) ? once("monday", `Monday at ${clockSaid(atMinute(monday, 9 * 60))}`, atMinute(monday, 9 * 60)) : []),
+      { id: "remind:when", title: "Another time…", icon: "cal", does: {
+        do: "form", label: "When, such as Friday at 3pm", submit: "Set it",
+        next: (text) => {
+          const q = parseQuickAdd(`remind me to look ${text}`, { now: c.now, order: dateOrder() });
+          return (q?.kind === "reminder" && !q.needsTime && q.title === "Look" && at({ at: q.at, repeat: q.repeat, ...(q.minutes ? { minutes: q.minutes } : {}) })) || "Say when, like “Friday at 3pm”, “in 2 hours” or “every Monday at 9”.";
+        },
+      } },
+    ] },
+  }];
+}
 
 /** What can be done with `h` now, the most useful first and what takes it away last. */
 export function hitVerbs(h: CrossHit, c: HitContext): HitVerb[] {
   const ids = new Set(c.actions.map((a) => a.id));
   const ref = h.ref ?? "";
-  if (!ref && h.kind !== "bookmark" && h.kind !== "history") return [];
-  const rows = BY_KIND[h.kind]?.({ ...h, ref }, { ...c, has: (id) => ids.has(id) }) ?? [];
+  if (!ref && h.kind !== "bookmark" && h.kind !== "teampage" && h.kind !== "history") return [];
+  const rows = [...(BY_KIND[h.kind]?.({ ...h, ref }, { ...c, has: (id) => ids.has(id) }) ?? []), ...remind(h, c)];
   return [...rows.filter((r) => !r.danger), ...rows.filter((r) => r.danger)];
 }
 

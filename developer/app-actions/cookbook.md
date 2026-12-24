@@ -8,7 +8,7 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | --- | --- | --- |
 | [Find dishes](#find-dishes) | Lists the person's dishes, or finds those that match words in the name, a tag or an ingredient. | Reads |
 | [Read a dish](#read-a-dish) | Returns one dish with its ingredients, steps and notes. | Reads |
-| [See what the team shares](#see-what-the-team-shares) | Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks and who eats along, the shared dishes with who would like them, and what is still to buy on the shared list. | Reads |
+| [See what the team shares](#see-what-the-team-shares) | Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks, who eats along and who brings what, the shared dishes with who would like them, and what is still to buy on the shared list. | Reads |
 | [Read whole recipes](#read-whole-recipes) | Returns up to 50 dishes with every line as it was written. | Reads |
 | [See the last import of recipes](#see-the-last-import-of-recipes) | Tells which file was imported last and how many dishes it added, or that there is none to take back. | Reads |
 | [See the week's plan](#see-the-weeks-plan) | Returns what is planned for seven days, from today or from another day. | Reads |
@@ -16,6 +16,7 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [Read the shopping list](#read-the-shopping-list) | Returns the shopping list in its groups, with what is ticked. | Reads |
 | [See what to buy for some days](#see-what-to-buy-for-some-days) | Returns everything to buy for the coming days: what is left on the shopping list, with what the planned dinners need that is not on it yet, added up. | Reads |
 | [See what is always at home](#see-what-is-always-at-home) | Returns the basics the person always has, like salt. | Reads |
+| [Pages your dishes came from](#pages-your-dishes-came-from) | For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. | Reads |
 | [Add a dish](#add-a-dish) | Keeps a new dish. | Changes |
 | [Change a dish](#change-a-dish) | Changes the fields given and leaves the others. | Changes |
 | [Delete a dish](#delete-a-dish) | Deletes a dish. | Changes |
@@ -122,7 +123,7 @@ const out = await ctx.invoke("cookbook.dish.get.v1", {});
 
 `cookbook.team.v1`
 
-Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks and who eats along, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.
+Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks, who eats along and who brings what, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.
 
 **Changes nothing. Nobody is asked.**
 
@@ -146,8 +147,12 @@ It takes nothing.
 | `dinners[].servings` | integer |  |
 | `dinners[].minutes` | integer |  |
 | `dinners[].cooks` | list of strings | Who cooks, “You” for the person. Empty when nobody said so yet. |
+| `dinners[].readyAbout` | string | About when it is ready on the person's own clock, like “19:30”, as whoever cooks said. Left out when nobody said. |
 | `dinners[].eatAlong` | list of strings | Who said that they eat along, besides whoever cooks. |
 | `dinners[].notThisTime` | list of strings | Who said that they do not eat along. |
+| `dinners[].brings` | list of objects | What people bring along, “You” for the person. |
+| `dinners[].brings[].name` | string |  |
+| `dinners[].brings[].what` | string |  |
 | `dishes` | list of objects |  |
 | `dishes[].name` | string |  |
 | `dishes[].sharedBy` | string | “You” for the person. |
@@ -386,6 +391,27 @@ It takes nothing.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `items` | list of strings |  |
+
+## Pages your dishes came from
+
+`cookbook.page.links.v1`
+
+For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. Answers only the Browser acting for you. Everyone else, agents too, hears nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("cookbook.page.links.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `more` | boolean |  |
 
 ## Add a dish
 

@@ -16,12 +16,14 @@ import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
+import { StartProject } from "./StartLike";
 import { NewMark, useProjectNews } from "./SinceLooked";
 import { WorkspaceUnavailable } from "./WorkspaceUnavailable";
 import { WriteUpProjects } from "./WriteUp";
 import { toWrite } from "../portfolioDigest";
+import { placesToStart } from "../projectLike";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
-import { Panel, Rows } from "../moves";
+import { Panel, Rows, List } from "../moves";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 
@@ -53,6 +55,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const org = bare(s.org.id);
   const today = isoDay();
   const [importing, setImporting] = useState(false);
+  const [starting, setStarting] = useState(false);
   const headEnd = useRef<HTMLDivElement>(null);
   const [writeFrom, setWriteFrom] = useState<Element | null>(null);
   const wsKey = JSON.stringify(s.org.workspaces.map(w => [w.id, w.projects.map(p => p.id).sort()]));
@@ -121,6 +124,11 @@ function ScopedProjects({ session: s }: { session: Session }) {
     ...(writable ? [{ label: writable === 1 ? "Write up this project…" : "Write up these projects…", icon: "edit", onClick: () => { setTimeout(() => setWriteFrom(headEnd.current)); } }] : []),
     ...(s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : []),
   ];
+  // Where they may create a project, the workspace the list is narrowed to first.
+  const places = placesToStart(s.role, s.org.workspaces, ws);
+  const newProject = <Button kind="primary" icon="plus" onClick={() => setStarting(true)}>New project</Button>;
+  // With no project yet, the empty page has the button.
+  const startsHere = places.length > 0 && all.length > 0;
   const inCards = view === "cards" && rows.length > 0;
   const live = rows.filter((r) => r.status !== "archived");
   const archived = rows.filter((r) => r.status === "archived");
@@ -131,9 +139,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
   return (
     <Page>
       <PageHead title="Projects" sub={projectsLine(all.filter((r) => r.kind === "project").length)}
-        right={more.length > 0 && <div ref={headEnd} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-          {s.isAdmin && <Button kind={all.length > 0 ? "primary" : undefined} icon="plus" onClick={() => s.go("adminws")}>New project</Button>}
-          <MoreMenu items={more} />
+        right={(startsHere || more.length > 0) && <div ref={headEnd} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          {startsHere && newProject}
+          {more.length > 0 && <MoreMenu items={more} />}
         </div>} />
       <WriteUpProjects from={writable ? writeFrom : null} onClose={() => setWriteFrom(null)} input={{
         rows, filter: { scope, q: typed, workspace: s.org.workspaces.find((w) => ws && bare(w.id) === bare(ws))?.name }, manyWorkspaces,
@@ -143,7 +151,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       {/* The tasks can still name a board the tree leaves out. */}
       {linked && !open && (!missingTaskList || !!tasks.error) && <WorkspaceUnavailable id={linked} onChanged={notices.reload} />}
 
-      <div class="portal-stats" aria-live="polite">
+      <div class="portal-stats" aria-live="polite" aria-atomic="true">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
         {/* The other counts show only when they say something: a zero is not news. How many projects need attention is on their chip. */}
         {!unknownTotals && sum.overdue > 0 && <StatCard n={sum.overdue} label="Overdue" loading={false} tone="danger" />}
@@ -172,11 +180,11 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
       <Panel shows={view}>
       {!inCards && lost.length > 0 && (
-        <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>
+        <List class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></List>
       )}
       {loadingCounts && all.length === 0 ? <LoadingRows rows={4} /> : all.length === 0 ? (
-        <EmptyState icon="kanban" title="No projects yet" sub={s.isAdmin ? "Create a workspace and a project, then add the people who work on it." : "You have not been added to a project. A workspace admin can add you."}
-          action={s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Create a project</Button> : undefined} />
+        <EmptyState icon="kanban" title="No projects yet" sub={places.length ? "Start one, then add the people who work on it." : s.isAdmin ? "A project lives in a workspace, so make that first." : "You have not been added to a project. A workspace admin can add you."}
+          action={places.length ? newProject : s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Make a workspace</Button> : undefined} />
       ) : rows.length === 0 ? (
         <EmptyState icon="filter" title="No projects match" sub="Clear the search or show all projects." action={<Button onClick={() => { setQ(""); setScope("all"); setWs(""); }}>Show all projects</Button>} />
       ) : view === "roadmap" ? (
@@ -188,12 +196,13 @@ function ScopedProjects({ session: s }: { session: Session }) {
             {live.map(card)}
           </Rows>}
           {archived.length > 0 && <Fold id="projects-archived" title="Archived projects" sub={String(archived.length)} autoOpen={typed.trim() !== "" && live.length === 0}>
-            <ul class="portal-cards portal-list" aria-label="Archived projects">{archived.map(card)}</ul>
+            <List class="portal-cards portal-list" aria-label="Archived projects">{archived.map(card)}</List>
           </Fold>}
         </>
       )}
       </Panel>
 
+      {starting && <StartProject projects={all} places={places} onClose={() => setStarting(false)} onChanged={reloadAll} />}
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
       {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} ready={settled} initialTab={openKey?.tab} initialMilestone={openKey?.milestone} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
@@ -243,7 +252,7 @@ function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row:
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
         <button type="button" class="portal-rowbtn" title="Details" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
-          <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
+          <span class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
           {/* Wraps between its parts: cut short beside the health pill, the lead's name was never readable. */}
           <span class="muted portal-parts">
             {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && `Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}`, row.leadName && `Lead ${row.leadName}`]

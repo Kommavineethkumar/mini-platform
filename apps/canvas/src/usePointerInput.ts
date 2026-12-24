@@ -25,7 +25,7 @@ import type { LiveTimer } from "./timer";
 import { votable, type LiveBallot, type LiveVote } from "./vote";
 import { LASER_FADE_MS, boxOf, closesLoop, ringed, sendOf, strokeAdd, type LiveLaser, type Stroke } from "./laser";
 import type { Dir } from "./connectorOps";
-import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
+import { boxAtPoint, endAt, handleAt, hitTest, labelUnder, ownBox, within, type Layout } from "./spatial";
 import type { SnapKeys } from "./Tidy";
 import { DEFAULT_SIZE, handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { turnOf } from "./transform";
@@ -366,6 +366,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
       case "copy": hostRef.current.copyBy?.(e.ids, e.dx, e.dy); break;
       case "resize": resizeTo(e.id, e.rect, e.final, ...(e.group ? [e.group] as const : [])); break;
       case "turn": hostRef.current.turn?.(e.id, e.rot, e.final); break;
+      case "label": {
+        const s = store.current.doc.get(e.id);
+        if (isConnector(s) && s.labelAt !== e.at) hostRef.current.commit([{ op: "update", id: e.id, patch: { labelAt: e.at } }]);
+        break;
+      }
     }
   };
   /** Fingers on the board, where each is on the stage. Two of them pinch to zoom and pull the board along together. */
@@ -406,6 +411,13 @@ export function usePointerInput(host: PointerHost): PointerApi {
       invalidate();
       return;
     }
+    // The line went, or lost its words, while its label was in hand.
+    if (before.kind === "labelling" && !textOf(layout.doc.get(before.id))) {
+      mode.current = { kind: "idle" };
+      activePointer.current = null;
+      invalidate();
+      return;
+    }
     if (before.kind === "resizing") {
       const reviewed = resizeStart.current;
       // The same board as at the last look has the same shapes in it.
@@ -426,6 +438,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       rectOf: (id) => layout.turned(id),
       within: (rect) => within(layout, rect),
       group: (ids) => groupNow(layout, ids),
+      labelSpot: (id, p) => { const line = layout.path(id); return line && labelSpot(line.points, p); },
       snap: snapper.bind(layout, vpRef.current.zoom, snapModeFor(snapKeys.current)),
     });
     // A mind map node is dragged with its branch.
@@ -592,9 +605,14 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const named = frameNameAt(layout, at, vpRef.current.zoom, (text) => measureFor(fontOf(canvasRef.current))(text));
     return named && !isLocked(layout.doc.get(named)) && (!hit || (layout.tree.rank.get(named) ?? -1) > (layout.tree.rank.get(hit) ?? -1)) ? named : null;
   };
-  /** What a press at a canvas point takes hold of: the topmost shape there, or a frame by its name. */
+  /** The line whose label is under a canvas point. */
+  const labelAt = (at: Pt): ShapeId | null => {
+    const { store, vpRef, canvasRef } = hostRef.current;
+    return labelUnder(store.current, at, vpRef.current.zoom, (text) => measureFor(fontOf(canvasRef.current))(text));
+  };
+  /** What a press at a canvas point takes hold of: a line by its label, the topmost shape there, or a frame by its name. */
   const shapeAt = (at: Pt): ShapeId | null => {
-    const hit = hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
+    const hit = labelAt(at) ?? hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
     return nameAt(at, hit) ?? hit;
   };
   const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null; locked: ShapeId | null } => {
@@ -774,7 +792,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     touchSelection.current = finger ? selRef.current : null;
     const turn = !handle && !end && e.button === 0 && !!turnUnder(at, wide);
     setTurnHot(null);
-    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, side, end, ...(finger ? { finger } : {}), ...(turn ? { turn } : {}) });
+    const label = hit && hit === labelAt(at) ? layout.path(hit) : undefined;
+    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, side, end, ...(finger ? { finger } : {}), ...(turn ? { turn } : {}), ...(hit && label ? { label: { id: hit, mid: label.mid } } : {}) });
   };
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchMove(e)) return;
@@ -796,14 +815,17 @@ export function usePointerInput(host: PointerHost): PointerApi {
     setMeasureHot(at, e.altKey);
     const turning = now.kind === "idle" && !grip && !sprouting ? turnUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setTurnHot(turning);
-    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : now.kind === "dragging" && now.moved ? "move" : sprouting ? "pointer" : turning || spaceDown.current ? "grab" : "";
-    const el = canvasRef.current;
-    if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
-    // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
-    if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
+    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" || (now.kind === "labelling" && now.moved) ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : now.kind === "dragging" && now.moved ? "move" : sprouting ? "pointer" : turning || spaceDown.current ? "grab" : "";
     // The shape a press would select is outlined faintly; not for a finger, nor while something else is under the pointer.
     const free = now.kind === "idle" && !cursor && toolRef.current === "select" && e.pointerType !== "touch" && !annotating.current.picking;
-    overShape(free ? shapeAt(at) : null);
+    const over = free ? shapeAt(at) : null;
+    // An open hand over a line's label: it slides along its line.
+    const shows = over && !hostRef.current.readOnly && over === labelAt(at) ? "grab" : cursor;
+    const el = canvasRef.current;
+    if (el && el.style.cursor !== shows) el.style.cursor = shows;
+    // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
+    if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
+    overShape(over);
   };
   /** Sprout (Labs): the "+" under canvas point `at`, when the switch is on and the select tool is idle on one shape. */
   const sproutUnder = (at: { x: number; y: number }, wide: boolean): Dir | null => {
@@ -915,7 +937,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const onDblClick = (e: MouseEvent) => {
     const { readOnly, store, vpRef, toolRef, mode, annotating, laserRef, voteRef, create } = hostRef.current;
     const at = toWorld(local(e)), layout = store.current;
-    const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom, true);
+    const hit = labelAt(at) ?? hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom, true);
     const free = toolRef.current === "select" && mode.current.kind === "idle" && !annotating.current.picking && !laserRef?.current && !voteRef?.current;
     if (hit && free && hostRef.current.openThing?.(hit)) return;
     if (readOnly) return;

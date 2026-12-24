@@ -3,6 +3,7 @@
 import { BusyButton, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, Tabs } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
+import type { Bringing } from "./Bring";
 import type { Desk, OpenFile } from "./desk";
 import { folderOf } from "./policy";
 import { count } from "./words";
@@ -14,7 +15,7 @@ const atEnd = (el: HTMLElement, width: number): At => { const r = el.getBounding
 export interface BarProps {
   desk: Desk; file: OpenFile; unsaved: number; canSave: boolean;
   words: string; onWords: (words: string) => void; finding: boolean; onFinding: (on: boolean) => void; findRef: RefObject<HTMLInputElement>;
-  onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void;
+  onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onTidy: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void; onBring: (what: Bringing) => void;
 }
 
 export function Bar(p: BarProps) {
@@ -33,7 +34,7 @@ export function Bar(p: BarProps) {
               if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (p.words) p.onWords(""); else p.onFinding(false); if (!p.words) p.onLeaveFind(); }
               else if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); p.onLeaveFind(); }
             }} />
-          {p.words && <button type="button" class="find-x" aria-label="Clear the words" onClick={() => { p.onWords(""); p.findRef.current?.focus(); }}><Icon name="x" size={12} /></button>}
+          {p.words && <button type="button" class="find-x" aria-label="Clear the words" title="Clear the words" onClick={() => { p.onWords(""); p.findRef.current?.focus(); }}><Icon name="x" size={12} /></button>}
         </div>
         <span class="find-open"><IconButton icon="search" label="Find" shortcut="Mod+F" pressed={p.finding || !!p.words} onClick={() => p.onFinding(!(p.finding || p.words))} /></span>
       </>}
@@ -68,19 +69,23 @@ function FileButton({ desk, file, onHome, onNew, unsaved }: BarProps) {
   </>;
 }
 
-const MORE_W = 250;
-function MoreMenu({ desk, file, unsaved, onCopy, onClose, onHome, onUndo, onRedo }: BarProps) {
+const MORE_W = 272;
+function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onBring }: BarProps) {
   const [at, setAt] = useState<At>();
-  const close = () => setAt(undefined), ready = file.status === "ready";
+  const close = () => setAt(undefined), rows = (desk.view(file)?.shown.rows ?? 0) > 0, ready = file.status === "ready";
   const pick = (go: () => void) => () => { close(); go(); };
   const back = ready && file.edits.canUndo, again = ready && file.edits.canRedo;
   return <>
     <IconButton icon="more" label="More" haspopup="menu" expanded={!!at} onClick={(e) => setAt(at ? undefined : atEnd(e.currentTarget as HTMLElement, MORE_W))} />
     {at && <Popover x={at.x} y={at.y} width={MORE_W} label="More" onClose={close}>
-      {back && <MenuItem icon="rotate-left" shortcut={formatShortcut("Mod+Z")} onClick={pick(onUndo)}>Undo</MenuItem>}
-      {again && <MenuItem icon="rotate-right" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
+      {back && <MenuItem icon="undo" shortcut={formatShortcut("Mod+Z")} onClick={pick(onUndo)}>Undo</MenuItem>}
+      {again && <MenuItem icon="redo" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
       {unsaved > 0 && !file.made && <MenuItem icon="history" onClick={pick(() => desk.leaveChanges())}>{unsaved === 1 ? "Take back the change" : `Take back all ${count(unsaved, "change")}`}</MenuItem>}
       {(back || again || (unsaved > 0 && !file.made)) && <MenuSep />}
+      {ready && desk.canType(file) && (desk.view(file)?.shown.rows ?? 0) > 1 && <MenuItem icon="wand" onClick={pick(onTidy)}>Tidy up…</MenuItem>}
+      {ready && rows && desk.canType(file) && <MenuItem icon="columns" onClick={pick(() => onBring("add"))}>Add columns from another table…</MenuItem>}
+      {ready && rows && <MenuItem icon="beside" onClick={pick(() => onBring("compare"))}>Compare with another table…</MenuItem>}
+      {ready && rows && <MenuSep />}
       {ready && !file.made && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}
       <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>
       <MenuItem icon="x" onClick={pick(() => onClose(file))}>{file.made ? "Close table" : "Close file"}</MenuItem>

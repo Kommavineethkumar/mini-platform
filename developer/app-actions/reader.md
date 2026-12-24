@@ -28,6 +28,8 @@ Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a
 
 **It answers `kept.items`**: what it keeps about a page, a chat or a document ([how](../kept-items.md)).
 
+**It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
+
 ## Get reading preferences
 
 `reader.prefs.get.v1`

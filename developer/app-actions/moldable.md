@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples. In a team workspace, write pages together and share views. Its id is `dev.mini.moldable`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. In a team workspace, write pages together and share views. Its id is `dev.mini.moldable`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |

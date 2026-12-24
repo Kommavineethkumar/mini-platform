@@ -203,12 +203,12 @@ it("is a fourth way for picked files, only while its switch is on, and leaves go
     await settle();
   };
   await pick();
-  const ways = () => [...document.body.querySelectorAll('.mini-sheet [role="tab"]')].map((b) => b.textContent);
+  const ways = () => [...document.body.querySelectorAll('.mini-sheet [role="radio"]')].map((b) => b.textContent);
   expect(ways()).toEqual(["Replace words", "Add before or after", "Number them"]);
   await flip({ labsPick: true, labsNames: true });
   expect(ways()).toEqual(["Replace", "Add", "Number", "From what is inside"]);
   expect(reads.paths).toEqual([]);
-  await press([...document.body.querySelectorAll<HTMLButtonElement>('.mini-sheet [role="tab"]')].at(-1) ?? null);
+  await press([...document.body.querySelectorAll<HTMLButtonElement>('.mini-sheet [role="radio"]')].at(-1) ?? null);
   await settle();
   expect(go()?.textContent).toBe("Rename 2");
   const stay = document.body.querySelector(".inside-stay")?.textContent;

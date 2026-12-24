@@ -17,7 +17,7 @@ export function TapeSection() {
   const dialog = confirm && (
     <ConfirmDialog title="Delete the desk history?" sub={on ? "Rewind the desk will start from now." : "What was kept from before will be deleted."} confirm="Delete" danger
       onConfirm={() => { forgetTape(); setConfirm(false); }} onClose={() => setConfirm(false)}>
-      <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>Every desk moment on this computer is deleted. This can't be undone.</div>
+      <div style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>Every desk moment on this computer is deleted. This can't be undone.</div>
     </ConfirmDialog>
   );
   if (!on) {

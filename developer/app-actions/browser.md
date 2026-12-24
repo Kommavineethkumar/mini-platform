@@ -17,7 +17,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [List tabs](#list-tabs) | Lists open tabs, each with the name of its tab group and, for a tab in a project profile, the project's name. | Reads |
 | [Export tabs and bookmarks as Markdown](#export-tabs-and-bookmarks-as-markdown) | Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. | Reads |
 | [Search history](#search-history) | Searches pages visited (private tabs are never recorded). | Reads |
-| [List bookmarks](#list-bookmarks) | Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. | Reads |
+| [List bookmarks](#list-bookmarks) | Lists bookmarks and their folders, all of them or only the newest, those added since a time, those in one folder or those with given addresses. | Reads |
 | [See the team's pages](#see-the-teams-pages) | Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. | Reads |
 | [Open in Browser](#open-in-browser) | Open a web URL in a normal personal Browser tab. | Changes |
 | [Tidy tabs into groups](#tidy-tabs-into-groups) | Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. | Changes |
@@ -436,10 +436,10 @@ const out = await ctx.invoke("browser.history.search.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `q` | string |  |
-| `limit` | number |  |
-| `since` | number |  |
-| `until` | number |  |
+| `q` | string | Words in the page’s title or address. Left out, every page. |
+| `limit` | number | The most pages to find. |
+| `since` | number | Only pages visited at or after this time, in milliseconds. |
+| `until` | number | Only pages visited at or before this time, in milliseconds. |
 
 **What comes back**
 
@@ -453,7 +453,7 @@ const out = await ctx.invoke("browser.history.search.v1", {});
 
 `browser.bookmarks.list.v1`
 
-Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.
+Lists bookmarks and their folders, all of them or only the newest, those added since a time, those in one folder or those with given addresses. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.
 
 **Changes nothing. Nobody is asked.**
 
@@ -466,8 +466,9 @@ const out = await ctx.invoke("browser.bookmarks.list.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `sinceMs` | number | Only bookmarks added at or after this time, in milliseconds. |
-| `folder` | string | Only bookmarks in the folder with this name. |
-| `limit` | integer | At most this many, the newest ones. 1 to 5000. |
+| `folder` | string | The name of a bookmarks folder. |
+| `urls` | list of strings | Only the bookmarks with exactly these web addresses. At most 200. |
+| `limit` | integer | The most bookmarks to list, the newest ones. 1 to 5000. |
 
 **What comes back**
 
@@ -520,7 +521,7 @@ const out = await ctx.invoke("browser.open.v1", { url: "https://example.com" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `url` (needed) | string |  |
+| `url` (needed) | string | The page to open, like https://example.com. |
 
 **What comes back**
 

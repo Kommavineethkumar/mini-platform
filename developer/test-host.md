@@ -68,7 +68,7 @@ Say an app named Feeds declares `net.fetch` in its manifest:
 const host = createTestHost({ manifest, grants: [] });
 await expect(host.ctx.cap("net.fetch", "request", { url })).rejects.toMatchObject({
   code: "capability_not_granted",
-  message: "Feeds has not been allowed to use net.fetch.",
+  message: "Feeds is not allowed to use the network. You can allow it on Feeds' page in the Library.",
 });
 host.grant("net.fetch");   // now the call goes through
 ```

@@ -20,16 +20,19 @@ Markdown notes for each workspace, with checklists, #tags and [[links]]. Search,
 | [List a note's earlier versions](#list-a-notes-earlier-versions) | Lists the earlier versions Notes kept of a note (up to 10, newest first). | Reads |
 | [Search notes](#search-notes-1) | Puts the cursor in the Notes search box. | Reads |
 | [Find what is kept about something](#find-what-is-kept-about-something) | Finds what Notes already keeps about a web page, an Agent chat or a document. | Reads |
+| [Pages your notes link to](#pages-your-notes-link-to) | For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. | Reads |
 | [Export a note as a file](#export-a-note-as-a-file) | Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. | Reads |
 | [Check notes before importing](#check-notes-before-importing) | Says which of the given texts are already notes here, by a short mark of each text that Notes' import window works out, and what the last import was. | Reads |
 | [Export all notes](#export-all-notes) | Gives every note as a Markdown file that Notes can import again exactly as it is, with its dates, pin and kind, up to 200 notes or about 1 MB in one answer. | Reads |
 | [Create a note](#create-a-note) | Adds a note. | Changes |
+| [Take a to-do out of a note](#take-a-to-do-out-of-a-note) | Takes one open checkbox line out of a note, as the way back for one just added. | Changes |
 | [Change the words of a to-do in a note](#change-the-words-of-a-to-do-in-a-note) | Changes what one open checkbox line of a note says, such as its date. | Changes |
 | [Tick a to-do in a note](#tick-a-to-do-in-a-note) | Ticks one checkbox line of a note, or opens it again with done false. | Changes |
 | [Add a to-do to your To-dos note](#add-a-to-do-to-your-to-dos-note) | Adds one open checkbox line to the To-dos note, after the last one there. | Changes |
 | [Take notes for a meeting](#take-notes-for-a-meeting) | Makes the note for one event on a calendar and answers its id, or the note it already has: asked twice, it makes one. | Changes |
 | [Add something to bring up in a meeting](#add-something-to-bring-up-in-a-meeting) | Puts one line on an event's To bring up list. | Changes |
 | [Add to a note](#add-to-a-note) | Adds text to a note that is there already, for a log, a journal or a running list, and leaves the rest as it is. | Changes |
+| [Take back what was added to a note](#take-back-what-was-added-to-a-note) | Takes out the lines that one Add to a note put in, with the undo that it answered with, and leaves the rest of the note as it is now. | Changes |
 | [Copy a note](#copy-a-note) | Makes a new note with the text of another, for a list that is used again. | Changes |
 | [Update a note](#update-a-note) | Changes a note's text, pinned state and/or kind. | Changes |
 | [Restore a note from Trash](#restore-a-note-from-trash) | Brings a note back from Trash with its text, pin and earlier versions as they were. | Changes |
@@ -37,10 +40,11 @@ Markdown notes for each workspace, with checklists, #tags and [[links]]. Search,
 | [Start a new note](#start-a-new-note) | Opens an empty note in the Notes view, ready to type. | Changes |
 | [Import Markdown files as notes](#import-markdown-files-as-notes) | Adds each .md file as a new plain note. | Changes |
 | [Add imported notes](#add-imported-notes) | Adds up to 200 notes read from another tool's export, each with its text and, when known, when it was made and last edited. | Changes |
+| [Add a line to a note](#add-a-line-to-a-note) | Adds one line at the end of a note, written as the line before it: a to-do after a to-do, a list item after a list item. | Changes |
 | [Delete a note](#delete-a-note) | Moves a note to Trash, where it can be restored. | Deletes |
 | [Take back the last import](#take-back-the-last-import) | Moves the notes the last import added to Trash, where they can be restored. | Deletes |
 
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.url` (Save to Notes), `share.text` (Save to Notes) and `create.note` (New note).
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `show.note` (Open the note), `share.url` (Save to Notes), `share.text` (Save to Notes) and `create.note` (New note).
 
 ## List notes
 
@@ -60,7 +64,7 @@ const out = await ctx.invoke("notes.list.v1", {});
 | --- | --- | --- |
 | `pinned` | boolean | Only pinned notes. |
 | `kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" | Only notes of this kind. note means plain notes. |
-| `limit` | integer | 1 to 2000. |
+| `limit` | integer | The most notes to list, the newest ones. 1 to 2000. |
 | `total` | boolean | Also say how many notes there are in all. |
 
 **What comes back**
@@ -93,9 +97,9 @@ const out = await ctx.invoke("notes.search.v1", { query: "invoice" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `query` (needed) | string |  |
+| `query` (needed) | string | The words to look for in the title and the text. |
 | `kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" | Only notes of this kind. note means plain notes. |
-| `limit` | integer | 1 to 200. |
+| `limit` | integer | The most notes to find. 1 to 200. |
 
 **What comes back**
 
@@ -160,9 +164,9 @@ const out = await ctx.invoke("notes.todos.dated.v1", { from: "2026-12-28", to: "
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `from` (needed) | string | First day, YYYY-MM-DD. |
-| `to` (needed) | string | Last day, YYYY-MM-DD, included. |
-| `today` | string | Optional. The person's day today, YYYY-MM-DD: a date written without a year is the nearest one to it. |
+| `from` (needed) | string | The first day, like 2026-12-24 (YYYY-MM-DD) |
+| `to` (needed) | string | The last day, like 2026-12-31 (YYYY-MM-DD). It counts too. |
+| `today` | string | The day today, YYYY-MM-DD: a date written without a year is the nearest one to it. Without it, the date where Mini runs. Leave it out. |
 
 **What comes back**
 
@@ -193,7 +197,7 @@ const out = await ctx.invoke("notes.todos.ticked.v1", { since: 1766620800000 });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `since` (needed) | number | The moment to look from, in milliseconds since 1 January 1970. |
+| `since` (needed) | number | The to-dos ticked from this moment until now, in milliseconds since 1 January 1970. |
 
 **What comes back**
 
@@ -285,9 +289,9 @@ const out = await ctx.invoke("notes.todos.open.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `olderThanDays` | integer | Only to-dos in notes nobody has changed for this many days. At least 0. |
-| `query` | string | Only to-dos whose words or note title hold every word of this. |
-| `noteId` | string | Only to-dos in this note. |
-| `limit` | integer | How many to-dos to answer, 200 unless you say. 1 to 500. |
+| `query` | string | Only to-dos that have every one of these words, in the to-do or in the title of its note. |
+| `noteId` | string | Only to-dos in this note, by its id. |
+| `limit` | integer | The most to-dos to find. 200 when left out. 1 to 500. |
 
 **What comes back**
 
@@ -320,8 +324,8 @@ const out = await ctx.invoke("notes.unchanged.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `olderThanDays` | integer | Not changed for this many days, 90 unless you say. At least 1. |
-| `limit` | integer | How many notes to list, 50 unless you say. 1 to 200. |
+| `olderThanDays` | integer | Notes nobody has changed for this many days. 90 when left out. At least 1. |
+| `limit` | integer | The most notes to list. 50 when left out. 1 to 200. |
 
 **What comes back**
 
@@ -471,7 +475,28 @@ const out = await ctx.invoke("notes.about.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `subject` | object or null | What the lookup was understood to be about, or null when nothing usable was named. |
-| `sections` | list of objects | Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet) |
+| `sections` | list of objects | Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them. |
+
+## Pages your notes link to
+
+`notes.page.links.v1`
+
+For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("notes.page.links.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `more` | boolean |  |
 
 ## Export a note as a file
 
@@ -574,13 +599,13 @@ const out = await ctx.invoke("notes.create.v1", { text: "Call the plumber" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `text` (needed) | string | Note text (markdown-ish plain text) |
-| `pinned` | boolean |  |
-| `kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" | What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note. |
+| `text` (needed) | string | What the note says. Its first line becomes the title. Plain text or Markdown. |
+| `pinned` | boolean | Keeps the note at the top of the list. |
+| `kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" | note, clip, bookmark, transcript, recipe or notebook. Left out, a text with a web url or from a Browser tab is a clip, and anything else a plain note. |
 | `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
-| `url` | string | Where the captured text came from (http or https) |
-| `sourceTitle` | string | Title of the page or document it came from. |
-| `app` | string | App the capture was sent from. |
+| `url` | string | The web address (http or https) of the page the text is from, shown under the note. |
+| `sourceTitle` | string | The title of the page or document the text is from. |
+| `app` | string | The app the text was sent from. |
 | `kinFrom` | string | Kin: the Browser tab the capture came from, by its sidebar id, kept as a cites link only when Mini's Browser sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only. |
 | `kinPage` | string | Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out. |
 
@@ -598,7 +623,34 @@ const out = await ctx.invoke("notes.create.v1", { text: "Call the plumber" });
 | `note.createdAt` | number | ms time. |
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+
+## Take a to-do out of a note
+
+`notes.todo.remove.v1`
+
+Takes one open checkbox line out of a note, as the way back for one just added. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed. The rest of the note stays.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("notes.todo.remove.v1", { id: "<its id>", line: 1, text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The note's id. |
+| `line` (needed) | integer | The line the to-do was on, 0 for the first. At least 0. |
+| `text` (needed) | string | The words after the box, exactly as written. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | boolean |  |
 
 ## Change the words of a to-do in a note
 
@@ -635,7 +687,7 @@ const out = await ctx.invoke("notes.todo.reword.v1", { id: "<its id>", line: 1, 
 | `note.createdAt` | number | ms time. |
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
 ## Tick a to-do in a note
 
@@ -672,7 +724,7 @@ const out = await ctx.invoke("notes.todo.set.v1", { id: "<its id>", line: 1, tex
 | `note.createdAt` | number | ms time. |
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
 ## Add a to-do to your To-dos note
 
@@ -706,7 +758,7 @@ const out = await ctx.invoke("notes.todo.add.v1", { text: "Call the plumber" });
 | `note.createdAt` | number | ms time. |
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
 ## Take notes for a meeting
 
@@ -798,12 +850,12 @@ const out = await ctx.invoke("notes.append.v1", { text: "Call the plumber" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `text` (needed) | string | What to add, as Markdown. |
-| `id` | string | The note's id. Give this or title. |
-| `title` | string | The note's title, on one line. Capitals and extra spaces do not matter. At most 200 characters. |
-| `heading` | string | The heading to put the text under, without its # marks. At most 200 characters. |
-| `at` | "end", "top" | end (the default) adds after what is there. top adds under the title, or first under the heading; a heading it makes goes before the others. |
-| `replace` | boolean | Only with heading. true puts the text in place of all that is under that heading, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history. |
+| `text` (needed) | string | What to add, as plain text or Markdown. |
+| `id` | string | The note to add to, by its id. Give this or the title. |
+| `title` | string | The title of the note to add to. Capitals and extra spaces do not matter. At most 200 characters. |
+| `heading` | string | The heading in the note to put the text under, without its # marks. At most 200 characters. |
+| `at` | "end", "top" | end adds after what is there, and is the usual. top adds under the title, or first under the heading; a heading it makes goes before the others. |
+| `replace` | boolean | Only with a heading. Yes (true) puts the text in place of all that is under it, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history. |
 | `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
 
 **What comes back**
@@ -811,7 +863,7 @@ const out = await ctx.invoke("notes.append.v1", { text: "Call the plumber" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` | string | The note's id. |
-| `created` | boolean | true when the note was not there and was made. |
+| `created` | boolean | true when there was no such note and one was made. |
 | `note` | object | The note as it is now. |
 | `note.id` | string |  |
 | `note.title` | string | its first line. |
@@ -821,7 +873,45 @@ const out = await ctx.invoke("notes.append.v1", { text: "Call the plumber" });
 | `note.createdAt` | number | ms time. |
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. After an add it takes out only the lines that were added; a new note goes to Trash. Left out after a replace when no earlier version was kept. |
+
+## Take back what was added to a note
+
+`notes.append.undo.v1`
+
+Takes out the lines that one Add to a note put in, with the undo that it answered with, and leaves the rest of the note as it is now. When those lines were edited, taken out or are there twice, or the note is in Trash, nothing changes and it says why.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("notes.append.undo.v1", { id: "<its id>", lines: 1, chars: 1, mark: "…", line: 1, above: 1, below: 1, gap: 1, updatedAt: 1 });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The note's id. |
+| `lines` (needed) | integer | How many lines were added. At least 1. |
+| `chars` (needed) | integer | Their characters in all. At least 1. |
+| `mark` (needed) | string | A mark made from the lines, to know them by. It does not hold their words. At most 40 characters. |
+| `line` (needed) | integer | Where the first one was put, counted from 0. At least 0. |
+| `above` (needed) | integer | Blank lines above them then. At least 0. |
+| `below` (needed) | integer | Blank lines below them then. At least 0. |
+| `gap` (needed) | integer | Blank lines there before them. At least 0. |
+| `last` | boolean | true when nothing came after them. |
+| `head` | boolean | true when the first one is a heading made for the others. |
+| `twice` | boolean | true when the same lines were in the note already. |
+| `updatedAt` (needed) | integer | When the note was saved with them. At least 0. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `note` | object |  |
+| `removed` | boolean | true when the lines were taken out. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute. |
 
 ## Copy a note
 
@@ -858,7 +948,7 @@ const out = await ctx.invoke("notes.copy.v1", { id: "<its id>" });
 | `note.createdAt` | number | ms time. |
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
 ## Update a note
 
@@ -896,7 +986,7 @@ const out = await ctx.invoke("notes.update.v1", { id: "<its id>" });
 | `note.createdAt` | number | ms time. |
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
 ## Restore a note from Trash
 
@@ -1049,6 +1139,35 @@ const out = await ctx.invoke("notes.import.add.v1", { notes: [ { text: "Call the
 | `here` | integer | Notes left out because they are already here. |
 | `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
+## Add a line to a note
+
+`notes.line.add.v1`
+
+Adds one line at the end of a note, written as the line before it: a to-do after a to-do, a list item after a list item. To add longer text, or to name the note by its title, use notes.append.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("notes.line.add.v1", { id: "<its id>", text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The note's id. |
+| `text` (needed) | string | The line, without a bullet or box. At most 2000 characters. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | The note's id. |
+| `created` | boolean | true when there was no such note and one was made. |
+| `note` | object |  |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute. |
+
 ## Delete a note
 
 `notes.delete.v1`
@@ -1070,6 +1189,7 @@ const out = await ctx.invoke("notes.delete.v1", { id: "<its id>" });
 | `expectedTrashedAt` | integer | For a reviewed permanent delete, the original Trash timestamp. At least 0. |
 | `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
 | `expectedUpdatedAt` | integer | Leave the note alone if it changed after this time (an undo's guard) At least 0. |
+| `expectedMark` | string | With expectedUpdatedAt, for a note that adding to a note made: also move it when it was changed since but reads exactly as it was made and is not pinned. At most 40 characters. |
 
 **What comes back**
 

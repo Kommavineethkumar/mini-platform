@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.10.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -38,7 +38,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
+      "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
     },
     {
       "id": "shell.views",
@@ -65,6 +65,13 @@
       "type": "boolean",
       "title": "Labs: Fill in hours from your day",
       "description": "A quiet line on Today says which hours of today are not here yet, and in the morning those of yesterday: your meetings from Schedule, your finished blocks from Focus and the tasks you finished on the Board. It opens a short list, one line for each hour, with its category guessed from what you chose before. Tick, change or leave out, give a value if you like, then add them with one press and one Undo. Private events come without their name and stay out unless you tick them. Nothing is added without your press, and the other apps are only read. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHourTargets",
+      "type": "boolean",
+      "title": "Labs: Where you want your hours to go",
+      "description": "Set roughly how many hours a week you want for the categories you care about, filled in from your last weeks. 7-day patterns then shows this week beside it, a bar for each category with what went, what is planned and what you wanted, and the difference in words. When you plan an hour or the day, the category that is furthest from it is offered first, with its reason. Kept on this device; nothing is planned by itself. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

@@ -7,7 +7,7 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | Action | What it does | |
 | --- | --- | --- |
 | [List trips](#list-trips) | Lists the person's trips with their dates: the one that is on or comes next first, with what is next on its plan and how far the packing is. | Reads |
-| [Open a trip](#open-a-trip) | Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. | Reads |
+| [Open a trip](#open-a-trip) | Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. | Reads |
 | [Read the next trip](#read-the-next-trip) | Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. | Reads |
 | [List saved packing lists](#list-saved-packing-lists) | Lists the packing lists the person saved as their own, and earlier trips whose packing list can be used again. | Reads |
 | [Export a trip](#export-a-trip) | Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. | Reads |
@@ -107,7 +107,7 @@ const out = await ctx.invoke("trips.list.v1", {});
 
 `trips.get.v1`
 
-Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.
+Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.
 
 **Changes nothing. Nobody is asked.**
 
@@ -166,6 +166,8 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `days[].entries[].open` | boolean | A booking that nobody made yet. |
 | `days[].entries[].forYou` | boolean | On a shared trip, for a booking that is only for some: whether it is for the person. |
 | `days[].entries[].forOthers` | list of strings | On a shared trip, for a booking that is only for some: the names of the others it is for. |
+| `days[].entries[].iSitOut` | boolean | On a shared trip, the user sits it out: it is on the plan for the others. |
+| `days[].entries[].sitOut` | list of strings | On a shared trip, the teammates who sit it out. |
 | `outside` | list of objects | On the plan with a day that is not one of the trip's. |
 | `outside[].kind` | "item", "booking" | “item” is a plan item; “booking” is a booking on that day, changed with trips.booking.update.v1. |
 | `outside[].id` | string |  |
@@ -181,6 +183,8 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `outside[].open` | boolean | A booking that nobody made yet. |
 | `outside[].forYou` | boolean | On a shared trip, for a booking that is only for some: whether it is for the person. |
 | `outside[].forOthers` | list of strings | On a shared trip, for a booking that is only for some: the names of the others it is for. |
+| `outside[].iSitOut` | boolean | On a shared trip, the user sits it out: it is on the plan for the others. |
+| `outside[].sitOut` | list of strings | On a shared trip, the teammates who sit it out. |
 | `ideas` | list of objects | On the plan without a day. On a shared trip, the most wanted first. |
 | `ideas[].kind` | "item", "booking" | “item” is a plan item; “booking” is a booking on that day, changed with trips.booking.update.v1. |
 | `ideas[].id` | string |  |
@@ -261,7 +265,7 @@ const out = await ctx.invoke("trips.get.v1", {});
 
 `trips.next.v1`
 
-Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.
+Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.
 
 **Changes nothing. Nobody is asked.**
 

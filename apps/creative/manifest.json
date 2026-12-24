@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.28.0",
+  "version": "0.32.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -204,7 +204,8 @@
   ],
   "intents": [
     { "intent": "share.text", "title": "Add to a Creative session", "view": "main" },
-    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" }
+    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" },
+    { "intent": "share.file", "title": "Add to a Creative session", "view": "main", "types": ["image/png", "image/jpeg", "image/webp"] }
   ],
   "capabilities": [
     {
@@ -222,14 +223,18 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
+      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to. While Bring in is open in a session, list Board's tasks, your notes in Notes, and the open pages and bookmarks in Browser, to put the ones you pick on cards.",
       "actions": [
         "schedule.live.upcoming.v1",
         "schedule.origin.events.v1",
         "teamboard.work.tasks.v1",
         "teamboard.tasks.list.v1",
         "teamboard.project.people.v1",
-        "teamboard.task.create.v1"
+        "teamboard.task.create.v1",
+        "notes.list.v1",
+        "notes.search.v1",
+        "browser.tabs.list.v1",
+        "browser.bookmarks.list.v1"
       ]
     },
     {
@@ -400,7 +405,7 @@
       "key": "labsCarry",
       "type": "boolean",
       "title": "Labs: Take a session to another project",
-      "description": "Select cards and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. You pick the place, and a sheet there shows everything before you add it. Names and votes never go along. Off by default; also in Settings › Labs.",
+      "description": "Take cards: select them and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. Bring cards: choose Bring cards from another project in the same menu, pick a session there and tick the cards you want. You see everything before it is added. Names and votes never come along. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -10,6 +10,7 @@ Learn words, names and facts with cards that come back when it is time. Share a 
 | [See which flashcards are due](#see-which-flashcards-are-due) | Tells how many flashcards are ready to review now, in each deck and in all, and when the next ones come. | Reads |
 | [See how many cards were reviewed](#see-how-many-cards-were-reviewed) | Tells how many answers the person gave in reviews on each of the last 7 days, today first, and in which decks. | Reads |
 | [Find flashcards](#find-flashcards) | Finds cards by words on either side, in one deck or in all of them. | Reads |
+| [Read flashcards from a note](#read-flashcards-from-a-note) | Finds the cards in a text, one on each line with its two sides split by a dash, a tab or a colon (hola - hello), and gives a deck name made from its title. | Reads |
 | [Read a flashcard deck](#read-a-flashcard-deck) | Returns a deck with all its cards and when each comes back. | Reads |
 | [List the flashcards to review now](#list-the-flashcards-to-review-now) | Returns the cards that are ready now, with both sides. | Reads |
 | [See the last import of flashcards](#see-the-last-import-of-flashcards) | Tells which file was imported last and how many cards it added, or that there is none to take back. | Reads |
@@ -157,6 +158,36 @@ const out = await ctx.invoke("flashcards.cards.search.v1", {});
 | `cards[].paused` | boolean |  |
 | `cards[].comesBack` | string |  |
 | `total` | integer | At least 0. |
+
+## Read flashcards from a note
+
+`flashcards.cards.read.v1`
+
+Finds the cards in a text, one on each line with its two sides split by a dash, a tab or a colon (hola - hello), and gives a deck name made from its title. Adds nothing: give the cards to flashcards.cards.add.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("flashcards.cards.read.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The text of a note or a list. |
+| `title` | string | The title of the note. When it is also the first line, that line is no card. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `deck` | string | A name for the deck, never that of a deck shared with others. |
+| `cards` | list of objects |  |
+| `cards[].front` | string |  |
+| `cards[].back` | string |  |
+| `count` | integer | At least 0. |
+| `left` | integer | Lines that are not in cards: they have no two sides, or are past the 200 that can be added at once. At least 0. |
 
 ## Read a flashcard deck
 

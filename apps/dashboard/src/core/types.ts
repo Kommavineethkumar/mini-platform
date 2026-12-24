@@ -14,7 +14,7 @@ export interface AddRef { id: string; label: string; field: string; placeholder?
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: Tint;
   /** A bot's face drawn in place of the icon. No picture: a row cannot carry the bytes. */
-  avatar?: { seed: string; hue?: number; glyph?: string };
+  avatar?: { seed: string; hue?: number; glyph?: string; icon?: string };
   open?: OpenTarget; action?: ActionRef;
   /** The row's "More" menu: other things to do with it, at most four. */
   more?: ActionRef[];
@@ -31,7 +31,7 @@ export interface WidgetData {
   markdown?: string;
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: OpenTarget };
-  empty?: { text: string; action?: ActionRef };
+  empty?: { text: string; icon?: string; action?: ActionRef };
   actions?: ActionRef[]; add?: AddRef;
   /** AK9: marks and glance, kept as the app sent them; `redactWidgetOutput` decides what is drawn. */
   private?: boolean;

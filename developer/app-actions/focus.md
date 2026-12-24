@@ -2,29 +2,31 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together or leave someone a note. Its id is `dev.mini.focus`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together, say what you want to finish in a shared block, leave someone a note or choose who may reach you while you focus. Its id is `dev.mini.focus`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
-| [Session Digest](#session-digest) | Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. | Reads |
-| [Digest List](#digest-list) | Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. | Reads |
-| [Presets List](#presets-list) | The lengths offered when a focus block begins, each with a name. | Reads |
-| [Session Start](#session-start) | Starts a focus block with a name and a length in minutes, 25 when none is given. | Changes |
-| [Session Status](#session-status) | Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today. | Changes |
-| [Session Pause](#session-pause) | Pauses the running focus block. | Changes |
-| [Session Resume](#session-resume) | Goes on with the paused focus block, with the time that was left. | Changes |
-| [Session Complete](#session-complete) | Ends the running or paused focus block as done, and counts it. | Changes |
-| [Session Cancel](#session-cancel) | Stops the running or paused focus block without counting it. | Changes |
+| [Session digest](#session-digest) | Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. | Reads |
+| [Digest list](#digest-list) | Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. | Reads |
+| [Presets list](#presets-list) | The lengths offered when a focus block begins, each with a name. | Reads |
+| [Session start](#session-start) | Starts a focus block with a name and a length in minutes, 25 when none is given. | Changes |
+| [Session status](#session-status) | Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today. | Changes |
+| [Session pause](#session-pause) | Pauses the running focus block. | Changes |
+| [Session resume](#session-resume) | Goes on with the paused focus block, with the time that was left. | Changes |
+| [Session complete](#session-complete) | Ends the running or paused focus block as done, and counts it. | Changes |
+| [Session cancel](#session-cancel) | Stops the running or paused focus block without counting it. | Changes |
 | [Bring back a cancelled block](#bring-back-a-cancelled-block) | Brings back the focus block you just cancelled, as it was: within 10 minutes of the cancel, only if no other block has started since, and a running block only while its time has not run out. | Changes |
 | [Add time to a focus block, or end it sooner](#add-time-to-a-focus-block-or-end-it-sooner) | Gives the running or paused focus block more minutes: 5 when no number is given. | Changes |
 | [Say what a focus block is about](#say-what-a-focus-block-is-about) | Changes the name of the running or paused focus block. | Changes |
 | [Keep my times to focus together](#keep-my-times-to-focus-together) | Focus hands over the times to focus together that the person said they are in for, so that the island can say when one begins. | Changes |
 | [Start the planned focus time](#start-the-planned-focus-time) | Start your own block for a time to focus together that has begun and that you said you are in for. | Changes |
-| [Presets Save](#presets-save) | Replaces the lengths offered when a focus block begins. | Changes |
+| [Presets save](#presets-save) | Replaces the lengths offered when a focus block begins. | Changes |
+| [Take a break](#take-a-break) | Starts a break of 1 to 60 minutes (5 when no number is given). | Changes |
+| [End the break](#end-the-break) | Ends the break that is on. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `focus.start` (Start a focus block), `share.text` (Focus on this) and `share.url` (Focus on this).
 
-## Session Digest
+## Session digest
 
 `focus.session.digest.v1`
 
@@ -40,7 +42,7 @@ const out = await ctx.invoke("focus.session.digest.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `days` | integer | 1 to 90. |
+| `days` | integer | How many days back to add up. 1 to 90. |
 | `asIs` | boolean | Only read: a block whose time is up is not ended and counted first. |
 | `expectedWorkspace` | string |  |
 
@@ -52,7 +54,7 @@ const out = await ctx.invoke("focus.session.digest.v1", {});
 | `days` | list of objects | {date, completed, focusedMinutes} for every day. |
 | `text` | string |  |
 
-## Digest List
+## Digest list
 
 `focus.digest.list.v1`
 
@@ -78,7 +80,7 @@ const out = await ctx.invoke("focus.digest.list.v1", {});
 | --- | --- | --- |
 | `digests` | list of objects |  |
 
-## Presets List
+## Presets list
 
 `focus.presets.list.v1`
 
@@ -104,7 +106,7 @@ const out = await ctx.invoke("focus.presets.list.v1", {});
 | `presets[].title` | string |  |
 | `presets[].minutes` | integer |  |
 
-## Session Start
+## Session start
 
 `focus.session.start.v1`
 
@@ -120,10 +122,10 @@ const out = await ctx.invoke("focus.session.start.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `title` | string |  |
-| `minutes` | integer | 10 to 180. |
+| `title` | string | The name of the focus block. |
+| `minutes` | integer | How long the block lasts. 10 to 180. |
 | `linkedHourId` | string |  |
-| `category` | string |  |
+| `category` | string | What it is counted under in Focus. |
 | `expectedWorkspace` | string |  |
 | `linkedTaskId` | string | The Team board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless. |
 | `back` | object | From an app only: the view params that open the thing the block is about again in that app (docs/CONTRACT.md § 3.8), ids only. |
@@ -147,7 +149,7 @@ const out = await ctx.invoke("focus.session.start.v1", {});
 | `session.linkedHourId` | string | the Capital hour it is for. |
 | `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
-## Session Status
+## Session status
 
 `focus.session.status.v1`
 
@@ -186,7 +188,7 @@ const out = await ctx.invoke("focus.session.status.v1", {});
 | `progress` | number | 0 to 1. |
 | `todayCount` | number | blocks finished today. |
 
-## Session Pause
+## Session pause
 
 `focus.session.pause.v1`
 
@@ -223,7 +225,7 @@ const out = await ctx.invoke("focus.session.pause.v1", {});
 | `session.linkedHourId` | string | the Capital hour it is for. |
 | `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
-## Session Resume
+## Session resume
 
 `focus.session.resume.v1`
 
@@ -260,7 +262,7 @@ const out = await ctx.invoke("focus.session.resume.v1", {});
 | `session.linkedHourId` | string | the Capital hour it is for. |
 | `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
-## Session Complete
+## Session complete
 
 `focus.session.complete.v1`
 
@@ -296,7 +298,7 @@ const out = await ctx.invoke("focus.session.complete.v1", {});
 | `session.linkedNoteId` | string | the note it is about. |
 | `session.linkedHourId` | string | the Capital hour it is for. |
 
-## Session Cancel
+## Session cancel
 
 `focus.session.cancel.v1`
 
@@ -503,7 +505,7 @@ const out = await ctx.invoke("focus.together.start.v1", { start: 1 });
 | --- | --- | --- |
 | `session` | object |  |
 
-## Presets Save
+## Presets save
 
 `focus.presets.save.v1`
 
@@ -524,3 +526,53 @@ const out = await ctx.invoke("focus.presets.save.v1", { presets: [] });
 | `expectedWorkspace` | string |  |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## Take a break
+
+`focus.break.start.v1`
+
+Starts a break of 1 to 60 minutes (5 when no number is given). Mini shows the time left and says when it is over. Refused while a focus block is on.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("focus.break.start.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `minutes` | integer | 1 to 60. |
+| `expectedWorkspace` | string |  |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `until` | number | When it is over, in milliseconds. |
+| `minutes` | integer |  |
+
+## End the break
+
+`focus.break.end.v1`
+
+Ends the break that is on. Does nothing when there is none.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("focus.break.end.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `expectedWorkspace` | string |  |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `ended` | boolean |  |

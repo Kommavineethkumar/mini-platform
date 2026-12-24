@@ -1,6 +1,8 @@
 /* Voice's Recent list (LiveBits.tsx HistoryList): Open Agent once on the heading row, and one quiet More button at the end of each
    row. It is always there: hidden until hover, it left Ask more standing short of the edge beside nothing. */
-.voice .hist-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-25); }
+/* The heading of a part of the page: as tall with a link at its end as without one, so every part starts the same way. */
+.voice .hist-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--sp-6); margin-top: var(--sp-25); }
+.voice .hist-head > .cap { margin: 0; }
 .voice .history .hist-more { display: inline-flex; margin-inline-end: calc(-1 * var(--sp-1)); }
 .voice .hist-empty, .voice .hist-none { margin: 0; }
 /* With more than a few there is a box to find one, and a heading for each day. */
@@ -17,7 +19,7 @@
    as well as to play, and scroll when they are long. */
 .voice .messages .msg-who { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .voice .messages .msg-text { font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12lh; overflow: auto; }
-.voice .messages .msg-reply { font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12lh; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-sm); background: var(--fill); }
+.voice .messages .msg-reply { font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12lh; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-sm); background: var(--fill); }
 .voice .messages .msg-acts { display: inline-flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
 .voice .history .msg-gone, .voice .history .msg-gone:hover { display: block; background: none; box-shadow: none; font-size: var(--fs-sm); color: var(--muted); }
 .voice .msg-all { align-self: flex-start; }
@@ -44,7 +46,7 @@
 .fix-share b { font-weight: var(--fw-semibold); }
 .fix-share-note { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .voice .word-fixes { padding: var(--sp-3) 0; border-top: 1px solid var(--hair); }
-.voice .word-fixes > h4 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.voice .word-fixes > h4 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .voice .word-fixes h5 { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .voice .word-fixes p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .voice .word-fixes .fix-said:not(:empty) { margin-top: var(--sp-15); }

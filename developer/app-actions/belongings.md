@@ -346,6 +346,13 @@ const out = await ctx.invoke("belongings.shared.v1", {});
 | `things[].keptIn` | string |  |
 | `things[].about` | string |  |
 | `things[].lookedAfterBy` | string | “You” for the person. |
+| `things[].needsSomeoneToLookAfterIt` | boolean | Only when whoever looks after it wants somebody else to: any teammate who may change the list can take that over. |
+| `things[].regularCare` | object | What it needs every so often. |
+| `things[].regularCare.what` | string |  |
+| `things[].regularCare.every` | string | Like “every 3 months”. |
+| `things[].regularCare.lastDone` | string | YYYY-MM-DD. |
+| `things[].regularCare.lastDoneBy` | string | “You” for the person; left out when nobody said who did it. |
+| `things[].regularCare.dueOn` | string | The day it is due next, or was due, YYYY-MM-DD. |
 | `things[].askFirst` | boolean | Whoever looks after it hands it out. |
 | `things[].booked` | list of objects |  |
 | `things[].booked[].by` | string |  |

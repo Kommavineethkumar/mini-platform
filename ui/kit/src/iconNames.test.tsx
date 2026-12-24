@@ -13,14 +13,14 @@ test("a written icon name must be in the set; one that is only known while runni
     <MenuItem icon={on ? "x" : undefined} />, <Tile icon={said} />, <ListRow title="Row" icon="note" />,
   ];
   const wrong = [
-    // @ts-expect-error the set has "cal"
-    <Icon name="calendar" />,
+    // @ts-expect-error not in the set
+    <Icon name="no-such" />,
     // @ts-expect-error one arm is wrong
-    <Button icon={on ? "plus" : "share"}>Add</Button>,
-    // @ts-expect-error the set has no "undo"
-    <MenuItem icon="undo" />,
+    <Button icon={on ? "plus" : "no-such"}>Add</Button>,
+    // @ts-expect-error not in the set
+    <MenuItem icon="no-such" />,
     // @ts-expect-error the same for a row
-    <ListRow title="Row" icon="calendar" />,
+    <ListRow title="Row" icon="no-such" />,
   ];
   // @ts-expect-error a name on its own is checked too
   const name: IconName = "sparkle";

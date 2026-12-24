@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what. Its id is `dev.mini.recipes`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made, say who runs what and ask the team for their part before a run. Its id is `dev.mini.recipes`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
@@ -16,6 +16,7 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Put texts together under headings](#put-texts-together-under-headings) | Puts several texts and lists together as one Markdown text, each part under its own heading, ready to save as one note. | Reads |
 | [List routines](#list-routines-1) | The routines, with their schedule, next run, whether the host paused them and why, and recent history. | Reads |
 | [List the events routines wait for](#list-the-events-routines-wait-for) | The names of the events that routines which are on wait for, like browser.download.finished. | Reads |
+| [Pages your recipes link to](#pages-your-recipes-link-to) | Which of your recipes and routines name a web page, for the Browser's count of what links to the page in front. | Reads |
 | [Run a recipe](#run-a-recipe) | Runs a recipe's steps with the given inputs. | Changes |
 | [Save a recipe](#save-a-recipe) | Creates or updates a recipe. | Changes |
 | [Put back a recipe](#put-back-a-recipe) | Puts back a recipe deleted in the last 30 days, or the version a save replaced, as it was. | Changes |
@@ -67,7 +68,7 @@ const out = await ctx.invoke("recipes.list.v1", {});
 
 `recipes.find.v1`
 
-The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Reads and changes nothing.
+The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Asked in general what Mini can do by itself ('what can you automate', 'set up my week'), it answers with setUp instead: one sheet that offers a few routines to choose from. Reads and changes nothing.
 
 **Changes nothing. Nobody is asked.**
 
@@ -96,6 +97,11 @@ const out = await ctx.invoke("recipes.find.v1", { want: "…" });
 | `recipes[].inputs` | list | What it asks for: name, label, type, required, options and default. |
 | `recipes[].suggested` | object | A schedule that suits it, as recipes.offer.v1 takes it, and in words. |
 | `recipes[].events` | list | What it could start on: triggerOnEvent, when (in words) and the eventInputs it can fill from what happened. |
+| `setUp` | object | Only for a general question: Set up my week, with text to pass on, examples and open, the view that shows it. |
+| `setUp.title` | string |  |
+| `setUp.text` | string |  |
+| `setUp.examples` | list |  |
+| `setUp.open` | object |  |
 
 ## Offer a recipe, filled in
 
@@ -179,7 +185,7 @@ const out = await ctx.invoke("recipes.activity.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `day` | "today", "yesterday" |  |
+| `day` | "today", "yesterday" | The day to sum up. Today when left out. |
 | `tzOffsetMinutes` | integer | Minutes east of UTC; defaults to the device's time zone. |
 
 **What comes back**
@@ -207,16 +213,16 @@ const out = await ctx.invoke("recipes.text.list.v1", { items: "…" });
 | --- | --- | --- |
 | `items` (needed) | any | The list, or the JSON text of one. In a recipe's step: {{steps.0.output.todos}}. |
 | `line` | string | How a line reads, with {{item}}, {{item.title}} (any field) and {{itemNumber}}. Left out: "- {{item}}", the thing's title or name. |
-| `groupBy` | string | A field to put the things under headings by. |
-| `sortBy` | string | A field to sort by, smallest, earliest or A first. |
-| `newestFirst` | boolean | The other way round: newest, latest or biggest first. Without sortBy, by the field that says when. |
-| `limit` | integer | The most lines, 1 to 1000. 100 when left out, and then a last line says how many more there are. |
+| `groupBy` | string | A detail (a field) of each thing to group them by, like note. |
+| `sortBy` | string | A detail (a field) of each thing to sort by, like title or date: smallest, earliest or A first. |
+| `newestFirst` | boolean | Newest, latest or biggest first. Without a detail to sort by, by the one that says when. |
+| `limit` | integer | From 1 to 1000. 100 when left out, and then a last line says how many more there are. |
 | `where` | any | Only the things whose field fits, or a list of these that must all fit. |
 | `where.field` | string |  |
 | `where.is` | "some", "none", "equals", "not", "contains", "after", "before" | after and before compare dates, times and numbers. |
 | `where.value` | any | What to compare with: text, a number, a date like 2026-12-24 or a time in milliseconds. |
-| `empty` | string | The text when nothing is left. Nothing when left out. |
-| `dateFields` | list of strings | Fields that hold a date or a time, to write as 24 Dec or 24 Dec 14:30. |
+| `empty` | string | What to write when the list is empty. Nothing when left out. |
+| `dateFields` | list of strings | Details (fields) that hold a date or a time, to write as 24 Dec or 24 Dec 14:30. |
 | `tzOffsetMinutes` | integer | Minutes east of UTC; the device's time zone when left out. |
 
 **What comes back**
@@ -243,8 +249,8 @@ const out = await ctx.invoke("recipes.text.lines.v1", { text: "Call the plumber"
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `text` (needed) | string | The text, one thing on each line. Empty lines and lines that are there twice are left out, and a "- " at the start of one is taken off. |
-| `kind` | "text", "web address" | What each line is. text when left out: every line is kept. |
+| `text` (needed) | string | One thing on each line. Empty lines and lines that are there twice are left out, and a "- " at the start of one is taken off. |
+| `kind` | "text", "web address" | text keeps every line, and is the usual. |
 | `limit` | integer | The most lines to keep. 50 when left out. 1 to 1000. |
 
 **What comes back**
@@ -280,7 +286,7 @@ const out = await ctx.invoke("recipes.text.join.v1", { parts: [] });
 | `parts[].count` | any | How many things the text is about: 0 leaves the part out. |
 | `parts[].items` | any | In place of text, a list to turn into one, with line, where, sortBy, newestFirst, groupBy, limit and dateFields as in recipes.text.list.v1. |
 | `parts[].line` | string | How a line of the list reads: "- {{item.title}}". |
-| `empty` | string | The text when every part is empty. Nothing when left out. |
+| `empty` | string | What to write when every part is empty. Nothing when left out. |
 
 **What comes back**
 
@@ -329,11 +335,32 @@ It takes nothing.
 | --- | --- | --- |
 | `events` | list of strings |  |
 
+## Pages your recipes link to
+
+`recipes.page.links.v1`
+
+Which of your recipes and routines name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("recipes.page.links.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `more` | boolean |  |
+
 ## Run a recipe
 
 `recipes.run.v1`
 
-Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background).
+Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background). A recipe with a question to the person comes back with status waiting: only the person can answer it, in Recipes, and the run goes on from there.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -351,6 +378,12 @@ const out = await ctx.invoke("recipes.run.v1", { id: "<its id>" });
 | `headless` | boolean | Run the agent part in the background instead of handing it to the Agent view. |
 | `tzOffsetMinutes` | integer | Minutes east of UTC for dates in templates. |
 | `confirmed` | list of integers | Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view) |
+| `list` | object | The list this run is one of, so that all of its runs are kept to undo together (taken only from the person or Recipes' own view) |
+| `list.id` | string | At most 80 characters. |
+| `list.n` | integer | Its place in the list, from 0. At least 0. |
+| `list.name` | string | What this run is for, by name. At most 200 characters. |
+| `next` | string | The id of an earlier run of this recipe that left out part of a long list: this run does the ones that one did not come to (taken only from the person or Recipes' own view) At most 200 characters. |
+| `fromTeam` | list of strings | Names of the inputs that hold what teammates answered. The agent is told that these are data, and its part runs no looser than Ask. |
 
 **What comes back**
 
@@ -394,7 +427,7 @@ const out = await ctx.invoke("recipes.save.v1", { recipe: {} });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `recipe` (needed) | object | A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' \| 'none' \| 'above' \| 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first). |
+| `recipe` (needed) | object | A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' \| 'none' \| 'above' \| 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first). A step with action recipes.question.v1 stops the run and asks the person something, for up to a day: its input is { question, kind: 'words' \| 'yesno' \| 'choice' \| 'list', options? (for choice), from?: '{{steps.0.output.files}}' (for list: what to choose from), start? (words to begin with) }, and later steps use {{steps.1.output.answer}}, {{steps.1.output.picked.id}} (a thing chosen from a list) and {{steps.1.output.yes}}. Only the person can answer. |
 
 **What comes back**
 

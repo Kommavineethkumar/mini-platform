@@ -559,9 +559,9 @@ export function Stat({ n, unit, label, size = 30 }: { n: ComponentChildren; unit
   );
 }
 
-export function StepsBar({ done, total, current, height = 6 }: { done: number; total: number; current?: number; height?: number }) {
+export function StepsBar({ done, total, current, height = 6, label = "Steps" }: { done: number; total: number; current?: number; height?: number; label?: string }) {
   return (
-    <div style={{ display: "flex", gap: "var(--sp-1)" }} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+    <div style={{ display: "flex", gap: "var(--sp-1)" }} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-valuetext={`${done} of ${total}`}>
       {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height, borderRadius: height / 2, background: i < done ? "var(--ink)" : i === current ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </div>
   );
@@ -576,23 +576,25 @@ const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "r
  * Heat cells: columns are weeks (7 rows each), value 0..4 or raw counts (auto-bucketed). `titles` says each cell in words (its
  * date) when pointed at. Where there is no room for every week the oldest are left out, whole weeks at a time, so the newest
  * always shows: the weeks run from the end and wrap, and only the first line of them has height.
+ * `label` is what a screen reader hears for the picture; say what it shows ("Activity per day: 40 actions, most on 3 May").
  */
-export function HeatGrid({ days, titles, cell = 11, gap = 3 }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number }) {
+export function HeatGrid({ days, titles, cell = 11, gap = 3, label = "Activity per day" }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number; label?: string }) {
   const max = Math.max(1, ...days);
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
   const cols: number[] = [];
   for (let i = 0; i < days.length; i += 7) cols.unshift(i);
   return (
-    <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label="Activity per day">
+    <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label={label}>
       {cols.map((at) => <div key={at} style={{ display: "flex", flexDirection: "column", gap, height: "100%" }}>{days.slice(at, at + 7).map((v, i) => <span title={titles ? titles[at + i] || undefined : String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}
     </div>
   );
 }
 
-export function Bars({ values, width = 200, height = 60, highlight }: { values: number[]; width?: number; height?: number; highlight?: number }) {
+/** Small bars side by side. `label` is what a screen reader hears for the picture; say what it shows ("Checks per hour, most at 14:00"). */
+export function Bars({ values, width = 200, height = 60, highlight, label = "Bar chart" }: { values: number[]; width?: number; height?: number; highlight?: number; label?: string }) {
   const max = Math.max(1, ...values);
   return (
-    <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-05)", height, width }} role="img" aria-label="Bar chart">
+    <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-05)", height, width }} role="img" aria-label={label}>
       {values.map((v, i) => <span style={{ flex: 1, height: Math.max(2, Math.round((v / max) * height)), borderRadius: "var(--r-2xs) var(--r-2xs) 1px 1px", background: highlight === i ? "var(--agent)" : "var(--ink)", opacity: highlight === undefined || highlight === i ? 1 : 0.55 }} />)}
     </div>
   );
@@ -944,6 +946,9 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // Asked as the overlay goes: whether what it was opened from is still the place to go back to.
   const mayRestore = useRef(o.mayRestore);
   mayRestore.current = o.mayRestore;
+  // Escape is answered by what the overlay was last drawn with: its first `onClose` knows nothing of what was typed since.
+  const latest = useRef(o);
+  latest.current = o;
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
@@ -981,8 +986,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       if (e.key === "Escape" && o.onEscape) {
         if (e.isComposing || e.keyCode === 229) return;
         // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
-        if (topEscapeScope() !== me || o.canEscape?.() === false) return;
-        e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
+        if (topEscapeScope() !== me || latest.current.canEscape?.() === false) return;
+        e.stopPropagation(); e.preventDefault(); latest.current.onEscape?.(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
         const items = [...el.querySelectorAll<HTMLElement>(stop)];
@@ -1132,12 +1137,30 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
   }, [label]);
 }
 
+/**
+ * The ways out of a form that come by accident ask before what was typed is lost. An overlay keeps the first way out it is given,
+ * so `leave` looks at how things are when it is called.
+ */
+function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; question: ComponentChildren } {
+  const now = typed === undefined ? "" : JSON.stringify(typed);
+  const [opened] = useState(now), [asking, setAsking] = useState(false), live = useRef({ now, onClose });
+  live.current = { now, onClose };
+  if (!onClose) return { question: null };
+  return {
+    leave: () => { if (live.current.now === opened) live.current.onClose?.(); else setAsking(true); },
+    question: asking && <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setAsking(false)}
+      // One dialog after the other, so that the keyboard goes back to where the form was opened.
+      footer={<><Button onClick={() => setAsking(false)}>Keep editing</Button><Button kind="danger" onClick={() => { setAsking(false); requestAnimationFrame(() => live.current.onClose?.()); }}>Discard</Button></>} />,
+  };
+}
+
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, mayRestore, label, alert, first, class: extra }: { /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;
-  useFocusScope(ref, { onEscape: onClose, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
+  const { leave, question } = useLeave(typed, onClose);
+  useFocusScope(ref, { onEscape: leave, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
@@ -1152,7 +1175,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, can
       {title && (
         <div class="dh">
           <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><OverlayTitle id={titleId}>{title}</OverlayTitle>{sub && <div class="st" id={subId}>{sub}</div>}</div>
-          {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
+          {leave && <IconButton icon="x" label="Close" onClick={leave} />}
         </div>
       )}
       <div ref={body} class="db mini-scroll-fade">{children}</div>
@@ -1161,8 +1184,9 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, can
   );
   return (
     <>
-      <Scrim dark onClick={onClose} />
+      <Scrim dark onClick={leave} />
       {alert ? <div role="alertdialog" {...frame}>{inner}</div> : <div role="dialog" {...frame}>{inner}</div>}
+      {question}
     </>
   );
 }

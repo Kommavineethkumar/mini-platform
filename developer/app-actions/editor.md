@@ -12,7 +12,7 @@ A small code editor for your workspace folder: file tree, tabs, quick open, find
 | [Write a workspace file](#write-a-workspace-file) | Creates or replaces a text file inside the workspace folder. | Changes |
 | [Put a file back as it was before a write](#put-a-file-back-as-it-was-before-a-write) | Puts back the text a file held before you wrote over it, from the copy the Editor keeps on this device for 10 minutes. | Changes |
 
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.file` (Open in Editor), `show.changes` (Show changes), `open.places` (Open the places in a text), `find.text` (Find in files), `share.text` (Edit as a draft) and `open.url` (Open in Editor).
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.file` (Open in Editor), `show.changes` (Show changes), `open.places` (Open the places in a text), `find.text` (Find in files), `commit.message` (Use as commit message), `share.text` (Edit as a draft) and `open.url` (Open in Editor).
 
 ## Open a file in the editor
 

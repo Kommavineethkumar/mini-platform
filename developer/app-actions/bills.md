@@ -13,7 +13,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [Export the bills](#export-the-bills) | Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. | Reads |
 | [Check a list of bills before importing](#check-a-list-of-bills-before-importing) | Says what importing a CSV file would add, which bills are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
-| [See the team's subscriptions](#see-the-teams-subscriptions) | Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. | Reads |
+| [See the team's subscriptions](#see-the-teams-subscriptions) | Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. | Reads |
 | [Add a bill](#add-a-bill) | Adds a subscription, a regular bill, or one that comes once, which the person has to pay. | Changes |
 | [Change a bill](#change-a-bill) | Changes the fields given and leaves the others. | Changes |
 | [Mark a bill as paid](#mark-a-bill-as-paid) | Marks a bill the person pays by hand as paid, or writes down what a payment came to for a bill that changes each time. | Changes |
@@ -365,7 +365,7 @@ It takes nothing.
 
 `bills.team.v1`
 
-Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.
+Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.
 
 **Changes nothing. Nobody is asked.**
 
@@ -391,6 +391,7 @@ It takes nothing.
 | `subscriptions[].howOften` | string | Like “every month”. |
 | `subscriptions[].costChanges` | boolean | The cost is an estimate. |
 | `subscriptions[].lookedAfterBy` | string | “You” for the person. |
+| `subscriptions[].needsSomeoneToLookAfterIt` | boolean | Whoever looks after it can not any more, and the team was asked who does it from now on. |
 | `subscriptions[].state` | "running", "to decide", "to cancel", "cancelled" |  |
 | `subscriptions[].renewsOn` | string | YYYY-MM-DD. |
 | `subscriptions[].cancelBy` | string | The last day to cancel before that renewal, YYYY-MM-DD. |
@@ -399,8 +400,13 @@ It takes nothing.
 | `subscriptions[].costBefore[].cost` | number |  |
 | `subscriptions[].costBefore[].currency` | string |  |
 | `subscriptions[].costBefore[].until` | string | The day the price changed, YYYY-MM-DD. |
+| `subscriptions[].seats` | integer | How many people it is paid for; the cost is for all of them. |
 | `subscriptions[].usedBy` | list of strings |  |
 | `subscriptions[].notNeededBy` | list of strings |  |
+| `subscriptions[].askedWhoUsesIt` | object | Somebody asked everyone whether they use it, and it is not decided yet. |
+| `subscriptions[].askedWhoUsesIt.by` | string |  |
+| `subscriptions[].askedWhoUsesIt.on` | string |  |
+| `subscriptions[].askedWhoUsesIt.waitsForThePerson` | boolean | The person has not answered yet. |
 | `askedFor` | list of objects | What somebody asks the team to pay for; nobody pays for these yet. |
 | `askedFor[].key` | string | The entry in the team's list. |
 | `askedFor[].name` | string |  |

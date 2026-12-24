@@ -7,7 +7,7 @@ import type { CollabScope, Message, MiniEvent } from "@mini/types";
 import { HostError, explain } from "../api/client";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
-import { afterRead, missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
 import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
 import { lookUp, newClientId, sendWords, type Said, type Thread } from "./itemThread";
 import { wireBody } from "./itemThreadLogic";
@@ -33,13 +33,19 @@ export function loadPicks(scope: CollabScope): Promise<void> {
   if (under) return under;
   const read = (async () => {
     const have = picks.peek(), since = have?.status === "ready" ? have.head : 0;
+    const lost = () => { const now = picks.peek(); return now?.scope.key === scope.key && startedOver(since, now); };
+    let again = false;
     try {
       const doc = await readCoreRoom(scope, "picks", since), cur = picks.peek();
+      again = lost();
+      if (again) return;
       if (doc && cur?.scope.key === scope.key) put(scope, { status: "ready", ...afterRead(cur, since, doc, parsePickSlot) });
     } catch (e) {
+      again = lost();
+      if (again) return;
       // Out of reach: what is known stays. No longer this person's to see: nothing.
       put(scope, { status: "failed", ...(roomClosed(e) ? { head: 0, entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await loadPicks(scope); }
   })();
   reads.set(scope.key, read);
   return read;

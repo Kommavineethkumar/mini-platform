@@ -111,6 +111,9 @@ It takes nothing.
 | `chores[].asksForHand.name` | string |  |
 | `chores[].asksForHand.note` | string | Their own words with it. |
 | `chores[].doneFor` | string | Who asked, when “turn” does it for them this time. |
+| `chores[].notesForNext` | list of objects | What people left for whoever does it next. |
+| `chores[].notesForNext[].name` | string | Who wrote it, “You” for the person. |
+| `chores[].notesForNext[].note` | string | Their own words. |
 | `chores[].takeTurns` | list of strings | Everyone who takes turns, whoever is next first. |
 | `chores[].next` | list of objects | Whose turn it is the next times it is due, if it is done on each of these days. |
 | `chores[].next[].day` | string | YYYY-MM-DD. |
@@ -118,6 +121,9 @@ It takes nothing.
 | `chores[].away` | list of objects | Those who take turns but are away now. |
 | `chores[].away[].name` | string |  |
 | `chores[].away[].back` | string | The day they are back, YYYY-MM-DD. |
+| `chores[].parts` | list of objects | What it takes, for a chore that several people do together. |
+| `chores[].parts[].name` | string |  |
+| `chores[].parts[].doneBy` | list of strings | Who did it this time, “You” for the person. Missing while nobody has. |
 | `chores[].place` | string | Like Kitchen. |
 | `chores[].notes` | string |  |
 | `count` | integer |  |

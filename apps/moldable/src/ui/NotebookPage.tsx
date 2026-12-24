@@ -159,7 +159,11 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     if (!book.page(page.id)?.snippets.some((s) => s.id === id)) return;
     landing.current = { id };
     seen?.putBack(c.id, id);
-    say("Put the snippet back.", () => { focusAfter(() => onPage(".sf-news button") ?? part(page.snippets[0]?.id ?? "")); book.removePart(page.id, id); seen?.deleted(id); say(""); });
+    say("Put the snippet back.", () => {
+      const kept = book.removePart(page.id, id, words);
+      if (kept) { focusAfter(() => part(id)); return say(kept); }
+      focusAfter(() => onPage(".sf-news button") ?? part(page.snippets[0]?.id ?? "")); seen?.deleted(id); say("");
+    });
   };
   const news = seen?.changes ?? [];
   const exportMarkdown = async () => say((await copy(toMarkdown(page))) ? "Copied the page as markdown." : "Could not copy to the clipboard.");
@@ -243,10 +247,10 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           {(close) => (
             <>
               {own && <MenuItem icon="pin" onClick={() => { close(); own.onPin(); }}>{page.pinned ? "Unpin page" : "Pin to the top"}</MenuItem>}
-              {own?.onShare && <MenuItem icon="users" onClick={() => { close(); own.onShare?.(); }}>Share a copy…</MenuItem>}
-              {own && <MenuItem icon="layers" onClick={() => { close(); own.onAdd(copyPage(page, copyTitle(pages, page.title))); }}>Duplicate page</MenuItem>}
+              {own?.onShare && <MenuItem icon="share" onClick={() => { close(); own.onShare?.(); }}>Share a copy…</MenuItem>}
+              {own && <MenuItem icon="copy" onClick={() => { close(); own.onAdd(copyPage(page, copyTitle(pages, page.title))); }}>Duplicate page</MenuItem>}
               {shared && <MenuItem icon="usercopy" onClick={() => { close(); shared.onKeep(); }}>Keep my own copy</MenuItem>}
-              <MenuItem icon="copy" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
+              <MenuItem icon="doc" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
               {services.keepInNotes && <MenuItem icon="note" onClick={() => { close(); void keepInNotes(); }}>Keep in Notes</MenuItem>}
               {own && <MenuItem icon="upload" onClick={() => { close(); setDialog("import"); }}>Import markdown…</MenuItem>}
               {edits && <MenuSep />}

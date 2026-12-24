@@ -1,5 +1,5 @@
 /* The Editor's keys (keys/ShortcutsDialog.tsx), in a portal, so not under .ed. */
-.ed-keys h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.ed-keys h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 .ed-keys h3:first-child { margin-top: 0; }
 .ed-keys dl { display: grid; grid-template-columns: 1fr auto; margin: 0; }
 .ed-keys :is(dt, dd) { display: flex; align-items: center; min-height: calc(30px * var(--text-scale)); margin: 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-body); }

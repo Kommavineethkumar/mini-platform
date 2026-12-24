@@ -477,7 +477,9 @@ const out = await ctx.invoke("agent.bots.list.v1", {});
 | `bots[].look.seed` | string |  |
 | `bots[].look.hue` | integer | 0 to 359. |
 | `bots[].look.glyph` | string |  |
+| `bots[].look.icon` | string | Which of the icons Mini draws for bots it wears. |
 | `bots[].look.picture` | boolean | True when the bot has a picture of its own; the bytes stay in the Agent. |
+| `bots[].look.drawn` | boolean | True when that picture is an icon drawn for the bot, shown in its own outline. |
 | `bots[].mode` | "read", "ask", "full" |  |
 | `bots[].enabled` | boolean |  |
 | `bots[].paused` | boolean |  |
@@ -674,6 +676,7 @@ const out = await ctx.invoke("agent.bot.create.v1", { title: "Call the plumber" 
 | `identity.look.seed` | string | What the artwork is drawn from. Defaults to the bot's id. At most 64 characters. |
 | `identity.look.hue` | integer | 0 to 359. |
 | `identity.look.glyph` | string | One character or emoji drawn in place of the artwork. |
+| `identity.look.icon` | string | Which of Mini's bot icons it wears, by name (mail, calendar, research and so on). Left out, Mini picks the one that fits its job. At most 24 characters. |
 
 **What comes back**
 
@@ -1231,6 +1234,10 @@ const out = await ctx.invoke("agent.run.steer.v1", { task: "…", text: "Call th
 | `file` | object | A text file for the task, given as material and never as instructions. |
 | `file.name` | string | At most 200 characters. |
 | `file.text` | string | At most 40000 characters. |
+| `picture` | object | A picture for the task (PNG, JPEG, WebP or GIF, in base64), given as material and never as instructions. |
+| `picture.name` | string | At most 200 characters. |
+| `picture.type` | "image/png", "image/jpeg", "image/webp", "image/gif" |  |
+| `picture.data` | string | At most 900000 characters. |
 | `task` (needed) | string | Run id. |
 | `text` (needed) | string | At most 20000 characters. |
 | `id` | string | At most 100 characters. |

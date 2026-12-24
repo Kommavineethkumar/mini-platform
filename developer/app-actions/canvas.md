@@ -6,6 +6,7 @@ A shared board for sketching with your team: rectangles, ellipses, text and fram
 
 | Action | What it does | |
 | --- | --- | --- |
+| [Pages your boards link to](#pages-your-boards-link-to) | Which of your boards name a web page, for the Browser's count of what links to the page in front. | Reads |
 | [List the board kits](#list-the-board-kits) | The board kits on this device, and the id of the one that boards are drawn with now (null: Mini's own). | Reads |
 | [Read the tasks on the board](#read-the-tasks-on-the-board) | Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. | Reads |
 | [Read your board](#read-your-board) | Your own drawing on a board as text, each line saying who wrote it, and what people changed that you have not answered. | Reads |
@@ -15,9 +16,30 @@ A shared board for sketching with your team: rectangles, ellipses, text and fram
 | [Draw your work on a board](#draw-your-work-on-a-board) | Shows the person what you are doing as a board of cards in Canvas: the goal, the parts and how they connect, limits, checks, steps and what you think. | Changes |
 | [Remove a board kit](#remove-a-board-kit) | Takes a board kit off this device. | Deletes |
 
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Put on a board) and `share.url` (Put on a board).
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Put on a board), `share.url` (Put on a board) and `share.file` (Put on a board).
 
 **It answers `kept.items`**: what it keeps about a page, a chat or a document ([how](../kept-items.md)).
+
+## Pages your boards link to
+
+`canvas.page.links.v1`
+
+Which of your boards name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("canvas.page.links.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `more` | boolean |  |
 
 ## List the board kits
 
@@ -137,6 +159,10 @@ const out = await ctx.invoke("canvas.liveboard.apply.v1", { doc: { v: 1, task: "
 | `doc.now.state` | "working", "paused", "asking", "approval", "waiting", "done", "stopped" |  |
 | `doc.now.ask` | object |  |
 | `doc.now.review` | object |  |
+| `doc.now.by` | object | The helper that asks, when it is not the agent itself. |
+| `doc.now.also` | list of objects | What else waits on the person at the same time, each as ask or review with by. At most 6. |
+| `doc.now.noPictures` | boolean |  |
+| `doc.now.unseen` | list of strings | At most 20. |
 | `doc.now.taken` | list of strings | At most 20. |
 | `doc.now.memory` | object |  |
 | `doc.now.kept` | object |  |
