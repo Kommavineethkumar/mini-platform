@@ -85,7 +85,7 @@ import { ColourBar } from "./ColourBar";
 import { FRAME_NAME_MAX, frameNameField } from "./frameLabel";
 import { SelectionDroplet } from "./SelectionDroplet";
 import { textPx } from "./textLayout";
-import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField } from "./textFit";
+import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField, shapeHeightFor } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
 import { addedShapes, addedWords, selectedWords, toolWords, zoomWords } from "./boardSay";
@@ -424,7 +424,8 @@ export function typeHere(kind: string | undefined): string | undefined {
  */
 export function editorStyle(kind: string, text: string, box: Rect, h: number, vp: Viewport, measure: (t: string) => number, px = TEXT_SIZE): JSX.CSSProperties {
   const z = vp.zoom, { side, top, centre } = editorLayout(kind, text, box.w, h, measure, px);
-  const shift = centre ? 0 : top;
+  // A shape grown to hold its words grew over and under alike (textFit.ts shapeHeightFor).
+  const shift = !centre ? top : grows(kind) ? 0 : (box.h - h) / 2;
   return {
     left: (box.x - vp.x) * z, top: (box.y + shift - vp.y) * z, width: Math.max(40, box.w * z), minHeight: box.h * z, fontSize: px * z,
     ...(centre ? { paddingTop: top * z, paddingLeft: side * z, paddingRight: side * z, textAlign: "center" } : {}),
@@ -523,8 +524,14 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const typedPx = textPx(editBox), textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current), typedPx);
   useLayoutEffect(() => {
     const s = editing ? store.current.doc.get(editing) : undefined;
-    if (!editing || !isBox(s) || !grows(s.kind)) { endGrow(); return; }
+    if (!editing || !isBox(s) || !editBox) { endGrow(); return; }
     const t = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (!grows(s.kind)) {
+      // A node of a mind map gets its size from its map. Opened and not yet typed into, a shape is as it was.
+      if (mind.text(editing, s.text ?? "")) { endGrow(); return; }
+      growTo(editing, s.h, draft === (s.text ?? "") ? s.h : shapeHeightFor(s.kind, draft, s.w, s.h, textMeasure, typedPx), draft, t, reducedMotion(), true);
+      return;
+    }
     growTo(editing, s.h, heightFor(s.kind, draft, s.w, s.h, textMeasure, typedPx), draft, t, reducedMotion());
   }, [editing, draft]);
   useEffect(() => () => endGrow(), []);
@@ -1225,7 +1232,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           ) : (
             <ColourBar doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
               off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
-              near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} />
+              near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} addText={(id) => p.dispatch({ type: "edit", id })} />
           )}
           {floating && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
