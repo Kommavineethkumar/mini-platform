@@ -6,8 +6,11 @@
 .pop-bar button, .pop-bar .nodrag { -webkit-app-region: no-drag; }
 .pop-bar .ico { color: var(--muted); display: flex; }
 .pop-bar .app { color: var(--ink); font-weight: var(--fw-semibold); }
-.pop-bar .sep { color: var(--faint); }
-.pop-bar .ttl { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.pop-bar .sep { color: var(--muted); }
+/* A long name gives way after the title has, and never pushes the buttons out of the window. */
+.pop-bar > .app { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pop-bar > :is(.ico, .sep, .btn, .ib) { flex: none; }
+.pop-bar .ttl { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 9999 auto; }
 .pop-bar .ib { width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--c-btn-r, var(--r-sm)); }
 .pop .pbody { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pop .pbody > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }

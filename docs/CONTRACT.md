@@ -1730,6 +1730,15 @@ Remote's main view handles `share.url` and `share.text` ("Send to my phone", § 
 - It stays published while Mini is locked, unlike titles and top-bar items: the person sent it to be read away from the computer.
 - A pane lets go of the hand-off once its frame has it, and one found in a saved layout is dropped (`agentHandoff.ts`), so nothing is sent twice. A shell older than this never publishes the item, and the view says after six seconds that Mini needs an update.
 
+### Keep from the phone
+
+Added 2026-12-24. What a person types or pastes on their paired phone becomes a note, a task or an event on the computer in one press, with Undo. Rules: `apps/remote/src/keep.ts` (with `@mini/sdk/write-down`); the box: `apps/remote/src/ui/KeepAs.tsx`.
+
+- **Nothing new is allowed.** It is the phone's ordinary `invoke_action`, by a phone paired at `full`, to an action it could run from its list anyway: `notes.create.v1`, `teamboard.task.create.v1`, `schedule.event.create.v1`, or `schedule.event.type.v1` for one line that names a time. A place shows only while an app on the computer lists that action. Approvals apply as for any press, and one that waits says so.
+- **An event asks for its time on the phone** when the words name none: a form on the computer would wait where nobody sits.
+- **Undo** runs what the answer names ("Undo from the bar" above): another action of the same app, never an `external` one. A task on a team's board has none; the phone says that the team sees it.
+- **Undo for Board and Schedule.** On a personal board `teamboard.task.create.v1` answers with `undo` (`teamboard.task.delete.v1` with `expectedUpdatedAt`, which leaves a task alone that was worked on since). `schedule.event.create.v1` answers the person with `undo`, and `schedule.event.type.v1`, whose own notice has an Undo, with `version`; `schedule.event.undo.v1` takes both from the person, for an event that is for no app's task and only while it is as it was added. An app or an assistant that asks gets neither.
+
 ### A pad on the phone
 
 Added 2026-12-24, additive. While a view does something the person would rather steer from their hand, such as presenting, the app may put a pad on their paired phone: where it is, Back and Next, a few buttons and words only they see. Types and checks: `sdk/types/phonePad.ts`, shared by the SDK, the shell and Remote. State: `ui/shell/src/state/phonePadStore.ts`; the phone's part: `apps/remote/src/phonepad.ts`.

@@ -23,3 +23,8 @@ test("an off, queued or faded card never dims all of its text", () => {
     if (/\.(?:mem-item[^\s]*(?:dormant|superseded)[^\s]*|bs-trigger-card\.off|nc-member\.off|crew-member\.queued)$/.test(m[1]!.trim())) expect(m[2], m[1]!.trim()).not.toMatch(/opacity/);
   }
 });
+
+// With no colour of its own the hint takes the engine's grey, which measured 2.4:1 on the white box.
+test("the hint in the message box has a readable ink", () => {
+  expect(/\.composer:not\(\.hero\) textarea::placeholder \{([^}]*)\}/.exec(css)?.[1]).toMatch(/color: var\(--faint\); opacity: 1;/);
+});

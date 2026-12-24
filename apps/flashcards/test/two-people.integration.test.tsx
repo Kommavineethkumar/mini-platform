@@ -24,7 +24,7 @@ async function openCards(mini: Mini) {
   return {
     root, button, press, menu: (name: string) => press(name, document.body),
     confirm: async (name: string) => { const d = await until("the dialog", () => document.querySelector("[role=dialog]")); await press(name, d); await until("the dialog closed", () => !document.querySelector("[role=dialog]")).catch(() => { throw new Error(`It stays open: ${document.querySelector("[role=dialog]")?.textContent}`); }); },
-    says: (words: string) => until(`“${words}”`, () => root.textContent?.includes(words)).catch((e) => { throw new Error(`${(e as Error).message}\n${root.textContent}`); }),
+    says: (words: string) => until(`“${words}”`, () => root.textContent?.replaceAll(" · , ", " · ").includes(words)).catch((e) => { throw new Error(`${(e as Error).message}\n${root.textContent}`); }),
     close: () => { render(null, root); root.remove(); },
   };
 }
@@ -96,9 +96,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await until("Asha's words", () => room.entries().some((e) => JSON.stringify(e.value).includes("from Asha")));
     const b2 = await openCards(ben.mini);
     await has("Ben", [...many.slice(1), "from Asha", "tres"]); await has("Vic", [...many.slice(1), "from Asha", "tres"]);
+    // Ben's words are not gone: the card has them among what it said before.
+    const was = await vic.mini.collab.room<{ was: { by: string; front: string }[]; gone?: true }>(`was-${id}`, { presenceMs: 0 });
+    await until("Ben's words", () => was.entries().some((e) => e.value.was[0]?.front === "from Ben" && e.value.was[0].by === "Asha"));
 
     // Ben takes a card out by mistake and is gone. Asha sees who it was, and it is back for everyone, Ben's reviews of it too.
-    const was = await vic.mini.collab.room<{ was: { by: string }[]; gone?: true }>(`was-${id}`, { presenceMs: 0 });
     await act("Ben", "flashcards.cards.delete.v1", { deck: "Spanish", cards: [w0] });
     await has("Asha", [...many.slice(1), "tres"]); await has("Vic", [...many.slice(1), "tres"]);
     await until("what was taken out", () => was.entries().some((e) => e.value.gone && e.value.was[0]?.by === "Ben"));

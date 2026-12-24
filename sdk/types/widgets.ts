@@ -67,7 +67,7 @@ export const WIDGET_PRESETS: readonly WidgetPreset[] = [
         "--wg-shadow": "0 0 0 1px rgba(0,0,0,.55), 0 1px 2px rgba(0,0,0,.5), 0 14px 30px -14px rgba(0,0,0,.7), 0 32px 64px -30px rgba(0,0,0,.8)",
         "--wg-specular": "linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,0) 40%)",
         "--wg-ink": "var(--ink)", "--wg-ink-2": "var(--ink2)", "--wg-ink-3": "var(--muted)",
-        "--wg-accent": "#ff6a33", "--wg-on-accent": "#ffffff", "--wg-hair": "var(--hair)",
+        "--wg-accent": "#ff6a33", "--wg-on-accent": "#111216", "--wg-hair": "var(--hair)",
         "--wg-chip": "rgba(255,255,255,.08)", "--wg-pane": "color-mix(in srgb, var(--accent) 7%, rgba(255,255,255,.05))",
         "--wg-pane-rim": "inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.06)",
         "--wg-solid-pane": "#0b0b0d", "--wg-solid-ink": "var(--ink)", "--wg-solid-ink-2": "var(--muted)", "--wg-solid-hair": "var(--hair)",
