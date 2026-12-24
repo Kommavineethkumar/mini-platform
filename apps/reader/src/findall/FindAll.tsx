@@ -25,7 +25,7 @@ export function wentLine(p: Progress): string {
   return `Looked in ${p.unread.length ? `${n} of ${pdfs(p.total)}` : p.total === 1 ? "1 PDF" : `all ${pdfs(p.total)}`}.${p.part ? ` ${p.part === 1 ? "One is" : `${p.part} are`} very long, so only the first pages were looked in.` : ""}${p.cut ? " Your folder is very large, so not every PDF is listed." : ""}`;
 }
 
-export function FindAll({ find }: { find: FindAllApi }) {
+export function FindAll({ find, onPick }: { find: FindAllApi; /** Choose a PDF from this computer, for when the folder has none. */ onPick?: () => void }) {
   const root = useRef<HTMLDivElement>(null), slow = useDelayed(find.looking);
   const { progress: p } = find, shown = p?.found.slice(0, find.rows) ?? [];
   const field = () => root.current?.querySelector("input");
@@ -61,6 +61,7 @@ export function FindAll({ find }: { find: FindAllApi }) {
       {find.asking && p?.done && !p.found.length && p.total > 0 && <div class="find-all-none"><p>No PDF has these words.</p><p>Every word has to be on the same page. Try fewer words, or only the start of one.</p></div>}
       {find.asking && p && p.found.length > find.rows && <Button onClick={find.more}>Show more</Button>}
       {find.asking && !find.failed && <Went p={p} looking={find.looking} slow={slow} open={(path) => find.open({ path, title: "", named: true, passages: [], pages: 0 })} />}
+      {find.asking && p?.done && !p.total && onPick && <Button kind="primary" icon="folder" onClick={onPick} style={{ alignSelf: "flex-start" }}>Open a PDF…</Button>}
     </div>
   );
 }
