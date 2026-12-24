@@ -96,7 +96,8 @@
 .tb-add button:hover { color: var(--ink); background: var(--hover); }
 .tb-add button:focus-visible { outline-offset: -2px; color: var(--ink); }
 .tb-plus { width: var(--tb-gut); box-sizing: border-box; padding-right: var(--sp-2); margin-right: var(--tb-pad); display: flex; justify-content: flex-end; }
-.tb-none { position: sticky; left: 0; margin: 0; padding: var(--sp-5) var(--sp-4); color: var(--muted); }
+/* It starts where the first column's words do, under "Add a row", not under the row numbers. */
+.tb-none { position: sticky; left: 0; margin: 0; padding: var(--sp-5) var(--sp-4) var(--sp-5) calc(var(--tb-gut, 0px) + var(--tb-pad)); color: var(--muted); }
 .tb-row.found::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: color-mix(in srgb, var(--accent) 18%, transparent); opacity: 0; animation: tb-found var(--dur-loop) var(--ease); }
 @keyframes tb-found { from { opacity: 1 } to { opacity: 0 } }
 

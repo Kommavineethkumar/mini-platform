@@ -117,7 +117,7 @@ function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, patter
     const line = oneLine(text), worked = formulaAt(sheet, row, c) !== null, here = peers?.filter((p) => p.col === c), who = here?.[0];
     return (
       <span key={c} id={`${id}-${v}-${c}`} role="gridcell" aria-colindex={c + 2} aria-selected={picked || on === c} aria-readonly={worked || undefined} data-c={c}
-        class={`tb-cell${number ? " n" : ""}${pin && c === 0 ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}${who ? " peer" : ""}`} data-peer-hue={who?.hue} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0) }}>
+        data-cut-tip={who ? undefined : ""} class={`tb-cell${number ? " n" : ""}${pin && c === 0 ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}${who ? " peer" : ""}`} data-peer-hue={who?.hue} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0) }}>
         {pattern && line ? line.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part)) : line}
         {who && <span class="tb-peer" aria-hidden="true">{here?.map((p) => p.name).join(", ")}{here?.some((p) => p.typing) ? "…" : ""}</span>}
       </span>
