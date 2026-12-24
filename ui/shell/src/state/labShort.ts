@@ -343,6 +343,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   readto: "Choose where to stop in a long PDF, and see the minutes to go.",
   learnwords: "Learn the words a PDF defines, and see their lines on the page go as you do.",
   pdfechoes: "See in the margin of a PDF which passages your notes quote, and what you wrote.",
+  tablemath: "Add up a column of a PDF's table on the page, or open the table in Tables.",
   papertag: "Add a bill, receipt, booking or recipe to its app from a tag on the PDF.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",

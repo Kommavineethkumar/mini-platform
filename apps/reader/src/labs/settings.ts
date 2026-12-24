@@ -7,18 +7,20 @@ import { mini } from "@mini/sdk";
 export type LabKind = "compare" | "facts" | "terms" | "beside" | "tables" | "blanks";
 /** Those, and the ones that have no panel: what a reference points to, time left in a chapter, review notes on the page (reviewMarks/),
  *  reading aloud (aloud/), filling in a form (fill/), presenting from the paired phone (stage/), the tag that adds a bill or a
- *  receipt to another app (paper/), and learning a PDF's words (learn/), which brings Terms explained with it. */
-export type LabSwitch = LabKind | "references" | "reviewMarks" | "chapterTime" | "aloud" | "fillSign" | "phonePresent" | "paper" | "learn";
+ *  receipt to another app (paper/), learning a PDF's words (learn/), which brings Terms explained with it, and figures and the Tables app for
+ *  the tables that are found (tablemath/). */
+export type LabSwitch = LabKind | "references" | "reviewMarks" | "chapterTime" | "aloud" | "fillSign" | "phonePresent" | "paper" | "learn" | "tableMath";
 export type LabSwitches = Record<LabSwitch, boolean>;
 
-const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", blanks: "labsFormBlanks", references: "labsReferences", reviewMarks: "labsReviewMarks", chapterTime: "labsChapterTime", aloud: "labsReadAloud", fillSign: "labsFillSign", phonePresent: "labsPhonePresent", paper: "labsPaperTag", learn: "labsLearnWords" };
+const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", blanks: "labsFormBlanks", references: "labsReferences", reviewMarks: "labsReviewMarks", chapterTime: "labsChapterTime", aloud: "labsReadAloud", fillSign: "labsFillSign", phonePresent: "labsPhonePresent", paper: "labsPaperTag", learn: "labsLearnWords", tableMath: "labsTableMath" };
 const KINDS = Object.keys(KEYS) as LabSwitch[];
 
 /** Anything but `true` is off. */
 export const labSwitches = (settings: unknown): LabSwitches => {
   const s = settings && typeof settings === "object" ? (settings as Record<string, unknown>) : {};
   const on = Object.fromEntries(KINDS.map((k) => [k, s[KEYS[k]] === true])) as LabSwitches;
-  return on.learn ? { ...on, terms: true } : on;
+  // Working with a table needs the tables found, so either switch brings the list and the cells; learning words needs the terms.
+  return { ...on, terms: on.terms || on.learn, tables: on.tables || on.tableMath };
 };
 
 const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; } };

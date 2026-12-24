@@ -792,6 +792,13 @@
       "default": false
     },
     {
+      "key": "labsTableMath",
+      "type": "boolean",
+      "title": "Labs: Work with a table on the page",
+      "description": "Rest on a column of figures in a PDF's table and its total is pencilled under the last one. Drag down over part of the column to add up only those cells, and press the figure for the average, the highest, the lowest or how many. When the table has a total of its own, a small tick says that it adds up, or a line says by how much it does not. Open in Tables saves the cells as a CSV file in the folder Tables from PDFs, only when you press it. Read on this device; percentages and mixed currencies are never added up. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsFormBlanks",
       "type": "boolean",
       "title": "Labs: Blanks in a form",
@@ -894,13 +901,15 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, the words of a PDF you are learning, and what you made from a PDF in another app, on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, the words of a PDF you are learning, which tables you saved for Tables, and what you made from a PDF in another app, on this device"
     },
     {
       "id": "actions.invoke",
-      "reason": "For six Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file is never sent, and where you keep it is told only to Notes",
+      "reason": "For seven Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file is never sent, and where you keep it is told only to Notes",
       "actions": [
         "files.pdf.keep.v1",
+        "files.create.v1",
+        "files.folder.create.v1",
         "teamboard.task.create.v1",
         "teamboard.tasks.list.v1",
         "schedule.event.create.v1",

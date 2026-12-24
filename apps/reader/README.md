@@ -45,6 +45,7 @@ src/learn/           a PDF's own words learned with Flashcards (Labs), and the l
 src/echoes/          where your notes quote this PDF (Labs): pencil brackets in the margin, and the slip that opens from one
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
+src/tablemath/       work with a table on the page (Labs): figures pencilled under a column, and the way to the Tables app
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
 vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
@@ -94,6 +95,18 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   and an HTML table) or a CSV file, with formulas made inert. Known limits: names set over several columns go to the first of
   them, and cells closer together than about half a letter's height are read as one. A page of tens of thousands
   of words, such as a drawing, is given up on rather than hold the window.
+* **Work with a table on the page** (`labsTableMath`, `src/tablemath/`). The same tables, with either switch on; this one adds figures.
+  Rest on a column, or bring the keyboard to it, and its total is pencilled under it in the page; a drag down it, or Shift with the
+  arrow keys, adds up only those cells; a press on the figure turns it (average, highest, lowest, how many).
+  `figures.ts` reads a cell and adds exactly (whole numbers of the smallest unit, never floats): marks and groups of either kind,
+  negatives in brackets, note marks, dashes for nothing. A column whose decimal mark could be either is not offered, a cell that
+  cannot be read is left out and counted, two currencies are never added, percentages only averaged. `columns.ts` picks the columns
+  and checks the PDF's own total: "adds up" needs the sum, within one in the last place; "the total here is 10.00 more" is said only
+  when nothing else could explain it (no subtotals, deductions, rows set under others, unread cells, or a table that may go on from
+  the page before). Add to `test/tablemath-columns.test.ts` whenever it speaks wrongly. `Pencil.tsx` draws it, laid out straight and
+  turned with the page. **Open in Tables** (`desk.ts`) saves the cells as a new file in `Tables from PDFs/` with Files' actions, after
+  the name was shown, and opens it by Tables' view; it is not there without both apps. `store.ts` remembers the file, so the table's
+  "In Tables" mark opens the same one again.
 * **Blanks in a form** (`labsFormBlanks`, `formFields.ts`, `formReader.ts`, `BlanksPanel.tsx`). More › Blanks in this form reads each
   page's form fields from pdf.js, from the page on screen outward, and lists the empty ones, required first. Read-only, hidden and
   button fields never count; tick boxes and groups of choices count as one each, and an unticked box is a blank only when it is
@@ -182,9 +195,12 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
 * **Buttons on messages.** Mini hands back only the label that was pressed, and shows several messages at once, so every message with
   a button goes through `toastActions.ts`, which gives each its own label: a press never runs another message's step.
 * **Other apps.** What the Labs tools may ask for is one list of exact ids in the manifest. None of them deletes (`test/worker.test.ts`
-  checks each against its app): where an app has no other way back, the message opens the thing there.
+  checks each against its app): where an app has no other way back, the message opens the thing there. Files is only ever asked to
+  make something new: a filled copy (`files.pdf.keep.v1`), and a table's cells and their folder (`files.create.v1`, `files.folder.create.v1`).
+  Notes alone is told a PDF's path (`notes.about.v1`), and its answer stays in memory.
 * **The margins of a page.** Review markers and Study's dots stand where their passage is. The paper tag looks for a place clear of
-  them, and the notes of made things go under all of these (`view/onPage.ts`). The ribbon of Read to here stands back while a slip or
+  them, and the notes of made things go under all of these (`view/onPage.ts`), the brackets of your notes' quotes among them. A word a
+  pen line runs under on a page gets no dotted line of Learn's too. The ribbon of Read to here stands back while a slip or
   the back of a tag is open, and a press beside its silk goes to what is under it. While a form is filled in, the pages are the form's: the tag, the ribbon,
   the notes of made things and the pill wait.
 * **Words selected.** One pill: with Turn words into… on, Study's Excerpt is a button in it.

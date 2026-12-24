@@ -334,7 +334,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.43.0",
+    "version": "1.44.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -458,6 +458,8 @@
       "actions.invoke": {
         "actions": [
           "files.pdf.keep.v1",
+          "files.create.v1",
+          "files.folder.create.v1",
           "teamboard.task.create.v1",
           "teamboard.tasks.list.v1",
           "schedule.event.create.v1",
@@ -468,6 +470,7 @@
           "flashcards.deck.get.v1",
           "flashcards.decks.list.v1",
           "focus.session.start.v1",
+          "notes.about.v1",
           "bills.upcoming.v1",
           "bills.add.v1",
           "bills.restore.v1",

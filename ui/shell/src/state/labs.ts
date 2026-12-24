@@ -447,6 +447,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
+  | "tablemath"
   | "pdfechoes"
   | "learnwords"
   | "collectpage" | "earliertimes" | "afterwards" | "during";
@@ -1360,6 +1361,13 @@ export const LABS: readonly Lab[] = [
     sentence: "When you open a PDF you saved words from, a faint pencil bracket stands beside each passage your notes quote. Rest on it to read what you wrote, and open the note from there.",
     where: "Reader, with a PDF of your workspace open that a note quotes: the bracket left of the words, and More",
     switch: { kind: "app", app: READER_APP, key: "labsEchoes" },
+  },
+  {
+    id: "tablemath",
+    name: "Work with a table on the page",
+    sentence: "Rest on a column of figures in a PDF and its total is pencilled under it, with a tick when the PDF's own total adds up. Drag over part of the column to add up only those cells, or open the whole table in Tables.",
+    where: "Reader, point at a column of figures, and More › Tables in this PDF",
+    switch: { kind: "app", app: READER_APP, key: "labsTableMath" },
   },
   {
     id: "papertag",

@@ -6,6 +6,7 @@ import { ASKED } from "../src/sitting/time";
 import { ACTIONS as PAPER } from "../src/paper/places";
 import { WANTED as LEARN } from "../src/learn/steps";
 import { NOTES_ABOUT } from "../src/echoes/model";
+import { SAVES } from "../src/tablemath/desk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import { checkWidgetData } from "@mini/sdk";
@@ -94,12 +95,19 @@ describe("manifest and code agree", () => {
     expect(manifest.capabilities[5]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
     // Each action of another app by its exact id: what the Labs tools that use one name in their code, and no more.
     const { actions = [] } = manifest.capabilities[2] as { actions?: string[] };
-    expect([...actions].sort()).toEqual([...new Set<string>([FILES_KEEP, ...WANTED, ...ASKED, ...PAPER, ...LEARN, NOTES_ABOUT])].sort());
+    expect([...actions].sort()).toEqual([...new Set<string>([FILES_KEEP, ...WANTED, ...ASKED, ...PAPER, ...LEARN, NOTES_ABOUT, ...SAVES])].sort());
     // None of them deletes: an app of Mini's that has such an action marks it destructive.
     const apps = new URL("../../", import.meta.url), manifests = readdirSync(apps).map((app) => new URL(`${app}/manifest.json`, apps)).filter((file) => existsSync(file));
     const does = new Map(manifests.flatMap((file) => (JSON.parse(readFileSync(file, "utf8")) as { actions?: { id: string; sideEffect?: string }[] }).actions ?? []).map((a) => [a.id, a.sideEffect]));
     for (const id of actions) expect([id, does.get(id)]).toEqual([id, expect.stringMatching(/^(none|local|external)$/)]);
-    // The host saves the PDF (web.pdf): the Reader gets neither the network nor a way to write files.
+    // What Files may be asked to do is to make something new: a filled copy, a table's cells, their folder. Nothing that writes over, moves or deletes.
+    expect(actions.filter((id) => id.startsWith("files.")).sort()).toEqual(["files.create.v1", "files.folder.create.v1", "files.pdf.keep.v1"]);
+    // The reason is one paragraph that names every switch, and says where the PDF's own path goes.
+    const { reason } = manifest.capabilities[2]!;
+    expect(reason).not.toMatch(/\n/);
+    for (const key of ["labsFillSign", "labsPassOn", "labsReadTo", "labsPaperTag", "labsLearnWords", "labsEchoes", "labsTableMath"]) expect(reason).toContain(`${manifest.settings.find((s) => s.key === key)!.title.replace("Labs: ", "")}:`);
+    expect(reason).toMatch(/Notes gets the PDF's path/);
+    // The host saves the PDF (web.pdf): the Reader gets neither the network nor a way of its own to write files.
     expect(manifest.capabilities[6]?.reason).toMatch(/when you choose/);
   });
   it("only writes through actions that say so, and never destroys", () => {
