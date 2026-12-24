@@ -3,7 +3,7 @@
 // what Mini knows about the event stands under them as one group (EventKnown.tsx, in the order of dialogLayout.ts).
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CollabConflictError } from "@mini/sdk";
+import { CollabConflictError, openLinksLabel } from "@mini/sdk";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { ADD_TO_PROJECT, addName, Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, PickContact, Popover, Segmented, Select, TextArea } from "@mini/kit";
 import { asWhole, countProblem, dateInput, dayOfInput, endsNextDay, eventOf, everyProblem, lastDayProblem, minuteOfInput, onDate, startMoved, timeInput, untilProblem, type Draft, type Visibility } from "./form";
@@ -77,6 +77,8 @@ export interface EventDialogProps {
   onClose: () => void;
   /** Opens addresses in Browser as one named tab group. Without it the dialog has no links button. */
   openLinks?: (urls: string[], name: string, current: () => boolean) => Promise<OpenedLinks>;
+  /** "Open links together" (Labs): two links or more open the group this event already has, so the button does not say a new one. */
+  linksTogether?: boolean;
   /**
    * Who is coming (RepliesView.tsx) and who leads (TurnsView.tsx). While this person is asked (`asks`) the dialog opens on the question, above
    * the form; otherwise it is folded under the fields with the rest. `said`: what the folded line says.
@@ -173,7 +175,7 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -515,7 +517,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     ...(doing?.makeTasks ? { makeTasks: { icon: "kanban", label: `Make ${doing.makeTasks.count} tasks`, title: "Everyone here can see the Board", busy: doing.makeTasks.busy, run: doing.makeTasks.run } } : {}),
     ...(doing?.sendLeft ? { sendLeft: { icon: "send", label: "Send what came of it…", run: doing.sendLeft } } : {}),
     ...(links && links.urls.length > 0 ? { links: { icon: "link", waits: opening, asking: !!asking, run: askLinks,
-      label: opening ? "Opening…" : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group` } } : {}),
+      label: opening ? "Opening…" : linksTogether && links.urls.length > 1 ? openLinksLabel(links.urls.length) : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group` } } : {}),
     ...(draft.from && onReadyThere ? { readyThere: { icon: "link", label: "Have it ready at a meeting", run: () => onReadyThere(currentDraft.current) } } : {}),
     ...(several ? { several: { icon: "cal", label: `Add them as ${several.days} events`, run: several.open } } : {}),
     ...(asksTimes ? { askTimes: { icon: "users", label: "Ask which time suits", run: () => onAskTimes(currentDraft.current) } } : {}),

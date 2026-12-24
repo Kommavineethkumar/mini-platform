@@ -122,6 +122,26 @@ describe("Thread", () => {
     expect(root.textContent).not.toMatch(/On screen|Undone/);
   });
 
+  it("says before the next change is sent which versions go when it is made", () => {
+    const turns = ["a", "b", "c", "d"].map((id) => turn(id)), said = () => texts(".bd-going");
+    show({ turns, head: 3 });
+    expect(said()).toEqual([]);
+    show({ turns, head: 2 });
+    expect(said()).toEqual(["Your next change starts from version 3. Version 4 goes when it is made."]);
+    show({ turns, head: 1 });
+    expect(said()).toEqual(["Your next change starts from version 2. Versions 3 and 4 go when it is made."]);
+    show({ turns, head: 0 });
+    expect(said()).toEqual(["Your next change starts from version 1. Versions 2 to 4 go when it is made."]);
+    // Under way, or with nothing made yet, there is nothing to say.
+    show({ turns, head: 0, running: { ask: "A timer" } });
+    expect(said()).toEqual([]);
+    show({ turns: [], head: -1 });
+    expect(said()).toEqual([]);
+    show({ turns, head: 1, docked: true });
+    expect(root.querySelector(".bd-dock-meta .num")?.textContent).toBe("Version 2 of 4");
+    expect(said()).toEqual(["Your next change starts from version 2. Versions 3 and 4 go when it is made."]);
+  });
+
   it("leaves Undo to the header, and offers \"Undo this\" only beside a change that did not come out right", async () => {
     const onUndo = vi.fn();
     show({ turns: [turn("a"), turn("b"), turn("c")], head: 2, onUndo });
