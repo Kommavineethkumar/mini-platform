@@ -26,6 +26,7 @@ import { GlassHereSetting, LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 import { Loading } from "../common/ui";
 import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { AutoLookSettings } from "../../frame/AutoLookSettings";
+import { LookBefore } from "./LookBefore";
 import { AppLooksSettings } from "./AppLooks";
 import { appLooks } from "../../state/appLooks";
 import { autoPref } from "../../state/autoLook";
@@ -139,6 +140,7 @@ export function Appearance(props: PageProps) {
         {/* Last in the card: its "More options" (your own packs, save a pack as a file) follows it and closes the card. */}
         <ThemePackSetting />
       </SettingGroup>
+      <LookBefore font={textFont} textSize={a11yLab ? undefined : textSize} />
       {a11yLab && <AccessibilityGroup />}
       <LiquidGlassGroup />
       <MoreOptions groups name="look-more" summary="More options · change the look automatically, a look for one app" open={autoOn || appLooksSet}>
