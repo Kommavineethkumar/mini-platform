@@ -978,10 +978,15 @@ describe("App keys act on the state the previous key left", () => {
       expect(host.querySelector(".side")).not.toBeNull();
       await close();
       expect(host.querySelector(".side")).toBeNull();
+      // Opened again, or never closed, the panel shows what it did before: the results of no search are an empty tab.
+      const front = () => host.querySelector('.side [role="tab"][aria-selected="true"]')?.textContent;
       await pressAll("s");
+      expect(front()).toBe("Contents");
+      await act(() => { must([...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find((t) => t.textContent === "Pages")).click(); });
       await act(() => { key("f", { ctrlKey: true }); });
+      expect(front()).toBe("Results");
       await close();
-      expect(host.querySelector(".side")).not.toBeNull();
+      expect(front()).toBe("Pages");
     } finally { globalThis.ResizeObserver = real; }
   });
 
@@ -1370,7 +1375,7 @@ it.each(["current page", "previous page", "outside stage", "moved outside while 
       await vi.waitFor(() => expect(saveToNotes().textContent).toContain(label), { timeout:400 });
       await act(() => saveToNotes().click());
       expect(h.send).toHaveBeenCalledExactlyOnceWith({
-        intent:"share.text", data:{ title:"Long", sourceTitle:"Long", app:"Reader", path, page:2, text:wanted },
+        intent:"share.text", to:"dev.mini.notes", data:{ title:"Long", sourceTitle:"Long", app:"Reader", path, page:2, text:wanted },
       });
     } finally {
       selection.removeAllRanges();
@@ -1420,7 +1425,7 @@ it("sends Save to Notes once and does not close a reopened menu when it finishes
   expect(saveToNotes().disabled).toBe(false);
   await act(() => { const item = saveToNotes(); item.click(); item.click(); });
   // Notes' capture sheet opens with the page; a PDF with no workspace path is cited by title and page in the text.
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", data: { text: "[Long, p. 1]\n\nA synthetic passage", title: "Long", sourceTitle: "Long", app: "Reader" } });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", to: "dev.mini.notes", data: { text: "[Long, p. 1]\n\nA synthetic passage", title: "Long", sourceTitle: "Long", app: "Reader" } });
   expect(saveToNotes()).toBeUndefined();
 
   await act(() => more().click());
