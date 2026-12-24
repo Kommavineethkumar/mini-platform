@@ -2321,7 +2321,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {whereIs.sheet}
         {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. */}
         {storageNote ? storageNote : access === "none" ? (
-          <Banner tone="info" role="status" title={draft.app ? "Connect a model to change this app in words." : "Builder needs a model to write apps."}
+          <Banner tone="info" role="status" title={draft.app ? "Changing this app in words needs a model." : "Builder needs a model to write apps."}
             action={connectModel && <Button size="sm" onClick={connectModel}>Connect a model</Button>} />
         ) : access === "denied" ? (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
