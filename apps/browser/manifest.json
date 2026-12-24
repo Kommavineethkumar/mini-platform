@@ -4062,6 +4062,13 @@
       "title": "Labs: Compare pages",
       "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsDarkPages",
+      "type": "boolean",
+      "title": "Labs: Dark websites",
+      "description": "While Mini is dark, websites that have no dark look of their own are shown dark, with their brand colours kept and photos untouched. The Browser's menu has Dark page to see a site as it was made, and remembers it for that site. A site that is dark already, private tabs, the Agent's tabs and printed pages stay as they are. Everything happens on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

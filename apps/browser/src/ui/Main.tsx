@@ -162,6 +162,8 @@ import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
 import { DownloadLanding } from "./Landing";
 import { mayTranslate, translateOn, translateTab } from "../translateLab";
+import { watchDarkPages } from "../darkPagesLab";
+import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
@@ -508,6 +510,7 @@ export function Main() {
     const stops = startPageEffects();
     stops.push(startPeek());
     stops.push(startSiteZoom());
+    stops.push(watchDarkPages());
     stops.push(startSiteCards());
     stops.push(startPendingSwitches());
     stops.push(startExtHole());
@@ -1342,6 +1345,7 @@ export function Main() {
     designPick: canPointOut,
     practice: canPractice,
     translate: canTranslate,
+    darkPage: rd ? undefined : darkOffer(tab),
     comparePages: canComparePages,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
     lassoRegion: !!tab && canLassoRegion(tab),
@@ -1486,6 +1490,7 @@ export function Main() {
         case FOLLOW_SITE_ITEM: if (tab) void followSite(tab.id); break;
         case "menu:find": openFind(); break;
         case "menu:translate": if (tab && canTranslate) void translateTab(tab.id); break;
+        case "menu:darkPage": if (tab) setDarkPage(tab.id, darkOffer(tab) === false); break;
         case "menu:findInTabs": openFindInTabs(); break;
         case "menu:print": runCommand("browser.savePdf"); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
@@ -1865,6 +1870,7 @@ export function Main() {
           )}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {tab && canTranslate && <MenuItem icon="globe" onClick={() => { setMenu(null); void translateTab(tab.id); }}>Translate page</MenuItem>}
+          {tab && !rd && <DarkPageItem tab={tab} onDone={() => setMenu(null)} />}
           <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
             setMenu(null);
             const source = menu.pageSource;
@@ -2157,6 +2163,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Cookies from other sites are {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
       {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} storageTab={tab} />}
+      <DarkPageSection tabId={tab.id} />
       <AgentStorageSection tab={tab} onOpen={() => setStorageOpen(true)} />
       <TaskPermissions tab={tab} name={permissionName} />
       {/* Labs, Look again: what Mini kept of this page, with Forget this page (browse.html#look-again). */}
