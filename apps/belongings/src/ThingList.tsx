@@ -4,6 +4,7 @@ import { Button, Disclosure, ListRow, useAutoChunk, useKeepFocus, useListMotion 
 import { useRef, useState } from "preact/hooks";
 import { useOpensRest } from "./motion";
 import { coming, type ThingRow } from "./rows";
+import { useRowStops } from "./rowStops";
 import { useCover } from "./useThings";
 
 /** A long group shows its first few, and says how many more there are. */
@@ -26,8 +27,8 @@ function Row({ row, line, id, flip = id, version, openId, onOpen, onBack }: RowA
   );
 }
 
-/** Up and Down go to the same control of the next row, or to its name when it has no such control; Tab still visits every one. */
-function moveRows(e: KeyboardEvent): void {
+/** Up and Down go to the same control of the next row, or to its name when it has no such control (rowStops.ts has the Tab stops). */
+export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
   if (!from || !row) return;
@@ -43,6 +44,7 @@ function moveRows(e: KeyboardEvent): void {
 export function ThingList({ rows, today, narrowed, ...on }: RowActions & { rows: readonly ThingRow[]; today: string; narrowed: string }) {
   const list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
+  useRowStops(list);
   const [allComing, setAllComing] = useState(false);
   const have = rows.filter((r) => !r.gone), gone = rows.filter((r) => r.gone), byId = new Map(rows.map((r) => [r.id, r]));
   const soon = narrowed ? [] : coming(rows, today);

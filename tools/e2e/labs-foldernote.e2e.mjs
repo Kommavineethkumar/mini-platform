@@ -66,7 +66,7 @@ Everything for the half day with the whole team on **12 May**.
     await snap(page, "note-text-light-wide");
     await frame.getByRole("button", { name: "Go to parent folder" }).click();
     await note(frame).getByRole("button", { name: "Plan for the day" }).click();
-    await frame.locator(".preview-title strong", { hasText: "Plan.md" }).waitFor();
+    await frame.locator(".preview-title h2", { hasText: "Plan.md" }).waitFor();
   });
   await check("where there is none, a press makes README.md and opens it for writing; it is saved on disk", async () => {
     await frame.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("button", { name: "Workspace" }).click();

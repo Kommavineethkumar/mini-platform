@@ -339,7 +339,7 @@ describe("Show all, Show fewer and Not now from the palette", () => {
     const first = must(notNow[0]);
     resetAnnouncements();
     expect(runCommand(first.name)).toBe(true);
-    expect(await said()).toBe("Not now. 3 tabs from the Ring buffers thread stay loose.");
+    expect(await said()).toBe("Not now. 3 tabs from the Ring buffers thread stay ungrouped.");
     expect(toasts.value.at(-1)).toMatchObject({ action: "Undo" });
     expect(rows().some((c) => c.name === first.name)).toBe(false);
     expect(rows().some((c) => c.name.startsWith("rooms.kinLoose:") && c.title.includes("Ring buffers"))).toBe(false);

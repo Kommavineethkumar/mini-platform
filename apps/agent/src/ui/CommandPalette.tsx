@@ -82,7 +82,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
 const IMODE_LABEL = { plan: "Plan", review: "Review" } as const;
 const IMODE_ICON = { plan: "list", review: "eye" } as const;
 const MODE_LABEL: Record<Mode, string> = { ask: "Ask", full: "Full", read: "Read" };
-const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"], ["running", "running chats"], ["needs", "chats that need you"], ["unread", "unread chats"]];
+const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"], ["running", "running chats"], ["needs", "chats that need you"], ["unread", "unread chats"], ["kept", "kept answers"]];
 
 /** The open chat out of the app: onto the clipboard, or (with what each run did) into a `.md` file. */
 export async function exportChat(c: Controller, how: "copy" | "file"): Promise<void> {

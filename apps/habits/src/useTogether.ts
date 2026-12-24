@@ -4,12 +4,12 @@ import type { CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { dateText, parseDate } from "./days";
-import { type Cheer, cheerId, cleanPerson, entryProblem, type Group, groups, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, unlinked, wanted } from "./together";
+import { type Cheer, cheerId, cleanPerson, entryProblem, type Goal, goalId, type Group, groups, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, unlinked, wanted, type Words, wordsId } from "./together";
 import { newTag, useKept, useTeam, useTeamRoom } from "./teamRoom";
 import { mini } from "@mini/sdk";
 import type { Lists } from "./useHabits";
 
-type Value = SharedHabit | Member | Cheer;
+type Value = SharedHabit | Member | Cheer | Goal | Words;
 /** A write that was refused is tried again when the room is next live, or the page next shown; never in a circle. */
 const nothing = "[]";
 
@@ -32,6 +32,10 @@ export interface Together {
   leave: (link: Link) => Promise<void>;
   /** Cheers this person on for their newest day, or takes it back. */
   cheer: (group: Group, person: Person) => Promise<boolean>;
+  /** What the person says about the newest day they did it, or "" to take it back. */
+  say: (group: Group, text: string) => Promise<boolean>;
+  /** How often in a week they want to do it, everyone added up, or null for no goal. */
+  setGoal: (group: Group, times: number | null) => Promise<boolean>;
 }
 
 const placeName = (team: CollabScope) => cleanPerson(team.label.project ?? team.label.workspace);
@@ -83,6 +87,16 @@ export function useTogether(lists: Lists | null): Together | undefined {
       if (!room || !me || !news) return false;
       const id = cheerId(group.id, person.id, me), on = group.cheers.some((c) => c.from === me && c.to === person.id && c.day === news.day);
       try { await room.batch([on ? { op: "del", id } : { op: "set", id, value: { name, day: news.day } }]); return true; } catch { return false; }
+    },
+    say: async (group, text) => {
+      const mine = group.people.find((p) => p.me), news = mine && today !== undefined ? newsOf(mine, today) : null;
+      if (!room || !me || !news) return false;
+      const id = wordsId(group.id, me);
+      try { await room.batch([text ? { op: "set", id, value: { day: news.day, text } } : { op: "del", id }]); return true; } catch { return false; }
+    },
+    setGoal: async (group, times) => {
+      if (!room || (times ?? undefined) === group.goal) return !!room;
+      try { await room.batch([times === null ? { op: "del", id: goalId(group.id) } : { op: "set", id: goalId(group.id), value: { times } }]); return true; } catch { return false; }
     },
   };
 }

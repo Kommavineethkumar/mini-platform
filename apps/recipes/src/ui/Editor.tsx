@@ -57,6 +57,14 @@ const formOf = (r: Recipe): RecipeForm => ({
   steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })),
 });
 
+/** Ask, for the person choosing it. (`MODE_INFO` is also what the agent is told.) */
+const ASK_HINT = "Changes inside Mini go ahead. The agent asks you before it sends something out or deletes it. A step that would do that is skipped.";
+/** What can be written into the agent's text, with this recipe's own names. */
+const puts = (inputs: readonly RecipeInput[], steps: number): string => {
+  const first = inputs.find((i) => i.name.trim());
+  return [...(first ? [`{{${first.name}}} puts in the answer to “${first.label.trim() || first.name}”`] : []), ...(steps ? ["{{steps.0.output.text}} puts in the text of step 1"] : []), "{{today}} puts in the date"].join(", ") + ".";
+};
+
 /**
  * `draft`: what the person had written before, over the recipe as saved. `onDraft` hears each change (null: as saved), and
  * `asking` shows the question whether to discard it.
@@ -259,14 +267,15 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
       <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={event => {
         if (event.target instanceof HTMLTextAreaElement) finishComposition("prompt", event.target.value);
       }}>
-        <TextArea label="What should the agent do?" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
+        <TextArea label="What should the agent do?" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read the page that is open and save a short summary as a note." />
       </div>
-      <div class="rc-sub" style={{ marginTop: "calc(-1 * var(--sp-2))" }}>{`{{name}}`} puts in an input; {`{{today}}`} and {`{{steps.0.output.text}}`} work too.</div>
+      {/* Only once there is something to put in: before that it is a line of code to somebody who has not asked for one. */}
+      {(inputs.length > 0 || steps.length > 0) && <div class="rc-sub rc-puts">{puts(inputs, steps.length)}</div>}
       <PromptRefs prompt={prompt} words={stepWords} />
       <div>
         <div class="lbl">Mode</div>
         <Segmented<Mode> kind="choice" label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
-        <div class="hint">{MODE_INFO[mode].sub}</div>
+        <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options · inputs, steps, actions it may use, category and icon</summary>
@@ -288,7 +297,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
               <div class="rc-edit-row">
                 <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
                 <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
-                <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }, { value: "note", label: "Note" }, { value: "folder", label: "Folder" }]} />
+                <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }, { value: "note", label: "Note" }, { value: "folder", label: "Folder" }, { value: "task", label: "Board task" }, { value: "event", label: "Event" }]} />
                 <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter(row => row !== i))} />
               </div>
               {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
@@ -300,7 +309,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
 
         <div class="rc-group">
           <span class="cap">Actions it may use</span>
-          <div class="rc-sub">Deselecting an action covered by a pattern limits that pattern to the currently known actions.</div>
+          <div class="rc-sub">Tick what it may do. It can do nothing else.{patterns.some((p) => p.endsWith(".*")) ? " A line that says “All” also covers what the app learns later. Untick one action it covers, and only the ones ticked now stay." : ""}</div>
           <div class="rc-checks">
             {byApp.map(([app, list]) => (
               <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>

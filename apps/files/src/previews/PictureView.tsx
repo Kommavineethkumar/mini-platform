@@ -5,11 +5,14 @@ import { MAX_PICTURE_BYTES, pictureLine, scrollTo } from "./pictures";
 import { usePicture } from "./usePicture";
 import "./previews.css";
 
-/** A picture file, drawn. It fits the pane; when it is larger than the pane, a press shows it at its actual size and back. */
-export function PictureView({ path, size }: { path: string; size: number }) {
+/**
+ * A picture file, drawn (`held`: its bytes, when they are not in the workspace). It fits the pane; when it is larger than the pane, a press shows it at its actual size and back.
+ * `edit` opens the editor, where there is one (pictureedit/).
+ */
+export function PictureView({ path, size, held, edit }: { path: string; size: number; held?: { blob: Blob; measured: boolean }; edit?: () => void }) {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const [turn, setTurn] = useState(0);
-  const [state, undrawable] = usePicture(path, size, { turn });
+  const [state, undrawable] = usePicture(path, size, { turn, held });
   const [dims, setDims] = useState<{ w: number; h: number }>();
   const [actual, setActual] = useState(false);
   const [larger, setLarger] = useState(false);
@@ -41,7 +44,8 @@ export function PictureView({ path, size }: { path: string; size: number }) {
     onLoad={(e) => setDims({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} onError={undrawable} /> : null;
   return <div class="pv">
     <div class="preview-meta"><span class="pv-line">{pictureLine(path, formatBytes(size), measured ? dims : undefined)}</span>
-      {larger && <Button size="sm" kind="ghost" onClick={() => setActual(!full)}>{full ? "Fit" : "Actual size"}</Button>}</div>
+      <span class="pv-acts">{larger && <Button size="sm" kind="ghost" onClick={() => setActual(!full)}>{full ? "Fit" : "Actual size"}</Button>}
+        {edit && <Button size="sm" kind="ghost" onClick={edit}>Edit picture…</Button>}</span></div>
     {state.kind === "waiting" ? <EmptyPanel fill kind="loading" title={`Reading ${name}`} />
       : state.kind === "failed" ? <EmptyPanel fill icon="image" title={size > MAX_PICTURE_BYTES ? "Too large to show" : "This picture can't be shown"} body={state.message} announce
         action={state.retry ? { label: "Try again", icon: "refresh", onClick: () => setTurn(turn + 1) } : undefined} />

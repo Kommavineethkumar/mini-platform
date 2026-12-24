@@ -101,7 +101,7 @@ export function readAmount(given: string | number, code: string): { minor: numbe
 /** A rate as typed: "90.5", "90,5", "0.0061", "1,234.50". Kept as text, so it is used exactly as the person wrote it. */
 export function readRate(given: string | number): { rate: string } | { help: string } {
   const t = typeof given === "number" ? (Number.isFinite(given) && given > 0 ? given.toFixed(10).replace(/\.?0+$/, "") : "") : given.trim();
-  const single = /^(\d+)([.,])(\d+)$/.exec(t);
+  const single = /^(\d{1,3})([.,])(\d+)$/.exec(t);
   // 17.250 could be seventeen thousand or a little over seventeen.
   if (typeof given === "string" && single && single[3]?.length === 3 && !/^0+$/.test(single[1] ?? "")) {
     return { help: `Write ${single[1]}${single[3]} without a separator, or ${single[1]}.${single[3]}0 with a zero at the end, so the rate is clear.` };

@@ -10,11 +10,13 @@ import { useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
 import { normalizePath } from "../policy";
-import { openNeeds, whyFor } from "./asks";
+import { type Need, openNeeds, whyFor } from "./asks";
 import { fetchCopy, OFFLINE, ShelfProblem } from "./copy";
 import { type Device, deviceFor, type OwnFile } from "./device";
 import { lookAt, readOwn, saveCopy } from "./disk";
+import { sharedApi } from "./gather";
 import { type Bytes, type Desk, type ListRoom, shareFile, shelfWords, stopSharing, sweep, updateCopy } from "./jobs";
+import { isNewNeed, isNews, newsWords, note, shareKeyOf } from "./look";
 import { openRoom, teamName, useRoom, useTeam } from "./rooms";
 import { checkFile, cleanWhy, copyRoom, filterRows, markOf, type Marks, mayStop, plural, sha256, type SharedFile, SHELF_ROOM, shelfRows } from "./shelf";
 import type { ShelfHost } from "./ShelfSheet";
@@ -22,6 +24,13 @@ import { askWords, useAsks } from "./useAsks";
 import "./shelf.css";
 
 export const SHELF_KEY = "labsShelf";
+/** How long a teammate's file waits for the workspace it is in. */
+const SWITCH_MS = 5000;
+const later = (a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): Record<string, number> => {
+  const out = { ...a };
+  for (const [id, n] of Object.entries(b)) out[id] = Math.max(n, out[id] ?? 0);
+  return out;
+};
 const ShelfSheet = lazyPanel(() => import("./ShelfSheet").then((m) => m.ShelfSheet));
 const ShareDialog = lazyPanel(() => import("./ShareDialog").then((m) => m.ShareDialog));
 const ShareMany = lazyPanel(() => import("./ShareMany").then((m) => m.ShareMany));
@@ -46,6 +55,8 @@ export interface Shelf {
   rows: (path: string) => MoreRow[];
   /** For the folder's. */
   folderRows: MoreRow[];
+  /** What is new in Shared files, in words, for the button of the menu that holds it: empty for nothing, left out without a team. */
+  news?: string;
   /** For several picked files at once; not there while nothing can be shared. `done` runs once every one of them went. */
   many?: { label: string; open: (paths: string[], done: () => void) => void };
   /** Under the results of a search: shared files that match too. */
@@ -55,7 +66,7 @@ export interface Shelf {
   layer: ComponentChildren;
 }
 /** `ask` is the request a file is chosen for, as it was then: it may be closed meanwhile. */
-type Open = { of: string } & ({ kind: "shelf"; pick?: string; query?: string } | { kind: "choose"; ask: AskOf } | { kind: "share"; path: string; ask?: AskOf } | { kind: "many"; paths: string[]; done: () => void });
+type Open = { of: string } & ({ kind: "shelf"; pick?: string; /** `pick` came from a teammate, through Mini; new each time. */ sent?: number; query?: string } | { kind: "choose"; ask: AskOf } | { kind: "share"; path: string; ask?: AskOf } | { kind: "many"; paths: string[]; done: () => void });
 interface AskOf { id: string; name: string; what: string; why: string }
 type Ask = { shelf: true } | { share: string };
 
@@ -99,20 +110,32 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     return { open: openRoom, list: room as unknown as ListRoom, device, scopeKey, me, signal };
   };
 
-  // What the person has seen and saved. The marks of one visit stay until it ends, while the device already knows they were seen.
-  const [marks, setMarks] = useState<Marks & { of: string }>();
+  // What the person has looked at and saved, on this device. A file is looked at when it is open. A request is once it is on screen:
+  // the device knows it then, while its mark stays until the visit ends.
+  const [marks, setMarks] = useState<Marks & { asked: Record<string, number>; of: string }>();
+  const known = marks?.of === of ? marks : undefined;
   useEffect(() => {
     if (!device) return;
     let current = true;
-    Promise.all([device.read("seen"), device.read("saved")]).then(([seen, saved]) => { if (current) setMarks({ of, seen, saved }); }, () => {});
+    Promise.all([device.read("seen"), device.read("saved"), device.read("asked")]).then(([seen, saved, asked]) => {
+      // Another view of Files may have noted more meanwhile; what this one has just noted stays.
+      if (current) setMarks((now) => now?.of === of && showing ? { of, seen: later(now.seen, seen), saved: later(now.saved, saved), asked: now.asked } : { of, seen, saved, asked });
+    }, () => {});
     return () => { current = false; };
   }, [device, showing]);
-  const ids = files.map((f) => `${f.id}:${f.version}`).join(" ");
-  useEffect(() => {
-    if (!showing || !settled || !device || marks?.of !== of) return;
-    void device.change("seen", (seen) => { for (const id of Object.keys(seen)) delete seen[id]; for (const f of files) seen[f.id] = f.version; }).catch(() => {});
-  }, [showing, settled, device, ids, marks?.of]);
-  const mark = (file: SharedFile) => marks?.of === of ? markOf(file, marks, me?.id) : undefined;
+  const mark = (file: SharedFile) => known && markOf(file, known, me?.id);
+  const newFiles = known && settled ? files.filter((f) => isNews(f, known, me?.id)) : [];
+  const newNeeds = known && asks.state === "ready" ? asks.needs.filter((n) => isNewNeed(n, known.asked)) : [];
+  const look = (now: SharedFile[]) => {
+    if (!known || !now.length) return;
+    const noted = now.map((f) => [f.id, f.version] as const), all = state === "live" ? new Set(files.map((f) => f.id)) : undefined;
+    setMarks({ ...known, seen: { ...known.seen, ...Object.fromEntries(noted) } });
+    void device?.change("seen", (seen) => note(seen, noted, all)).catch(() => {});
+  };
+  const lookAtNeeds = (now: Need[]) => {
+    const all = asks.online ? new Set(asks.needs.map((n) => n.ask.id)) : undefined;
+    if (known) void device?.change("asked", (asked) => note(asked, now.map((n) => [n.ask.id, n.ask.at] as const), all)).catch(() => {});
+  };
 
   useEffect(() => {
     if (!room || !device || !me || state !== "live" || readOnly) return;
@@ -142,6 +165,35 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     else setOpen({ of, kind: "share", path: ask.share });
   }, [ask]);
 
+  // A teammate's file, from Mini: "Go there", a hand-over, a mention, the team shelf. The key is their word: only the id of a share
+  // is looked up, in this team's list and nowhere else, and it opens nothing but this sheet.
+  const [sent, setSent] = useState<{ key: string | undefined; turn: number }>();
+  const lately = useRef<{ key: string; until: number }>();
+  useEffect(() => {
+    let turn = 0;
+    return sharedApi()?.onOpen((key) => setSent({ key: shareKeyOf(key), turn: ++turn }));
+  }, []);
+  const busyWith = here && here.kind !== "shelf" ? here.kind : undefined;
+  useEffect(() => {
+    if (!sent) return;
+    // Something half done keeps its place. The file opens once that is closed.
+    if (on && team && busyWith) { mini.ui.toast("Finish or close this first. The shared file opens after that."); return; }
+    setSent(undefined);
+    if (sent.key) lately.current = { key: sent.key, until: Date.now() + SWITCH_MS };
+    if (!on) mini.ui.toast("Shared files is off. Turn it on in Settings › Labs.");
+    else if (!team) mini.ui.toast("Shared files needs a team workspace. This one is only yours.");
+    else if (!sent.key) mini.ui.toast("That link doesn't lead to a shared file.");
+    else setOpen({ of, kind: "shelf", pick: sent.key, sent: sent.turn });
+  }, [sent, busyWith]);
+  // A file that arrived just ahead of the switch into its workspace is looked for again there.
+  useEffect(() => {
+    const last = lately.current;
+    lately.current = undefined;
+    if (last && Date.now() < last.until && team) setSent({ key: last.key, turn: Date.now() });
+  }, [of]);
+  const pickedHere = here?.kind === "shelf" && here.pick !== undefined && files.some((f) => f.id === here.pick);
+  useEffect(() => { if (pickedHere) lately.current = undefined; }, [pickedHere]);
+
   const readCopy = useCallback(async (file: SharedFile, signal: AbortSignal) => {
     const held = copies.current.get(file.copy);
     if (held) return held;
@@ -162,7 +214,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
   });
   const into = needs.folder ? needs.folder.slice(needs.folder.lastIndexOf("/") + 1) : "the workspace folder";
   const host: ShelfHost = {
-    team: name, scopeKey, me, rows: files, state, retry, readOnly, mark, into, canSave: needs.hasFolder, words: shelfWords,
+    team: name, scopeKey, me, rows: files, state, retry, readOnly, mark, news: newFiles, look, into, canSave: needs.hasFolder, words: shelfWords,
     mayStop: (file) => mayStop(file, me?.id, team.role),
     open: readCopy,
     save: (file, bytes) => onDisk(async () => {
@@ -194,6 +246,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     stop: async (file) => { await stopSharing(desk(), file); asks.forget(file.id); mini.ui.toast(`Stopped sharing ${file.name}`); },
     asks,
     needed: {
+      isNew: (need) => newNeeds.some((n) => n.ask.id === need.ask.id), look: lookAtNeeds,
       me: me?.id, readOnly, online: asks.online && state === "live", takeBack: asks.takeBack, putBack: asks.putBack, words: askWords,
       mayRemove: team.role === "owner" || team.role === "admin" || team.role === "manager",
       answer: needs.hasFolder ? (ask) => setOpen({ of, kind: "choose", ask: { id: ask.id, name: ask.by.name, what: ask.what, why: cleanWhy(whyFor(ask)) } }) : undefined,
@@ -210,12 +263,12 @@ export function useShelf(needs: ShelfNeeds): Shelf {
   const wait = state === "live" ? undefined : state === "loading" ? "Connecting to your workspace…" : state === "removed" ? `You no longer have access to ${name}.` : "You're offline. You can share this when you're connected.";
   const toShelf = () => setOpen({ of, kind: "shelf" });
 
-  const fresh = files.filter((f) => mark(f) === "New").length;
+  const fresh = newFiles.length;
   const wanted = openNeeds(asks.needs);
   const news = [fresh ? `${fresh} new` : "", wanted ? `${wanted} needed` : ""].filter(Boolean).join(" · ") || (files.length ? plural(files.length, "file") : "");
   const sharedFrom = (path: string) => own?.of === of ? files.find((f) => f.by.id === me?.id && own.files[f.id]?.path === path) : undefined;
   const layer = (): ComponentChildren => {
-    if (here?.kind === "shelf") return <ShelfSheet key={of} host={host} first={here.pick} query={here.query} narrow={needs.narrow} onClose={close} />;
+    if (here?.kind === "shelf") return <ShelfSheet key={of} host={host} first={here.pick} sent={here.sent} query={here.query} narrow={needs.narrow} onClose={close} />;
     if (here?.kind === "choose") return <ChooseFile key={here.ask.id} name={here.ask.name} what={here.ask.what} start={needs.folder} onPick={(path) => setOpen({ of, kind: "share", path, ask: here.ask })} onClose={toShelf} />;
     if (here?.kind === "many") return <ShareMany key={of} paths={here.paths} workspace={needs.workspace} team={name} wait={wait} draft={needs.holdsDraft} shared={(path) => !!sharedFrom(path)}
       share={send} say={(words) => mini.ui.toast(words)} onDone={() => { close(); here.done(); }} onClose={close} />;
@@ -236,6 +289,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
   return {
     rows: (path) => readOnly ? [] : [{ key: "share-file", label: `Share with ${name}…`, icon: "users", onSelect: () => setOpen({ of, kind: "share", path }) }],
     folderRows: [{ key: "shelf", label: "Shared files", icon: "users", ...(settled && news ? { sub: news } : {}), onSelect: () => setOpen({ of, kind: "shelf" }) }],
+    news: newsWords(fresh, newNeeds.length),
     many: readOnly ? undefined : { label: `Share with ${name}…`, open: (paths, done) => setOpen({ of, kind: "many", paths, done }) },
     found: (query) => {
       const hits = query.trim().length > 1 ? filterRows(files, query).length : 0;

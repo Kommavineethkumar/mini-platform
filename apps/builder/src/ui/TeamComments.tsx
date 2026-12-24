@@ -1,0 +1,126 @@
+// What the team said about an app that is being made: the same rows for the person who tries it and for the one who makes it.
+import { ago, Avatar, Button, Icon, TextArea } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { answerLines, olderAnswers } from "../core/teamAnswers";
+import { pickLines, type TeamPick } from "../core/teamPicks";
+import type { Spot } from "../core/teamSpots";
+import { MAX_COMMENT, type TeamAnswer, type TeamComment } from "../core/teamApps";
+import { useEnterSend } from "./useEnterSend";
+
+export interface TeamCommentsProps {
+  comments: readonly TeamComment[];
+  /** The version on screen: a comment on another one says which. */
+  number: number;
+  /** Show the part of the app that a comment is about. */
+  onPart?: (c: TeamComment) => void;
+  /** The marks on the app, whose numbers stand beside the comments, and the comments of the one that was pressed last. */
+  spots?: readonly Spot[];
+  lit?: { ids: readonly string[]; key: number };
+  /** The maker's: put a comment in the box as a change to ask for, and tick it off. */
+  onChange?: (c: TeamComment) => void;
+  onDone?: (c: TeamComment, done: boolean) => void;
+  /** Answer a comment; true once it went. */
+  onReply?: (c: TeamComment, text: string) => Promise<boolean>;
+  /** Take back a comment of one's own. */
+  onUnsay?: (c: TeamComment) => void;
+}
+
+/** A comment with the answers to it, oldest first. An answer whose comment is gone stands by itself. */
+export interface Thread { c: TeamComment; replies: TeamComment[] }
+/** What is open first, oldest first, then what is done. */
+export function threads(comments: readonly TeamComment[]): Thread[] {
+  const ids = new Set(comments.filter((c) => !c.to).map((c) => c.id));
+  const top = comments.filter((c) => !c.to || !ids.has(c.to)).map((c): Thread => ({ c, replies: c.to ? [] : comments.filter((r) => r.to === c.id) }));
+  return [...top.filter((t) => !t.c.done), ...top.filter((t) => t.c.done)];
+}
+
+export function TeamComments({ comments, number, onPart, spots = [], lit, onChange, onDone, onUnsay, onReply }: TeamCommentsProps) {
+  const [replying, setReplying] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => { if (lit) list.current?.querySelector("[data-lit]")?.scrollIntoView?.({ block: "nearest" }); }, [lit?.key]);
+  // Closed by its own button or by sending: the keyboard goes back to the button that opened it.
+  const close = (id: string) => { setReplying(null); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(id)}"] button`)?.focus()); };
+  return (
+    <ul class="bd-says" aria-label="Comments" ref={list}>
+      {threads(comments).map(({ c, replies }) => {
+        const spot = spots.find((s) => s.ids.includes(c.id)), mark = spot && <b class="num">{spot.n}</b>;
+        return (
+        <li key={c.id} class="bd-say" {...(c.done ? { "data-done": "" } : {})} {...(lit?.ids.includes(c.id) ? { "data-lit": "" } : {})}>
+          <Avatar name={c.by} size={24} />
+          <div class="bd-say-body">
+            <SayHead c={c} number={number} />
+            {c.part && (onPart
+              ? <button type="button" class="bd-say-part" title="Show this part in the app" onClick={() => onPart(c)}>{mark}{c.part.label}</button>
+              : <span class="bd-say-part">{c.part.label}</span>)}
+            <p class="bd-say-text">{c.text}</p>
+            {((onChange && !c.done) || onDone || onReply || (onUnsay && c.mine)) && (
+              <div class="bd-say-acts">
+                {onChange && !c.done && <Button size="sm" onClick={() => onChange(c)}>Change this</Button>}
+                {onReply && <span data-reply={c.id}><Button kind="ghost" size="sm" expanded={replying === c.id} onClick={() => (replying === c.id ? close(c.id) : setReplying(c.id))}>Reply</Button></span>}
+                {onDone && <Button kind="ghost" size="sm" onClick={() => onDone(c, !c.done)}>{c.done ? "Not done yet" : "Mark as done"}</Button>}
+                {onUnsay && c.mine && <Button kind="ghost" size="sm" onClick={() => onUnsay(c)}>Delete</Button>}
+              </div>
+            )}
+            {replies.length > 0 && (
+              <ul class="bd-say-replies" aria-label={`Replies to ${c.mine ? "you" : c.by}`}>
+                {replies.map((r) => (
+                  <li key={r.id}>
+                    <SayHead c={r} number={number} />
+                    <p class="bd-say-text">{r.text}</p>
+                    {onUnsay && r.mine && <div class="bd-say-acts"><Button kind="ghost" size="sm" onClick={() => onUnsay(r)}>Delete</Button></div>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {onReply && replying === c.id && <ReplyBox to={c.mine ? "your comment" : c.by} onSend={(text) => onReply(c, text)} onClose={() => close(c.id)} />}
+          </div>
+        </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const SayHead = ({ c, number }: { c: TeamComment; number: number }) => (
+  <p class="bd-say-head"><b>{c.by}</b> <span class="muted small num">{[c.waiting ? "Waiting to send" : ago(c.at), c.number !== number && `on version ${c.number}`, c.done && (c.doneIn ? `done in version ${c.doneIn}` : "done")].filter(Boolean).join(", ")}</span></p>
+);
+
+/** Enter sends, as in the box for a comment. What was typed stays when it could not be sent. */
+function ReplyBox({ to, onSend, onClose }: { to: string; onSend: (text: string) => Promise<boolean>; onClose: () => void }) {
+  const [text, setText] = useState(""), [busy, setBusy] = useState(false);
+  const send = () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    void onSend(text).then((went) => { if (went) onClose(); else setBusy(false); });
+  };
+  const box = useEnterSend(send);
+  useEffect(() => { box.current?.querySelector("textarea")?.focus(); }, [box]);
+  return (
+    <div class="bd-say-reply" ref={box}>
+      <TextArea ariaLabel={`Reply to ${to}`} rows={2} maxLength={MAX_COMMENT} value={text} onInput={setText} placeholder={`Reply to ${to}`} />
+      <div class="bd-say-acts">
+        <Button size="sm" kind="primary" disabled={busy || !text.trim()} onClick={send}>Send reply</Button>
+        <Button size="sm" kind="ghost" onClick={onClose}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Which of two versions the team prefers, and who. Nothing before anyone has said. */
+export function TeamPicked({ picks }: { picks: readonly TeamPick[] }) {
+  const lines = pickLines(picks);
+  if (!lines.length) return null;
+  return <ul class="bd-answers" aria-label="Which version the team prefers">{lines.map((l) => <li key={l.version}><Icon name="check" size={14} /><span>{l.text}</span></li>)}</ul>;
+}
+
+/** Who says that this version looks good and who wants changes; what was said of an older one stands under it. Nothing when nobody has. */
+export function TeamAnswers({ answers, version }: { answers: readonly TeamAnswer[]; version: string }) {
+  const now = answerLines(answers, version), before = olderAnswers(answers, version);
+  if (!now.length && !before.length) return null;
+  return (
+    <ul class="bd-answers" aria-label="What the team thinks">
+      {now.map((l) => <li key={String(l.good)}><Icon name={l.good ? "check" : "edit"} size={14} /><span>{l.text}</span></li>)}
+      {before.map((t) => <li key={t} class="muted small"><Icon name="history" size={14} /><span>{t}</span></li>)}
+    </ul>
+  );
+}

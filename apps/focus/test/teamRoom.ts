@@ -45,6 +45,16 @@ export function createTeam() {
           if (state.gate) await state.gate;
           for (const op of ops) { state.writes.push(op); apply(key, op, scope.self?.id ?? "me", me); }
         },
+        // One write on top of exactly the entry it names. Somebody else's that came first is there by the time it is refused.
+        writeNow: async (op: Op & { ifSeq: number }) => {
+          if (closed) throw new Error("closed");
+          if (state.refuse) throw state.refuse;
+          if (state.gate) await state.gate;
+          if (at(key).get(op.id)?.seq !== op.ifSeq) throw new Error("conflict");
+          const { ifSeq: _seen, ...plain } = op;
+          state.writes.push(plain); apply(key, plain, scope.self?.id ?? "me", me);
+          return seq;
+        },
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },
         close: () => { if (closed) return; closed = true; rooms.delete(me); me.emit("status", { status: "closed" }); },
       };
@@ -66,6 +76,8 @@ export function createTeam() {
     /** `who` is in the plan `tag`. */
     plan: (who: string, tag: string, v: { start: number; minutes?: number; words?: string; name?: string }, o: { id?: string; at?: number } = {}) =>
       apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id: o.id ?? `${tag}:${who}`, value: { minutes: 45, words: "", name: "", ...v } }, who, undefined, o.at),
+    /** Any entry of the plans' room, as `by` wrote it: a plan that repeats, or what someone says of one. */
+    entry: (by: string, id: string, value: unknown, at?: number) => apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id, value }, by, undefined, at),
     drop: (id: string, key = "w:acc/org/ws", name: Name = "in-focus") => apply(roomKey(key, name), { op: "del", id }, id),
     setStatus: (s: string) => { state.status = s; for (const r of [...rooms]) r.emit("status", { status: s }); },
     reset: () => { places.clear(); rooms.clear(); heard.clear(); Object.assign(state, { scope: undefined, opened: 0, writes: [], refuse: undefined, gate: undefined, status: "live", unreachable: false }); },

@@ -209,6 +209,21 @@ describe("host events in the shell store", () => {
     expect(s.rulesTick.value).toBe(t0 + 1);
   });
 
+  it("a reminder that comes waits a minute to be read and offers to come again", async () => {
+    const s = await import("./store"), { api } = await import("../api/client");
+    const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok" } as never);
+    s.toasts.value = [];
+    s.handleEvent(ev("toast", { appId: "dev.mini.platform", text: "Reminder: 5-minute timer is up", deliver: true }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Reminder: not one of Mini's" }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(s.toasts.value.map((t) => [t.text, t.action, t.private])).toEqual([["Reminder: 5-minute timer is up", "Again in 10 min", true]]);
+    s.toasts.value[0]!.onAction!();
+    expect(invoke).toHaveBeenCalledWith({ action: "platform.reminder.set.v1", input: { text: "10-minute timer is up", at: new Date(Date.now() + 600_000).toISOString() } });
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(s.toasts.value).toEqual([]);
+    invoke.mockRestore();
+  });
+
   it("a toast with tone error is drawn with the failure icon, and one without is not", async () => {
     const s = await import("./store");
     s.toasts.value = [];

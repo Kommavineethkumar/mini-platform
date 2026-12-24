@@ -36,6 +36,9 @@ describe("teamboard.task.create.v1", () => {
       { method: "GET", path: "projects/prj_1/board", body: undefined },
     ]);
     expect(p.tasks).toHaveLength(1);
+    // What was sent to Board can be opened from the notice (manifest `intents[].result`, CONTRACT § 3.8): the id is where it says.
+    for (const i of manifest.intents.filter((x) => x.action === "teamboard.task.create.v1")) expect(i.result).toEqual({ view: "main", params: { task: "$.task.id" } });
+    expect(task.id).toBe(p.tasks[0]?.id);
   });
 
   it("falls back to the workspace board when the context has no project", async () => {
@@ -78,6 +81,8 @@ describe("teamboard.task.create.v1", () => {
     expect(viaOf({ kind: "user" })).toBeUndefined();
     expect(viaOf({ kind: "external", agentId: "ag_1", name: "" })).toBe("ag_1");
     expect(viaOf({ kind: "app", appId: "dev.mini.capital" })).toBe("dev.mini.capital");
+    // an agent that calls itself by a Mini app's id is not shown as that app
+    expect(viaOf({ kind: "external", agentId: "ag_1", name: "dev.mini.checkin" })).toBe("An agent");
     // the portal takes at most 60 characters: a long name is cut, never a refused write
     expect(viaOf({ kind: "app", appId: `dev.${"x".repeat(80)}` })!.length).toBe(60);
     expect(viaOf({ kind: "external", agentId: "ag", name: `Claude\n${"y".repeat(70)}` })).toMatch(/^Claude y+$/);
@@ -98,7 +103,7 @@ describe("teamboard.task.create.v1", () => {
     // an external agent names itself: never taken for an app
     p.calls.length = 0;
     await update({ id: task.id, notes: "Spoof" }, p.ctxFor({ kind: "external", name: "dev.mini.capital", agentId: "x" } as never));
-    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Spoof", via: "dev.mini.capital" });
+    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Spoof", via: "An agent" });
   });
 
   it("surfaces the portal's refusal (a guest cannot create) with its code and message", async () => {

@@ -594,13 +594,16 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
   // description) are shown with a card or routing number masked (`numbersMasked`), as the request card shows a call's; the
   // choice sent is its id and a typed reply quotes them as written (`formatAnswers`), so nothing the shell is sent changes.
   const prompt = ask?.prompt === undefined ? undefined : numbersMasked(ask.prompt);
+  // A question in paragraphs: the first is the question, the rest says more under it.
+  const [head, ...more] = prompt?.split(/\n\s*\n/) ?? [];
   const sub = [kind ? `${WAIT_LABEL[kind] ?? "Needs you"}${handoff ? ", then press Done." : ", then answer to let it carry on."}` : "", shellHere ? expiresIn(step.requestExpiresAt) : `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ");
   return (
     <div ref={root} class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`} tabIndex={-1} data-waits={step.id}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>
-          <div class="q">{prompt ?? "The agent has a question"}</div>
+          <div class="q">{head ?? "The agent has a question"}</div>
+          {more.map((t) => <div key={t} class="ask-more">{t}</div>)}
           {sub.trim() && <div class="sub">{sub}</div>}
         </div>
         {shellHere && !state.done && multi && (

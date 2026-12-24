@@ -8,7 +8,7 @@ import { focusField, SideField } from "./parts";
 import { deckText } from "./paste";
 
 /** A dialog with one thing to do. `act` says a sentence when it cannot, or throws; the dialog then stays open with it. */
-function Ask({ title, sub, verb, act, onClose, children }: { title: string; sub?: string; verb: string; act: () => Promise<void> | string; onClose: () => void; children: (submit: () => void) => ComponentChildren }) {
+export function Ask({ title, sub, verb, act, onClose, children }: { title: string; sub?: string; verb: string; act: () => Promise<void> | string; onClose: () => void; children: (submit: () => void) => ComponentChildren }) {
   const [error, setError] = useState("");
   const busy = useRef(false);
   const submit = async () => {
@@ -23,11 +23,11 @@ function Ask({ title, sub, verb, act, onClose, children }: { title: string; sub?
   );
 }
 
-export function EditCard({ card, onSave, onClose }: { card: Card; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
+export function EditCard({ card, sub, onSave, onClose }: { card: Card; sub?: string; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
   const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back);
   const form = useRef<HTMLDivElement>(null);
   return (
-    <Ask title="Edit card" verb="Save card" onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
+    <Ask title="Edit card" sub={sub} verb="Save card" onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
       {(submit) => (
         <div class="form" ref={form}>
           <SideField label="Front" value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />
@@ -42,7 +42,7 @@ export function MoveCard({ card, decks, onMove, onClose }: { card: Card; decks: 
   const [to, setTo] = useState(decks[0]?.id ?? "");
   return (
     <Ask title="Move card" sub={card.front} verb="Move card" onClose={onClose} act={() => onMove(to)}>
-      {() => <Select label="To" value={to} options={decks.map((d) => ({ value: d.id, label: d.name }))} onChange={setTo} />}
+      {() => <Select label="To" value={to} options={decks.map((d) => ({ value: d.id, label: d.team ? `${d.name}, shared with ${d.team.where}` : d.name }))} onChange={setTo} />}
     </Ask>
   );
 }
@@ -61,7 +61,12 @@ export function NewPerDay({ value, onSave, onClose }: { value: number; onSave: (
   return (
     <Ask title="New cards a day" sub="Each new card comes back a few times in the days after, so a small number keeps your reviews short." verb="Save" onClose={onClose}
       act={() => (n === null || !Number.isInteger(n) || n < 0 || n > NEW_PER_DAY_MAX ? `Choose a whole number from 0 to ${NEW_PER_DAY_MAX}.` : onSave(n))}>
-      {() => <NumberField label="New cards a day, in each deck" value={n} onInput={setN} min={0} max={NEW_PER_DAY_MAX} steppers />}
+      {(submit) => (
+        // biome-ignore lint/a11y/noStaticElementInteractions: it hears the Enter key of the box inside it, which the kit's NumberField does not report
+        <div onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); submit(); } }}>
+          <NumberField label="New cards a day, in each deck" value={n} onInput={setN} min={0} max={NEW_PER_DAY_MAX} steppers />
+        </div>
+      )}
     </Ask>
   );
 }
