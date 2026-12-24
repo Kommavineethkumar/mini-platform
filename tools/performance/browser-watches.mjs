@@ -57,7 +57,7 @@ try {
   const plain = async (url) => { const r = await fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`), body = await r.text(); return { status: r.status, url, headers: { "content-type": r.headers.get("content-type") }, body, size: body.length }; };
   const cap = async (capability, op, args = {}) => {
     if (capability === "schedule") { if (op === "set") every = Number.parseInt(args.every, 10); return op === "list" ? { schedules: [] } : {}; }
-    if (capability === "notify") { notices++; return { ok: true }; }
+    if (capability === "notify") { if (op === "toast") notices++; return op === "dnd" ? { on: false } : { ok: true }; }
     if (capability === "net.fetch") return plain(args.url);
     if (op === "close") peak = Math.max(peak, memory(take()));
     const r = await host.api("POST", `/api/v1/cap/${capability}/${op}`, args.url ? { ...args, url: inward(args.url) } : args, token);
@@ -70,7 +70,7 @@ try {
   report.conditions = await cap("host.webview", "conditions");
   assert.equal(typeof report.conditions.paused, "boolean", "the host says how the computer is doing");
 
-  for (let i = 0; i < WATCHES; i++) await watchActions["browser.watch.create.v1"]({ url: `https://w${i}.watch.example/${i % 3 === 2 ? "app" : "page"}`, ask: "when it says “Book now”", check: false }, { ...ctx, actor: { kind: "user" } });
+  for (let i = 0; i < WATCHES; i++) await watchActions["browser.watch.create.v1"]({ url: `https://w${i}.watch.example/${i % 3 === 2 ? "app" : "page"}`, ask: "when it says “Book now”", tell: "notice", check: false }, { ...ctx, actor: { kind: "user" } });
   await sleep(5000);
   const idle = take(), idleAt = performance.now();
   await sleep(5000);
@@ -107,7 +107,7 @@ try {
     const r = await watchActions["browser.watch.check.v1"]({ id: w.id }, { ...ctx, actor: { kind: "user" } });
     assert.equal(r.check.result, "match", JSON.stringify(r.check));
   }
-  assert.equal(notices, 2);
+  assert.ok(notices >= 1, "and the person is told"); // the second may wait to share a notice
 } catch (e) {
   report.error = String(e);
   throw e;
