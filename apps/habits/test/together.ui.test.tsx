@@ -313,7 +313,7 @@ describe("when the workspace cannot be reached", () => {
     expect(document.body.textContent).toContain("Read is only yours once Studio can be reached again."); expect(mine()).toBeDefined();
     await act(async () => { team.setStatus("live"); }); await settle(); expect(mine()).toBeUndefined();
     await press("Undo"); expect(mine()).toBeDefined();
-    team.state.scope = team.team({ role: "viewer" }); await act(async () => { team.setStatus("live"); }); await settle();
+    await act(async () => { team.say(team.team({ role: "viewer" })); }); await settle();
     await press("More"); await press("Stop keeping it together");
     expect(document.body.textContent).toContain("You may only look in Studio, so what you did until now stays there."); expect(mine()).toBeDefined();
   });
