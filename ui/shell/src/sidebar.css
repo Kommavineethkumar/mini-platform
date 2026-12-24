@@ -312,7 +312,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* One thing is not a pile: it stands flat, in the middle of the pile's room, not turned at its left edge. */
 .sb-th:only-child { margin-left: 6px; transform: none; }
 .sb-loose { display: flex; align-items: center; gap: var(--sp-2); min-height: max(36px, var(--row, 28px)); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-15) 0 var(--sp-2); border-radius: var(--r-lg); flex: none; color: var(--sb-label2); }
-/* The button fills the row (its hit area is the whole row height, never just the text line); a button centres its text vertically itself. */
+/* The button (below) fills the row, its hit area the whole row height; a plain line keeps its own and sits in the middle of it. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .sb-loose .t { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-loose button.t:hover { color: var(--sb-label); }
