@@ -37,7 +37,7 @@
 /* The line is tall enough for the tails of g, p and y: the row's tight one cut them off. */
 .term .spanel-body .cmd { padding: 0; background: transparent; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); color: inherit; }
 .term .spanel-body .mini-lr-title { line-height: var(--lh); }
-.term .spanel-body .untold { color: var(--muted); }
+.term .spanel-body .untold { color: var(--muted); font-size: var(--fs-sm); }
 .term .spanel-tick { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 16px; height: 16px; border: 1px solid var(--muted); border-radius: var(--r-xs); color: var(--on-accent); }
 .term .spanel-tick[data-on] { border-color: var(--accent); background: var(--accent); }
 /* An error's words matter more than a tidy row: up to three lines. */

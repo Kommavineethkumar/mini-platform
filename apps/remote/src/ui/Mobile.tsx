@@ -117,7 +117,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             <FocusedApp ctl={ctl} />
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
             {phone && <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />}
-            <h2 class="m-h">Actions</h2>
+            {ctl.target.app && <h2 class="m-h">Actions</h2>}
             <ActionsList ctl={ctl} />
             <AppOptions ctl={ctl} />
           </>

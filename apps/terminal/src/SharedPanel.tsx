@@ -92,7 +92,7 @@ export function SharedPanel(p: SharedPanelProps) {
       bar={p.state === "offline" && <div class="spanel-bar sharebar" role="status"><Icon name="cloudoff" size={14} />You are offline, so the latest may be missing.</div>}
       footer={p.canShare && all.length > 0 && !shut && <>
         <Button size="sm" icon="plus" onClick={p.onNewBook}>New runbook…</Button>
-        <Button size="sm" icon="share" onClick={p.onShareLast}>Share the last command…</Button>
+        <Button size="sm" icon="users" onClick={p.onShareLast}>Share the last command…</Button>
       </>}>
       <div ref={body}>{all.length > 0 && !shut && p.state !== "failed" ? <>
           {books.length > 0 && <h3 class="spanel-group">Runbooks</h3>}

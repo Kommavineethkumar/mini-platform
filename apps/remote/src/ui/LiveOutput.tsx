@@ -116,16 +116,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       )}
       {chosen?.preview && (
         <section aria-label="Recent session output">
-          <pre
-            style={{
-              maxHeight: 220,
-              overflow: "auto",
-              whiteSpace: "pre-wrap",
-              fontSize: "var(--fs-sm)",
-            }}
-          >
-            {chosen.preview}
-          </pre>
+          <pre class="lo-out">{chosen.preview}</pre>
         </section>
       )}
       {terminal && (

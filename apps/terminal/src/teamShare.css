@@ -42,7 +42,7 @@
 /* A runbook: opened beside the terminal (RunbookPanel.tsx) and written (RunbookDialog.tsx). */
 .term .bookbar { flex-wrap: nowrap; align-items: flex-start; padding-inline-start: var(--sp-15); }
 .term .bookbar .ib { flex: none; }
-.term .bookbar h3 { margin: 0; min-width: 0; padding-block: var(--sp-05); overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh); }
+.term .bookbar h3 { margin: 0; min-width: 0; padding-block: calc((var(--icon-hit) - 1lh) / 2); /* its first line is level with the arrow beside it, for a finger too */ overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh); }
 .term .bookbody { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-15); }
 .term .bookfacts { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .term .bookdone { display: flex; flex-direction: column; gap: var(--sp-15); }
