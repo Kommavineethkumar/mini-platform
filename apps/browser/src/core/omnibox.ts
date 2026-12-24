@@ -20,7 +20,7 @@ export function isCurrentTabPick(row: Pick<Suggestion, "url" | "tabId">, tab: Ta
 }
 
 /** Both address fields pass the visits for this profile. On focus, show a few recent destinations without searching the current URL. */
-export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine" | "team"> & { /** Sites that can be searched from here: their rows come last, so nothing above them moves. */ sites?: readonly SiteSearch[]; /** The team's short names, looked at only for "go/…". */ links?: readonly TeamLinkRow[]; /** Labs, What links to this page: what the person's things link to. Never looked at for a private tab or the Agent's. */ linked?: PageLinksIndex | null }): Suggestion[] {
+export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine" | "team" | "jobs"> & { /** Sites that can be searched from here: their rows come last, so nothing above them moves. */ sites?: readonly SiteSearch[]; /** The team's short names, looked at only for "go/…". */ links?: readonly TeamLinkRow[]; /** Labs, What links to this page: what the person's things link to. Never looked at for a private tab or the Agent's. */ linked?: PageLinksIndex | null }): Suggestion[] {
   const tabs = source.tabs.filter(t => canSuggestTab(t, tab));
   if (TAB_SEARCH_PREFIX.test(text)) {
     if (tab?.agent) return [];
@@ -50,7 +50,7 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
   // An empty new tab is no destination: without this, typing in one lists the very tab the person is typing in ("mini://newtab").
   if (text.trim()) {
     const open = tabs.filter(t => t.url && t.url !== "mini://newtab");
-    const found = suggest(text, { ...source, team: tab?.private || tab?.agent ? undefined : source.team, tabs: open, currentTab: tab?.id });
+    const found = suggest(text, { ...source, team: tab?.private || tab?.agent ? undefined : source.team, jobs: source.jobs && !tab?.private && !tab?.agent, tabs: open, currentTab: tab?.id });
     // "go/…" asks for one of the team's names, so those lead. A tab an agent works in has none.
     const links = tab?.agent || !source.links ? [] : linkSuggestions(text, source.links);
     const search = found.filter((r) => r.kind === "search");
@@ -122,18 +122,22 @@ export function enterPick(text: string, rows: readonly Suggestion[], sel: number
 
 export type Commit =
   | { kind: "ask"; query: string }
+  /** Mini does it in the background and brings the answer back (core/jobs.ts). */
+  | { kind: "job"; query: string }
   | { kind: "switch"; tabId: string }
   | { kind: "open"; url: string; beside: boolean; /** The person forced a search (Shift+Enter): never open it as a change. */ forced?: true };
 
 /**
- * Where a pick leads: ⌘↵ or the "Ask Mini" row asks the agent, a tab row switches, anything else opens (⌥↵ beside). ⇧↵ searches the
+ * Where a pick leads: ⌘↵ or the "Ask Mini" row asks the agent, ⇧⌘↵ or the "Let Mini do it" row makes it a job in
+ * the background (the command bar's "Answer here" key), a tab row switches, anything else opens (⌥↵ beside). ⇧↵ searches the
  * text itself with the engine, even when it looks like an address, and ignores the highlighted row. Null when there is nothing to do.
  */
 export function resolveCommit(text: string, row: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean; shift?: boolean }, engine: SearchChoice, currentTabId?: string | null): Commit | null {
   const raw = text.trim();
   if (TAB_SEARCH_PREFIX.test(raw)) return row?.kind === "tab" && row.tabId && row.tabId !== currentTabId ? { kind: "switch", tabId: row.tabId } : null;
+  if (((mods.meta && mods.shift) || (row?.kind === "job" && !mods.meta)) && raw) return { kind: "job", query: raw };
   if ((mods.meta || row?.kind === "ask") && raw) return { kind: "ask", query: raw };
-  if (row?.kind === "ask") return null;
+  if (row?.kind === "ask" || row?.kind === "job") return null;
   if (mods.shift && raw) return { kind: "open", url: searchUrl(raw, engine), beside: !!mods.alt, forced: true };
   if (row?.kind === "tab" && row.tabId && row.tabId !== currentTabId) return { kind: "switch", tabId: row.tabId };
   const target = row?.url ?? (() => { const p = parseInput(raw, engine); return p.kind === "empty" ? "" : p.url; })();

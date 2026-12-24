@@ -70,6 +70,11 @@ describe("of the shared dinners", () => {
     expect((await said())[1]).toBe("Nobody cooks tonight yet, as of yesterday: Dal");
     expect(opens(1)).toEqual({ shared: "dinners" });
   });
+  it("does not ask someone who may only look to cook", async () => {
+    host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: TODAY, in: "Studio", looks: true }); dinner("one", "Dal");
+    expect(await said()).toEqual([]);
+    await plan("Soup"); expect(await said()).toEqual(["Tonight: Soup"]);
+  });
   it("leaves out what someone else cooks, a day out, one I am not in for, other days, and a place I left", async () => {
     dinner("one", "Dal"); cooks("one", "u1", "Asha"); dinner("two", "Eating out"); dinner("three", "Pie"); put("e:three:u2", { name: "Ben", date: TODAY, in: false }, "u2"); dinner("four", "Rice", { date: "2026-12-25" });
     expect(await said()).toEqual([]);

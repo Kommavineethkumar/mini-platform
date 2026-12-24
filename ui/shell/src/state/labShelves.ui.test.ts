@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The named parts inside a long group in Settings › Labs.
 import { describe, expect, it } from "vitest";
-import { CANVAS_APP, LABS, TERMINAL_APP, labPlaceOf } from "./labs";
+import { CANVAS_APP, LABS, CAPITAL_APP, labPlaceOf } from "./labs";
 import { LAB_SETS, setsFor } from "./labSets";
 import { LAB_SHELVES, labShelves } from "./labShelves";
 
@@ -39,7 +39,7 @@ describe("the parts of a long group", () => {
   });
 
   it("leave a short group as one list with no name", () => {
-    expect(labShelves(TERMINAL_APP, of(TERMINAL_APP))).toEqual([{ name: null, labs: of(TERMINAL_APP) }]);
+    expect(labShelves(CAPITAL_APP, of(CAPITAL_APP))).toEqual([{ name: null, labs: of(CAPITAL_APP) }]);
   });
 });
 
@@ -53,7 +53,7 @@ describe("the sets", () => {
   });
 
   it("offer the one for a team only to somebody who has company", () => {
-    expect(setsFor(true).map((s) => s.id)).toEqual(["team", "coding"]);
-    expect(setsFor(false).map((s) => s.id)).toEqual(["coding"]);
+    expect(setsFor(true).map((s) => s.id)).toEqual(["team", "papers", "web", "day", "notes", "coding"]);
+    expect(setsFor(false).map((s) => s.id)).toEqual(["papers", "web", "day", "notes", "coding"]);
   });
 });

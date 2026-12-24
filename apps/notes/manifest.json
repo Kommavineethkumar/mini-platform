@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.58.0",
+  "version": "1.64.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Markdown notes for each workspace, with checklists, #tags and [[links]]. Search, pin, and let the agent read and write them.",
+  "description": "Write notes, to-do lists and ideas. Search, pin and link them, and let the agent read and write them.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -32,6 +32,16 @@
         "pane",
         "sidebar-panel",
         "dock"
+      ],
+      "default": "pane",
+      "unlisted": true
+    },
+    {
+      "id": "beside",
+      "title": "Notes beside a page or PDF",
+      "slots": [
+        "pane",
+        "sidebar-panel"
       ],
       "default": "pane",
       "unlisted": true
@@ -103,6 +113,10 @@
           "kinPage": {
             "type": "string",
             "description": "Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out"
+          },
+          "back": {
+            "type": "object",
+            "description": "For an app that made the note of something it can open again: its own view and params, as { view, params }. Kept beside the note on this device and shown as the way back, never in its text. Agents leave it out"
           }
         },
         "required": [
@@ -1156,6 +1170,40 @@
         "kind": "text",
         "template": "Makes a note for “{title}”, or finds the one it has"
       }
+    },
+    {
+      "id": "notes.meeting.team.v1",
+      "title": "Find a team's shared notes of a meeting",
+      "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. Never a note's words. The note opens with the view's params, like any other.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "boolean"
+          },
+          "noteId": {
+            "type": "string",
+            "description": "The shared note. Left out when there is none yet"
+          }
+        },
+        "required": [
+          "team"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "notes.meeting.add.v1",
@@ -2715,6 +2763,213 @@
       "handler": "worker"
     },
     {
+      "id": "notes.linked.items.v1",
+      "title": "Name notes for a link",
+      "description": "For links between items of different apps: what the notes with these keys are called, or which notes a few words of a title find. Only titles, never the text; notes in Trash are left out. Only Mini's own linking asks this. To find out more, use notes.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.beside.find.v1",
+      "title": "Find the note beside a page or PDF",
+      "description": "For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. Any other app and an agent hear that none is chosen.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The page or PDF to answer the note of"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "object",
+            "description": "The note: its id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.beside.add.v1",
+      "title": "Add words to the note beside a page or PDF",
+      "description": "For the Browser and the Reader only, when the person presses Add: puts the words they selected into the note they chose for this page or PDF, as a quote with its source. Quotes from one place share one source line, and the same words are added once. To write in a note, an agent uses notes.append.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "reading": {
+            "type": "object",
+            "description": "The page (url, title) or the PDF (path, page, title and, when it came from the web, web) the words are from"
+          },
+          "text": {
+            "type": "string",
+            "description": "The words"
+          }
+        },
+        "required": [
+          "reading",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "added",
+              "there",
+              "view",
+              "none",
+              "closed"
+            ],
+            "description": "added; there: the note has these words from this place; view: a team's note, which the Notes view writes; none: no note is chosen; closed: the note is marked so that other apps only read it"
+          },
+          "note": {
+            "type": "object",
+            "description": "The note: its id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
+            }
+          },
+          "undo": {
+            "type": "string",
+            "description": "For notes.beside.undo.v1"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.beside.undo.v1",
+      "title": "Take back the last words added beside a page or PDF",
+      "description": "Takes the last words added with notes.beside.add.v1 back out of the note, while they still read as they were added.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The undo the words were added with"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "notes.export.v1",
       "title": "Export a note as a file",
       "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing.",
@@ -3877,7 +4132,7 @@
         "kinPage": "$.kinPage",
         "kind": "$.kind"
       },
-      "result": { "view": "main", "params": { "noteId": "$.id" } }
+      "result": { "view": "main", "params": { "noteId": "$.id", "made": "app" } }
     }
   ],
   "capabilities": [
@@ -4008,7 +4263,7 @@
       "key": "labsConnections",
       "type": "boolean",
       "title": "Labs: How your notes connect",
-      "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds Connections to the notes list once a note links to another, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4036,14 +4291,14 @@
       "key": "labsAsk",
       "type": "boolean",
       "title": "Labs: Ask your notes",
-      "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
+      "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). When no note has the words, Enter alone asks too. The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsTemplates",
       "type": "boolean",
       "title": "Labs: Your own templates",
-      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
+      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. In a team's workspace or project you can share one, and everyone there finds it under Your team's; a copy of it can be yours. Worked out on this device, where your templates stay until you share one. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4169,6 +4424,10 @@
       "id": "page.links",
       "version": "1.0.0",
       "features": []
+    },
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

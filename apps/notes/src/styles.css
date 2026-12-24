@@ -19,6 +19,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .own-notes { justify-content: space-between; }
 .notes .own-words { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .notes .own-words svg { flex: none; }
+.notes .md-file svg { flex: none; align-self: center; }
 .notes .view-only { flex: none; }
 .notes .peer-editing { flex: 0 1 auto; min-width: 0; max-width: calc(var(--sp-12) * 5); overflow: hidden; text-overflow: ellipsis; /* a long name gives way, not the bar's buttons */ margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair)); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .notes textarea.body[aria-readonly="true"] { color: var(--ink2); }
@@ -103,6 +104,9 @@ body { overflow: hidden; background: var(--ground); }
 /* In a narrow pane who has read it and the comments fill the line: the count goes before it is cut in half. It is still read out. */
 @container (max-width: 42em) { .notes .foot:has(.reads-count):has(.nc-count) .count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @container (max-width: 34em) { .notes .foot:has(.reads-count):has(.nc-count) :is(.reads-count, .nc-count) { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .notes .foot:has(.reads-count) .nc-count { flex-shrink: 1; } }
+/* "Make a task" for the line the caret is on is there only while it is, so the word count gives way to it before it is cut to a letter. */
+@container (max-width: 56em) { .notes .foot:has(.line-task-bar):has(.reads-count):has(.nc-count) :is(.count, .line-task-this) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@container (max-width: 46em) { .notes .foot:has(.line-task-bar):has(.reads-count, .nc-count) :is(.count, .line-task-this) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 /* The Board tasks this note is on (ui/OnTasks.tsx): as quiet as the words beside it, and it is cut before the count is. */
 .notes .foot .btn.on-tasks { flex: 0 1 auto; min-width: 0; justify-content: flex-start; }
 .notes .foot :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-size: inherit; font-weight: inherit; }
@@ -279,6 +283,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md-wiki { text-decoration: underline; text-underline-offset: 2px; }
 /* A button, as a tag is, so the kit's hover for a link never reached it. */
 .notes .md-wiki:hover { color: color-mix(in srgb, var(--link) 80%, var(--ink)); }
+.notes .md-file { display: inline-flex; align-items: baseline; gap: var(--sp-1); }
 .notes .md-wiki.missing { color: var(--muted); text-decoration-style: dashed; }
 .notes .md-wiki.missing:hover { color: var(--ink); }
 .notes .md-tag { background: var(--fill2); color: var(--ink2); border-radius: var(--r-pill); padding: 0 7px; font-size: var(--fs-sm); }

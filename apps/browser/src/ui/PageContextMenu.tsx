@@ -8,6 +8,9 @@ import { isWebUrl } from "../core/url";
 import { Popup } from "./common";
 import { isCurrentPageActionSource, pageActionChanged, type PageActionSource } from "../integrations";
 import { PageActions } from "./PageActions";
+import { codeOfPart, offersPartCode } from "../partcode/door";
+import { lookOfPage, offersPageLook } from "../pagelook/door";
+import { offersPageWords, wordsOfPage } from "../pagewords/door";
 import type { HitTest } from "../webview";
 import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
@@ -24,7 +27,7 @@ import { addPageImageToChat, sendPageImage, copyPageImage, savePageImage } from 
 import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
-export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onLiveCard }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void }) {
+export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onLiveCard, onWatchPart }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void; /** Watch the part under the pointer (watchPart.ts). */ onWatchPart?(at: { x: number; y: number }): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const privateTab = tab?.private ?? false;
@@ -131,11 +134,15 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       })}>{p.label}</MenuItem>)}
     </>}
     <MenuSep />
+    {offersPageWords(tab) && !!info?.wvId && <MenuItem icon="edit" onClick={() => run(() => wordsOfPage(tabId, { x: menu.pageX, y: menu.pageY }))}>Change these words</MenuItem>}
+    {offersPageLook(tab) && !!info?.wvId && <MenuItem icon="sliders" onClick={() => run(() => lookOfPage(tabId, { x: menu.pageX, y: menu.pageY }))}>Change how this looks</MenuItem>}
+    {offersPartCode(tab) && !!info?.wvId && <MenuItem icon="code" onClick={() => run(() => codeOfPart(tabId, { x: menu.pageX, y: menu.pageY }))}>Open the code for this part</MenuItem>}
     {!linkedPdf && pdfInTab(tab) && <MenuItem icon="reader" onClick={() => run(() => openPdfInReader(tabId, undefined, menu.source))}>{OPEN_PDF_LABEL}</MenuItem>}
     <PageActions part="daily" sendAtRest={sendAtRest} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {onLiveCard && <MenuItem icon="eye" onClick={() => run(() => onLiveCard(atPoint))}>Make a live card from this…</MenuItem>}
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
+    {onWatchPart && <MenuItem icon="eye" onClick={() => run(() => onWatchPart(atPoint))}>Watch this part of the page…</MenuItem>}
     {!!hit.selectionText && sendImageRow}
     {!collectAtRest && collectRow}
     {linkedImage && <>

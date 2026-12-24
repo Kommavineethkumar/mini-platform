@@ -20,6 +20,7 @@ import { currentProject, onlyYou, projects } from "../state/projectsStore";
 import { activeWorkspaceId, contexts } from "../state/store";
 import { allFrames, onFrameReady, post, type FrameCtx } from "./bridge";
 import { BROWSER_APP } from "./premendedPortal";
+import { wireProjectBoardFrames } from "./projectBoardFrames";
 import { wireProjectMoves } from "./projectMoves";
 
 /** The command the apps listen for (ui/kit/src/projectHere.ts `PROJECT_COMMAND`). */
@@ -101,6 +102,7 @@ let wired = false;
 export function wireProjectFrames(): void {
   if (wired) return;
   wired = true;
+  wireProjectBoardFrames();
   wireProjectMoves();
   effect(() => {
     void currentProject.value; void onlyYou.value; void liveFrames.value;

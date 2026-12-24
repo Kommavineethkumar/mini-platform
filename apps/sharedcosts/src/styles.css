@@ -18,7 +18,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .first-says .problem { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .first-acts { display: flex; justify-content: center; }
 .first-more { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
-.figure { white-space: nowrap; }
 .reveal { display: contents; }
 
 /* ---------------------------------------------------------------- the head */
@@ -48,6 +47,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .old .mini-disc-head { color: var(--muted); }
 .old .mini-disc-body { padding-inline: 0; }
 .days { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+/* What a search comes to belongs to the box above it. */
+.found { margin-top: calc(var(--sp-2) * -1); font-size: var(--fs-sm); text-wrap: pretty; }
 .day { padding: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 /* A long note does not push the other costs away. */
 .days .mini-lr-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }

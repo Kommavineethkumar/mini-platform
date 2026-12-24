@@ -17,14 +17,14 @@ const TIMES = ["1", "2", "3", "4", "5", "6", "7"].map((n) => ({ value: n, label:
 
 /** `save` answers what went wrong, or nothing when it is saved. `team` is there for a new habit where the person can keep one together
  *  with others: `whose` are the people who keep one of that name there already, whom they would join. */
-export function HabitForm({ habit, start, today, team, save, onClose }: { habit?: HabitView; /** What a new one is filled in with. */ start?: Details; today: string; team?: { place: string; whose: (name: string) => string }; save: (d: Details, together: boolean) => Promise<string>; onClose: () => void }) {
+export function HabitForm({ habit, start, today, team, save, onClose }: { habit?: HabitView; /** What a new one is filled in with. */ start?: Details; today: string; team?: { place: string; whose: (name: string) => { who: string; starts: string } }; save: (d: Details, together: boolean) => Promise<string>; onClose: () => void }) {
   const [name, setName] = useState(habit?.name ?? start?.name ?? ""), [every, setEvery] = useState<Every>(habit?.every ?? start?.every ?? "day");
   const [days, setDays] = useState<DayId[]>(habit?.days.length ? habit.days : start?.days as DayId[] | undefined ?? ["mon", "wed", "fri"]), [times, setTimes] = useState(String(habit?.times || start?.times || 3));
   const [amount, setAmount] = useState<number | null>(habit?.amount ?? start?.amount ?? 1), [unit, setUnit] = useState(habit?.unit ?? start?.unit ?? ""), [from, setFrom] = useState(habit?.from ?? today);
   const there = useTickers(), had = habit?.ticksWith?.app, tickers = (Object.keys(TICKS) as Ticker[]).filter((t) => t === had || there.includes(t));
   const [ticker, setTicker] = useState<Ticker | "none">(had ?? "none"), [only, setOnly] = useState(habit?.ticksWith?.name ?? "");
   const [nameError, setNameError] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const [together, setTogether] = useState(false), whose = team && together ? team.whose(name.trim()) : "";
+  const [together, setTogether] = useState(false), joins = team && together ? team.whose(name.trim()) : undefined, whose = joins?.who;
   const form = useRef<HTMLFormElement>(null), often = useRef<HTMLFieldSetElement>(null);
   // What a choice asks for next comes in under it, and the rest of the form makes room.
   useListMotion(often, every === "day" ? [] : [every], { selector: ".often-more" });
@@ -34,6 +34,7 @@ export function HabitForm({ habit, start, today, team, save, onClose }: { habit?
     setError("");
     try { cleanName(name); } catch (e) { setNameError(explain(e)); form.current?.querySelector("input")?.focus(); return; }
     if (every === "days" && !days.length) { setError("Choose at least one day of the week."); return; }
+    if (together && !whose && from < today) { setError("Choose today to start on, or a later day."); return; }
     setBusy(true);
     const wrong = await save({ name, every, ...(every === "days" ? { days } : {}), ...(every === "week" ? { times: Number(times) } : {}), amount: amount ?? 1, unit, from, ...(ticker !== "none" ? { ticksWith: { app: ticker, name: only } } : had ? { ticksWith: { app: ticker } } : {}) }, !!team && together);
     if (wrong) { setBusy(false); setError(wrong); }
@@ -43,7 +44,7 @@ export function HabitForm({ habit, start, today, team, save, onClose }: { habit?
   const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && e.target instanceof HTMLInputElement) { e.preventDefault(); void submit(); } };
 
   return (
-    <Dialog title={habit ? "Edit habit" : "Add habit"} width={420} typed={[name, every, [...days].sort(), times, amount, unit, from, ticker, only, together]} onClose={onClose}
+    <Dialog title={habit ? "Edit habit" : "Add habit"} width={440} typed={[name, every, [...days].sort(), times, amount, unit, from, ticker, only, together]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void submit()}>{habit ? "Save changes" : "Add habit"}</BusyButton></>}>
       <form ref={form} class="form" onSubmit={(e) => { e.preventDefault(); void submit(); }} onKeyDown={onKeyDown}>
         <Field label="Name" value={name} autoFocus required placeholder="Read" error={nameError || undefined} onInput={(v) => { setName([...v].slice(0, NAME_MAX).join("")); setNameError(""); }} />
@@ -57,7 +58,8 @@ export function HabitForm({ habit, start, today, team, save, onClose }: { habit?
             </Fragment>
           ))}
         </fieldset>
-        {team && <Checkbox checked={together} onChange={setTogether} label={`Keep it together with people in ${team.place}`} sub={!together ? undefined : whose ? `${whose} already. You join in, and they see the days you do it from today on.` : "They see its name, how often it is, that you keep it, and the days you do it from today on."} />}
+        {team && <Checkbox checked={together} onChange={setTogether} label={`Keep it together with people in ${team.place}`} sub={!together ? undefined : whose ? `${whose} already. You join in, and they see the days you do it from ${joins?.starts || "today"} on.` : `They see its name, how often it is, that you keep it, and the days you do it from ${from > today ? "that day" : "today"} on.`} />}
+        {together && !whose && <DateField label="Start on" value={from} min={today} onInput={setFrom} required hint="With a later day, others can join before it starts." />}
         <Disclosure title="More details" defaultOpen={(start?.amount ?? 1) > 1 || !!habit && (habit.amount > 1 || !!habit.unit || habit.from > today || !!had)}>
           <div class="more-fields">
             <div class="pair">
@@ -67,7 +69,7 @@ export function HabitForm({ habit, start, today, team, save, onClose }: { habit?
             <p class="hint">With an amount above 1, each press adds one. “Enter an amount” in its menu takes any number at once.</p>
             {tickers.length > 0 && <Select label="Tick it for me" value={ticker} options={[{ value: "none", label: "No, I tick it myself" }, ...tickers.map((t) => ({ value: t, label: TICKS[t].label }))]} onChange={setTicker} hint={ticker === "none" ? undefined : `Habits looks when you open it, and before the evening reminder.${(amount ?? 1) > 1 ? ` The amount counts ${TICKS[ticker].counts}.` : ""}`} />}
             {ticker !== "none" && <Field label={TICKS[ticker].field} value={only} placeholder={TICKS[ticker].placeholder} onInput={(v) => setOnly([...v].slice(0, NAME_MAX).join(""))} />}
-            <DateField label="From" value={from} onInput={setFrom} required />
+            {!together && <DateField label="From" value={from} onInput={setFrom} required />}
           </div>
         </Disclosure>
         <ErrorNote error={error} />

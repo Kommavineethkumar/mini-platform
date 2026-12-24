@@ -2,6 +2,7 @@
 // sends for a table on a web page). What comes from outside is only ever text: it is checked and cut here, no cell is a formula, and
 // the address it came from is shown and never followed. Pasting is in paste.ts. Pure.
 import type { Making } from "@mini/tables/file";
+import { readWork, usesOf } from "@mini/tables/work";
 
 /** Where a table was read, for the line over it. */
 export interface Source { title: string; /** "en.wikipedia.org". */ site: string; at: number; /** The page had more than was read. */ part?: boolean }
@@ -43,7 +44,8 @@ export function readMade(raw: unknown): Made | null {
   const r = record(raw), cells = r && readCells(r);
   if (!r || !cells || typeof r.key !== "string" || !/^[0-9a-z]{4,20}$/.test(r.key) || typeof r.at !== "number") return null;
   const source = readSource(r.source, (s) => line(s.site, 200), r.at);
-  return { key: r.key, name: line(r.name, MAX.name) || "Table", at: r.at, ...cells, ...(source ? { source } : {}), ...(r.example === true ? { example: true } : {}) };
+  const works = (Array.isArray(r.works) ? r.works : []).flatMap((x) => { const w = Array.isArray(x) ? readWork(x[1]) : null; return w && [x[0], ...usesOf(w)].every((c) => cells.columns[c] !== undefined) ? [[x[0] as number, w] as const] : []; });
+  return { key: r.key, name: line(r.name, MAX.name) || "Table", at: r.at, ...cells, ...(works.length ? { works } : {}), ...(source ? { source } : {}), ...(r.example === true ? { example: true } : {}) };
 }
 
 /** An empty table to type into: three columns that wait for a name, and a few rows. */

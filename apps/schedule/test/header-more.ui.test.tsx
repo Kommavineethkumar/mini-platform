@@ -254,3 +254,26 @@ it("says how much of a live event is left in Up next", async () => {
   await vi.waitFor(() => expect(root.querySelectorAll(".next .card")).toHaveLength(1));
   expect(root.querySelector(".next .card-foot")?.textContent).toContain("Live now · 20 min left");
 });
+
+it("folds the rows about your own time under one name once the menu is long", async () => {
+  mock.org = "org_fixture";
+  mock.kind = "project";
+  mock.shared = [{ id: "e1", value: ev({}), seq: 1 }];
+  mock.settings = { labsShareFree: true };
+  await start();
+  await openMore();
+  // Short enough: every row in one list.
+  expect(menuRow("Your time")).toBeUndefined();
+  expect(menuRow("Copy my free times")).toBeTruthy();
+  await act(() => render(null, root));
+
+  mock.installed = [{ id: "dev.mini.teamboard" }, { id: "dev.mini.focus" }];
+  mock.settings = { ...mock.settings, labsWorkHours: true, labsAppDates: true, labsRepeatWeek: true, labsWeekWent: true, labsCatchUp: true, labsNextSteps: true, labsFitTasks: true, labsRestOfDay: true, labsMeetingTalk: true };
+  await start();
+  await openMore();
+  const group = need(menuRow("Your time"), "Your time");
+  expect(group.getAttribute("aria-expanded")).toBe("false");
+  expect(menuRow("Copy my free times")).toBeUndefined();
+  await act(() => group.click());
+  expect(menuRow("Copy my free times")).toBeTruthy();
+});

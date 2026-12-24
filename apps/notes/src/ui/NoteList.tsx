@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut, useMakesRoom } from "@mini/kit";
 import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
@@ -15,7 +15,6 @@ import { nearQueries } from "../find/near";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
-import { useMakesRoom } from "./motion";
 import { walkRows } from "../shelf/ShelfRail";
 import { MoreNotesLine, type MoreNotes } from "./moreNotes";
 import type { PurgeChoice, Ref, Sel } from "./types";
@@ -56,7 +55,7 @@ export interface NoteListProps {
   firstNote?: ComponentChildren;
   /** The row the keyboard (or the open note) was last on, kept while a narrow pane shows the note in the list's place. */
   lastRow: Ref<{ id: string; at: number; trash: boolean }>;
-  /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
+  /** The sources rail beside the list, or its button above it, holds the kind filters, so the chips are not drawn. */
   railOn?: boolean;
   /** How many notes there are when the list holds fewer, and the way to more. */
   moreNotes: MoreNotes;
@@ -67,8 +66,8 @@ export interface NoteListProps {
   /** Lists you keep (labs): the name of the list that is on, over its filters; the row that clears, narrows or keeps what is showing; what stands in for a kept list's rows when
    *  it finds nothing; and what New note makes while a list for a tag is on. */
   listName?: ComponentChildren; looks?: ComponentChildren; nothing?: ComponentChildren; newLabel?: string;
-  /** Ask your notes (labs): what the search box says while it is empty, and its Mod+Enter. */
-  ask?: { placeholder: string; onKeyDown: (e: KeyboardEvent) => void };
+  /** Ask your notes (labs): what the search box says while it is empty, and its keys, and the way in where nothing was found. */
+  ask?: { placeholder: string; onKeyDown: (e: KeyboardEvent) => void; offer: ComponentChildren };
   /** Bring a note back later (labs): the way into those that wait, and the day of each. */
   backChip?: ComponentChildren; backDays?: ReadonlyMap<string, string>;
   /** Pick several notes (labs): each row's box and whether it is picked. */
@@ -78,18 +77,18 @@ export interface NoteListProps {
 }
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
-export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew, newLabel, ask, cards, compact }: NoteListProps) {
+export function NoteListHead({ notes, query, setQuery, room, sortBy, toggleSort, readOnly, startNew, newLabel, ask, cards, compact }: NoteListProps) {
   const box = useRef<HTMLDivElement>(null);
   const clear = () => { setQuery(""); box.current?.querySelector("input")?.focus(); };
   return (
     <>
-    {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Mod+Enter and Escape; the row under it and the button in it do the same */}
+    {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Enter and Escape; the row under it and the button in it do the same */}
     <div ref={box} class="grow" onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); clear(); } else ask?.onKeyDown(e); }}>
       {/* "/" anywhere outside a text box jumps here (App.tsx); the keycap says so while the box is empty. */}
       <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clear} /> : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
-    {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
-    {cards?.wide ? cards.arrange : <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
+    {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Not over one note: there is nothing to order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
+    {cards?.wide ? cards.arrange : ((notes?.length ?? 0) > 1 || sortBy() === "title") && <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
     {cards?.toggle}
     {cards?.wide && !compact
       ? <Button kind="primary" icon={readOnly ? "lock" : "plus"} title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly}>New note</Button>
@@ -125,7 +124,7 @@ export function NoteListNotices({ moreNotes, todayRow, backChip, inTrash, railOn
     (allTags ? group?.querySelectorAll<HTMLElement>("button[aria-pressed]")[TAG_LIMIT] : group?.querySelector<HTMLElement>('button[aria-expanded="false"]'))?.focus();
   }, [allTags]);
   // The rest of the tags come in under the first ones, and the list slides down for them.
-  useMakesRoom(tagsRef, allTags ? "all" : "", (box) => ([...box.children] as HTMLElement[]).slice(TAG_LIMIT));
+  useMakesRoom(tagsRef, allTags ? "all" : "", `:scope > :nth-child(n + ${TAG_LIMIT + 1})`);
   const foldTags = (all: boolean) => { moved.current = true; setAllTags(all); };
   // Of a part of the library, a count of what is in it would be a wrong number.
   const counted = (n: number) => (n > 0 && moreNotes.total === undefined ? n : undefined);
@@ -187,7 +186,7 @@ export function NoteListNotices({ moreNotes, todayRow, backChip, inTrash, railOn
 }
 
 /** What stands in for a search that found nothing: whether a filter hides matches, a spelling that does find one, or a new note. */
-function NoMatches({ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind, quick, setQuick, readOnly, startNamed }: Pick<NoteListProps, "query" | "setQuery" | "notes" | "tag" | "tagsOn" | "setTag" | "kind" | "setKind" | "quick" | "setQuick" | "readOnly" | "startNamed">) {
+function NoMatches({ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind, quick, setQuick, readOnly, startNamed, ask }: Pick<NoteListProps, "ask" | "query" | "setQuery" | "notes" | "tag" | "tagsOn" | "setTag" | "kind" | "setKind" | "quick" | "setQuick" | "readOnly" | "startNamed">) {
   const tagged = tagsOn.map((t) => `#${t}`).join(" and ");
   const asked = query.trim(), filtered = !!(tag || kind || quick);
   const near = useMemo(() => (filtered ? [] : nearQueries(asked, (notes ?? []).map((n) => n.text))), [asked, filtered, notes]);
@@ -203,13 +202,13 @@ function NoMatches({ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind,
     <Empty icon="search" title="No matches" sub={inside} action={<div class="no-match">
       {near.length > 0 && <p class="near"><span>Did you mean</span>{near.map((w) => <Chip key={w} icon="search" onClick={(e) => go(e, () => setQuery(w))}>{w}</Chip>)}</p>}
       {filtered ? <Button size="sm" onClick={(e) => go(e, () => { setTag(null); setKind(null); setQuick(null); })}>Search all notes</Button>
-        : !readOnly && <Button size="sm" kind="ghost" icon="plus" onClick={() => void startNamed(asked)}>New note “{asked.length > 24 ? `${asked.slice(0, 23)}…` : asked}”</Button>}
+        : ask?.offer ? ask.offer : !readOnly && <Button size="sm" kind="ghost" icon="plus" onClick={() => void startNamed(asked)}>New note “{asked.length > 24 ? `${asked.slice(0, 23)}…` : asked}”</Button>}
     </div>} />
   );
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuery, startNamed, notes, listError, error, room, readOnly, compact, firstNote, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, askedToRead, pickRow, lastRow, sortBy, pick, moreNotes, through, backDays }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuery, startNamed, notes, listError, error, room, readOnly, compact, firstNote, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, askedToRead, pickRow, lastRow, sortBy, pick, moreNotes, through, backDays, ask }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const tagged = tagsOn.map((t) => `#${t}`).join(" and ");
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
@@ -238,7 +237,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuer
       ) : shown.length === 0 && nothing && !inTrash && !error && !listError ? (
         nothing
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
-        <NoMatches {...{ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind, quick, setQuick, readOnly, startNamed }} />
+        <NoMatches {...{ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind, quick, setQuick, readOnly, startNamed, ask }} />
       ) : shown.length === 0 && quick && !error && !listError ? (
         <Empty icon={quick === "pinned" ? "pin" : "check"} title={quick === "pinned" ? "No pinned notes here" : "No open to-dos here"} sub={quick === "pinned" ? "Pin a note to keep it at the top." : `Press ${formatShortcut("Mod+Enter")} on a line of a note to make it a to-do.`} action={<Button size="sm" onClick={() => { setQuick(null); setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && kind && !error && !listError ? (

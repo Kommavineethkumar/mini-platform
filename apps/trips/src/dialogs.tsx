@@ -15,9 +15,9 @@ export function movesText(planned: number, due: number, by: number): string {
   const said = planned ? `${plural(planned, "thing")} on the plan ${planned === 1 ? "goes" : "go"} ${far}${due ? `, and so ${due === 1 ? "does" : "do"} ${days}` : ""}` : `T${days.slice(1)} ${due === 1 ? "goes" : "go"} ${far}`;
   return `${said}. Bookings keep their dates.`;
 }
-export interface TripValues { /** Everything on the plan moves with the first day. */ movePlan?: boolean; name: string; from: string; to: string; when: string; places: string; note: string }
+export interface TripValues { /** What has a day and is not booked moves with the first day. */ movePlan?: boolean; name: string; from: string; to: string; when: string; places: string; note: string }
 
-/** `planned`: how many things on the plan have a day. `due`: how many things to do before it still have one. */
+/** `planned`: how many things on the plan or still to book have a day. `due`: how many things to do before it still have one. */
 export function TripForm({ trip, planned = 0, due = 0, name: start = "", sub, onSave, onClose }: { trip?: TripRow; planned?: number; due?: number; name?: string; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(trip?.name ?? start);
   const [dated, setDated] = useState<"yes" | "no">(trip && !trip.from ? "no" : "yes");
@@ -117,7 +117,7 @@ export function DeletedTrips({ deleted, onRestore, onClose }: { deleted: TripLis
   return (
     <Dialog title="Deleted trips" sub="Kept for 30 days, then gone for good." width={420} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="tr-sources">{deleted.map((d) => <li key={d.id}><div class="tr-grow">{d.name}<span class="muted tr-small"> {d.when}</span></div><Button size="sm" label={`Bring back ${d.name}`} onClick={() => void onRestore(d.id)}>Bring back</Button></li>)}</ul>
+      <ul role="list" class="tr-sources">{deleted.map((d) => <li key={d.id}><div class="tr-grow tr-gone"><span>{d.name}</span><span class="sr-only"> </span><span class="muted tr-small">{d.when}</span></div><Button size="sm" label={`Bring back ${d.name}`} onClick={() => void onRestore(d.id)}>Bring back</Button></li>)}</ul>
     </Dialog>
   );
 }

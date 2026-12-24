@@ -1,7 +1,7 @@
 // The sheet of "Add to-dos to Board": the note's open to-dos as tasks to check (and under them its decisions, decided.ts), one press that adds them one after another,
 // and the ones Board has already, with one press that ticks what is finished there. The rules are in model.ts, the calls and
 // the record of what was sent in send.ts.
-import { Button, Checkbox, DateField, ErrorNote, Field, Icon, NumberField, Select, Sheet, Spinner, useKeepClear } from "@mini/kit";
+import { Button, Checkbox, DateField, ErrorNote, Field, Icon, NumberField, Select, Sheet, Spinner, useKeepClear, useMakesRoom, Waiting } from "@mini/kit";
 import { mini, type Context } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { extractActionItemLines } from "../core";
@@ -163,7 +163,7 @@ export function BoardSheet(p: BoardSheetProps) {
           : <Button onClick={once(close)}>Close</Button>}
     </>}>
       {!ready ? problem ? <div class="nb-stop"><ErrorNote error={`Board could not be read. ${problem}`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>
-        : <p class="nb-say" role="status"><Spinner color="currentColor" label="" /> Reading Board</p> : <div ref={body} class="nb-body">
+        : <Waiting class="nb-say" role="status"><Spinner color="currentColor" label="" /> Reading Board</Waiting> : <div ref={body} class="nb-body">
         {offered.length > 0 && <>
           <p class="nb-say">{where}{from && todos.length > 0 && ` Each ${decisions.length ? "to-do" : "task"} says which note it is from.`}{tells && " Board tells the people you give one to."}{ready.namesStay && " Names stay in the titles, because this board is only yours."}</p>
           {asks.length > 0 && <Needs asks={asks} cannot={cannot} values={needs} people={ready.board.people} me={p.me} disabled={!!busy} onChange={(id, v) => setNeeds((x) => ({ ...x, [id]: v }))} />}
@@ -201,7 +201,8 @@ function Offer({ row: r, went, people, me, busy, dated, onDate, edit, onOpen }: 
   row: Row; went: Went | undefined; people: BoardNow["people"]; me: string | null; busy: boolean; dated: boolean;
   onDate: () => void; edit: (change: (r: Row) => Row) => void; onOpen: (task: string) => void;
 }) {
-  const box = useRef<HTMLLIElement>(null);
+  const box = useRef<HTMLLIElement>(null), main = useRef<HTMLDivElement>(null);
+  useMakesRoom(main, r.on ? "parts" : "", ":scope > .nb-parts");
   if (went?.is === "added") {
     return <li class="nb-row nb-is-added"><span class="nb-mark"><Icon name="check" size={14} /></span>
       <div class="nb-main"><span class="nb-t">{r.title}</span><span class="nb-hint">On Board</span></div>
@@ -211,7 +212,7 @@ function Offer({ row: r, went, people, me, busy, dated, onDate, edit, onOpen }: 
   return (
     <li ref={box} class="nb-row" data-off={r.on ? undefined : ""}>
       <Checkbox checked={r.on} disabled={busy} label={<span class="sr-only">Add “{r.title}”</span>} onChange={(on) => edit((x) => ({ ...x, on }))} />
-      <div class="nb-main">
+      <div ref={main} class="nb-main">
         <input class="inp" aria-label="Task title" title={r.title.length > 50 ? r.title : undefined} value={r.title} maxLength={TITLE_MAX} readOnly={busy} aria-invalid={r.on && !r.title.trim() ? true : undefined}
           onInput={(e) => { const title = e.currentTarget.value; edit((x) => ({ ...x, title })); }} />
         {r.on && !r.decision && <div class="nb-parts">

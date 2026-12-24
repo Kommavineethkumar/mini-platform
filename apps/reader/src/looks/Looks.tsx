@@ -53,7 +53,8 @@ export function Looks(p: LooksProps) {
   useSteady(body, `${room?.state}/${says}/${round?.closed}/${looks?.others.length}/${looks?.earlier.length}/${round?.people.map((x) => x.look?.line).join()}`);
 
   // What was pressed may be gone once its press has gone through: the keyboard stays in this section.
-  const answers = useRef<HTMLDivElement>(null);
+  const answers = useRef<HTMLDivElement>(null), draft = useRef(p.draft);
+  draft.current = p.draft;
   const [done, setDone] = useState(0);
   const finished = () => setDone((n) => n + 1);
   useLayoutEffect(() => {
@@ -66,19 +67,23 @@ export function Looks(p: LooksProps) {
   if (!room || !looks) return null;
   const { me } = room, may = review.canRevise, latest = review.latestRevision;
   if (!round && !may) return null;
-  const send: typeof room.send = async (op) => {
-    if (busy.current) return;
+  /** False when an earlier press is still on its way: this one was not sent, and nothing may act as if it was. */
+  const send = async (op: Parameters<typeof room.send>[0]): Promise<boolean> => {
+    if (busy.current) return false;
     busy.current = true;
     setError("");
-    try { await room.send(op); }
+    try { await room.send(op); return true; }
     catch (e) { setError(why(e)); throw e; }
     finally { busy.current = false; finished(); }
   };
   const answer = (s: Says | null, words = "") => {
-    const hash = facts.hashes?.get(latest);
+    const hash = facts.hashes?.get(latest), had = draft.current;
     if (s && !hash) return Promise.resolve();
-    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line: words } : null)).then(() => {
-      p.onDraft(null);
+    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line: words } : null)).then((sent) => {
+      if (!sent) return;
+      // Typed on, or begun, while the answer was on its way: those words are not sent yet, and stay.
+      if (s === "changes" ? (draft.current?.text ?? words) === words : draft.current === had) p.onDraft(null);
+      else if (s === "changes" && draft.current) p.onDraft({ ...draft.current, was: words, rev: latest });
       finished();
       if (here.current) didReview(s === "good" ? "said it looks good" : s ? "said it needs changes" : "took back an answer");
     }, () => {});
@@ -119,7 +124,7 @@ export function Looks(p: LooksProps) {
           {looks.others.length > 0 && <><p class="note-status">Also looked, without being asked:</p><ul role="list" class="look-list" aria-label="Also looked">{looks.others.map((l) => row({ ...l, look: l }))}</ul></>}
         </>
       ) : room.state === "live" && <p class="note-status">Nobody has been asked to look yet.</p>}
-      {room.state === "away" && <p class="note-status" role="status">{round ? "Not connected right now. This is what your Mini saw last." : "Reader cannot tell right now who has looked. It tries again by itself."}</p>}
+      {room.state === "away" && <p class="note-status" role="status">{round ? "You are offline. This is what your Mini saw last." : "Reader cannot tell right now who has looked. It tries again by itself."}</p>}
       {round && !round.closed && room.state === "live" && room.onlyLooks && <p class="note-status">You can see the answers here, but not give one.</p>}
 
       {mayAnswer && (p.revision !== latest

@@ -11,11 +11,11 @@ import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
-import { GOALS_IN_SIGHT, goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
+import { goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { readAbout } from "@mini/types/reminderAbout";
-import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
+import { HOUR_MS, NOTICE_MS, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
 import { namesFromApps } from "./actionNames";
 import { noteWentOff } from "./reminderWent";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
@@ -77,6 +77,7 @@ import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
 import { setAppLookup } from "./askWords";
+import { readAnew } from "./sameRead";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -251,7 +252,7 @@ export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
 /** What there is to do here ("Plan my week"): the goals whose apps are installed or come with Mini. The choice offers these before app names. */
-export const firstRunGoals = computed(() => (firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()).slice(0, GOALS_IN_SIGHT) : []));
+export const firstRunGoals = computed(() => (firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : []));
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
 export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && (firstRunGoals.value.length > 0 || firstRunOffer.value.length > 0));
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
@@ -1087,7 +1088,7 @@ export function openView(req: OpenRequest): string | null {
   const r = lOpen(
     layout.value,
     { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
-    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index },
+    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
@@ -1916,9 +1917,19 @@ function seedRuntimeLayout(reopen: boolean): ShellLayout {
 /** The first context load of this window is the launch: only it can be a restore or a first run. */
 let firstRunHandled = false;
 
-/** The first-run choice was made (or skipped): never show it again on this profile. */
+/**
+ * "Skip for now" was pressed and nothing of the person's own is open yet: the goals come back at every launch until something is.
+ * Only that press sets it, so somebody who already uses Mini never has it.
+ */
+const FIRST_GOALS_WAIT = "mini.firstGoalsWait";
+const goalsStillWait = (): boolean => !isRuntimeWindow && !isAuxiliaryWindow && ls.get<boolean>(FIRST_GOALS_WAIT, false);
+/** A view of an app, not one of Mini's own pages: the Library or Settings is on the way to something, not the thing itself. */
+export const ownViewOpen = (l: ShellLayout): boolean => l.items.some((i) => i.appId !== CORE);
+
+/** The first-run choice was made: never show it again on this profile. */
 export function finishFirstRunChoice(): void {
   firstRunChoice.value = false;
+  if (ls.get(FIRST_GOALS_WAIT, false)) ls.set(FIRST_GOALS_WAIT, false);
   ls.set("mini.firstRunSeen", true);
 }
 
@@ -2025,6 +2036,11 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     const restored = prune(initialLayout, available);
     let l = restored;
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
+    else if (!rsid && (firstRunChoice.peek() || (!firstRunHandled && goalsStillWait()))) {
+      // The goals wait for the person's own first thing, so nothing opens by itself before it.
+      if (ownViewOpen(l)) finishFirstRunChoice();
+      else { firstRunChoice.value = true; void loadBundledApps(); }
+    }
     else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
       const trueFirst = !firstRunHandled && !rsid && firstRunOffer.value.length > 0 && (firstRunForced(location.search) || isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 }));
@@ -2270,6 +2286,7 @@ export function handleEvent(ev: MiniEvent) {
   if (ev.type === "settings.changed" || ev.type === "data.restored" || ev.type === "events.lagged") {
     invalidateCoreSettingsCache();
   }
+  if (ev.type.startsWith("portal.") || ev.type === "events.lagged") readAnew(); // before the taps: they read again
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
@@ -2313,9 +2330,10 @@ export function handleEvent(ev: MiniEvent) {
       const reminded = remindedOf(from, text);
       if (reminded) {
         const about = readAbout((view?.params as { about?: unknown } | undefined)?.about);
-        const shown = toast(text, { icon: "bell", ...(about ? { second: { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } } : {}), private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
-          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about) }).catch((e) => failToast(e));
-        } });
+        const again = (wait?: number) => { api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about, wait) }).catch((e) => failToast(e)); };
+        // Mini's own words, so no "From Platform tools" under them. Two buttons at most: one about something opens it, any other can wait an hour as well as ten minutes.
+        const second = about ? { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } : { label: "In 1 hour", run: () => again(HOUR_MS) };
+        const shown = toast(text, { icon: "bell", second, private: true, ttl: NOTICE_MS, source: { app: "core" }, action: "Again in 10 min", onAction: () => again() });
         noteWentOff(reminded, shown, toasts);
         break;
       }
@@ -2724,6 +2742,7 @@ export function skipOnboarding(): void {
   finishOnboarding();
   if (layout.peek().items.length) return;
   firstRunChoice.value = true;
+  ls.set(FIRST_GOALS_WAIT, true);
   void loadBundledApps();
 }
 export function finishOnboarding() {

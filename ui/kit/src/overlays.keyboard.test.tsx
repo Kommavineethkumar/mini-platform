@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Chip, Dialog, IconButton, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, focusToast, rovingNext, useKeepFocus, type StackToast } from "./index";
+import { Chip, Dialog, IconButton, Listbox, MenuItem, Popover, Segmented, Sheet, Skeleton, Tabs, ToastStack, focusToast, rovingNext, useFocusScope, useKeepFocus, type StackToast } from "./index";
 
 const present = <T,>(v: T): NonNullable<T> => { if (v === null || v === undefined) throw new Error("expected a value"); return v as NonNullable<T>; };
 let root: HTMLElement;
@@ -186,6 +186,49 @@ describe("where focus lands when a dialog opens", () => {
   });
 });
 
+describe("a dialog that opens while its form is still being read", () => {
+  const Form = ({ read, footer = <><button type="button" id="cancel">Cancel</button><button type="button" class="btn primary" disabled>Save</button></> }: { read: boolean; footer?: ComponentChildren }) => (
+    <Dialog title="T" onClose={() => {}} footer={footer}>{read ? <><p>Who takes it on</p><input id="name" /><button type="button">More</button></> : <div role="status" aria-label="Reading"><Skeleton /></div>}</Dialog>
+  );
+  beforeEach(() => { vi.spyOn(document, "hasFocus").mockReturnValue(true); });
+
+  it("goes from Cancel to the first field once that is there", async () => {
+    draw(<Form read={false} />);
+    expect(at()?.id).toBe("cancel");
+    draw(<Form read />); await settle();
+    expect(at()?.id).toBe("name");
+  });
+  it("stays where the person went, or where they pressed a key", async () => {
+    draw(<Form read={false} />);
+    press("Shift");
+    draw(<Form read />); await settle();
+    expect(at()?.id).toBe("cancel");
+    draw(null);
+    draw(<Form read={false} />);
+    act(() => close().focus());
+    draw(<Form read />); await settle();
+    expect(at()).toBe(close());
+  });
+  it("moves once: what is read later leaves the keyboard alone", async () => {
+    draw(<Form read={false} />);
+    draw(<Form read />); await settle();
+    act(() => el("#cancel").focus());
+    draw(<Form read={false} />); draw(<Form read />); await settle();
+    expect(at()?.id).toBe("cancel");
+  });
+  it("stays on the footer when what was read has nothing to stop on, and takes nothing from a window in the back", async () => {
+    const Note = ({ read }: { read: boolean }) => <Dialog label="T" onClose={() => {}} footer={<button type="button" id="ok">Close</button>}>{read ? <p>Only you.</p> : <Skeleton />}</Dialog>;
+    draw(<Note read={false} />);
+    draw(<Note read />); await settle();
+    expect(at()?.id).toBe("ok");
+    draw(null);
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    draw(<Form read={false} />);
+    draw(<Form read />); await settle();
+    expect(at()?.id).toBe("cancel");
+  });
+});
+
 describe("a long body with nothing to stop on", () => {
   const tall = (yes: boolean) => {
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(yes ? 900 : 100);
@@ -299,6 +342,23 @@ describe("focus after the opener has gone", () => {
     expect(at()).toBe(document.body);
   });
 
+  it("useKeepFocus waits until the Enter that ended a name is over, or the same press would press the button beside it", async () => {
+    function Named() {
+      const ref = useRef<HTMLDivElement>(null), [naming, setNaming] = useState(true);
+      useKeepFocus(ref);
+      return <div ref={ref}>{naming && <input id="name" onKeyDown={(e) => { if (e.key === "Enter") setNaming(false); }} />}<button type="button" id="more">More</button></div>;
+    }
+    draw(<Named />);
+    act(() => el("#name").focus());
+    press("Enter");
+    // Every microtask of the press has run by now, and the browser would send the rest of it to what has the keyboard.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(document.querySelector("#name")).toBeNull();
+    expect(at()?.id).not.toBe("more");
+    await settle();
+    expect(at()?.id).toBe("more");
+  });
+
   it("a part inside that looks after the keyboard itself says where it goes, whichever of the two began first", async () => {
     function Panel({ older }: { older: boolean }) {
       const ref = useRef<HTMLDivElement>(null);
@@ -326,6 +386,77 @@ describe("focus after the opener has gone", () => {
     act(() => el('[aria-label="Remove a"]').click());
     await settle(40);
     expect(at()?.getAttribute("aria-label")).toBe("Remove b");
+  });
+});
+
+describe("a control that goes with its own press", () => {
+  const Layer = ({ on, children }: { on?: () => void; children: ComponentChildren }) => <Dialog title="Hand over" onClose={on ?? (() => {})} footer={<button type="button" id="cancel">Cancel</button>}>{children}</Dialog>;
+
+  it("leaves the keyboard on the nearest thing left in a dialog, a sheet and a panel beside the work", async () => {
+    const more = (all: boolean) => <>{["a", "b"].map((i) => <button type="button" class="row" key={i} id={i}>{i}</button>)}{all ? <button type="button" class="row" key="c" id="c">c</button> : <button type="button" key="more" id="more">Show 1 more</button>}</>;
+    function Side({ children }: { children: ComponentChildren }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusScope(ref, { trap: false });
+      return <div ref={ref}>{children}</div>;
+    }
+    for (const In of [Layer, ({ children }: { children: ComponentChildren }) => <Sheet title="App" onClose={() => {}}>{children}</Sheet>, Side]) {
+      draw(<In>{more(false)}</In>); await settle(45);
+      act(() => el("#more").focus());
+      draw(<In>{more(true)}</In>); await settle(45);
+      expect(["b", "c"]).toContain(at()?.id);
+      act(() => { render(null, root); });
+    }
+  });
+  it("a button that is off while it works gets the keyboard back, and Cancel never does", async () => {
+    const at2 = (busy: boolean, gone = false) => draw(<Layer><input id="name" />{gone ? <button type="button" id="open">Open it</button> : <button type="button" id="save" disabled={busy}>Save</button>}</Layer>);
+    at2(false); await settle(45);
+    act(() => el("#save").focus());
+    at2(true); await settle(45);
+    act(() => el("#save").blur()); // as an engine does that takes focus off a control turned off
+    expect(at()?.id).not.toBe("cancel");
+    at2(false); await settle(45);
+    expect(at()?.id).toBe("save");
+    at2(true); await settle(45);
+    at2(true, true); await settle(45);
+    expect(at()?.id).toBe("open");
+  });
+  it("somebody who went on by then stays where they are", async () => {
+    const box = (busy: boolean) => draw(<Layer><input id="name" /><button type="button" id="save" disabled={busy}>Save</button></Layer>);
+    box(false); await settle(45);
+    act(() => el("#save").focus());
+    box(true); await settle(45);
+    act(() => el("#name").focus());
+    box(false); await settle(45);
+    expect(at()?.id).toBe("name");
+  });
+  it("a key still held down does not press what the keyboard was moved to", async () => {
+    draw(<Layer><button type="button" class="row" key="a" id="a">a</button><button type="button" class="row" key="b" id="b">b</button></Layer>); await settle(45);
+    act(() => el("#a").focus());
+    draw(<Layer><button type="button" class="row" key="b" id="b">b</button></Layer>); await settle(45);
+    expect(at()?.id).toBe("b");
+    expect(press("Enter", { repeat: true }).defaultPrevented).toBe(true);
+    expect(press("Enter").defaultPrevented).toBe(false);
+  });
+  it("lets what is inside go first, also from an effect", async () => {
+    function Steps({ n }: { n: number }) {
+      const box = useRef<HTMLDivElement>(null);
+      useEffect(() => { if (n && at() === document.body) box.current?.querySelector<HTMLElement>("#undo")?.focus(); }, [n]);
+      return <div ref={box}>{n ? <><button type="button" key="more" id="other">Other</button><button type="button" key="undo" id="undo">Undo</button></> : <button type="button" key="swap" id="swap">Swap</button>}</div>;
+    }
+    const step = (n: number) => draw(<Layer><Steps n={n} /></Layer>);
+    step(0); await settle(45);
+    act(() => el("#swap").focus());
+    step(1); await settle(45);
+    expect(at()?.id).toBe("undo");
+  });
+  it("closing the layer still gives the keyboard back to what opened it", async () => {
+    const page = (open: boolean) => draw(<><button type="button" id="opener">Open</button>{open && <Layer><input id="name" /></Layer>}</>);
+    page(false);
+    act(() => el("#opener").focus());
+    page(true); await settle(45);
+    expect(at()?.id).toBe("name");
+    page(false); await settle(45);
+    expect(at()?.id).toBe("opener");
   });
 });
 

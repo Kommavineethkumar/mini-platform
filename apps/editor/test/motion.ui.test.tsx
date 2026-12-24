@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 // What a press on a folder of the tree moves (src/motion.ts): its files come in and the rows under it follow, also when they were read
-// a moment later, and a folder that is read again by itself moves nothing.
+// a moment later, and a folder that is read again by itself moves nothing. The same for a comment that is opened, or resolved.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CommentsPanel } from "../src/comments/Comments";
+import type { Desk, Here, Snap } from "../src/comments/desk";
 import { Tree, type DirState } from "../src/Tree";
 
 const name = (node: HTMLElement) => node.className || node.querySelector<HTMLElement>("[data-path]")?.dataset.path || "?";
@@ -51,6 +53,41 @@ describe("a folder of the tree", () => {
     const now = performance.now();
     vi.spyOn(performance, "now").mockReturnValue(now + 60_000);
     draw({ src: files("one.ts", "two.ts") }, ["src"]);
+    vi.restoreAllMocks();
+    expect(played).toEqual([]);
+  });
+});
+
+describe("comments on a line", () => {
+  const by = { id: "u-sam", name: "Sam" };
+  const here = (id: string, line: number): Here => ({
+    thread: { id, path: "plan.txt", anchor: { line, to: line, quote: "x", above: [], below: [], alone: true }, first: { key: `t.${id}`, text: id, by, at: 1, edited: false, mine: false, pending: false, to: [], toMe: false }, by, replies: [], suggest: null, applied: [], resolved: null, at: 1, last: 1, task: null, forMe: false },
+    line, to: line, changed: false, fresh: 0, upTo: 1, fit: null,
+  });
+  let snap: Snap, tell = () => {};
+  const next = (over: Partial<Snap>) => act(() => { snap = { ...snap, ...over }; tell(); });
+  const desk = { snap: () => snap, subscribe: (fn: () => void) => { tell = fn; return () => {}; }, draft: () => "", taskOf: () => null, toggle: (id: string) => next({ active: snap.active === id ? null : id }) } as unknown as Desk;
+  const which = () => played.map((c) => c.replace("ed-cm-", ""));
+  beforeEach(() => {
+    snap = { team: "Studio", loading: false, error: null, offline: false, shut: false, canWrite: false, front: "plan.txt", here: [here("one", 1), here("two", 2), here("three", 3)], others: [], away: null, open: true, tab: "open", active: null, compose: null, busy: false, readers: [], near: false, full: false, clearable: 0, forMe: 0, people: [], board: false, unsent: [], said: "", asked: 0, focus: null, elsewhere: 0 };
+    act(() => render(<CommentsPanel desk={desk} compact={false} looks={null} />, el));
+    played = [];
+  });
+  const cards = () => [...el.querySelectorAll<HTMLElement>(".ed-cm-thread")];
+
+  it("a press opens one: its words come in, and only the comments under it move", () => {
+    act(() => cards()[1]?.querySelector("button")?.click());
+    expect(which()).toContain("open");
+    expect(which().filter((c) => c === "thread")).toHaveLength(1);
+  });
+  it("one that is resolved by a press gives its place to the next, and one a teammate resolves does not", () => {
+    act(() => document.body.click());
+    next({ here: snap.here.slice(1) });
+    expect(which().filter((c) => c === "thread").length).toBeGreaterThanOrEqual(2);
+    played = [];
+    const now = performance.now();
+    vi.spyOn(performance, "now").mockReturnValue(now + 60_000);
+    next({ here: snap.here.slice(1) });
     vi.restoreAllMocks();
     expect(played).toEqual([]);
   });

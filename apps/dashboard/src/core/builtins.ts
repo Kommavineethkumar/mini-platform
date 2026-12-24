@@ -17,7 +17,7 @@ export interface BuiltinSpec {
 }
 
 export const BUILTINS: BuiltinSpec[] = [
-  { id: "greeting", title: "Greeting and composer", description: "A hello, the time, and a box for the Agent that also takes a note, a task or an event.", icon: "agent", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 0, schema: { type: "object", properties: { name: { type: "string", title: "Your name", description: "Used in the greeting. Leave empty to just say hello." }, back: { type: "boolean", title: "Show what you last worked on", description: "One line that takes you back to a focus block, a note, a file or a PDF you left.", default: true } } } },
+  { id: "greeting", title: "Greeting and composer", description: "A hello, the time, and a box for the Agent that also takes a note, a task or an event.", icon: "agent", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 0, schema: { type: "object", properties: { name: { type: "string", title: "Your name", description: "Used in the greeting. Leave empty to just say hello." }, back: { type: "boolean", title: "Show what you last worked on", description: "One line that takes you back to a focus block, a note, a file or a PDF you left.", default: true }, day: { type: "boolean", title: "Show your day in one line", description: "Your events today and the free time between them, from Schedule. In the evening it shows tomorrow.", default: true } } } },
   { id: "capture", title: "Write it down", description: "Type or paste anything, then send it on as a note, a task, an event or a question.", icon: "edit", sizes: ["m", "l"], defaultSize: "m", refreshSec: 0 },
   { id: "needs-you", title: "Needs you", description: "Requests waiting for your decision.", icon: "bell", sizes: ["m", "l", "xl"], defaultSize: "l", refreshSec: 30 },
   { id: "activity", title: "Recent activity", description: "What you, your apps and your agents did lately.", icon: "history", sizes: ["m", "l", "xl"], defaultSize: "l", refreshSec: 60 },
@@ -26,7 +26,7 @@ export const BUILTINS: BuiltinSpec[] = [
   { id: "clock", title: "Clock and date", description: "The time and today's date.", icon: "clock", sizes: ["s", "m"], defaultSize: "s", refreshSec: 0 },
   { id: "countdown", title: "Countdown", description: "How many days are left until a day you pick, or how many have gone by since.", icon: "flag", sizes: ["s", "m"], defaultSize: "s", refreshSec: 0, own: true, schema: { type: "object", properties: { day: { type: "string", format: "date", title: "Day", description: "A day that is over counts up." } }, required: ["day"] } },
   { id: "summary", title: "Workspace summary", description: "Installed apps, widgets and what happened today.", icon: "layers", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 60 },
-  { id: "today", title: "Today", description: "Your daily briefing: waiting requests, agent runs, the bot fleet, focus, due tasks and next routines.", icon: "cal", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 60 },
+  { id: "today", title: "Today", description: "Your day in one place: meetings, what waits for you, your bots, focus, due tasks and next routines.", icon: "cal", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 60 },
   { id: "note", title: "Note", description: "Words you sent here from another app.", icon: "note", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, pinned: true },
   { id: "page", title: "Page", description: "A page you sent here from another app.", icon: "globe", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, pinned: true },
 ];

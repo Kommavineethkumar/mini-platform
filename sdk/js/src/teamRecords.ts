@@ -92,6 +92,8 @@ export interface TeamRecords {
   store(table: string): RecordStore;
   /** One change, sent now or not at all: it settles only once the Portal has it. For a caller that is told the outcome. */
   now(table: string, id: string, value: RecordValue | null): Promise<void>;
+  /** The Portal has the last change to this record; false while it waits to go out. */
+  sent(table: string, id: string): boolean;
   /**
    * Many changes at once, for a caller that says how it went. Refused whole when they do not fit or cannot go out now; `saved`
    * hears which ones the Portal has, by their place, also when a later part fails.
@@ -252,10 +254,10 @@ function workspaceScope(s: CollabScope, role: CollabRole, canWrite: boolean): Co
 }
 
 /** One comment as its room keeps it. Who said it is the Portal's word (`by` of the entry), not part of it. */
-function readComment(x: unknown): { table: string; id: string; text: string } | null {
+function readComment(x: unknown): { table: string; id: string; text: string; name: string } | null {
   if (!isRecord(x) || typeof x.t !== "string" || typeof x.r !== "string" || typeof x.text !== "string") return null;
   const text = x.text.slice(0, COMMENT_CHARS).trim();
-  return text ? { table: x.t, id: x.r, text } : null;
+  return text ? { table: x.t, id: x.r, text, name: typeof x.by === "string" ? x.by.trim().slice(0, 80) : "" } : null;
 }
 
 export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions): Promise<TeamRecords> {
@@ -495,12 +497,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     }
     const said = await createCollabRoom<RecordValue>(teamHost, TALK, { scope: "team", presenceMs: 0, validate: (_id, v) => (readComment(v) ? null : "not a comment") }).catch(() => null);
     if (closed) { for (const r of opened.values()) r.close(); said?.close(); return opened; }
-    said?.subscribe("change", () => { call(stateSubs); look(); });
+    // A page that says how many comments a record has draws again too.
+    said?.subscribe("change", () => { call(stateSubs); look(); for (const subs of tableSubs.values()) call(subs); });
     said?.subscribe("status", (e) => { if (e.status === "access-removed") void check(); look(); });
     said?.subscribe("unsent", (e) => { notice = e.writes.length ? e.message : undefined; call(stateSubs); });
     talk = said;
     rooms = opened;
     look();
+    // The records were there before the comments: a page that leads to them can now.
+    if (using === "team") for (const subs of tableSubs.values()) call(subs);
     return opened;
   }
 
@@ -587,7 +592,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (!c || (table !== undefined && (c.table !== table || c.id !== id)) || !rooms.get(c.table)?.get(c.id)) continue;
       // On its way it carries no name yet: it is this person's.
       const mine = e.pending === true || e.by === self;
-      out.push({ key: e.id, ...c, by: mine ? team?.self?.name ?? "" : nameOf(e.by), mine, at: e.at, ...(e.pending ? { waiting: true as const } : {}) });
+      // Whoever wrote it may have left since: then the name they had, which only says what to call them.
+      const { name, ...what } = c;
+      out.push({ key: e.id, ...what, by: mine ? team?.self?.name ?? "" : nameOf(e.by) || name, mine, at: e.at, ...(e.pending ? { waiting: true as const } : {}) });
     }
     return out.sort((a, b) => a.at - b.at);
   };
@@ -912,7 +919,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         if (idle.length) await room.batch(idle.map((e) => ({ op: "del" as const, id: e.id }))).catch(() => {});
         else if (all.length >= ROOM_ROWS) throw new Error("There is no room for more comments here. Take back ones nobody needs.");
       }
-      try { await room.update(`c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, { t, r: id, text }); } catch (e) { throw plain(e); }
+      try { await room.update(`c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, { t, r: id, text, ...(team?.self?.name ? { by: team.self.name.slice(0, 80) } : {}) }); } catch (e) { throw plain(e); }
     },
     async uncomment(k) {
       const room = talk, e = room?.get(k);
@@ -941,6 +948,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         await room.batch(ops.map((o) => (o.value ? { op: "set" as const, id: o.id, value: o.value, ...(o.base ? { base: o.base } : {}) } : { op: "del" as const, id: o.id })), { onApplied: saved });
       } catch (e) { throw plain(e); }
     },
+    sent(t, id) { const room = roomOf(t); return !!room && !offline && live(room) && !room.get(id)?.pending; },
     news,
     async readNews() {
       const s = team, at = news()[0]?.at;

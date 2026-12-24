@@ -69,6 +69,23 @@ describe("a comment becomes a task", () => {
     expect(portal.tasks).toHaveLength(2);
   });
 
+  it("keeps what was typed when a teammate got there first, until there is a task", async () => {
+    const asha = await open(reviewMini(space, portal, "Asha"));
+    const field = () => asha.root.querySelector<HTMLInputElement>('input[aria-label="Task"]');
+    await asha.press(MAKE);
+    await asha.says("No one yet");
+    await asha.type(field(), "Check the totals");
+    await act(async () => { put({ v: 1, state: "making", name: "Ben" }); asha.button("Make task")?.click(); });
+    await vi.waitFor(() => expect(asha.said()).toContain("A teammate got there first."));
+    expect(under(asha)).toBe("Ben is making a task");
+    await act(async () => { space.write(KEY, "ben", [{ op: "del", id: "task:review:figures" }]); }); // theirs came to nothing
+    await vi.waitFor(() => expect(field()?.value).toBe("Check the totals"));
+    await act(async () => { put({ v: 1, state: "made", task: "t1", name: "Ben" }); });
+    await vi.waitFor(() => expect(under(asha)).toBe("Task madeOpen"));
+    await act(async () => { space.write(KEY, "ben", [{ op: "del", id: "task:review:figures" }]); });
+    expect(field()).toBeNull();
+  });
+
   it("says so offline and keeps what was typed", async () => {
     const a = reviewMini(space, portal, "Asha"), asha = await open(a);
     await asha.press(MAKE);
@@ -76,12 +93,31 @@ describe("a comment becomes a task", () => {
     await asha.type(asha.root.querySelector('input[aria-label="Task"]'), "Later");
     await act(async () => { a.collab.become("offline"); });
     await asha.press("Make task");
-    await asha.says("You are not connected right now, so no task was made.");
+    await asha.says("You are offline, so no task was made.");
     expect((asha.root.querySelector('input[aria-label="Task"]') as HTMLInputElement).value).toBe("Later");
     await act(async () => { a.collab.become("live"); });
     await asha.press("Make task");
     await asha.says("Task made");
     expect(portal.tasks.map((t) => t.title)).toEqual(["Later"]);
+  });
+
+  it("keeps a half-written task while the panel is closed or another revision opens", async () => {
+    const a = reviewMini(space, portal, "Asha"), asha = await open(a);
+    const field = () => asha.root.querySelector<HTMLInputElement>('input[aria-label="Task"]');
+    await asha.press(MAKE);
+    await asha.says("No one yet");
+    await asha.type(field(), "Ask for this year's totals");
+    portal.revise();
+    await asha.press("Refresh comments");
+    await asha.press("Open revision 2");
+    await asha.says("Revision 2 of 2");
+    await settle();
+    expect(field()?.value).toBe("Ask for this year's totals");
+    // It was not asked for just now: the keyboard stays where it is.
+    expect(document.activeElement).not.toBe(field());
+    await asha.press("Cancel");
+    expect(field()).toBeNull();
+    expect(asha.root.textContent).toContain("Make a task…");
   });
 
   it("still says that no task was made when the panel was closed on the way", async () => {

@@ -2031,6 +2031,11 @@ impl EventHub {
         self.publish_about_message("message.changed", d);
     }
 
+    /// `conversation.renamed`: a channel has another name. It says which one, not what it is called now.
+    pub fn publish_conversation_renamed(&self, d: MessageDraft) {
+        self.publish_about_message("conversation.renamed", d);
+    }
+
     fn forget_words(&self, org_id: &str, conversation: &str, seq: i64) {
         let bus = self.org_log(org_id);
         let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
@@ -2438,7 +2443,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         return Vec::new();
     };
     let kind: &'static str = match a.action.as_str() {
-        "task.create" => "task.created",
+        // a deleted task brought back: to whoever has the board open, a task is there that was not
+        "task.create" | "task.restore" => "task.created",
         "task.update" => "task.updated",
         "task.move" => "task.moved",
         "task.assign" => "task.assigned",

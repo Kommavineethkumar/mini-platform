@@ -154,6 +154,59 @@ describe("in the review panel", () => {
     expect(ben.root.textContent).not.toContain("Close review?");
   });
 
+  it("keeps what was typed while the answer was on its way", async () => {
+    askFor(["Ben"]);
+    const mini = reviewMini(space, portal, "Ben"), ben = await open(mini);
+    await ben.press("Needs changes…");
+    const field = () => ben.root.querySelector<HTMLInputElement>("#look-line");
+    await ben.type(field(), "Page 2");
+    const form = field()?.closest("form");
+    await act(async () => { form?.requestSubmit(); if (field()) { (field() as HTMLInputElement).value = "Page 2 and page 5"; field()?.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await ben.says("You looked: needs changes");
+    expect(JSON.stringify(space.entries())).toContain("Page 2");
+    expect(field()?.value).toBe("Page 2 and page 5");
+    await ben.press("Say it needs changes");
+    await settle();
+    expect(JSON.stringify(space.entries())).toContain("Page 2 and page 5");
+    expect(field()).toBeNull();
+  });
+
+  it("keeps the words when a second press comes while the first is on its way and is refused", async () => {
+    askFor(["Ben"]);
+    const mini = reviewMini(space, portal, "Ben"), ben = await open(mini);
+    await ben.press("Needs changes…");
+    const field = () => ben.root.querySelector<HTMLInputElement>("#look-line");
+    await ben.type(field(), "Page 2");
+    space.refuse("network_error");
+    const form = field()?.closest("form");
+    await act(async () => { form?.requestSubmit(); form?.requestSubmit(); });
+    await ben.says("That did not go through. Try again.");
+    expect(field()?.value).toBe("Page 2");
+    expect(mini.did).toEqual([]);
+  });
+
+  it("keeps a line begun while \"Looks good\" was on its way, and does not say it was sent", async () => {
+    askFor(["Ben"]);
+    const mini = reviewMini(space, portal, "Ben"), ben = await open(mini);
+    await ben.says("You have not looked yet");
+    const field = () => ben.root.querySelector<HTMLInputElement>("#look-line");
+    let go = () => {};
+    space.hold(new Promise<void>((r) => { go = r; }));
+    await ben.press("Looks good");
+    await ben.press("Needs changes…");
+    await ben.type(field(), "Page 2");
+    await ben.press("Say it needs changes"); // the first is still on its way
+    expect(field()?.value).toBe("Page 2");
+    space.hold(null);
+    await act(async () => { go(); });
+    await ben.says("You looked: looks good");
+    expect(field()?.value).toBe("Page 2");
+    expect(mini.did).toEqual(["said it looks good"]);
+    await ben.press("Say it needs changes");
+    await ben.says("You looked: needs changes");
+    expect(field()).toBeNull();
+  });
+
   it("says so when the project can hold no more, and when a press did not go through", async () => {
     askFor(["Ben"]);
     const ben = await open(reviewMini(space, portal, "Ben"));

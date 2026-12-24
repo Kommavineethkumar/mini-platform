@@ -5,12 +5,12 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 type Args = { account?: string; method: string; path: string; body?: any };
 type Refusal = { status: number; code: string; message: string; reason?: string };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-export interface Channel { /** Not said: the project. */ scope?: Record<string, string>; id: string; /** A channel when left out. */ kind?: "dm" | "mail"; /** What Asha has read of it. */ read?: number; /** What is pinned, as the Portal lists it. */ pins?: unknown[]; /** Members from outside the organisation. */ outside?: string[]; title: string; members: string[]; messages: Record<string, unknown>[] }
+export interface Channel { /** Not said: the project. */ scope?: Record<string, string>; id: string; /** A channel when left out. */ kind?: "dm" | "mail"; /** What Asha has read of it. */ read?: number; /** What is pinned, as the Portal lists it. */ pins?: unknown[]; /** What is marked, as the Portal lists it. */ marks?: unknown[]; /** Members from outside the organisation. */ outside?: string[]; title: string; members: string[]; messages: Record<string, unknown>[] }
 export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
 
-export function fakePortal(init: { /** As the Portal does: a conversation names its members and nobody else. */ namesOfMembers?: boolean; /** Tasks that are read one by one. */ tasks?: Record<string, { done?: boolean; comments: unknown[] }>; /** Tasks Asha gave a teammate, and her own. */ given?: unknown[]; mine?: unknown[]; /** Tasks that are with somebody else, by who. */ theirs?: Record<string, unknown[]>; shelf?: [string, unknown][]; items?: [string, unknown][]; /** What apps told of: the entry, who wrote it and when. */ activity?: [string, unknown, string, number][]; /** What people say of themselves, each by their own id, in the workspace. */ status?: [string, unknown][]; /** What people wrote about themselves, each by their own id. */ about?: [string, unknown][]; /** Asha's other workspaces. */ workspaces?: { id: string; name: string; role?: string }[]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** A Portal from before it could search messages, or one that did not look at all of them. */ oldPortal?: true; partial?: true; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
+export function fakePortal(init: { milestones?: unknown[]; /** Was added to the project alone. */ projectOnly?: string; /** As the Portal does: a conversation names its members and nobody else. */ namesOfMembers?: boolean; /** Tasks that are read one by one. */ tasks?: Record<string, { done?: boolean; comments: unknown[] }>; /** Tasks Asha gave a teammate, and her own. */ given?: unknown[]; mine?: unknown[]; /** Tasks that are with somebody else, by who. */ theirs?: Record<string, unknown[]>; shelf?: [string, unknown][]; items?: [string, unknown][]; /** What apps told of: the entry, who wrote it and when. */ activity?: [string, unknown, string, number][]; /** What people say of themselves, each by their own id, in the workspace. */ status?: [string, unknown][]; /** What people wrote about themselves, each by their own id. */ about?: [string, unknown][]; /** Asha's other workspaces. */ workspaces?: { id: string; name: string; role?: string }[]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** A Portal from before it could search messages, or one that did not look at all of them. */ oldPortal?: true; partial?: true; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
   const room = (list: [string, unknown][] = []) => new Map<string, Entry>(list.map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }]));
   const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room(), activity: new Map((init.activity ?? []).map(([id, value, by, at], i) => [id, { value, seq: i + 1, by, at }])), status: new Map((init.status ?? []).map(([who, value], i) => [`status:${who}`, { value, seq: i + 1, by: who, at: 1 }])), about: new Map((init.about ?? []).map(([who, value], i) => [`about-${who}`, { value, seq: i + 1, by: who, at: 1 }])) };
   const channels: Channel[] = [];
@@ -41,8 +41,9 @@ export function fakePortal(init: { /** As the Portal does: a conversation names 
       return ok({ people: Object.entries(PEOPLE).map(([userId, name]) => ({ userId, name, email: `${userId.slice(2)}@acme.test` })).filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(like)) });
     }
     const team = /^(workspaces\/w1|projects\/p1)\/members$/.exec(path);
-    if (team) return ok({ members: Object.entries(PEOPLE).filter(([id]) => (team[1] === "projects/p1") === ["u_asha", "u_ben"].includes(id)).map(([userId, name]) => ({ userId, name, email: `${userId.slice(2)}@acme.test`, role: userId === "u_vic" ? "viewer" : "member" })) });
+    if (team) return ok({ members: Object.entries(PEOPLE).filter(([id]) => (team[1] === "projects/p1" ? ["u_asha", "u_ben"].includes(id) : id !== init.projectOnly)).map(([userId, name]) => ({ userId, name, email: `${userId.slice(2)}@acme.test`, role: userId === "u_vic" ? "viewer" : "member" })) });
     if (path === "projects/p1/board") return ok({ board: { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }] }, tasks: [], people: Object.entries(PEOPLE).map(([id, name]) => ({ id, name })), ...init.board });
+    if (path === "projects/p1/milestones") return ok({ milestones: init.milestones ?? [] });
     if (path === "orgs/o1/notifications") return ok({ notifications: init.notifications ?? [] });
     const f = /^orgs\/o1\/events\?since=(\d+)&limit=(\d+)$/.exec(path);
     if (f) {
@@ -90,7 +91,8 @@ export function fakePortal(init: { /** As the Portal does: a conversation names 
       if (!c) return no({ status: 404, code: "not_found", message: "There is no such conversation." });
       if (!c.members.includes("u_asha")) return no({ status: 403, code: "forbidden", message: "You are not in this conversation.", reason: "not_a_member" });
       if (what === "pins" && !init.oldPortal) return ok({ conversation: c.id, canPin: true, pins: c.pins ?? [] });
-      if (what === "pins" || (message && init.oldPortal)) return no({ status: 404, code: "not_found", message: "Not found." });
+      if (what === "reactions" && !init.oldPortal) return ok({ conversation: c.id, canReact: true, reactions: c.marks ?? [] });
+      if (what === "reactions" || what === "pins" || (message && init.oldPortal)) return no({ status: 404, code: "not_found", message: "Not found." });
       if (message) {
         const m = c.messages.find((x) => x.id === message);
         if (!m || m.from !== "user:u_asha") return no({ status: 403, code: "forbidden", message: "Only the person who wrote a message can change it." });
@@ -106,7 +108,7 @@ export function fakePortal(init: { /** As the Portal does: a conversation names 
       const twice = c.messages.find((m) => m.clientId === body.clientId);
       if (twice) return ok({ message: twice });
       for (const m of String(body.body).matchAll(/@\{user:([^}]+)\}/g)) if (PEOPLE[m[1]] && m[1] !== "u_vic" && !c.members.includes(m[1])) c.members.push(m[1]);
-      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.subject ? { subject: body.subject } : {}), ...(body.subject === "question" ? { at: Date.now() } : {}) }) });
+      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.replyTo ? { replyTo: body.replyTo } : {}), ...(body.subject ? { subject: body.subject } : {}), ...(body.subject === "question" ? { at: Date.now() } : {}) }) });
     }
     return no({ status: 404, code: "not_found", message: `No ${path} here.` });
   };

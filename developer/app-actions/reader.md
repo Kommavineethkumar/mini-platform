@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading. Its id is `dev.mini.reader`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Read PDFs in light, dark or sepia, or as plain text that fits a small screen. The agent can read, search and quote what you are reading. Its id is `dev.mini.reader`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a
 | [List the comments of the open review](#list-the-comments-of-the-open-review) | The comments of the review the person has open in Reader: the page and passage each is about, its words and who wrote it, the replies, whether it is open or who resolved it and when, whether it waits for the person's answer, and whether a task was made from it and that is done. | Reads |
 | [Open a PDF file…](#open-a-pdf-file) |  | Reads |
 | [Find in PDF](#find-in-pdf) |  | Reads |
+| [Take notes beside this PDF](#take-notes-beside-this-pdf) | Opens Notes beside the open PDF, on the note the words selected in it are added to. | Reads |
 | [Toggle the reading view](#toggle-the-reading-view) |  | Reads |
 | [Remember reading position](#remember-reading-position) |  | Changes |
 | [Forget a recent PDF](#forget-a-recent-pdf) | Removes the PDF from the recent list. | Changes |
@@ -344,6 +345,26 @@ const out = await ctx.invoke("reader.find.open.v1", {});
 It takes nothing.
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## Take notes beside this PDF
+
+`reader.notes.beside.v1`
+
+Opens Notes beside the open PDF, on the note the words selected in it are added to. Needs the Reader view with a PDF from the workspace open.
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.notes.beside.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `opened` | boolean |  |
 
 ## Toggle the reading view
 

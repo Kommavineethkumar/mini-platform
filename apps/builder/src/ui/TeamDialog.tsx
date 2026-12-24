@@ -1,6 +1,7 @@
 // The maker's side of showing an app to the team (docs/design/builder-team-apps.md): what the team gets and a question for them
 // before the first time; after it what they said. A newer version, another question and stopping are each a step of their own from there.
-import { Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea, LinkButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_CHANGED, MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
 import { tablesOf } from "../core/app/records";
@@ -155,7 +156,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
           {ask}
           {which}
           <p class="muted small">{forApp ? `Others in ${team} can try it too. ` : ""}It isn't added to anyone's Mini, and nobody sees what you kept in it or your chat with Builder. Words and examples written into the app itself go along, so check them first.</p>
-          {!canWrite && <p class="muted small">You can only look at what {team} has. Ask someone who manages it to let you add to it.</p>}
+          {!canWrite && <p class="muted small">You can only look at what {team} has. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
         </div>
       </Dialog>
     );

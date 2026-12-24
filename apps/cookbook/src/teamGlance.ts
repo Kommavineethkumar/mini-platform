@@ -1,10 +1,11 @@
 // What the team shares where Cookbook is not open: its dishes in "Find a dish", its dinner tonight and its shopping in the widgets, and
 // all three for an agent. All of it from the copy on this device (teamCopy.ts), so what is older than today says which day it was read.
 // A worker can not write in the team's rooms, so each opens in Cookbook to be changed. Pure.
+import type { DateItem } from "@mini/sdk/dates";
 import type { LauncherSection, WidgetItem } from "@mini/types";
 import { toBuyText } from "./answers";
 import { addDays, dayAndMonth, dayInWords, WEEK } from "./days";
-import { bringsText, cookingText, type Dinner, type DinnersValue, eatsText, guestsOf, leftOvers, readDinners } from "./dinners";
+import { bringsText, cookingText, cooksText, type Dinner, type DinnersValue, eatsText, guestsOf, leftOvers, mine, readDinners } from "./dinners";
 import { findDishes, minutesText } from "./dish";
 import { counted, listed } from "./sentences";
 import { type Person, readShared, type SharedValue, sharedOut, youGet } from "./shared";
@@ -50,6 +51,18 @@ export const teamTonight = (c: Copy<DinnersValue>, today: string): WidgetItem[] 
   id: `team:${d.id}`, title: d.name, subtitle: [cookingText(d, c.me) || "Nobody cooks yet", eatsText(d, c.me), bringsText(d, c.me), asOf(c.day, today)].filter(Boolean).join(" · "), icon: "users", open: open(d.dish ? `dinner:${d.id}` : "dinners"),
 }));
 
+/** How long a dinner stands in Schedule, from when it is ready. */
+const AT_TABLE = 60;
+/** For Schedule: the shared dinners this person cooks or said they are in for, at the time they are ready when somebody said it. */
+export const teamDates = (c: Copy<DinnersValue>): DateItem[] => readDinners(c.entries).filter((d) => mine(d, c.me) || d.eats.yes.some((p) => p.id === c.me)).map((d) => {
+  const brings = d.brings.find((b) => b.id === c.me);
+  return {
+    id: `team:${d.id}`, title: d.name, day: d.date, ...(d.ready ? { time: d.ready, minutes: AT_TABLE } : {}),
+    detail: [`${cooksText(d.cooks, c.me) || "Nobody cooks yet"} in ${c.name}`, brings && `you bring ${brings.what}`].filter(Boolean).join(", ").slice(0, 120).trim(),
+    open: { view: "main", params: open(d.dish ? `dinner:${d.id}` : "dinners").params },
+  };
+});
+
 /** "Asha goes shopping today at 6:00 PM", for whoever goes next. */
 const nextTrip = (c: Copy<TripValue> | null, today: string, now: string): string => {
   const next = c && readTrips(c.entries, today).find((t) => !isOver(t, today, now));
@@ -63,7 +76,7 @@ export function teamToBuy(c: Copy<SharedValue>, trips: Copy<TripValue> | null, t
 }
 
 export interface TeamDinner { date: string; when: string; name: string; servings?: number; minutes?: number; cooks: string[]; readyAbout?: string; eatAlong: string[]; guests?: number; notThisTime: string[]; brings: { name: string; what: string }[] }
-export interface TeamDishAnswer { name: string; sharedBy: string; serves: number; minutes?: number; ingredients: string[]; wouldLikeIt: string[]; planned?: string }
+export interface TeamDishAnswer { name: string; sharedBy: string; serves: number; minutes?: number; ingredients: string[]; wouldLikeIt: string[]; planned?: string; /** The day it was planned for before, when it is not coming. */ lastPlanned?: string }
 export interface TeamThing { name: string; amount?: string; for: string[]; /** Who said they get it. */ whoGets?: string }
 export interface TeamAnswer { summary: string; place?: string; readOn?: string; dinners: TeamDinner[]; dishes: TeamDishAnswer[]; toBuy: TeamThing[]; leftOver?: { name: string; date: string; when: string; portions: number }[]; goesShopping?: { who: string; when: string }[]; untrusted?: typeof TEAM_WORDS }
 
@@ -78,7 +91,7 @@ export function teamAnswer(c: TeamCopies | "none" | null, today: string, now: st
     cooks: d.cooks.map(name), ...(d.ready ? { readyAbout: d.ready } : {}), eatAlong: d.eats.yes.map(name), ...(guestsOf(d) ? { guests: guestsOf(d) } : {}), notThisTime: d.eats.no.map(name), brings: d.brings.map((b) => ({ name: name(b), what: b.what })),
   }));
   const dishes = rowsOf(c.dishes, c.dinners, "", today).map((r): TeamDishAnswer => ({
-    name: r.name, sharedBy: capital(r.from), serves: r.serves, ...(r.minutes ? { minutes: r.minutes } : {}), ingredients: r.items, wouldLikeIt: r.wishes.map(name), ...(r.planned ? { planned: r.planned } : {}),
+    name: r.name, sharedBy: capital(r.from), serves: r.serves, ...(r.minutes ? { minutes: r.minutes } : {}), ingredients: r.items, wouldLikeIt: r.wishes.map(name), ...(r.planned ? { planned: r.planned } : {}), ...(r.lately ? { lastPlanned: r.lately.replace(/^Last planned /, "") } : {}),
   }));
   const toBuy = sharedOut(readShared(c.shopping.entries), me, today).groups.flatMap((g) => g.items).filter((i) => !i.ticked).map((i): TeamThing => ({ name: i.name, ...(i.amount ? { amount: i.amount } : {}), for: i.for, ...(i.gets ? { whoGets: i.gets.replace(/ gets? it$/, "") } : {}) }));
   const trips = c.trips ? readTrips(c.trips.entries, today).filter((t) => !isOver(t, today, now)) : [], goes = nextTrip(c.trips, today, now);

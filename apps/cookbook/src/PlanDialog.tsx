@@ -21,10 +21,10 @@ const DAYS = 14;
 
 export type Side = "yours" | "shared";
 /** The weeks something can go on. `place`: whose the shared one is. */
-export type Weeks = Partial<Record<Side, { plan: WeekPlan["plan"]; place?: string }>>;
+export type Weeks = Partial<Record<Side, { plan: WeekPlan["plan"]; place?: string; /** What a dish has that is not eaten there. */ notFor?: NotFor }>>;
 interface Picked { id: string; name: string; serves: number }
 
-export function PlanDialog({ day, dish, weeks, side, dishes, desk, notFor, onClose }: { day?: string; dish?: Picked; weeks: Weeks; side: Side; dishes: readonly (DishRow | TeamRow)[]; desk: Desk; /** Whom of the team a dish has something for that they do not eat. */ notFor?: NotFor; onClose: () => void }) {
+export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { day?: string; dish?: Picked; weeks: Weeks; side: Side; dishes: readonly (DishRow | TeamRow)[]; desk: Desk; onClose: () => void }) {
   const [picked, setPicked] = useState<Picked | null>(dish ?? null), [date, setDate] = useState(day ?? desk.today);
   const [text, setText] = useState(""), [servings, setServings] = useState<number | null>(dish?.serves ?? null);
   const [active, setActive] = useState(0), [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -34,7 +34,7 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, notFor, onClo
   useSettled(form, !picked);
   const typed = text.trim(), team = dishes.some((d) => d.id === picked?.id && "wishText" in d);
   const found = useMemo(() => (typed ? findDishes(dishes, text) : dishes).slice(0, SHOWN), [dishes, text]);
-  const clash = (d: { name: string; items?: readonly string[] } | undefined): string => (place && d && notFor?.({ name: d.name, items: d.items ?? [] })) || "", pickedClash = clash(picked ? (dishes.find((d) => d.id === picked.id) ?? picked) : undefined);
+  const clash = (d: { name: string; items?: readonly string[] } | undefined): string => (d && weeks[on]?.notFor?.({ name: d.name, items: d.items ?? [] })) || "", pickedClash = clash(picked ? (dishes.find((d) => d.id === picked.id) ?? picked) : undefined);
   // The last row writes the words down as they are, unless they are a dish's whole name.
   const own = typed && !found.some((d) => flat(d.name) === flat(typed)) ? typed : "";
   const rows = found.length + (own ? 1 : 0), at = Math.min(active, rows - 1);
@@ -94,7 +94,7 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, notFor, onClo
             {!typed && <div class="chips">{OWN_LINES.map((t) => <Chip key={t} onClick={() => void plan({ text: t })}>{t}</Chip>)}</div>}
             {rows > 0 && (
               <div ref={list} id={`${id}-list`} class="options" role="listbox" aria-label="Dishes">
-                {found.map((d, n) => <ListRow key={d.id} id={`${id}-${n}`} role="option" active={n === at} selected={n === at} title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={[clash(d), "wishText" in d ? d.wishText : "", aboutRow(d)].filter(Boolean).join(" · ")} />} onClick={() => pick(d)} />)}
+                {found.map((d, n) => <ListRow key={d.id} id={`${id}-${n}`} role="option" active={n === at} selected={n === at} title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={[clash(d), "wishText" in d ? d.wishText || d.lately : "", aboutRow(d)].filter(Boolean).join(" · ")} />} onClick={() => pick(d)} />)}
                 {own && <ListRow id={`${id}-${found.length}`} role="option" icon="note" active={at === found.length} selected={at === found.length} title={`Write down “${own}”`} sub={clash({ name: own }) || undefined} onClick={() => void plan({ text: own })} />}
               </div>
             )}

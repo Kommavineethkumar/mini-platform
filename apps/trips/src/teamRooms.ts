@@ -2,12 +2,14 @@
 // shared trips open, and the room of the trip on screen; every other trip's room is opened for a moment, one after the other, so the
 // copy kept on this computer is right for the list, the widget, the launcher and the reminder. A change goes to the room first and into
 // the copy after it. The person's own packing list, and a code its owner keeps, are only ever in the copy.
+import { createPast, type Gone, PAST_LIMITS, type Past, pastProblem, pastRoomName, type PastValue } from "@mini/past";
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { didWords } from "./did";
-import { PLAN_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
+import { handOn, type Invoke } from "./alongside";
+import { backWords, didWords } from "./did";
+import { BOOKINGS_MAX, BRING_MAX, DATES_MAX, PLAN_MAX, TODO_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, onDay, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Change, type Listed, onDay, readListed, readRow, reads, roomOf, rowsFor, same, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -28,6 +30,13 @@ export interface Made {
   seen?: Map<string, number>;
 }
 
+/** The value of something that was deleted from a trip, as the trip's room held it (docs/design/shared-history.md). A code or phone number
+ *  that somebody keeps to themselves was never in there. */
+export type Kept = Value;
+const thingProblem = (id: string, v: unknown): string | null => (readRow(id, v) ? null : "It is nothing from a trip.");
+/** As many as a trip can have of each kind. */
+const MOST: Record<string, number> = { "p.": PLAN_MAX, "b.": BOOKINGS_MAX, "k.": BRING_MAX, "d.": DATES_MAX, "j.": TODO_MAX };
+
 export interface TeamDeps {
   cap: WorkerCtx["cap"];
   collab: MiniCollab;
@@ -38,6 +47,8 @@ export interface TeamDeps {
   tell: (text: string) => void;
   /** The person changed a shared trip, and the team has it: `words` go on from their name (did.ts). */
   did: (id: string, words: string) => void;
+  /** The person's other apps. Left out: there are none. */
+  invoke?: Invoke;
 }
 
 const refuse = (message: string, code: Parameters<typeof problem>[1] = "conflict"): Error => problem(message, code);
@@ -61,6 +72,8 @@ export class TeamTrips {
   private readonly rooms = new Map<string, { room: Promise<Room>; open: Room | null; holds: number }>();
   /** How each entry read as this view last sent it: a teammate's change that was put together with it is not in there. */
   private readonly wrote = new Map<string, { sent: string | null; /** How many times a teammate's change was found between this view's own, and whose the last was. */ others: number; by: string | null }>();
+  /** What was deleted from a trip, for as long as the trip is on screen: in a room beside its own. */
+  private readonly pasts = new Map<string, Past<Kept>>();
   private readonly seenBy = new WeakMap<object, Map<string, number>>();
   private readonly readAt = new Map<string, number>();
   private busy = 0;
@@ -123,6 +136,7 @@ export class TeamTrips {
     if (this.shown?.id === (id ?? undefined)) return;
     this.shown?.let();
     this.shown = null;
+    this.letPasts(id);
     if (id && this.scope && this.wanted) this.shown = { id, let: this.hold(id) };
   }
 
@@ -180,6 +194,7 @@ export class TeamTrips {
     clearTimeout(this.again);
     this.shown?.let();
     this.shown = null;
+    this.letPasts(null);
     this.list?.close();
     this.list = null;
   }
@@ -221,6 +236,46 @@ export class TeamTrips {
       if (this.rooms.get(id) === held) this.rooms.delete(id);
       held.room.then((r) => r.close(), () => {});
     };
+  }
+  /** What was deleted from a shared trip. Null where Mini does not say who the person is. */
+  past(id: string): Past<Kept> | null {
+    const { scope } = this, self = scope?.self;
+    if (!self || !this.copies.has(id)) return null;
+    const there = this.pasts.get(id);
+    if (there) return there;
+    const past = createPast<Kept>({ self: { id: self.id, name: self.name }, same, room: async () => {
+      const r = await this.deps.collab.room<PastValue<Kept>, unknown>(pastRoomName(roomOf(id)), { scope: "team", validate: pastProblem(thingProblem), presenceMs: 0, maxEntryBytes: PAST_LIMITS.entryBytes });
+      await settled(r as unknown as Room, () => r.status !== "loading", SEND_MS);
+      return r;
+    } });
+    this.pasts.set(id, past);
+    return past;
+  }
+  private letPasts(but: string | null): void { for (const [id, past] of [...this.pasts]) if (id !== but) { this.pasts.delete(id); past.close(); } }
+  /** Keeps what a change deletes. Never in the way of the change: without a connection a thing can be deleted as before, and then the
+   *  only way back is the person's own Undo. */
+  private async keepGone(past: Past<Kept> | null, gone: readonly { id: string; value: Value }[]): Promise<void> {
+    if (!past || !gone.length) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((ok) => { timer = setTimeout(ok, SEND_MS); });
+    await Promise.race([late, (async () => { for (const g of gone) await past.keep(g.id, g.value).catch(() => {}); })()]);
+    clearTimeout(timer);
+  }
+  /** Whether something is in the trip's room. */
+  inRoom(id: string, row: string): boolean { return !!this.rooms.get(id)?.open?.get(row); }
+  /** Puts something that was deleted back for everyone, where it is still gone. What a teammate put back first stays as it is. */
+  bringBack(id: string, gone: Pick<Gone<Kept>, "of" | "value">): Promise<void> {
+    return this.within(id, async (r) => {
+      this.writable(r, this.listed(id)?.head.name ?? "This trip");
+      if (r.get(gone.of)) return;
+      const kind = gone.of.slice(0, 2), most = MOST[kind] ?? 0, mine = `${id}/${gone.of}`;
+      if (r.entries().filter((e) => e.id.startsWith(kind)).length >= most) throw refuse(`The trip is full: it holds up to ${most} of these.`);
+      try { await this.send(r, [{ op: "set", id: gone.of, value: gone.value, ifSeq: 0 }]); } catch (e) { if (codeOf(e) !== "collab_conflict") throw e; return; }
+      // An Undo from before this gives way to what somebody does with it from now on.
+      this.wrote.set(mine, { sent: reads(gone.of, gone.value), others: (this.wrote.get(mine)?.others ?? 0) + 1, by: null });
+      this.did(r, id, backWords(gone.of));
+      await this.mirror(id);
+    });
   }
   /** Runs `work` on a trip's room, open for that long at least. */
   private async within<T>(id: string, work: (r: Room) => Promise<T>): Promise<T> {
@@ -278,7 +333,7 @@ export class TeamTrips {
         if (shut || r.status === "live") {
           // What the person put there themselves, and what they packed, does not go with the trip.
           const own = await dropCopy(ctx, t.id, (was) => leftWith(was, newId()));
-          if (own) left.push(own.name);
+          if (own) { left.push(own.name); void handOn(this.deps.invoke, t.id, own).catch(() => {}); }
           else if (t.id === shown) this.deps.tell(`“${t.name}” is not shared with ${this.place} any more.`);
           this.copies.delete(t.id);
           this.readAt.delete(t.id);
@@ -377,12 +432,25 @@ export class TeamTrips {
         // What a newer Trips keeps in the entry, and this one does not know, stays in it.
         ops.push(c.value ? { op: "set", id: c.id, value: { ...there?.value, ...c.value }, ...on } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
       }
-      try { await this.send(r, ops); } catch (e) { if (codeOf(e) === "collab_conflict" && changes.length === 1 && changes[0]?.claims) return false; throw e; }
-      for (const c of changes) {
+      const wrote = (c: Change): void => {
         const { others, by } = met.get(c.id) ?? { others: 0, by: null }, mine = `${id}/${c.id}`;
         this.wrote.set(mine, { sent: reads(c.id, c.value ?? undefined), others, by });
         if (!made.undo) made.seen?.set(mine, others);
+      };
+      // Taking back what was just added is no loss, so it is not kept. Nor are the other suggestions, once the dates are set.
+      const dated = changes.some((c) => c.id === "t"), gone = made.undo ? [] : changes.flatMap((c) => { const value = r.get(c.id)?.value; return !c.value && value && c.id !== "t" && !(dated && c.id.startsWith("d.")) ? [{ id: c.id, value }] : []; }), past = gone.length ? this.past(id) : null;
+      await this.keepGone(past, gone);
+      const landed = new Set<Change>();
+      try { await this.send(r, ops, (i) => { const c = changes[i]; if (c) landed.add(c); }); } catch (e) {
+        // The team may have taken some of them all the same.
+        for (const c of landed) wrote(c);
+        for (const g of gone) if (![...landed].some((c) => c.id === g.id)) void past?.back(g.id);
+        if (codeOf(e) !== "collab_conflict" || !changes.every((c) => c.claims)) throw e;
+        // Who does what is decided again on what is there now.
+        this.did(r, id, didWords([...landed], made.undo));
+        return false;
       }
+      changes.forEach(wrote);
       if (changes.some((c) => c.id === "t")) await this.rename(after.trip);
       this.did(r, id, didWords(changes, made.undo));
       await this.mirror(id);
@@ -419,6 +487,8 @@ export class TeamTrips {
         }));
         done = true;
         this.copies.add(id);
+        // An undo from before the sharing gives way to what a teammate does from now on, too.
+        for (const x of rows) this.wrote.set(`${id}/${x.id}`, { sent: reads(x.id, x.value), others: 0, by: null });
         this.readAt.set(id, Date.now());
         this.deps.did(id, "shared it");
       } finally { if (!done) { if (list.get(id)) await list.remove(id).catch(() => {}); await this.clear(r); } }
@@ -432,7 +502,7 @@ export class TeamTrips {
     if (!list || !this.canStop(id)) throw refuse("Only whoever shared this trip, or an owner of the workspace, can stop sharing it.");
     await this.within(id, async (r) => {
       if (r.status !== "live" || list.status !== "live") throw offline();
-      const by = this.listed(id)?.by ?? { id: "", name: "" }, team = this.whereBy(by);
+      const by = this.listed(id)?.by ?? { id: "", name: "" }, team = this.whereBy(by), past = this.past(id);
       // As a trip of their own it no longer says which codes they kept to themselves, so that is read once, before.
       const { bookings, removed } = (await openTrip(this.ctx(), id)).contents;
       const put = (own: boolean): Promise<void> => this.inLine(() => putInPlace(this.ctx(), id, (now) => {
@@ -447,6 +517,8 @@ export class TeamTrips {
       // What a teammate wrote in the last moment comes along.
       if (r.get("t")) await put(true).catch(() => {});
       await this.clear(r);
+      await past?.empty().catch(() => {});
+      this.letPasts(null);
     });
     this.deps.changed();
   }
