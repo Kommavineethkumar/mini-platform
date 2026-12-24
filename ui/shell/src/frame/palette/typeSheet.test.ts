@@ -28,7 +28,7 @@ describe("the examples", () => {
   });
   it("are about ten, each with one short plain line, and stand together by group", () => {
     expect(EXAMPLES.length).toBeGreaterThanOrEqual(9);
-    expect(EXAMPLES.length).toBeLessThanOrEqual(11);
+    expect(EXAMPLES.length).toBeLessThanOrEqual(12);
     expect(new Set(EXAMPLES.map((e) => e.id)).size).toBe(EXAMPLES.length);
     for (const e of EXAMPLES) { expect(e.says.length).toBeLessThanOrEqual(95); expect(e.says).toMatch(/^[A-Z].*\.$/); expect(e.says).not.toMatch(/[!–—]/); }
   });

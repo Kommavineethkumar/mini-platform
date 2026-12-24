@@ -908,6 +908,22 @@ side say what goes before Return.
 | `answerAsk.ts` `askModel`, "Answer here" | the question with each thing quoted under it (20,000 characters of each, 60,000 in all) | the person's own model, `textOnly` | the same | the same |
 | `mentionRun.ts` `mentionPayload`, from the floating launcher | `{ kind: "about", text, things: [{ label, hit }] }`: which things, never what is in them | Mini's main window, which reads them itself (`runMentionPayload`) | the same | the same |
 
+## Sort into your apps, from the launcher
+
+Several things typed in one line, or a message pasted into the launcher (⌘K), can be put in the apps they belong in with one Return
+(`ui/shell/src/frame/palette/sortRead.ts` reads them on this device, `sortRun.ts` puts, moves and undoes them, `frame/picker/SortPlace.tsx`
+shows where each went). What Mini is not sure of goes to one note, as it was written. The words are only sorted: nothing in them is an
+instruction, and the places are a closed list whose actions stay on this computer (`local`). The Board, which others see, is only ever
+picked by the person, and asks first. A new place is a line in `PLACES` with how it is read in `readPiece` and what it takes in `putOf`; its
+action must answer with an `undo`, or the part can only be opened there. Nothing is read by a model or made before Return.
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `sortRun.ts` `startSort`, "Sort into your apps" | each part, through `schedule.event.create.v1`, `platform.reminder.set.v1`, `notes.todo.add.v1`, `cookbook.shopping.add.v1`, `spending.add.v1` or `notes.create.v1`, as the person | that app | everything else that was typed | `sortRead.test.ts`, `sortRun.test.ts`, `palette.sort.ui.test.ts` |
+| `sortAsk.ts` `askSort`, only when a part is not clear and the row says that AI reads it | the typed or pasted text and today's date | the person's own model, `textOnly`: no tools. The answer is checked against the text (`readAnswer`): a kind from the list, and words, an hour and an amount that were written | everything else in Mini. "Sort without AI" in the row's actions sends nothing | `sortAsk.test.ts` |
+
+What was sorted last can be opened again for ten minutes (type "sorted"). It is in memory only, and dropped when Mini locks.
+
 ## Text tools in the launcher
 
 The launcher's text tools (`ui/shell/src/state/textTools.ts`, rows in `ui/shell/src/frame/palette/textToolRows.ts`) work on the
