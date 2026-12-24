@@ -1,15 +1,17 @@
 //! Direct conversion between `serde_json::Value` and QuickJS values, without a JSON string in between.
 //!
-//! [`js_to_json`] answers exactly what `serde_json::from_str(JSON.stringify(value))` answers. Plain objects and
-//! arrays are walked here (`toJSON`, getters, skipped `undefined`/function/symbol properties, `null` for those in
-//! arrays and for non-finite numbers). Everything else that is an object (a `Date`, a `Proxy`, a boxed primitive, a
-//! `Map`, a function, ...) and every `BigInt` goes through QuickJS's own `JSON.stringify` for that subtree, and
-//! anything unusual (a cycle, more than 127 levels, a lone surrogate) hands the whole value to it, so the errors
-//! are QuickJS's own too.
+//! [`js_to_json`] answers what `serde_json::from_str(JSON.stringify(value))` answers. Plain objects and arrays are
+//! walked here (`toJSON`, getters, skipped `undefined`/function/symbol properties, `null` for those in arrays and for
+//! non-finite numbers). Everything else that is an object (a `Date`, a `Proxy`, a boxed primitive, a `Map`, a
+//! function, ...) and every `BigInt` goes through QuickJS's own `JSON.stringify` for that subtree, and anything
+//! unusual (a cycle, more than 127 levels) hands the whole value to it, so the errors are QuickJS's own too.
+//!
+//! One difference: half of a surrogate pair (text cut in the middle of an emoji) reads as U+FFFD, as
+//! `String.prototype.toWellFormed` writes it. serde refuses such text, and with it the whole answer around it.
 
 use rquickjs::function::This;
 use rquickjs::object::{Filter, Property};
-use rquickjs::{qjs, Array, Atom, Ctx, Function, Object, Type, Value as JsValue};
+use rquickjs::{qjs, Array, Atom, Ctx, FromJs, Function, Object, Type, Value as JsValue};
 use serde_json::{Map, Number, Value};
 use std::sync::OnceLock;
 
@@ -19,12 +21,14 @@ const MAX_DEPTH: usize = 127;
 const MAX_INPUT_DEPTH: usize = 512;
 /// What one converted node costs against the size limit, about what it keeps of the JS heap.
 const NODE_COST: usize = 16;
+/// How many of an object's names are remembered for the next object of a list.
+const REMEMBERED_NAMES: usize = 32;
 const SAFE_INTEGER: f64 = 9_007_199_254_740_992.0;
 
 pub(crate) enum ConvertError {
     /// A JavaScript exception (a throwing `toJSON` or getter, a cycle, a `BigInt`): `ctx.catch()` has it.
     Js(rquickjs::Error),
-    /// `JSON.stringify` wrote text `serde_json` refuses (nesting deeper than 127, a lone surrogate).
+    /// `JSON.stringify` wrote text `serde_json` refuses (nesting deeper than 127).
     Invalid(String),
     /// The value is larger than the limit.
     TooLarge,
@@ -34,6 +38,93 @@ impl From<rquickjs::Error> for ConvertError {
     fn from(e: rquickjs::Error) -> Self {
         ConvertError::Js(e)
     }
+}
+
+/// The text of a JS string, U+FFFD for each half of a surrogate pair. Text that is whole (nearly all of it) is
+/// read once and checked once, as rquickjs does; only text that is not is read again.
+pub(crate) fn text(s: &rquickjs::String<'_>) -> rquickjs::Result<String> {
+    match s.to_string() {
+        Err(rquickjs::Error::Utf8(_)) => {
+            Ok(String::from_utf8(utf8_bytes(s)?).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+        }
+        read => read,
+    }
+}
+
+/// A text argument of a bridge function, read by [`text`]: rquickjs's own `String` throws on half a surrogate pair.
+pub(crate) struct Text(pub String);
+
+impl<'js> FromJs<'js> for Text {
+    fn from_js(_: &Ctx<'js>, v: JsValue<'js>) -> rquickjs::Result<Self> {
+        text(&rquickjs::String::from_value(v)?).map(Text)
+    }
+}
+
+/// The UTF-8 of a JS string, U+FFFD for each lone surrogate (what `TextEncoder.encode` answers).
+pub(crate) fn utf8_bytes(text: &rquickjs::String<'_>) -> rquickjs::Result<Vec<u8>> {
+    let ctx = text.ctx().as_raw().as_ptr();
+    let mut len = std::mem::MaybeUninit::uninit();
+    // SAFETY: `text` is a live string of `ctx`; the C string is copied and freed before anything else runs.
+    let mut bytes = unsafe {
+        let ptr = qjs::JS_ToCStringLen(ctx, len.as_mut_ptr(), text.as_raw());
+        if ptr.is_null() {
+            return Err(rquickjs::Error::Exception);
+        }
+        let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), len.assume_init()).to_vec();
+        qjs::JS_FreeCString(ctx, ptr);
+        bytes
+    };
+    // QuickJS writes a lone surrogate as the three bytes ED A0..BF xx, which UTF-8 never contains otherwise.
+    let mut i = 0;
+    while i + 2 < bytes.len() {
+        if bytes[i] == 0xED && bytes[i + 1] >= 0xA0 {
+            bytes[i..i + 3].copy_from_slice(&[0xEF, 0xBF, 0xBD]);
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    Ok(bytes)
+}
+
+/// What `v` is as JSON through QuickJS's own `JSON.stringify`, for a worker's error: `None` when it cannot be said.
+pub(crate) fn stringified<'js>(ctx: &Ctx<'js>, v: JsValue<'js>) -> Option<String> {
+    let text = ctx.json_stringify(v).ok().flatten()?.to_string().ok()?;
+    Some(mend_escapes(&text).unwrap_or(text))
+}
+
+/// `text` as JSON, which QuickJS's `JSON.stringify` wrote.
+fn parse(text: &str) -> serde_json::Result<Value> {
+    serde_json::from_str(text).or_else(|e| match mend_escapes(text) {
+        Some(whole) => serde_json::from_str(&whole),
+        None => Err(e),
+    })
+}
+
+/// JSON text with U+FFFD in place of every escape that is half of a surrogate pair (`JSON.stringify` writes one as
+/// `\ud83d`, and serde refuses it). `None` when there is no such escape.
+fn mend_escapes(text: &str) -> Option<String> {
+    let unit = |at: usize| {
+        let hex = text.get(at..at + 6)?.strip_prefix("\\u")?;
+        u16::from_str_radix(hex, 16).ok()
+    };
+    let mut out = String::new();
+    let (mut copied, mut at) = (0, 0);
+    while let Some(next) = text[at..].find('\\') {
+        at += next;
+        at += match unit(at) {
+            Some(0xD800..=0xDBFF) if matches!(unit(at + 6), Some(0xDC00..=0xDFFF)) => 12,
+            Some(0xD800..=0xDFFF) => {
+                out.push_str(&text[copied..at]);
+                out.push(char::REPLACEMENT_CHARACTER);
+                copied = at + 6;
+                6
+            }
+            // The backslash and the ASCII character it escapes.
+            _ => 2,
+        };
+    }
+    (copied > 0).then(|| out + &text[copied..])
 }
 
 pub(crate) fn data<'js>(v: JsValue<'js>) -> Property<JsValue<'js>> {
@@ -133,6 +224,7 @@ pub(crate) fn js_to_json<'js>(ctx: &Ctx<'js>, v: JsValue<'js>, max_bytes: usize)
         to_json: Atom::from_str(ctx.clone(), "toJSON")?,
         stack: Vec::with_capacity(8),
         left: max_bytes,
+        names: Vec::new(),
         plain,
         array,
     };
@@ -151,7 +243,7 @@ fn stringify_and_parse<'js>(ctx: &Ctx<'js>, v: JsValue<'js>, max_bytes: usize) -
     if text.len() > max_bytes {
         return Err(ConvertError::TooLarge);
     }
-    serde_json::from_str(&text).map(Some).map_err(|e| ConvertError::Invalid(e.to_string()))
+    parse(&text).map(Some).map_err(|e| ConvertError::Invalid(e.to_string()))
 }
 
 /// The class ids of `{}` and `[]`, the same in every runtime of this QuickJS build.
@@ -176,28 +268,25 @@ enum Stop {
 
 impl From<rquickjs::Error> for Stop {
     fn from(e: rquickjs::Error) -> Self {
-        match e {
-            // A string that is not UTF-8 holds a lone surrogate: `JSON.stringify` escapes it, and what
-            // `serde_json` says about the escape is the answer.
-            rquickjs::Error::Utf8(_) => Stop::Native,
-            e => Stop::Js(e),
-        }
+        Stop::Js(e)
     }
 }
 
 /// The property a value sits under: what its `toJSON(key)` is given.
-enum Key<'a> {
+enum Key<'a, 'js> {
     Root,
     Index(u32),
-    Name(&'a str),
+    /// The worker's own name, half a surrogate pair and all.
+    Name(&'a Atom<'js>),
 }
 
-impl Key<'_> {
-    fn text(&self) -> String {
+impl<'js> Key<'_, 'js> {
+    fn atom(&self, ctx: &Ctx<'js>) -> rquickjs::Result<Atom<'js>> {
         match self {
-            Key::Root => String::new(),
-            Key::Index(i) => i.to_string(),
-            Key::Name(s) => (*s).to_string(),
+            Key::Root => Atom::from_str(ctx.clone(), ""),
+            // Not `from_u32`: `toJSON` is given a text.
+            Key::Index(i) => Atom::from_str(ctx.clone(), &i.to_string()),
+            Key::Name(name) => Ok((*name).clone()),
         }
     }
 }
@@ -208,6 +297,8 @@ struct Walk<'a, 'js> {
     /// The objects being serialized, outermost first (cycle detection, depth).
     stack: Vec<*mut std::ffi::c_void>,
     left: usize,
+    /// The names read last, each at its place in its object: see [`Walk::name`].
+    names: Vec<(Atom<'js>, String)>,
     plain: u32,
     array: u32,
 }
@@ -219,7 +310,7 @@ impl<'js> Walk<'_, 'js> {
     }
 
     /// `first` is false for what a `toJSON` returned: its own `toJSON` is not called again.
-    fn value(&mut self, v: JsValue<'js>, key: Key<'_>, first: bool) -> Result<Option<Value>, Stop> {
+    fn value(&mut self, v: JsValue<'js>, key: Key<'_, 'js>, first: bool) -> Result<Option<Value>, Stop> {
         self.charge(NODE_COST)?;
         match v.type_of() {
             Type::Null => Ok(Some(Value::Null)),
@@ -228,7 +319,7 @@ impl<'js> Walk<'_, 'js> {
             Type::Float => Ok(Some(number(v.as_float().unwrap_or(f64::NAN)))),
             Type::String => {
                 let Some(s) = v.as_string() else { return Err(Stop::Native) };
-                let s = s.to_string()?;
+                let s = text(s)?;
                 self.charge(s.len())?;
                 Ok(Some(Value::String(s)))
             }
@@ -238,7 +329,7 @@ impl<'js> Walk<'_, 'js> {
         }
     }
 
-    fn object(&mut self, v: JsValue<'js>, key: Key<'_>, first: bool) -> Result<Option<Value>, Stop> {
+    fn object(&mut self, v: JsValue<'js>, key: Key<'_, 'js>, first: bool) -> Result<Option<Value>, Stop> {
         // SAFETY: `v` is a live value of this context.
         let class = unsafe { qjs::JS_GetClassID(v.as_raw()) };
         if class != self.plain && class != self.array {
@@ -249,7 +340,7 @@ impl<'js> Walk<'_, 'js> {
             let to_json: JsValue = obj.get(self.to_json.clone())?;
             if to_json.is_function() {
                 let Some(f) = to_json.into_function() else { return Err(Stop::Native) };
-                let out: JsValue = Function::call(&f, (This(obj), key.text()))?;
+                let out: JsValue = Function::call(&f, (This(obj), key.atom(self.ctx)?.to_js_string()?))?;
                 return self.value(out, key, false);
             }
         }
@@ -281,10 +372,10 @@ impl<'js> Walk<'_, 'js> {
         // The enumerable own string keys, taken before any getter runs (as `JSON.stringify` does).
         let keys: Vec<Atom<'js>> = obj.own_keys::<Atom>(Filter::new().string().enum_only()).collect::<rquickjs::Result<_>>()?;
         let mut out = Map::new();
-        for atom in keys {
-            let name = atom.to_string()?;
-            let item: JsValue = obj.get(atom)?;
-            if let Some(v) = self.value(item, Key::Name(&name), true)? {
+        for (at, atom) in keys.into_iter().enumerate() {
+            let name = self.name(at, &atom)?;
+            let item: JsValue = obj.get(atom.clone())?;
+            if let Some(v) = self.value(item, Key::Name(&atom), true)? {
                 self.charge(name.len())?;
                 out.insert(name, v);
             }
@@ -292,20 +383,35 @@ impl<'js> Walk<'_, 'js> {
         Ok(Value::Object(out))
     }
 
+    /// The text of an object's name number `at`. The objects of a list have the same names in the same order, so what
+    /// the object before had there is nearly always it, and saves asking QuickJS for the text again.
+    fn name(&mut self, at: usize, atom: &Atom<'js>) -> Result<String, Stop> {
+        if let Some((_, name)) = self.names.get(at).filter(|(before, _)| before == atom) {
+            return Ok(name.clone());
+        }
+        // Not the atom's own `to_string`: it ends at a NUL and takes half a surrogate pair for UTF-8.
+        let name = text(&atom.to_js_string()?)?;
+        if at < self.names.len() {
+            self.names[at] = (atom.clone(), name.clone());
+        } else if at == self.names.len() && at < REMEMBERED_NAMES {
+            self.names.push((atom.clone(), name.clone()));
+        }
+        Ok(name)
+    }
+
     /// One subtree through QuickJS's `JSON.stringify`, under a holder so `toJSON` is given the right key.
-    fn native(&mut self, v: JsValue<'js>, key: Key<'_>, first: bool) -> Result<Option<Value>, Stop> {
+    fn native(&mut self, v: JsValue<'js>, key: Key<'_, 'js>, first: bool) -> Result<Option<Value>, Stop> {
         if !first {
             // `JSON.stringify` would call this value's `toJSON`, which must not run a second time.
             return Err(Stop::Native);
         }
-        let name = key.text();
         let holder = Object::new(self.ctx.clone())?;
-        holder.prop(name.as_str(), data(v))?;
+        holder.prop(key.atom(self.ctx)?, data(v))?;
         let Some(text) = self.ctx.json_stringify(holder)? else { return Ok(None) };
         let text = text.to_string()?;
         self.charge(text.len())?;
-        let Ok(Value::Object(mut parsed)) = serde_json::from_str::<Value>(&text) else { return Err(Stop::Native) };
-        let Some(out) = parsed.remove(&name) else { return Ok(None) };
+        let Ok(Value::Object(parsed)) = parse(&text) else { return Err(Stop::Native) };
+        let Some((_, out)) = parsed.into_iter().next() else { return Ok(None) };
         if self.stack.len() + depth_of(&out) > MAX_DEPTH {
             return Err(Stop::Native);
         }
@@ -403,7 +509,7 @@ mod tests {
             // Scalars.
             "null", "true", "false", "0", "-0", "1", "-1", "0.1", "1.5 * 2", "2 ** 31", "-(2 ** 31) - 1", "2 ** 53", "2 ** 53 + 2", "-(2 ** 63)",
             "2 ** 64", "1e20", "1e21", "1.7976931348623157e308", "1e-7", "5e-324", "123456789.123456789", "NaN", "Infinity", "-Infinity",
-            "''", "'plain'", "'é ✓ 😀'", "'quote \" slash \\\\ tab \\t nul \\u0000 ls \\u2028'", "'a\\ud800b'", "'\\udc00'",
+            "''", "'plain'", "'é ✓ 😀'", "'quote \" slash \\\\ tab \\t nul \\u0000 ls \\u2028'",
             // What JSON cannot say.
             "undefined", "() => 1", "Symbol('s')", "class A {}",
             // Arrays.
@@ -456,6 +562,78 @@ mod tests {
                     }),
                 }
             }
+        });
+    }
+
+    #[test]
+    fn half_an_emoji_reads_as_to_well_formed_writes_it() {
+        let whole = r"(v) => { const w = (v) => typeof v === 'string' ? v.toWellFormed() : Array.isArray(v) ? v.map(w)
+            : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k.toWellFormed(), w(x)])) : v;
+            return w(v); }";
+        let cases = [
+            // Cut at either end, alone, in a row, the wrong way round, and beside whole ones.
+            r"'\ud83d'", r"'\ude00'", r"'note \ud83d'", r"'\ude00 note'", r"'a\ud800b'", r"'\ud83d\ud83d\ude00'", r"'\ude00\ud83d'",
+            r"'😀'.slice(0, 1) + '😀' + '😀'.slice(1)", r"'\udbff\udbff'", r"'\ud7ff\ue000\ufffd'", r"'é ✓ \ud83d \u0000 \\ud83d'",
+            // Two halves that meet are whole again.
+            r"'\ud83d' + '\ude00'", r"['\ud83d', '\ude00'].join('')",
+            // In a list and as a name, where one bad text must not cost the others.
+            r"[{ t: 'one' }, { t: 'two\ud83d' }, { t: 'three' }]", r"({ ['k\ud83d']: 1, b: 2 })", r"({ ['\ud83d']: 1, ['\ude00']: 2, '\ufffd': 3 })",
+        ];
+        with_ctx(|ctx| {
+            let whole: Function = ctx.eval(whole).unwrap();
+            for case in cases {
+                let expected = through_text(&ctx, whole.call((eval(&ctx, case),)).unwrap()).unwrap().unwrap();
+                let got = js_to_json(&ctx, eval(&ctx, case), NO_LIMIT).ok().flatten();
+                assert_eq!(got.as_ref(), Some(&expected), "{case}");
+            }
+        });
+    }
+
+    #[test]
+    fn half_an_emoji_is_mended_in_what_quickjs_writes_itself() {
+        // These subtrees, or the whole value, go through `JSON.stringify`, which writes half a pair as an escape.
+        let cases = [
+            (r"new String('b\ud83d')", json!("b\u{fffd}")),
+            (r"({ a: new String('b\ud83d'), c: 1 })", json!({ "a": "b\u{fffd}", "c": 1 })),
+            (r"[new Proxy({ t: '\ude00x', w: '😀' }, {})]", json!([{ "t": "\u{fffd}x", "w": "😀" }])),
+            (r"({ ['k\ud83d']: new String('v') })", json!({ "k\u{fffd}": "v" })),
+            (r"new Proxy({ ['k\ud83d']: 'v' }, {})", json!({ "k\u{fffd}": "v" })),
+            // A backslash and letters that only look like an escape stay what they are.
+            (r"new String('\\ud83d \\\\ud83d \ud83d')", json!(r"\ud83d \\ud83d ".to_string() + "\u{fffd}")),
+        ];
+        with_ctx(|ctx| {
+            for (case, expected) in cases {
+                assert_eq!(js_to_json(&ctx, eval(&ctx, case), NO_LIMIT).ok().flatten(), Some(expected), "{case}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_name_is_read_whole_and_to_json_is_given_the_workers_own() {
+        with_ctx(|ctx| {
+            let read = |case: &str| js_to_json(&ctx, eval(&ctx, case), NO_LIMIT).ok().flatten();
+            assert_eq!(read(r"({ 'a\0b': 1, 'a\0c': 2 })"), Some(json!({ "a\0b": 1, "a\0c": 2 })));
+            assert_eq!(read(r"({ ['k\ud83d']: { toJSON(k) { return k === 'k\ud83d'; } } })"), Some(json!({ "k\u{fffd}": true })));
+            assert_eq!(read("[{ toJSON(k) { return k === '0'; } }]"), Some(json!([true])));
+        });
+    }
+
+    #[test]
+    fn the_names_of_one_object_never_pass_for_anothers() {
+        with_ctx(|ctx| {
+            let case = "[{ a: 1, b: 2 }, { b: 3, a: 4 }, { a: { b: 5, c: 6 }, b: 7 }, {}, { 0: 8, a: 9 }, ...Array.from({ length: 80 }, (_, i) => ({ ['k' + i]: i, [i]: i })),
+                Object.fromEntries(Array.from({ length: 80 }, (_, i) => ['n' + i, i])), Object.fromEntries(Array.from({ length: 80 }, (_, i) => ['n' + (79 - i), i]))]";
+            let expected = through_text(&ctx, eval(&ctx, case)).unwrap();
+            assert_eq!(js_to_json(&ctx, eval(&ctx, case), NO_LIMIT).ok().flatten(), expected);
+        });
+    }
+
+    #[test]
+    fn a_getter_runs_once_beside_half_an_emoji() {
+        with_ctx(|ctx| {
+            let v = eval(&ctx, r"globalThis.reads = 0, { get n() { return ++reads; }, t: '\ud83d', b: new String('\ud83d') }");
+            assert_eq!(js_to_json(&ctx, v, NO_LIMIT).ok().flatten(), Some(json!({ "n": 1, "t": "\u{fffd}", "b": "\u{fffd}" })));
+            assert_eq!(ctx.eval::<i32, _>("reads").unwrap(), 1);
         });
     }
 
