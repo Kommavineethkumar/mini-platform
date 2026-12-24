@@ -352,7 +352,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": {
       "host.fs": {
         "mode": "rw",
@@ -360,6 +360,7 @@
           "${workspace}"
         ]
       },
+      "model": {},
       "shell.sidebar": {
         "create": "Open a table",
         "privacy": "private"

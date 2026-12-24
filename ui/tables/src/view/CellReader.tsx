@@ -28,7 +28,7 @@ export function CellReader({ sheet, rows, at, range, open, formula, onOpen }: {
   const row = at ? rows[at.v] ?? 0 : 0, col = at ? sheet.columns[at.c] : undefined, text = at && !range ? sheet.text(row, at.c) : "";
   const sums = useMemo(() => (range ? chosenSums(sheet, rows, range) : []), [sheet, rows, range?.v1, range?.v2, range?.c1, range?.c2]);
   useLayoutEffect(() => { const el = line.current; setCut(!!el && (el.scrollWidth > el.clientWidth + 1 || /[\r\n]/.test(text))); }, [text, open]);
-  if (!at) return <div class="tb-foot"><span class="tb-foot-in"><span class="tb-foot-dim">{many(rows.length, "row")}{rows.length < sheet.rows ? ` of ${sheet.rows.toLocaleString("en-US")}` : ""}</span></span></div>;
+  if (!at) return <div class="tb-foot"><span class="tb-foot-in"><span class="tb-foot-dim">{rows.length < sheet.rows ? `${rows.length.toLocaleString("en-US")} of ` : ""}{many(sheet.rows, "row")}</span></span></div>;
   if (range) return (
     <div class="tb-foot"><span class="tb-foot-in">
       <span class="tb-foot-dim">{range.c1 === range.c2 ? many(range.v2 - range.v1 + 1, "cell") : `${many(range.v2 - range.v1 + 1, "row")} by ${many(range.c2 - range.c1 + 1, "column")}`}</span>
@@ -40,7 +40,7 @@ export function CellReader({ sheet, rows, at, range, open, formula, onOpen }: {
     <div class={`tb-foot${long ? " open" : ""}`}>
       <span class="tb-foot-in">
         <span class="tb-foot-dim tb-foot-name">{col?.name}</span>
-        {!long && <span ref={line} class="tb-foot-tx">{text ? text.slice(0, 2_000).replace(/\s+/g, " ") : <span class="tb-foot-dim">Empty</span>}</span>}
+        {!long && <span ref={line} class="tb-foot-tx">{text ? text.slice(0, 2_000).replace(/\s+/g, " ") : <span class="tb-foot-dim">{formula === null ? "Empty" : "Blank: the file holds no result for this formula"}</span>}</span>}
         {formula !== null && <span class="tb-foot-dim tb-foot-fx" title={formula}>Worked out by {formula.replace(/^=/, "")}</span>}
         {(cut || long) && <button type="button" class="tb-foot-more" aria-expanded={long} onClick={() => onOpen(!long)}>{long ? "Close" : "Read all"}<Icon name={long ? "down" : "up"} size={12} /></button>}
       </span>

@@ -7,7 +7,7 @@ import type { Answer, Group, Sheet } from "../types";
 import { scaleOf, share } from "./chartMath";
 import { forms } from "./gridMath";
 import { type Step, TimeChart } from "./TimeChart";
-import { figureTitle, leftWords, many } from "./words";
+import { answerTable, figureTitle, leftWords, many } from "./words";
 import "./tables.css";
 
 export interface AnswerViewProps {
@@ -16,14 +16,18 @@ export interface AnswerViewProps {
   /** Whose rows are shown: a group by its place, all of them, or nobody's. */
   chosen: number | "all" | null;
   onChoose: (g: number | "all" | null) => void;
-  /** Say "Copied" by returning nothing or a promise that comes good. */
-  onCopy: (form: { text: string; html: string }) => unknown;
+  /** Say "Copied" by returning nothing or a promise that comes good. Left out: the app offers it itself. */
+  onCopy?: (form: { text: string; html: string }) => unknown;
+  /** What else has to be known about the figure, such as a file that is only partly open. */
+  note?: string;
+  /** Where the question came from, when it was not the person alone who put it. */
+  origin?: string;
 }
 
 /** Shown before "Show all", and added by each press when there are very many. */
 const FIRST = 12, MORE = 200;
 
-export function AnswerView({ sheet, answer: a, chosen, onChoose, onCopy }: AnswerViewProps) {
+export function AnswerView({ sheet, answer: a, chosen, onChoose, onCopy, note, origin }: AnswerViewProps) {
   const { question: q, groups } = a, m = q.measure, title = figureTitle(sheet, m), by = q.by ? sheet.columns[q.by.column] : undefined;
   const [open, setOpen] = useState(0), [asList, setAsList] = useState(false), [copied, setCopied] = useState(false), timer = useRef(0);
   const look = m.of === "rows" || m.of === "different" ? undefined : sheet.columns[m.column]?.look;
@@ -38,24 +42,25 @@ export function AnswerView({ sheet, answer: a, chosen, onChoose, onCopy }: Answe
   const left = leftWords(sheet, a);
 
   const copy = async () => {
-    const lines = q.by ? [[by?.name ?? "", title], ...groups.map((g) => [g.label, g.shown]), ["All together", a.all.shown]] : [[title], [a.all.shown]];
-    try { await onCopy(forms(lines, true)); } catch { return; }
+    try { await onCopy?.(forms(answerTable(sheet, a), true)); } catch { return; }
     setCopied(true);
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setCopied(false), 1_600);
   };
   const none = !a.rows.length;
   return (
-    <section class="tb-answer" aria-label="The answer">
-      <div class="tb-answer-top">
+    <section class="tb-answer" aria-label="The answer"><div class="tb-answer-in">
+      <div class="tb-answer-say"><div class="tb-answer-top">
         <button type="button" class="tb-figure" aria-pressed={chosen === "all"} aria-label={`${title}: ${a.all.shown}, from ${many(a.rows.length, "row")}. ${chosen === "all" ? "These rows are shown" : "Show these rows"}`} disabled={none} onClick={() => onChoose(chosen === "all" ? null : "all")}>
           <span class="tb-title">{title}</span>
           <RollingTally class="tb-big" value={a.all.shown} />
           <span class="tb-from">{none ? "No row fits these conditions" : m.of === "rows" ? (a.rows.length < sheet.rows ? `of ${many(sheet.rows, "row")}` : "in the whole table") : a.rows.length < sheet.rows ? `from ${a.rows.length.toLocaleString("en-US")} of ${many(sheet.rows, "row")}` : `from all ${many(sheet.rows, "row")}`}</span>
         </button>
-        {!none && <span class="tb-copy" aria-live="polite"><Button size="sm" kind="ghost" icon={copied ? "check" : "copy"} onClick={copy}>{copied ? "Copied" : "Copy"}</Button></span>}
+        {!none && onCopy && <span class="tb-copy" aria-live="polite"><Button size="sm" kind="ghost" icon={copied ? "check" : "copy"} onClick={copy}>{copied ? "Copied" : "Copy"}</Button></span>}
       </div>
-      {left && <p class="tb-left">{left}</p>}
+      {(left || note) && <p class="tb-left">{[left, note].filter(Boolean).join(" ")}</p>}
+        {origin && <p class="tb-left">{origin}</p>}</div>
+      {!none && groups.length > 0 && <div class="tb-answer-show">
       {chart && <TimeChart steps={steps} look={look} chosen={typeof chosen === "number" ? chosen : null} onChoose={onChoose} label={`${title} over time`} />}
       {listed.length > 0 && !none && <Bars key={q.by?.column} list={listed} plain={dated || (chart && listed.length < 3)} view={`${q.by?.column} ${m.of}`} chosen={chosen} onChoose={onChoose} most={open || FIRST} name={`${title} for each ${by?.name ?? "group"}`} />}
       <div class="tb-under-row">
@@ -64,7 +69,8 @@ export function AnswerView({ sheet, answer: a, chosen, onChoose, onCopy }: Answe
           : <button type="button" class="tb-quiet" onClick={() => setOpen(0)}>Show the first {FIRST}</button>)}
         {time && <button type="button" class="tb-quiet" onClick={() => setAsList(!asList)}>{asList ? "Show as a chart" : "Show as a list"}</button>}
       </div>
-    </section>
+      </div>}
+    </div></section>
   );
 }
 

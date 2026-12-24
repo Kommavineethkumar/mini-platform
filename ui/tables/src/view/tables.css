@@ -28,6 +28,9 @@
 .tb-row:hover { --tb-wash: var(--hover); }
 .tb-row.lit { --tb-wash: color-mix(in srgb, var(--accent) 9%, transparent); }
 .tb-row.lit:hover { --tb-wash: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* Nothing else is on screen to tell them from: the mark at the edge says it, and the colour steps back. */
+.all-lit .tb-row.lit { --tb-wash: color-mix(in srgb, var(--accent) 4%, transparent); }
+.all-lit .tb-row.lit:hover { --tb-wash: color-mix(in srgb, var(--accent) 9%, transparent); }
 .tb-row { background: var(--tb-wash); }
 .tb-row :is(.tb-num, .tb-cell.pin) { background: linear-gradient(var(--tb-wash), var(--tb-wash)), var(--cover); }
 .tb-lit { position: absolute; left: var(--sp-05); top: var(--sp-1); bottom: var(--sp-1); width: 3px; border-radius: var(--r-2xs); background: var(--accent); }
@@ -129,7 +132,8 @@
 .tb-drop { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--muted); }
 .tb-drop:hover { color: var(--ink); }
 .tb-adds { display: inline; font-size: var(--fs-sm); }
-.tb-adds .tb-word { margin-right: var(--sp-1); background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); }
+.tb-adds .tb-word { background: transparent; color: var(--muted); }
+.tb-adds .tb-word svg { margin-right: var(--sp-1); vertical-align: -1px; }
 .tb-adds .tb-word:hover, .tb-adds .tb-word[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
 :root[data-pointer="coarse"] .tb-say { line-height: 2.7; }
 :root[data-pointer="coarse"] :is(.tb-word, .tb-cond) { line-height: 2.2; }
@@ -172,6 +176,7 @@
 
 /* ---------------------------------------------------------------- the answer */
 .tb-answer { container-type: inline-size; min-width: 0; color: var(--ink); font-size: var(--fs-body); }
+.tb-answer-in { display: grid; grid-template-columns: minmax(0, 1fr); }
 .tb-answer-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
 .tb-figure { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; margin: 0 0 0 calc(var(--sp-2) * -1); padding: var(--sp-1) var(--sp-2) var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; text-align: start; }
 .tb-figure:hover:not(:disabled) { background: var(--hover); }
@@ -180,7 +185,7 @@
 .tb-big { font-size: calc(34px * var(--text-scale)); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .tb-from { color: var(--muted); font-size: var(--fs-sm); }
 .tb-copy { flex: none; margin-right: calc(var(--sp-2) * -1); }
-.tb-left { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); max-width: 64ch; }
+.tb-left { margin: var(--sp-1) 0 0; text-wrap: pretty; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); max-width: 64ch; }
 
 .tb-bars { margin: var(--sp-3) calc(var(--sp-2) * -1) 0; display: flex; flex-direction: column; }
 .tb-bar { display: grid; grid-template-columns: minmax(0, min(38%, var(--tb-label))) minmax(40px, 1fr) minmax(var(--tb-digits), max-content); align-items: center; column-gap: var(--sp-3); width: 100%; min-height: max(28px, var(--row)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: start; }
@@ -234,6 +239,11 @@
 .tb-along > span { position: absolute; transform: translateX(-50%); white-space: nowrap; text-align: center; line-height: 1.35; }
 .tb-year { display: block; color: var(--faint); }
 
+/* Wide and low, as over a table: the figure on the left, what it is made of beside it. */
+@container (min-width: 600px) {
+  .tb-answer-in:has(> .tb-answer-show) { grid-template-columns: minmax(170px, 1fr) minmax(0, 2.4fr); column-gap: var(--sp-6); }
+  .tb-answer-show > :first-child { margin-top: var(--sp-1); }
+}
 @container (max-width: 380px) {
   /* Too narrow for three columns: the bar goes under its words. */
   .tb-bars:not(.plain) .tb-bar { grid-template-columns: minmax(0, 1fr) max-content; row-gap: var(--sp-1); padding-block: var(--sp-15); }
@@ -243,17 +253,33 @@
 }
 
 /* ---------------------------------------------------------------- asking */
-.tb-ask { min-width: 0; }
-.tb-ask-line { position: relative; margin: 0; }
-.tb-ask-line .inp { width: 100%; height: max(34px, var(--field-h)); padding-right: 40px; }
+.tb-ask { container-type: inline-size; min-width: 0; }
+.tb-ask-row { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.tb-ask-line { position: relative; flex: 1 1 260px; min-width: 200px; margin: 0; }
+.tb-ask-line .inp { width: 100%; height: max(32px, var(--field-h)); padding-right: 40px; }
 .tb-ask-end { position: absolute; right: var(--sp-1); top: 0; bottom: 0; display: flex; align-items: center; }
-.tb-ask-end > :not(button) { margin-right: var(--sp-2); }
+.tb-ask-end > :not(button) { margin-right: var(--sp-15); }
+.tb-hint { display: inline-flex; color: var(--faint); pointer-events: none; }
+.tb-ask-line .inp:focus ~ .tb-ask-end .tb-hint { visibility: hidden; }
+:root[data-pointer="coarse"] .tb-hint { display: none; }
 .tb-go { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--accent-fill); color: var(--on-accent); }
-.tb-note { margin: var(--sp-15) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
-.tb-note:empty { margin: 0; }
-.tb-starters { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.tb-start { max-width: 100%; min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); color: var(--ink2); font: inherit; font-size: var(--fs-sm); line-height: var(--lh-tight); text-align: start; overflow-wrap: anywhere; }
-.tb-start:hover { background: var(--hover); color: var(--ink); }
+.tb-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); margin: var(--sp-15) 0 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
+.tb-note:empty { display: none; }
+/* One line of them: what would begin a second is out of sight (AskBox takes it from the keyboard too). */
+.tb-starters { list-style: none; flex: 999 1 200px; min-width: 0; height: max(28px, var(--hit-sm)); overflow: hidden; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.tb-starters li { max-width: 100%; }
+.tb-start { display: block; max-width: 100%; height: max(28px, var(--hit-sm)); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-md); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-start:hover { background: var(--sel-strong); color: var(--ink); }
+.tb-start:focus-visible, .tb-starters .tb-start:focus-visible { outline-offset: -2px; }
+@container (max-width: 559px) {
+  .tb-ask-row { flex-direction: column; align-items: stretch; }
+  .tb-ask-line, .tb-starters { flex: none; }
+}
+
+/* The conditions on the rows, in one line over the table */
+.tb-only { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.tb-only .tb-cond { align-items: stretch; min-height: var(--hit-sm); }
+.tb-only .tb-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 
 :is(.tb-word, .tb-drop, .tb-line, .tb-quiet, .tb-pill, .tb-figure, .tb-start, .tb-go):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 @media (prefers-reduced-motion: no-preference) {

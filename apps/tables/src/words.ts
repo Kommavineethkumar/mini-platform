@@ -63,3 +63,38 @@ export function copyFailure(name: string, r: Extract<Written, { ok: false }>): s
     default: return isNoFolder(r.error) ? "This workspace has no folder yet. Set one in Settings › Workspaces." : `The copy could not be saved. ${r.error instanceof Error ? r.error.message : ""}`.trim();
   }
 }
+
+// ---------------------------------------------------------------------------------------------- a question in plain words
+
+const quoted = (words: readonly string[]): string => { const q = words.slice(0, 3).map((w) => `“${w.length > 30 ? `${w.slice(0, 29)}…` : w}”`); return q.length < 2 ? q.join("") : `${q.slice(0, -1).join(", ")} or ${q.at(-1)}`; };
+/** How it went with the person's model: not asked, stopped by the person, too slow, not reached, or its reply was no question of this table. */
+export type ModelWent = "unasked" | "stopped" | "slow" | "failed" | "unsure";
+
+/** What could not be placed in the words, and what to do. `reading`: a closest reading is on screen to be corrected. */
+export function unsure(missed: readonly string[], went: ModelWent, reading: boolean, headings: readonly string[]): string {
+  const why = went === "slow" ? "Your model took too long. " : went === "failed" ? "Your model could not be reached. " : "";
+  const what = missed.length ? `Not sure what ${quoted(missed)} ${missed.length > 1 ? "mean" : "means"} here.` : reading ? "This is the closest reading of your words." : "Not sure what you mean.";
+  const next = reading ? "Press a word to change it." : headings.length ? `Try words from the headings, such as ${quoted(headings)}.` : "Try other words.";
+  // With a reading on screen the line beside its figure says this (modelLine).
+  const told = reading || went === "unasked" ? "" : " Your model was asked too. It saw the column names and a few of their values, not your rows.";
+  return `${why}${what} ${next}${told}`;
+}
+const SAW = "It saw the column names and a few of their values, not your rows. The figures are counted from the table.";
+/** Always said once a model was asked, whatever came of it. */
+export const modelLine = (used: boolean): string => (used ? `Worked out from your words by your model. ${SAW}` : `Your model was asked too, but this is Mini's own reading. ${SAW}`);
+export const WORKING = "Your model is working out what you mean…";
+
+/** What the rows gathered behind a figure are: "12 rows make up $1,240.00". */
+export function gathered(of: string, dated: boolean, rows: number, shown: string, empty: number, column: string): { before: string; figure: string; after: string } {
+  const n = count(rows, "row"), one = rows === 1;
+const what = `${dated ? "date" : "figure"} in ${column}`;
+  const none = !empty ? "" : empty < rows ? ` ${empty.toLocaleString("en-US")} of them ${empty === 1 ? "has" : "have"} no ${what}.` : one ? ` It has no ${what}.` : ` None of them has a ${what}.`;
+  switch (of) {
+    case "rows": return { before: n, figure: "", after: "" };
+    case "sum": return { before: `${n} ${one ? "makes" : "make"} up`, figure: shown, after: none };
+    case "average": return { before: one ? `${n} of` : `${n}, on average`, figure: shown, after: none };
+    case "middle": return { before: `${n} with a middle value of`, figure: shown, after: none };
+    case "different": return { before: `${n} with`, figure: shown, after: ` different ${shown === "1" ? "value" : "values"} of ${column}` };
+    default: { const word = of === "highest" ? (dated ? "latest" : "highest") : dated ? "earliest" : "lowest"; return { before: `The ${word} of ${n} is`, figure: shown, after: none }; }
+  }
+}

@@ -1,9 +1,11 @@
 // What the view needs from Mini: the workspace of the moment, its own storage, and the desk each workspace has.
 import { mini } from "@mini/sdk";
 import { capBack, capLost, Gate, refusedAccess } from "./access";
+import { Asker } from "./asker";
 import { Desk } from "./desk";
 import type { Disk } from "./disk";
 import { hostDisk } from "./hostDisk";
+import { hostModel } from "./hostModel";
 import { Keep, type Store } from "./keep";
 
 export const workspaceNow = (): string | undefined => { try { return mini.context?.workspace || undefined; } catch { return undefined; } };
@@ -33,7 +35,8 @@ export const listenToasts = (): (() => void) => mini.on("command", ({ name, args
   pressed.act();
 });
 
-export interface Place { workspace: string | undefined; desk: Desk; disk: Disk; keep: Keep; gate: Gate }
+export interface Place { workspace: string | undefined; desk: Desk; asker: Asker; disk: Disk; keep: Keep; gate: Gate }
+const door = hostModel();
 const places = new Map<string | undefined, Place>();
 
 /** Everything of one workspace. Going to another and back finds the open files as they were left. */
@@ -55,9 +58,10 @@ export function placeOf(workspace: string | undefined): Place {
     disk, keep, dayFirst: dayFirst(),
     toast: (text, label, act) => { button = label && act ? { label, act } : undefined; mini.ui.toast(text, label); },
     toastError: (text) => mini.ui.toastError(text),
+    quiet: () => typeof document === "undefined" || !document.querySelector(".tb-field.open"),
   });
   gate.subscribe(() => { desk.folderTaken = gate.closed; });
-  const place = { workspace, desk, disk, keep, gate };
+  const place = { workspace, desk, asker: new Asker({ desk, door }), disk, keep, gate };
   places.set(workspace, place);
   return place;
 }

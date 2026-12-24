@@ -2,11 +2,10 @@
 // the questions that column is good for.
 import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
-import { say } from "../ask";
 import type { Filter, Question, RowSort, Sheet } from "../types";
 import { ConditionPanel, usePanelWidth } from "./Choices";
 import { sortWords } from "./gridMath";
-import { bestColumn, bestGroup, groupersOf, suits } from "./words";
+import { bestColumn, bestGroup, groupersOf, shortSay, suits } from "./words";
 import "./tables.css";
 
 export interface ColumnMenuProps {
@@ -42,7 +41,7 @@ export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, 
   const [at, setAt] = useState({ x: 0, y: 0 });
   useLayoutEffect(() => { const r = anchor.getBoundingClientRect(); setAt({ x: Math.round(r.left + 4), y: Math.round(r.bottom + 2) }); }, [anchor, column]);
   const index = only.findIndex((f) => f.column === column), mine = index < 0 ? null : only[index] ?? null, others = useMemo(() => only.filter((_, i) => i !== index), [JSON.stringify(only), index]);
-  const asks = useMemo(() => questionsAbout(sheet, column).map((q) => ({ q, text: say(sheet, q).map((p) => p.text).join("") })), [sheet, column]);
+  const asks = useMemo(() => questionsAbout(sheet, column).map((q) => ({ q, text: shortSay(sheet, q) })), [sheet, column]);
   if (!col) return null;
   const set = (f: Filter | null): void => { const next = [...only]; if (index < 0) { if (f) next.push(f); } else if (f) next[index] = f; else next.splice(index, 1); onOnly(next); };
   const then = (fn: () => void) => () => { onClose(); fn(); };

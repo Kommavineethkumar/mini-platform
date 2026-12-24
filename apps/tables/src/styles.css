@@ -31,8 +31,31 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .sheets-more:hover { color: var(--ink); }
 
 .line { flex: none; }
-.work { flex: 1 1 0; display: flex; min-width: 0; min-height: 0; }
-.table-area { flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
+/* Asking stands over the table in one line. An answer opens under the field: with the table to its right where there is room for
+   both, and under it where there is not. The field itself never moves. */
+.work { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.table-side { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.table-area { flex: 1 1 0; display: flex; min-width: 0; min-height: 0; overflow: hidden; }
+.ask { flex: none; display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; padding: var(--sp-2) 0; border-bottom: 1px solid var(--hair); }
+.ask > .tb-ask { flex: none; margin: 0 var(--sp-35); }
+/* The field stays; what is under it scrolls. */
+.answer { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-35) var(--sp-3); outline: none; }
+.answer > .tb-answer { margin-top: var(--sp-4); }
+.answer-tools { float: right; display: flex; margin: 0 calc(-1 * var(--sp-15)) 0 var(--sp-2); }
+.rows-line { flex: none; display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); min-height: 36px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-35); box-sizing: border-box; border-bottom: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); }
+.rows-tx { min-width: 0; overflow-wrap: anywhere; }
+.rows-tx b { color: var(--ink); font-weight: var(--fw-semibold); }
+.rows-dot { color: var(--faint); }
+.rows-all { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text, var(--accent)); font: inherit; white-space: nowrap; }
+.rows-all:hover { background: var(--hover); }
+.rows-all svg { display: none; }
+@media (min-width: 860px) {
+  .work[data-answer] { flex-direction: row; }
+  .work[data-answer] > .ask { width: clamp(320px, 31%, 400px); padding-bottom: 0; border-bottom: 0; border-right: 1px solid var(--hair); }
+}
+@media (max-width: 859px) {
+  .work[data-answer] > .ask { max-height: 58%; padding-bottom: 0; }
+}
 .foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); padding: var(--sp-1) var(--sp-35) calc(var(--sp-1) + var(--safe-bottom, 0px)); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 
 .center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); height: 100%; padding: var(--sp-6); box-sizing: border-box; text-align: center; color: var(--muted); }
@@ -78,6 +101,9 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
   .line .mini-banner { flex-wrap: wrap; }
   .line .mini-banner-text { flex: 1 1 70%; }
   .line .mini-banner-actions { max-width: none; }
+  /* One group's rows take the place of the answer, and "Show all" goes back to it. */
+  .work[data-rows] > .ask { display: none; }
+  .rows-all svg { display: block; }
   .start { padding-top: var(--sp-5); }
   .files-time { display: none; }
 }

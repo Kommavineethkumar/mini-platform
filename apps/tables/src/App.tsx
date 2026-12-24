@@ -2,13 +2,14 @@
 // and to the keys, and shows one line at a time about what needs saying.
 import { Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { libraryPage, takenWords } from "./access";
+import { Ask, litRows, RowsLine } from "./Ask";
 import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow } from "./api";
 import { Bar, SheetTabs } from "./Bar";
 import type { OpenFile } from "./desk";
 import { MAX_BYTES, Stopped, TooBig } from "./disk";
-import { Grid } from "./parts";
+import { ColumnMenu, Grid } from "./parts";
 import { copyName, folderOf, suggestCopy } from "./policy";
 import { useRows } from "./rows";
 import { Start } from "./Start";
@@ -34,12 +35,12 @@ const reading = (file: File) => async (signal: AbortSignal, onProgress: (done: n
 };
 const MAX_DROP = 5;
 
-type Reveal = { reveal(row: number, col?: number): void; focus(): void };
+type Reveal = { reveal(row: number, col?: number): void; show(col: number): void; focus(): void };
 
 export function App() {
   const [, paint] = useReducer((n: number) => n + 1, 0);
   const [workspace, setWorkspace] = useState(workspaceNow);
-  const place = placeOf(workspace), { desk, gate } = place;
+  const place = placeOf(workspace), { desk, gate, asker } = place;
   const [turn, comeBack] = useReducer((n: number) => n + 1, 0);
   const [finding, setFinding] = useState(false);
   const [dropping, setDropping] = useState(false);
@@ -47,11 +48,17 @@ export function App() {
   const [closing, setClosing] = useState<OpenFile | null>(null);
   const [formulasSeen, setFormulasSeen] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null), fileInput = useRef<HTMLInputElement>(null), findInput = useRef<HTMLInputElement>(null);
-  const grid = useRef<Reveal | null>(null);
+  const grid = useRef<Reveal | null>(null), askInput = useRef<HTMLInputElement>(null), answerBox = useRef<HTMLElement>(null);
+  const [heading, setHeading] = useState<{ column: number; anchor: HTMLElement } | null>(null);
   useKeepFocus(root);
 
   const file = desk.front, view = desk.view(), ready = file?.status === "ready" && !!view;
   const unsaved = file ? desk.unsaved(file) : 0;
+  const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
+  useEffect(() => setHeading(null), [file?.id, file?.sheet]);
+  // The rows behind a figure come with the column it was worked out from in sight.
+  const measured = view?.chosen && view.asked && view.asked.measure.of !== "rows" ? view.asked.measure.column : -1;
+  useEffect(() => { if (measured < 0) return; const frame = requestAnimationFrame(() => grid.current?.show(measured)); return () => cancelAnimationFrame(frame); }, [measured, view?.chosen]);
 
   useEffect(() => { const offs = [desk.subscribe(() => paint(0)), gate.subscribe(() => paint(0))]; return () => { for (const off of offs) off(); }; }, [desk, gate]);
 
@@ -74,9 +81,14 @@ export function App() {
   const go = (at: { row: number; col: number } | null) => { if (at) requestAnimationFrame(() => grid.current?.reveal(at.row, at.col)); };
   const startFind = () => { setFinding(true); requestAnimationFrame(() => { findInput.current?.focus(); findInput.current?.select(); }); };
   const saveNow = () => { void desk.save(); };
+  const startAsk = () => { askInput.current?.focus(); askInput.current?.select(); };
+  /** The answer goes, and the table is as it was. The field keeps the keyboard, for the next question. */
+  const away = () => { asker.drop(); desk.putAway(); askInput.current?.focus(); };
+  /** Escape outside the answer: first every row of it again, then the table as it was. */
+  const back = (): boolean => { const v = desk.view(); if (!v?.asked) return false; if (v.chosen !== null) desk.choose(null); else away(); return true; };
 
-  const now = useRef({ open, home, startFind, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready });
-  now.current = { ...now.current, open, home, startFind, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready };
+  const now = useRef({ open, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready });
+  now.current = { ...now.current, open, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready };
   useRows(desk, workspace, (path) => { const f = desk.find(path); return !f || close(f); });
 
   // ---- Mini ------------------------------------------------------------------------------------------------
@@ -104,6 +116,7 @@ export function App() {
         return { opened: true, name: f.name };
       }),
       mini.handle("tables.choose.v1", () => { now.current.home(); return { shown: true }; }),
+      mini.handle("tables.ask.v1", () => { if (now.current.ready) now.current.startAsk(); return { shown: now.current.ready }; }),
       mini.handle("tables.find.v1", () => { if (now.current.ready) now.current.startFind(); return { shown: now.current.ready }; }),
     ];
     const gone = () => { for (const p of everyPlace()) p.desk.flush(); };
@@ -125,9 +138,15 @@ export function App() {
   // ---- keys ------------------------------------------------------------------------------------------------
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.altKey || !(e.metaKey || e.ctrlKey) || document.querySelector('[aria-modal="true"]')) return;
-      const n = now.current, k = e.key.toLowerCase();
-      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+      if (e.defaultPrevented || e.isComposing || e.altKey || document.querySelector('[aria-modal="true"]')) return;
+      const n = now.current, k = e.key.toLowerCase(), at = document.activeElement;
+      // A key pressed on a cell that can be typed in goes to that cell: the table's own field has the keyboard by now.
+      const typing = [e.target, at].some((el) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)));
+      if (!(e.metaKey || e.ctrlKey)) {
+        if (!n.ready || typing) return;
+        if (k === "/") { e.preventDefault(); n.startAsk(); } else if (k === "escape" && n.back()) e.preventDefault();
+        return;
+      }
       if (k === "o" && !e.shiftKey) { e.preventDefault(); n.home(); return; }
       if (!n.ready) return;
       if (k === "f" && !e.shiftKey) { e.preventDefault(); n.startFind(); }
@@ -190,23 +209,28 @@ export function App() {
         onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div class="line">{line()}</div>
-      {/* The work area. A panel beside or above the table goes in here, before .table-area: the area gives way to it. */}
-      <main class="work" aria-label={file ? file.name : "Tables"}>
+      {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
+      <main class="work" data-answer={ready && view?.asked ? "" : undefined} data-rows={ready && view?.asked && view.chosen !== null ? "" : undefined} aria-label={file ? file.name : "Tables"}>
         {!file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} />
           : file.status === "opening" ? <Opening file={file} onStop={() => { desk.stopOpening(file); comeBack(0); }} />
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
-              : view && <TableArea key={`${file.id}\n${file.sheet}`} top={view.top} left={view.left} onScroll={(t, l) => desk.scrolled(t, l)}>
-                {view.words.trim() && !view.rows.length
-                  ? <div class="center" role="status"><Icon name="search" size={22} /><p>No row has “{view.words.trim()}”.</p><Button onClick={() => { desk.setWords(""); setFinding(false); }}>Show every row</Button></div>
-                  : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} gridRef={grid}
-                    {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
-              </TableArea>}
+              : view && <>
+                {view.shown.columns.length > 0 && view.shown.rows > 0 && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t) }} />}
+                <div class="table-side">
+                  <RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} />
+                  <div class="table-area" key={`${file.id}\n${file.sheet}`}>
+                    {!view.rows.length && (view.words.trim() || view.only.length > 0) ? <NoRows words={view.words.trim()} only={view.only.length > 0} onAll={() => { desk.showEvery(); setFinding(false); }} />
+                      : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} lit={lit} gridRef={grid}
+                        place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => { view.widths = w; }} onColumn={(column, anchor) => setHeading({ column, anchor })}
+                        {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
+                  </div>
+                </div>
+                {heading && view.shown.columns[heading.column] && <ColumnMenu sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }} onClose={() => setHeading(null)} />}
+              </>}
       </main>
-      {ready && view && <footer class="foot">
-        <span class="num" role="status">{view.words.trim() ? `${view.rows.length.toLocaleString("en-US")} of ${count(view.shown.rows, "row")}` : count(view.shown.rows, "row")}</span>
-        {view.base.notes.map((n) => <span key={n} class="foot-note">{n}</span>)}
-      </footer>}
+      {ready && view && <span class="sr-only" role="status">{view.rows.length !== view.shown.rows ? `${view.rows.length.toLocaleString("en-US")} of ${count(view.shown.rows, "row")}` : count(view.shown.rows, "row")}</span>}
+      {ready && !!view?.base.notes.length && <footer class="foot">{view.base.notes.map((n) => <span key={n}>{n}</span>)}</footer>}
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
       {copying && <CopyDialog file={copying} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
       {closing && <Dialog alert title={`Close ${closing.name} without saving?`} sub={`Your ${count(desk.unsaved(closing), "change")} are too many to keep for later, so they would be lost.`} width={400} onClose={() => setClosing(null)}
@@ -228,23 +252,8 @@ function Opening({ file, onStop }: { file: OpenFile; onStop: () => void }) {
   );
 }
 
-/** The table's own box. It remembers how far the table inside was scrolled and goes back there when it is shown again. */
-function TableArea({ top, left, onScroll, children }: { top: number; left: number; onScroll: (top: number, left: number) => void; children: preact.ComponentChildren }) {
-  const box = useRef<HTMLDivElement>(null), tell = useRef(onScroll);
-  tell.current = onScroll;
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    if (top || left) {
-      const inner = [...el.querySelectorAll<HTMLElement>("*")].find((x) => /auto|scroll/.test(getComputedStyle(x).overflowY));
-      if (inner) { inner.scrollTop = top; inner.scrollLeft = left; }
-    }
-    // Scrolling does not bubble, so it is caught on its way down.
-    const on = (e: Event) => { const t = e.target; if (t instanceof HTMLElement && t !== el && t.closest('[role="menu"],[role="dialog"]') === null) tell.current(t.scrollTop, t.scrollLeft); };
-    el.addEventListener("scroll", on, { capture: true, passive: true });
-    return () => el.removeEventListener("scroll", on, { capture: true });
-  }, []);
-  return <div class="table-area" ref={box}>{children}</div>;
+function NoRows({ words, only, onAll }: { words: string; only: boolean; onAll: () => void }) {
+  return <div class="center" role="status"><Icon name={words ? "search" : "filter"} size={22} /><p>{!words ? "No row fits these conditions." : only ? `No row that fits these conditions has “${words}”.` : `No row has “${words}”.`}</p><Button onClick={onAll}>Show every row</Button></div>;
 }
 
 function CopyDialog({ file, save, onClose }: { file: OpenFile; save: (name: string) => Promise<{ ok: true; path: string } | { ok: false; words: string }>; onClose: () => void }) {
