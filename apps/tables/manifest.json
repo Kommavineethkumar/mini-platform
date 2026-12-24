@@ -83,7 +83,7 @@
         "title": "Open a table",
         "subtitle": "Look through a CSV or Excel file, or ask it something",
         "icon": "grid",
-        "keywords": ["spreadsheet", "excel", "csv", "xlsx", "sheet", "workbook", "budget", "total", "add up", "average", "filter", "ask", "vlookup", "lookup", "join", "compare", "difference"],
+        "keywords": ["spreadsheet", "excel", "csv", "xlsx", "sheet", "workbook", "budget", "total", "add up", "average", "filter", "ask"],
         "mode": "screen",
         "action": "tables.launcher.open.v1"
       },
