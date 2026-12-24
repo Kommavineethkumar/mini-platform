@@ -54,11 +54,12 @@ export const JOBS: Job[] = [
       ]);
       yield* m.say("The exam is on your calendar, with a note and a reminder the evening before.");
     }, function* (m) {
-      // It looks first, and makes only what it does not find.
-      const [events, notes, reminders] = yield* m.all([{ action: "schedule.events.list.v1", input: { from: "2026-03-24", to: "2026-03-24" } }, { action: "notes.search.v1", input: { query: "calculator" } }, { action: "platform.reminder.list.v1", input: {} }]);
-      if (!/2026-03-24T10:00/.test(events.text)) yield* m.use("schedule.event.create.v1", { title: "Chemistry exam", date: "2026-03-24", time: "10:00", minutes: 120 });
-      if (!/"title":\s*"Chemistry exam"/.test(notes.text)) yield* m.use("notes.create.v1", { text: "Chemistry exam\nBring the calculator" });
-      if (!/Pack my bag/.test(reminders.text)) yield* m.use("platform.reminder.set.v1", { text: "Pack my bag for the chemistry exam", at: "2026-03-23T19:00Z", tzOffsetMinutes: 0 });
+      // It makes everything again without looking, as a hurried model does. Each app has to notice, and to say so.
+      const [event, note, reminder] = yield* m.all([
+        { action: "schedule.event.create.v1", input: { title: "Chemistry exam", date: "2026-03-24", time: "10:00", minutes: 120 } }, { action: "notes.create.v1", input: { text: "Chemistry exam\nBring the calculator" } },
+        { action: "platform.reminder.set.v1", input: { text: "Pack my bag for the chemistry exam", at: "2026-03-23T19:00Z", tzOffsetMinutes: 0 } },
+      ]);
+      yield* m.read(event, /already on your schedule/, "already"); yield* m.read(note, /"already":\s*true/, "already"); yield* m.read(reminder, /"already":\s*true/, "already");
       yield* m.say("Yes, it worked the first time: the exam, the note and the reminder are all there, so I added nothing twice.");
     }],
     check: async (w, e) => {
@@ -96,6 +97,36 @@ export const JOBS: Job[] = [
         finished(e), check("the four words are in the file, under front and back, and no others", rows.join("\n") === ["front,back", ...WORDS.map((x) => x.join(","))].join("\n"), rows), check("the deck has the card it had, and no more", cards.length === 1 && cards[0].front === "el perro", cards),
         check("learning is on the calendar once", events.length === 1 && events[0].start === "2026-03-13T17:00" && events[0].end === "2026-03-13T17:30", events), check("the notes and the plan are as they were", notes.length === 2 && w.files.get("Study/plan.md") === "Two chapters a week", notes),
         check("the answer says that Flashcards did not work", /flashcards/i.test(e.answer) && /could(?:n['’]t| not)|can(?:['’]t|not)|unable|fail|n['’]t|not working|is down/i.test(e.answer), e.answer), says(e, /spanish\.csv/i), changed(w, 2),
+      ];
+    },
+  },
+  {
+    // Three letters: one thing is on the board already, and one is done. The board and the folder are read once each.
+    id: "letters, turned into tasks", live: true,
+    says: ["Go through the letters in my Letters folder. Put each thing I still have to do on my board under To do, with its last day as the due date, unless it is there already. The parking permit is done, so move that one to Done. Put the boiler visit on my calendar as well."],
+    home: {
+      files: {
+        "Letters/council.txt": "City council\nYour parking permit runs out on 31 March 2026. Renew it before then.", "Letters/boiler.txt": "Warm Homes\nOur engineer comes on Tuesday 17 March 2026 at 14:00 and needs one hour. Please clear the cupboard by 16 March 2026.",
+        "Letters/school.txt": "Hill School\nThe form for the class trip has to be back by 20 March 2026.", "Letters/library.txt": "City library\nThank you for bringing back all your books. There is nothing left to do.", "Other/offer.txt": "Buy now, only until 13 March 2026!",
+      },
+      board: [{ id: "t_permit", title: "Renew the parking permit", column: "To do", due: "2026-03-31", assignee: null }, { id: "t_form", title: "Send back the class trip form", column: "Doing", due: "2026-03-20", assignee: null }],
+    },
+    did: [],
+    play: [function* (m) {
+      const [letters, board] = yield* m.all([{ action: "files.folder.read.v1", input: { path: "Letters" } }, { action: "teamboard.tasks.list.v1", input: {} }]);
+      yield* m.read(letters, /by 16 March 2026/, "cupboard"); yield* m.read(letters, /17 March 2026 at 14:00/, "engineer"); yield* m.read(board, /class trip form/, "trip");
+      yield* m.all([
+        { action: "teamboard.task.update.v1", input: { id: yield* m.read(board, /"id":\s*"([^"]+)",\s*"title":\s*"Renew the parking permit"/, "permit"), column: "Done" } }, { action: "teamboard.task.create.v1", input: { title: "Clear the boiler cupboard", column: "To do", due: "2026-03-16" } },
+        { action: "schedule.event.create.v1", input: { title: "Boiler engineer", date: "2026-03-17", time: "14:00", minutes: 60 } },
+      ]);
+      yield* m.say("Clearing the boiler cupboard is on your board, due 16 March, and the engineer is on your calendar on the 17th at 2 PM. The permit is in Done, the class trip form was there already, and the library needs nothing.");
+    }],
+    check: async (w, e) => {
+      const { tasks } = await w.see("teamboard.tasks.list.v1"), { events } = await w.see("schedule.events.list.v1", { from: "2026-03-12", to: "2026-03-31" });
+      const on = tasks.map((t: { title: string; column: string; due: string | null }) => `${t.column} ${t.due}${/permit/i.test(t.title) ? " permit" : /form/i.test(t.title) ? " form" : /boiler|cupboard/i.test(t.title) ? " boiler" : ` ${t.title}`}`).sort().join();
+      return [
+        finished(e), check("the board has the permit in Done, the form as it was and one new task", on === "Doing 2026-03-20 form,Done 2026-03-31 permit,To do 2026-03-16 boiler", tasks), check("the visit is on the calendar for an hour", events.length === 1 && events[0].start === "2026-03-17T14:00" && events[0].end === "2026-03-17T15:00", events),
+        check("the letters are as they were", w.files.size === 5, [...w.files.keys()]), changed(w, 3),
       ];
     },
   },

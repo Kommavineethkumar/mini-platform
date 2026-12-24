@@ -217,7 +217,7 @@ describe("Stain · ask", () => {
       expect(groups).toHaveLength(4);
       await act(() => {
         for (const group of groups) for (const option of options(group).slice(0, 5)) option.click();
-        draft.forEach((value, i) => edit(i, value));
+        draft.forEach((value, i) => { edit(i, value); });
       });
       await act(() => { submit(); });
       expect(sent()).toEqual([]);
@@ -227,7 +227,7 @@ describe("Stain · ask", () => {
 
       await act(() => {
         for (const group of groups) for (const option of options(group).slice(1, 5)) option.click();
-        short.forEach((value, i) => edit(i, value));
+        short.forEach((value, i) => { edit(i, value); });
         submit();
         submit();
       });
@@ -267,7 +267,7 @@ describe("Stain · ask", () => {
 
       await act(() => {
         for (const option of form.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')) option.click();
-        [...earlier, over].forEach((text, i) => select(i, text));
+        [...earlier, over].forEach((text, i) => { select(i, text); });
         submit();
       });
       expect(sent()).toEqual([]);

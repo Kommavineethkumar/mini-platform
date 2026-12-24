@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { checkGit, hostGlobals, listFiles, workspaceOver } from "../src/workspace";
 
+// The word a host path starts with, as the manifest and the calls write it.
+const WS = "${workspace}";
+
 describe("git is not offered while it cannot be isolated", () => {
   const cap = async () => { throw new Error("must not be called"); };
   it("is not declared as a program the app may run", () => {
@@ -123,7 +126,7 @@ describe("workspace paths", () => {
     const ws = workspaceOver(async (_c, _o, a) => { calls.push(a); return { entries: [{ name: "src", kind: "dir" }, { name: "node_modules", kind: "dir" }, { name: "a.ts", kind: "file", size: 3 }] } as never; });
     await expect(ws.read("../etc/passwd")).rejects.toThrow(/inside the workspace/);
     expect((await listFiles(ws, 10, 1)).files.map((f) => f.path)).toEqual(["a.ts", "src/a.ts"]);
-    expect(calls).toContainEqual({ path: "${workspace}/src" });
-    expect(calls).not.toContainEqual({ path: "${workspace}/node_modules" });
+    expect(calls).toContainEqual({ path: `${WS}/src` });
+    expect(calls).not.toContainEqual({ path: `${WS}/node_modules` });
   });
 });
