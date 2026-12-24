@@ -39,7 +39,7 @@ export interface CarryParcel {
   uses: string[];
   /** It started from a teammate's app. */
   fromTeam: boolean;
-  /** The team sees it now, so there may be comments that stay. */
+  /** The team sees it now, so there may be comments that stay. Known only while Builder is open. */
   shown: boolean;
 }
 
@@ -54,6 +54,14 @@ export async function parcelOf(d: Draft, shown = false): Promise<CarryParcel | u
     ...(Object.keys(icon).length ? { icon } : {}), header, html, number: head + 1, version: await snapshotSha(html),
     keeps: deriveCaps(html, [], []).caps.includes("storage.kv"), uses: usedActions(html).ids, fromTeam: Boolean(d.fromTeam), shown,
   };
+}
+
+/** One of the apps here, for Mini's own window that copies a whole project (docs/design/projects.md): the parcel, read without Builder being open. */
+export async function parcelHere(kv: KvLike, input: { app?: unknown } | null | undefined): Promise<CarryParcel> {
+  const id = typeof input?.app === "string" ? input.app : "", known = id !== "" && projectRows(await kv.get(PROJECTS_KEY)).some((r) => r.id === id);
+  const kept = known ? await kv.get(projectKey(id)) : null, parcel = kept ? await parcelOf({ ...revive(kept, DEFAULT_BLUEPRINT), projectId: id }) : undefined;
+  if (!parcel) throw failed("not_found", "There is no app to copy yet.");
+  return parcel;
 }
 
 // ---- in the other workspace ----------------------------------------------------------------------------------------
@@ -74,7 +82,7 @@ const oneLine = (v: unknown, max: number) => (typeof v === "string" ? v.replace(
 
 /** Only the person, through Mini's own window. An app or an agent could otherwise put a page of its choosing among the person's apps, or read which of them are copies. */
 export function personOnly(actor: { kind?: unknown } | null | undefined): void {
-  if (actor?.kind !== "user") throw failed("forbidden", "Only you can copy an app to another workspace, from Builder's own menu.");
+  if (actor?.kind !== "user") throw failed("forbidden", "Only you can copy an app to another workspace, from Mini's own menus.");
 }
 
 interface Note { workspace: string; app: string; project: string }

@@ -17,6 +17,8 @@ other way round, except by saving files. This page says what a person can do now
    another copy**. Bringing it up adds one version to that copy, so Undo there goes back. When the copy was changed there since, the
    window says so first. When the copy has this version already, only another copy is offered.
 
+A whole project can be copied too, with the apps made for it: see [Copying a project to another workspace](projects.md#copying-a-project-to-another-workspace).
+
 The copy is an app of its own, with its own id. The app it came from does not change, and nothing is installed, shared or shown to a team.
 
 ## What goes and what stays
@@ -37,8 +39,9 @@ nothing: the part waits. When Builder itself is off there, there is no button, o
 - **Builder** does not learn which workspaces there are. The shell tells it yes or no (`labs.carry`), and it hands over one app
   (`mini.builder.carry`). The shell takes that only from Builder's own frame, and keeps only the fields it knows.
 - **The other workspace's Builder** keeps the copy with `builder.app.take.v1`, and says which copies it has with
-  `builder.app.copies.v1`. Both run in the worker, whether or not Builder is open there. Both refuse every caller but the person: an
-  app (Builder's own page too), an agent, another assistant or the system gets `forbidden`.
+  `builder.app.copies.v1`. For a whole project the shell reads each app here with `builder.app.parcel.v1`. All three run in the worker,
+  whether or not Builder is open. All three refuse every caller but the person: an app (Builder's own page too), an
+  agent, another assistant or the system gets `forbidden`.
 - The page is cleaned and measured again there, and what it may use is read from the page, not from what was sent.
 - The copy, its row in the list and the note of where it came from are written together or not at all.
 

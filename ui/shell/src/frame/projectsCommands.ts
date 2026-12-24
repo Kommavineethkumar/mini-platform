@@ -1,6 +1,6 @@
 // Projects in the palette (labs.projects; docs/design/projects.md). Spread into frame/commands.ts; with the lab off none is listed.
 import { labProjects } from "../state/labSignals";
-import { currentProject, enterLoose, enterProject, inLoose, leaveProject, newProject, openEnvSheet, projectPick, projects, projectsLocked } from "../state/projectsStore";
+import { canCarryProject, carrySheet, currentProject, enterLoose, enterProject, inLoose, leaveProject, newProject, openEnvSheet, projectPick, projects, projectsLocked } from "../state/projectsStore";
 import { askAboutProject, canAskAboutProject } from "./sidebar/projectAsk";
 import { canMakeApp, makeHere } from "./sidebar/ProjectMake";
 import { BUILDER_APP } from "../state/builderHook";
@@ -23,6 +23,7 @@ export const PROJECTS_COMMANDS: Record<string, () => void> = {
   "projects.ask": () => { close(); const p = on() ? currentProject.value : null; if (p && canAskAboutProject()) askAboutProject(p); },
   "projects.app": () => { close(); const p = on() ? currentProject.value : null; if (p && canMakeApp()) makeHere(p, BUILDER_APP); },
   "projects.environment": () => { close(); const p = on() ? currentProject.value : null; if (p) openEnvSheet(p.id); },
+  "projects.carry": () => { close(); const p = on() ? currentProject.value : null; if (p && canCarryProject.value) carrySheet.value = p.id; },
   "projects.loose": () => { close(); if (!on()) return; show(); enterLoose(); },
   "projects.leave": () => { close(); leaveProject(); },
 };
@@ -33,6 +34,7 @@ export const PROJECTS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "projects.ask", get title() { return `Ask the Agent about ${currentProject.value?.name ?? "this project"}…`; }, sub: "It gets the names of what is in it, and you see that before it is sent", keywords: ["project", "ask", "agent", "about", "question"], icon: "agent", available: () => on() && !!currentProject.value && canAskAboutProject() },
   { name: "projects.app", get title() { return `New app for ${currentProject.value?.name ?? "this project"}`; }, sub: "Say what you want in Builder. The app goes in the project", keywords: ["project", "new", "app", "make", "build", "builder"], icon: "plus", available: () => on() && !!currentProject.value && canMakeApp() },
   { name: "projects.environment", get title() { return `Environment of ${currentProject.value?.name ?? "this project"}…`; }, sub: "How the Agent works in it, its folder, variables and setup", keywords: ["project", "environment", "setup", "set up", "research", "development", "variables", "folder"], icon: "gear", available: () => on() && !!currentProject.value },
+  { name: "projects.carry", get title() { return `Copy ${currentProject.value?.name ?? "this project"} to another workspace…`; }, sub: "Its pages and the apps made for it. You see what goes and what stays first", keywords: ["project", "copy", "move", "workspace", "duplicate", "team", "personal"], icon: "copy", available: () => on() && !!currentProject.value && canCarryProject.value },
   { name: "projects.loose", title: "Show what is not in a project", sub: "Only what no project has, ready to be sorted", keywords: ["project", "projects", "loose", "none", "unsorted", "other", "without"], icon: "folder", available: () => on() && !inLoose.value },
   { name: "projects.leave", get title() { return inLoose.value ? "Back to everything" : `Leave ${currentProject.value?.name ?? "this project"}`; }, sub: "Show everything in the sidebar again", keywords: ["project", "projects", "leave", "everything", "all", "back"], icon: "left", available: () => on() && (!!currentProject.value || inLoose.value) },
 ];
