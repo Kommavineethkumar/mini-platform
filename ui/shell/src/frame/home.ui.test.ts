@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+// The home page (the first empty pane) in the shell: a new person sees the greeting, the question and the apps and no empty
+// headings; a busy day adds what is going on and where to pick up, each row opening its own thing with one press; asking opens
+// the Agent in this pane with the words sent; other empty panes keep to the apps; presenting takes every title off the page.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { SbEntry } from "../state/sidebarModel";
+import { presenting } from "../state/audience";
+import { emptyLayout, type ShellLayout } from "../state/layout";
+import { layoutMode } from "../state/layoutModeModel";
+import { NOW_SHOWN } from "../state/home";
+import { now } from "../state/sidebar";
+import { apps, contexts, layout, pendingRequests, recents, reviewRequestId, winW } from "../state/store";
+import { Panes } from "./Panes";
+
+const sb = vi.hoisted(() => ({ entries: null as unknown as { value: SbEntry[] }, command: vi.fn(async () => undefined) }));
+vi.mock("../state/sidebar", async (orig) => {
+  const { signal } = await import("@preact/signals");
+  sb.entries = signal<SbEntry[]>([]);
+  return { ...(await orig<Record<string, unknown>>()), entries: sb.entries, wireSidebar: () => undefined };
+});
+vi.mock("./sidebar/commands", async (orig) => ({ ...(await orig<Record<string, unknown>>()), sidebarCommand: sb.command }));
+vi.mock("./layer/FrameLayer", () => ({ FrameSlot: () => null, FrameLayer: () => null }));
+
+const NOW = new Date(2026, 11, 9, 14, 0).getTime();
+const AGENT = "dev.mini.agent", NOTES = "dev.mini.notes";
+const app = (id: string, name: string, category = "productivity") => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, category, capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
+const run = (id: string, loading: boolean): SbEntry => ({ appId: AGENT, id: `run:${id}`, kind: "run", title: "Working…", subtitle: `Task ${id}`, lastActiveAt: NOW, state: { agent: true, loading } });
+const note: SbEntry = { appId: NOTES, id: "n1", kind: "item", title: "Launch plan", lastActiveAt: NOW - 5 * 60_000 };
+const request = { id: "q1", kind: "action", actor: { kind: "agent", runId: "x", appId: AGENT }, summary: "Delete the old checklist", detail: {}, risk: "low", status: "pending", limits: {}, createdAt: NOW - 60_000, expiresAt: NOW + 3_600_000, routedTo: "user" };
+
+let root: HTMLElement;
+const show = () => act(() => render(h(Panes, {}), root));
+const sections = () => [...root.querySelectorAll<HTMLElement>("[data-home]")].map((s) => s.dataset.home);
+const rows = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(`[data-home=${name}] .home-row`)];
+const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  now.value = NOW;
+  winW.value = 1600; layoutMode.value = "shell";
+  apps.value = [app(AGENT, "Agent", "agent"), app(NOTES, "Notes")];
+  layout.value = emptyLayout();
+  sb.entries.value = []; pendingRequests.value = []; recents.value = []; reviewRequestId.value = null; contexts.value = null;
+  sb.command.mockClear();
+  root = document.createElement("div"); document.body.appendChild(root);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); presenting.value = false; apps.value = []; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it("first use: the greeting, the question and the apps, with no empty heading", () => {
+  show();
+  expect(root.querySelector("h2")?.textContent).toBe("Good afternoon");
+  expect(sections()).toEqual(["apps"]);
+  expect([...root.querySelectorAll(".home-app-name")].map((b) => b.textContent)).toEqual(["Agent", "Notes", "Library"]);
+  expect(root.querySelector(".home-ask-input")?.getAttribute("aria-label")).toBe("Ask the Agent");
+  expect(root.querySelector<HTMLButtonElement>(".home-ask-go")?.disabled).toBe(true);
+});
+
+it("without an Agent there is no question to ask it", () => {
+  apps.value = [app(NOTES, "Notes")];
+  show();
+  expect(root.querySelector(".home-ask")).toBeNull();
+});
+
+it("greets by the account's name", () => {
+  contexts.value = { local: [], active: null, accounts: [{ id: "a", user: { id: "u", name: "Ana Ruiz", email: "ana@fieldwork.test" }, orgs: [] }] } as never;
+  show();
+  expect(root.querySelector("h2")?.textContent).toBe("Good afternoon, Ana Ruiz");
+});
+
+it("asking opens the Agent in this pane, with the words sent as the command bar sends them", async () => {
+  show();
+  const input = root.querySelector<HTMLInputElement>(".home-ask-input") as HTMLInputElement;
+  act(() => { input.value = "  Plan my week "; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.querySelector<HTMLButtonElement>(".home-ask-go")?.disabled).toBe(false);
+  await act(async () => { root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await flush(); });
+  expect(layout.value.items).toEqual([expect.objectContaining({ appId: AGENT, params: { prompt: "Plan my week", source: "palette" } })]);
+});
+
+it("a busy day: requests open their card, runs and places open as their sidebar rows do", () => {
+  sb.entries.value = [run("a", true), note];
+  pendingRequests.value = [request as never];
+  show();
+  expect(sections()).toEqual(["now", "recent", "apps"]);
+  const [ask, work] = rows("now");
+  expect(ask?.textContent).toContain("Delete the old checklist");
+  expect(ask?.querySelector(".home-state")?.textContent).toBe("Review");
+  act(() => { ask?.click(); });
+  expect(reviewRequestId.value).toBe("q1");
+  expect(work?.textContent).toContain("Task a");
+  expect(work?.querySelector(".home-state")?.textContent).toBe("Working");
+  act(() => { work?.click(); });
+  const [place] = rows("recent");
+  expect(place?.querySelector(".home-row-sub")?.textContent).toBe("Notes · 5 min ago");
+  act(() => { place?.click(); });
+  expect(sb.command.mock.calls).toEqual([[expect.objectContaining({ id: "run:a" }), "activate"], [expect.objectContaining({ id: "n1" }), "activate"]]);
+});
+
+it("a very busy day shows the first few and offers the rest in place", () => {
+  sb.entries.value = Array.from({ length: NOW_SHOWN + 2 }, (_, i) => run(`r${i}`, true));
+  show();
+  expect(rows("now")).toHaveLength(NOW_SHOWN);
+  const more = root.querySelector<HTMLButtonElement>("[data-home=now] .btn");
+  expect(more?.textContent).toBe("Show 2 more");
+  act(() => { more?.click(); });
+  expect(rows("now")).toHaveLength(NOW_SHOWN + 2);
+  expect(more?.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("only the first empty pane is the home page; an app opens in the pane it was pressed in", () => {
+  layout.value = { mode: 2, items: [] } as ShellLayout;
+  show();
+  const [first, second] = [...root.querySelectorAll<HTMLElement>(".slot-empty")];
+  expect(first?.querySelector("h2")).not.toBeNull();
+  expect(second?.querySelector("h2, .home-ask, .home-row")).toBeNull();
+  expect(second?.textContent).toContain("Open something here");
+  act(() => { [...second?.querySelectorAll<HTMLButtonElement>(".home-app") ?? []].find((b) => b.textContent === "Notes")?.click(); });
+  expect(layout.value.items).toEqual([expect.objectContaining({ appId: NOTES, slot: "pane", col: 1 })]);
+});
+
+it("presenting takes every title off the page", () => {
+  sb.entries.value = [run("a", true), note];
+  pendingRequests.value = [request as never];
+  show();
+  act(() => { presenting.value = true; });
+  expect(sections()).toEqual(["apps"]);
+  expect(root.textContent).not.toMatch(/Launch plan|Task a|checklist/);
+});

@@ -7,6 +7,7 @@ import { GLANCE_TURNS_MAX, type GlanceAskTo, type GlanceChat, type GlanceMade, t
 import { parseAgentCard } from "./runCard";
 
 export const ASK_ACTION: Record<GlanceAskTo, string> = { agent: "agent.ask.v1", builder: "builder.draft.create.v1", notes: "notes.create.v1" };
+export const CHAT_READ = "agent.conversations.read.v1";
 export const RUN_GET = "agent.run.get.v1";
 export const RUN_CANCEL = "agent.run.cancel.v1";
 /** How often a run going from here is asked where it is. Only while one is. */
@@ -32,6 +33,8 @@ export interface AskDeps {
 export interface Asker {
   ask(to: GlanceAskTo, text: string): void;
   stop(): void;
+  /** Go on in one of the Agent's chats: its newest turns are shown and the next message goes to it. Rejects when it has to stay there. */
+  resume(id: string): Promise<void>;
   clearChat(): void;
   clearMade(): void;
   /** Mini was locked: what was asked and answered here is not kept on. A run going keeps going, in the Agent. */
@@ -148,6 +151,23 @@ export function createAsker(d: AskDeps): Asker {
     }
   };
 
+  const resume = async (id: string) => {
+    if (d.chat.value?.busy) throw new Error(ASK_WORDS.failed);
+    const at = era;
+    const r = await d.invoke({ action: CHAT_READ, input: { id, turns: true } }).catch((e: unknown) => { throw new Error(d.explain(e) || ASK_WORDS.failed); });
+    // Another message was sent, or Mini was locked, while it was read.
+    if (at !== era || d.chat.value?.busy) return;
+    if (r.status !== "ok") throw new Error(ASK_WORDS.failed);
+    const got = rec(r.output).turns;
+    const turns = (Array.isArray(got) ? got : []).flatMap((x, i): GlanceTurn[] => {
+      const t = rec(x), text = str(t.text);
+      return text && (t.who === "you" || t.who === "mini") ? [{ id: `r_${id}_${i}`, who: t.who, text, ...(t.who === "mini" ? { state: "done" as const } : {}) }] : [];
+    });
+    if (!turns.length) throw new Error(ASK_WORDS.failed);
+    clearChat();
+    conversationId = id;
+    d.chat.value = { turns: turns.slice(-GLANCE_TURNS_MAX), at: d.now(), canOpen: true };
+  };
   const clearChat = () => { era++; endPoll(); conversationId = ""; runId = ""; turnId = ""; stopping = false; d.chat.value = null; };
   const clearMade = () => { madeEra++; madeId = ""; d.made.value = null; };
   return {
@@ -160,6 +180,7 @@ export function createAsker(d: AskDeps): Asker {
       // The run ends at its next step and the ask above answers; a Stop the host refused lets the run show its steps again.
       void d.invoke({ action: RUN_CANCEL, input: { task: id } }).then((r) => { if (r.status !== "ok" && id === runId) stopping = false; }, () => { if (id === runId) stopping = false; });
     },
+    resume,
     clearChat() { if (!d.chat.value?.busy) clearChat(); },
     clearMade() { if (!d.made.value?.busy) clearMade(); },
     forget() { clearChat(); clearMade(); },

@@ -15,11 +15,11 @@ use crate::store::Tx;
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
 use serde_json::{json, Value};
 
-fn acts_for(tx: &mut dyn Tx, user: &User, ws: &str) -> MiniResult<bool> {
+fn acts_for(tx: &mut Tx<'_>, user: &User, ws: &str) -> MiniResult<bool> {
     perm::can(tx, user, Perm::ManageWorkspace, &Target::Workspace(ws.to_string()))
 }
 
-fn roles_of(tx: &mut dyn Tx, user: &User, run: &JointRun) -> MiniResult<Roles> {
+fn roles_of(tx: &mut Tx<'_>, user: &User, run: &JointRun) -> MiniResult<Roles> {
     Ok(Roles {
         requester: acts_for(tx, user, &run.work_order.requesting_workspace_id)?,
         sponsor: acts_for(tx, user, &run.sponsor_workspace_id)?,
@@ -31,12 +31,12 @@ fn decode(row: &JointRunRow) -> MiniResult<JointRun> {
     serde_json::from_str(&row.body).map_err(|e| MiniError::internal(format!("joint run {} is unreadable: {e}", row.id)))
 }
 
-fn save(tx: &mut dyn Tx, org_id: &str, run: &JointRun, created_at: i64, now: i64) -> MiniResult<()> {
+fn save(tx: &mut Tx<'_>, org_id: &str, run: &JointRun, created_at: i64, now: i64) -> MiniResult<()> {
     let body = serde_json::to_string(run).map_err(|e| MiniError::internal(e.to_string()))?;
     tx.put_joint_run(&JointRunRow { org_id: org_id.into(), id: run.id.clone(), work_order_id: run.work_order.id.clone(), state: run.state.as_str().into(), body, created_at, updated_at: now })
 }
 
-fn load(tx: &mut dyn Tx, org_id: &str, id: &str) -> MiniResult<(JointRun, i64)> {
+fn load(tx: &mut Tx<'_>, org_id: &str, id: &str) -> MiniResult<(JointRun, i64)> {
     let row = tx.joint_run(org_id, id)?.ok_or_else(|| MiniError::not_found("Joint run not found."))?;
     Ok((decode(&row)?, row.created_at))
 }
@@ -60,7 +60,7 @@ impl JointCommitment {
 
 /// Joint Run commitments by sponsor, not included in ordinary Gateway usage.
 pub(super) fn commitments(
-    tx: &mut dyn Tx, org: &str, period: &str, except_run: Option<&str>,
+    tx: &mut Tx<'_>, org: &str, period: &str, except_run: Option<&str>,
 ) -> MiniResult<(JointCommitment, std::collections::HashMap<String, JointCommitment>)> {
     let mut everyone = JointCommitment::default();
     let mut by_workspace = std::collections::HashMap::<_, JointCommitment>::new();
@@ -74,12 +74,12 @@ pub(super) fn commitments(
     Ok((everyone, by_workspace))
 }
 
-fn sponsor_capacity(tx: &mut dyn Tx, org: &str, workspace: &str, now: i64, run: &str) -> MiniResult<Capacity> {
+fn sponsor_capacity(tx: &mut Tx<'_>, org: &str, workspace: &str, now: i64, run: &str) -> MiniResult<Capacity> {
     let caps = super::gateway::shared_model_capacity(tx, org, workspace, now, Some(run))?;
     Ok(caps.binding().cloned().unwrap_or(Capacity { scope: "unlimited", limit_micros: None, used_micros: 0 }))
 }
 
-fn names_of(tx: &mut dyn Tx, run: &JointRun) -> MiniResult<jr::Names> {
+fn names_of(tx: &mut Tx<'_>, run: &JointRun) -> MiniResult<jr::Names> {
     let mut names = jr::Names::new();
     for id in [&run.work_order.requesting_workspace_id, &run.work_order.producing_workspace_id, &run.sponsor_workspace_id] {
         if let Some(w) = tx.workspace_by_id(id)? {
@@ -89,7 +89,7 @@ fn names_of(tx: &mut dyn Tx, run: &JointRun) -> MiniResult<jr::Names> {
     Ok(names)
 }
 
-fn present(tx: &mut dyn Tx, user: &User, org_id: &str, run: &JointRun) -> MiniResult<Value> {
+fn present(tx: &mut Tx<'_>, user: &User, org_id: &str, run: &JointRun) -> MiniResult<Value> {
     let roles = roles_of(tx, user, run)?;
     if !roles.any() {
         return Err(MiniError::not_found("Joint run not found."));
@@ -110,7 +110,7 @@ fn need(roles: Roles, ok: bool, what: &str) -> MiniResult<()> {
     if ok { Ok(()) } else { Err(MiniError::forbidden(what)) }
 }
 
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = vec![];
@@ -123,7 +123,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     Ok(json!({"jointRuns": out}))
 }
 
-pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let (run, _) = load(tx, &org.id, id)?;
     Ok(json!({"jointRun": present(tx, user, &org.id, &run)?}))
@@ -131,7 +131,7 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<
 
 /// Compare against Portal's order, not the caller's copy of its two teams. A mismatched or
 /// foreign address is indistinguishable from a missing one.
-fn require_accepted_order(tx: &mut dyn Tx, org: &str, target: &jr::WorkOrderRef) -> MiniResult<()> {
+fn require_accepted_order(tx: &mut Tx<'_>, org: &str, target: &jr::WorkOrderRef) -> MiniResult<()> {
     let missing = || MiniError::not_found("That work order is not available for these teams.");
     let order = tx.work_order_by_id(&target.id)?
         .filter(|order| order.org_id == org && order.from_workspace_id == target.requesting_workspace_id
@@ -143,7 +143,7 @@ fn require_accepted_order(tx: &mut dyn Tx, org: &str, target: &jr::WorkOrderRef)
     Ok(())
 }
 
-pub fn propose(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn propose(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let input: ProposeIn = jr::parse(body)?;
     for (id, what) in [
@@ -184,13 +184,13 @@ pub fn propose(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> Mini
 
 /// Loads the run, checks the caller's roles with `allowed`, applies `act` (true when it changed something), and saves + audits then.
 fn act(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     id: &str,
     allowed: fn(Roles) -> bool,
     (what, action): (&str, &str),
-    act: impl FnOnce(&mut dyn Tx, &mut JointRun, i64) -> MiniResult<(bool, Value)>,
+    act: impl FnOnce(&mut Tx<'_>, &mut JointRun, i64) -> MiniResult<(bool, Value)>,
 ) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let (mut run, created) = load(tx, &org.id, id)?;
@@ -205,7 +205,7 @@ fn act(
     Ok(json!({"jointRun": present(tx, user, &org.id, &run)?, "changed": changed}))
 }
 
-pub fn approve(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn approve(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org_id = find_org(tx, org_key)?.id;
     let uid = user.id.clone();
     act(tx, user, org_key, id, |r| r.sponsor, ("Only an owner of the sponsoring workspace can approve.", "joint_run.approve"), |tx, run, now| {
@@ -221,7 +221,7 @@ pub fn approve(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniRes
 
 /// Records a refused approval. The refusal rolled back the transaction that raised it, so this runs in its own: one audit row and
 /// one event, and only when the sponsor really has no capacity now. Nothing is reserved; the run stays proposed.
-pub fn note_capacity_block(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<()> {
+pub fn note_capacity_block(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<()> {
     let org = find_org(tx, org_key)?;
     let (mut run, created) = load(tx, &org.id, id)?;
     if !roles_of(tx, user, &run)?.sponsor {
@@ -240,7 +240,7 @@ pub fn note_capacity_block(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str
     }))
 }
 
-pub fn decline(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, body: Value) -> MiniResult<Value> {
+pub fn decline(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, body: Value) -> MiniResult<Value> {
     let input: DecideIn = jr::parse(body)?;
     if input.decision != "decline" {
         return Err(MiniError::invalid("decision must be \"decline\"; approving is its own action."));
@@ -255,14 +255,14 @@ pub fn decline(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, body: Valu
     })
 }
 
-pub fn cancel(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn cancel(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let uid = user.id.clone();
     act(tx, user, org_key, id, |r| r.requester || r.sponsor, ("Only the requesting or sponsoring workspace can cancel.", "joint_run.cancel"), move |_, run, now| {
         Ok((run.cancel(&uid, now)?, json!({"reservedMicros": run.reserved_micros})))
     })
 }
 
-pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, review: Option<&str>) -> MiniResult<Value> {
+pub fn reconcile(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, review: Option<&str>) -> MiniResult<Value> {
     let uid = user.id.clone();
     act(tx, user, org_key, id, |r| r.requester || r.sponsor, ("Only the requesting or sponsoring workspace can reconcile.", "joint_run.reconcile"), move |_, run, now| {
         if let Some(expected) = review {
@@ -277,7 +277,7 @@ pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, review: 
     })
 }
 
-pub fn record_attempt(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, body: Value) -> MiniResult<Value> {
+pub fn record_attempt(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, body: Value) -> MiniResult<Value> {
     let input: AttemptIn = jr::parse(body)?;
     let uid = user.id.clone();
     act(tx, user, org_key, id, |r| r.producer, ("Only an owner of the producing workspace reports usage.", "joint_run.attempt"), move |_, run, now| {

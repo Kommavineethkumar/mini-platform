@@ -1,0 +1,106 @@
+// The apps you have open, one row each, so going back to one is a press and never a trip through the launcher (state/openApps.ts;
+// docs/design/open-apps.md). In the Browser layout a row also holds its app's items: the apps on screen are opened out, the others
+// are one line with how many they hold, and a press on the triangle looks inside without leaving the app in front (Arc.tsx). The
+// other layouts sort items by time or group, so there the rows stand alone, above the list. The rows keep the order the apps were
+// opened in; a press shows the app as it was left, Alt- or Shift-press beside the one in front, and a drag carries it to a pane.
+import "./openApps.css";
+import type { ComponentChildren } from "preact";
+import { useEffect } from "preact/hooks";
+import { AppIcon, Icon, Spinner } from "@mini/kit";
+import { sidebarCreateLabel } from "@mini/types";
+import { api, type ShellApp } from "../../api/client";
+import { categoryIcon } from "../../state/launcher";
+import { canSwitch, closeOpenApp, openRows, wireOpenApps, type OpenRow } from "../../state/openApps";
+import { splitOpen } from "../../state/openAppsModel";
+import { folded, toggleFold } from "../../state/sidebar";
+import { appById, winH } from "../../state/store";
+import { useAppButton } from "./appButton";
+import { sidebarCreate } from "./commands";
+import { EarlierFold, SectionHead, onListKey, useOpen } from "./rows";
+
+/** The section's key in the folded set, and its "More" row's. */
+export const OPEN_SECTION = "openapps";
+const MORE = "openapps:more";
+/** Below this window height the rows above a list take less of it. */
+const SHORT = 640;
+
+/**
+ * Whether an app's items show. On screen they do until the person folds them; off screen they do not until the person opens them,
+ * and then they stay open until folded again.
+ */
+const itemsOpen = (r: OpenRow): boolean => (r.shown ? !folded.value.has(`app:${r.appId}`) : folded.value.has(`open:app:${r.appId}`));
+const flipItems = (r: OpenRow): void => toggleFold(r.shown ? `app:${r.appId}` : `open:app:${r.appId}`);
+
+/** What an open app holds in the Browser layout: how many rows, whether one of them is the selected one, and the rows. */
+export interface AppItems { count: number; /** One of them waits for the person or has something new. */ calls?: boolean; selected: boolean; noun: string; body: () => ComponentChildren }
+
+function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems; /** A switch above the list, whose own selected row is the current one. */ above?: boolean }) {
+  const btn = useAppButton(a);
+  const create = sidebarCreateLabel(a.manifest);
+  const has = !!items?.count;
+  const open = has && itemsOpen(r);
+  // The line that is selected is the item when it is in sight, else the app.
+  const sel = r.front && !(open && items?.selected);
+  const calls = !r.front && !r.working && (r.calls || (!open && !!items?.calls));
+  const count = has && !open ? items?.count ?? 0 : 0;
+  const label = [
+    r.name, !open && r.title, count ? `${count} ${count === 1 ? items?.noun : `${items?.noun}s`}` : "",
+    r.front ? "in front" : r.shown ? "on screen" : "", r.working ? "working" : "", calls ? "needs attention" : "",
+  ].filter(Boolean).join(", ");
+  return (
+    <>
+      <div class={`sb-item sb-openapp${sel ? " sel" : ""}`} data-open-app={r.appId} data-front={r.front ? "" : undefined}>
+        {has && (
+          <button type="button" class="sb-disc" aria-label={open ? `Fold ${r.name}` : `Unfold ${r.name}`} aria-expanded={open} onClick={() => flipItems(r)}>
+            <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+          </button>
+        )}
+        <button type="button" class="sb-r" aria-label={label} {...(above ? { "aria-pressed": r.front } : { "aria-current": sel ? "true" as const : undefined })} title={r.title ? `${r.name}\n${r.title}` : r.name} {...btn.props}>
+          <AppIcon src={api.iconUrl(r.appId)} size={16} fallback={categoryIcon(a)} />
+          <span class="t">{r.name}</span>
+          {!open && r.title && <span class="sb-sub">{r.title}</span>}
+          <span class="sb-right">
+            {r.working && !open ? <Spinner size={10} color="var(--sb-label2)" /> : calls && <span class="sb-dot" aria-hidden="true" />}
+            {count > 0 && <span class="sb-meta num">{count}</span>}
+          </span>
+        </button>
+        <span class="sb-hov">
+          {create && <button type="button" class="sb-x" data-rest="hover" aria-label={create} title={create} onClick={() => void sidebarCreate(r.appId)}><Icon name="plus" size={11} stroke={1.7} /></button>}
+          <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${r.name}`} title={`Close ${r.name}`} onClick={() => closeOpenApp(r.appId)}><Icon name="x" size={11} stroke={1.7} /></button>
+        </span>
+        {btn.menu}
+      </div>
+      {open && <div class="sb-appitems">{items?.body()}</div>}
+    </>
+  );
+}
+
+/** The rows, with the ones left alone longest behind "More" when there are many. `itemsOf` gives an app's items (Browser layout). */
+export function OpenAppRows({ itemsOf, max }: { itemsOf?: (appId: string) => AppItems | undefined; max?: number }) {
+  useEffect(() => { wireOpenApps(); }, []);
+  const moreOpen = useOpen(MORE, false);
+  const { shown, more } = splitOpen(openRows.value, (r) => r.shown || r.calls || r.working, max);
+  const row = (r: OpenRow) => {
+    const a = appById.value.get(r.appId);
+    return a && <Row key={r.appId} r={r} a={a} items={itemsOf?.(r.appId)} above={!itemsOf} />;
+  };
+  return (
+    <>
+      {shown.map(row)}
+      {more.length > 0 && <EarlierFold label="More" count={more.length} noun="app" open={moreOpen} onToggle={() => toggleFold(`open:${MORE}`)}>{more.map(row)}</EarlierFold>}
+    </>
+  );
+}
+
+/** The rows above a list, for the layouts that sort items their own way. Nothing at all while there is nowhere to switch to. */
+export function OpenAppsAbove() {
+  useEffect(() => { wireOpenApps(); }, []);
+  const open = useOpen(OPEN_SECTION);
+  if (!canSwitch.value) return null;
+  return (
+    <nav class="sb-openapps" aria-label="Open apps" data-mini-region="shell.sidebar.openapps" data-mini-region-label="Open apps" onKeyDown={onListKey}>
+      <SectionHead id={OPEN_SECTION} title="Open apps" count={open ? undefined : openRows.value.length} />
+      {open && <OpenAppRows max={winH.value < SHORT ? 3 : undefined} />}
+    </nav>
+  );
+}

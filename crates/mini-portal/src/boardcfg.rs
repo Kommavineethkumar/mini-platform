@@ -443,7 +443,7 @@ impl BoardConfig {
 }
 
 /// Validate the effective project config, including a project with no tasks/board row yet.
-pub fn validate_review_write(tx: &mut dyn Tx, scope: &ScopeIds, current: &Map<String, Value>, next: &Map<String, Value>) -> MiniResult<()> {
+pub fn validate_review_write(tx: &mut Tx<'_>, scope: &ScopeIds, current: &Map<String, Value>, next: &Map<String, Value>) -> MiniResult<()> {
     let Some(project) = scope.project_id.as_deref() else { return Ok(()) };
     let mut layers = appconfig::load_layers(tx, &scope.org_id, TEAMBOARD_ID, scope.workspace_id.as_deref(), Some(project))?;
     layers.project = Some(next.clone());
@@ -483,7 +483,7 @@ pub fn effective_from_layers(layers: &Layers) -> Effective {
     appconfig::merge(&defs, layers)
 }
 
-pub fn load_board_config(tx: &mut dyn Tx, org_id: &str, workspace_id: &str, project_id: Option<&str>) -> MiniResult<BoardConfig> {
+pub fn load_board_config(tx: &mut Tx<'_>, org_id: &str, workspace_id: &str, project_id: Option<&str>) -> MiniResult<BoardConfig> {
     let layers = appconfig::load_layers(tx, org_id, TEAMBOARD_ID, Some(workspace_id), project_id)?;
     Ok(from_effective(&effective_from_layers(&layers)))
 }
@@ -509,7 +509,7 @@ pub struct Impact {
 /// For every existing board under `level` (the org, a workspace with its projects, or one project): what the
 /// board's columns become when `next_row` replaces the row at that level and `reset_below` keys are dropped from
 /// the levels under it, and which tasks would be left in a column that no longer exists.
-pub fn column_impacts(tx: &mut dyn Tx, scope: &ScopeIds, level: Level, next_row: Option<&Map<String, Value>>, reset_below: &[&str]) -> MiniResult<Vec<Impact>> {
+pub fn column_impacts(tx: &mut Tx<'_>, scope: &ScopeIds, level: Level, next_row: Option<&Map<String, Value>>, reset_below: &[&str]) -> MiniResult<Vec<Impact>> {
     let boards = match level {
         Level::Org => tx.boards_in_scope(&scope.org_id, None, None)?,
         Level::Workspace => tx.boards_in_scope(&scope.org_id, scope.workspace_id.as_deref(), None)?,

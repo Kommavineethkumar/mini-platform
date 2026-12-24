@@ -20,7 +20,7 @@ pub fn mentions(body: &str, person: &User) -> bool {
 }
 
 /// The active members of `org` that `body` mentions, leaving out `author`.
-pub fn mentioned_members(tx: &mut dyn Tx, org: &str, body: &str, author: &str) -> MiniResult<Vec<User>> {
+pub fn mentioned_members(tx: &mut Tx<'_>, org: &str, body: &str, author: &str) -> MiniResult<Vec<User>> {
     if !body.contains('@') {
         return Ok(Vec::new());
     }

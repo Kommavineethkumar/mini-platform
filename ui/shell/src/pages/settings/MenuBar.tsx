@@ -9,7 +9,7 @@ import { SectionHead, SettingGroup } from "./SettingsUi";
 export function MenuBarSettings() {
   return (
     <>
-      <SectionHead title="Menu bar" sub="The popover shows requests, running activities, and what you choose below. The notch island shows the same activities." right={<MenubarReset />} />
+      <SectionHead title="Menu bar" sub="The window shows its box, what waits for you, what is running, your recent chats, and what you choose below. The actions are in its control panel too. The notch island shows the same activities." right={<MenubarReset />} />
       <SettingGroup id="menubar">
         <div class="mbc-page"><MenubarCustomizeBody /></div>
       </SettingGroup>
