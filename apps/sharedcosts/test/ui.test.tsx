@@ -181,7 +181,7 @@ describe("a cost", () => {
   it("is split by who had what, with the tip on top shared by how much each had", async () => {
     await goa();
     await open();
-    await press("Add a cost");
+    await press("Add cost");
     await type("What for", "Dinner");
     await press("Items");
     await type("Item 1, what it was", "Pizza");
@@ -209,7 +209,7 @@ describe("a cost", () => {
   it("goes to the item that is not complete when it is saved too early", async () => {
     await goa();
     await open();
-    await press("Add a cost");
+    await press("Add cost");
     await type("What for", "Dinner");
     await type("Amount (₹)", "100");
     await press("Items");
