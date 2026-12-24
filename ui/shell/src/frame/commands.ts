@@ -18,6 +18,7 @@ import { FULL_SCREEN_COMMANDS, FULL_SCREEN_PALETTE_COMMANDS } from "./fullScreen
 import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
+import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
 import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
@@ -300,6 +301,8 @@ export const COMMANDS: Record<string, () => void> = {
   // What sits beside the Chat: add it, or add a note beside (frame/besideCommands.ts).
   ...BESIDE_COMMANDS,
   ...SPLIT_ADD_COMMANDS,
+  // Moving between the open apps (frame/openAppsCommands.ts).
+  ...OPEN_APPS_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -428,6 +431,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...PANE_TRUST_PALETTE_COMMANDS,
   ...BESIDE_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
+  ...OPEN_APPS_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,

@@ -19,6 +19,13 @@ const SWITCHES: readonly { name: GlanceSwitch; icon: string; label: string }[] =
   { name: "presenting", icon: "eyeoff", label: "Presenting" },
 ];
 
+const START_IN: readonly { to: GlanceAskTo; icon: string; label: string }[] = [
+  { to: "agent", icon: "agent", label: "Chat" }, { to: "builder", icon: "puzzle", label: "New app" }, { to: "notes", icon: "note", label: "New note" },
+];
+
+/** Three or four to a row, whichever leaves no tile alone on the last one; a shorter last row stretches to the full width. */
+export const tileColumns = (n: number): number => (n <= 4 ? Math.max(1, n) : n % 4 === 1 || n === 6 ? 3 : 4);
+
 export interface ControlPanelProps {
   model: GlanceModel;
   /** How long background work stays paused ("40 min left"), or empty when it is not. */
@@ -31,6 +38,13 @@ export interface ControlPanelProps {
 export function ControlPanel({ model, paused, modes, onWrite }: ControlPanelProps) {
   const { busy, failed, run } = useActs();
   const sw = model.switches;
+  const starts: { key: string; icon: string; label: string; go: () => void }[] = [
+    ...START_IN.filter((x) => modes.includes(x.to)).map((x) => ({ key: x.to, icon: x.icon, label: x.label, go: () => onWrite(x.to) })),
+    ...(model.voice ? [{ key: "voice", icon: "mic", label: "Talk", go: () => { sendMenubarAction("voice"); } }] : []),
+    { key: "search", icon: "search", label: "Search", go: () => { sendMenubarAction("palette"); } },
+    { key: "running", icon: "server", label: "Background tasks", go: () => { sendMenubarAction("running"); } },
+    ...model.actions.map((a) => { const key = `${a.appId}/${a.id}`; return { key, icon: a.icon ?? "zap", label: a.label, go: () => { void run(key, { kind: "action", appId: a.appId, id: a.id }); } }; }),
+  ];
   const error = Object.values(failed).find(Boolean);
   return (
     <>
@@ -44,17 +58,8 @@ export function ControlPanel({ model, paused, modes, onWrite }: ControlPanelProp
         </div>
       </section>
       <section class="mb-sec" aria-label="Start something">
-        <div class="mb-tiles">
-          {modes.includes("agent") && <Tile icon="agent" label="Chat" onClick={() => onWrite("agent")} />}
-          {modes.includes("builder") && <Tile icon="puzzle" label="New app" onClick={() => onWrite("builder")} />}
-          {modes.includes("notes") && <Tile icon="note" label="New note" onClick={() => onWrite("notes")} />}
-          {model.voice && <Tile icon="mic" label="Talk" onClick={() => sendMenubarAction("voice")} />}
-          <Tile icon="search" label="Search" onClick={() => sendMenubarAction("palette")} />
-          <Tile icon="server" label="Background tasks" onClick={() => sendMenubarAction("running")} />
-          {model.actions.map((a) => {
-            const key = `${a.appId}/${a.id}`;
-            return <Tile key={key} icon={a.icon ?? "zap"} label={a.label} busy={busy.has(key)} onClick={() => run(key, { kind: "action", appId: a.appId, id: a.id })} />;
-          })}
+        <div class="mb-tiles" style={{ "--cols": tileColumns(starts.length) }}>
+          {starts.map((t) => <Tile key={t.key} icon={t.icon} label={t.label} busy={busy.has(t.key)} onClick={t.go} />)}
         </div>
       </section>
       {error && <div class="mb-err" role="alert">{error}</div>}

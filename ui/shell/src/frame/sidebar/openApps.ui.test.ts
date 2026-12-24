@@ -1,0 +1,127 @@
+// @vitest-environment happy-dom
+// The rows of the open apps (OpenApps.tsx): in the Browser layout with their items under them, in the other layouts above the list.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { resetOpenAppsForTest, wireOpenApps } from "../../state/openApps";
+import { apps, badges, boot, focusedId, layout, openView, toasts } from "../../state/store";
+import { folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
+import type { SbEntry } from "../../state/sidebarModel";
+import { Sidebar } from "../Sidebar";
+import { ArcList } from "./Arc";
+import { sidebarCommand } from "./commands";
+
+vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
+const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"], default: "pane" }] } }) as never;
+const board = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: "canvas", id, kind: "item", title: id, ...extra });
+let root: HTMLElement;
+const rows = () => [...root.querySelectorAll<HTMLElement>(".sb-openapp")].map((r) => r.dataset.openApp);
+const row = (id: string) => root.querySelector<HTMLElement>(`[data-open-app="${id}"]`)!;
+const press = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  root = document.createElement("div"); document.body.appendChild(root);
+  resetOpenAppsForTest();
+  boot.value = { state: "ready" } as never;
+  apps.value = [app("notes", "Notes"), app("canvas", "Canvas"), app("builder", "Builder"), app("agent", "Agent")];
+  layout.value = { mode: 1, items: [] }; focusedId.value = null; badges.value = {};
+  sidebarEntries.value = []; folded.value = new Set();
+  now.value = new Date(2026, 10, 10, 15, 0).getTime();
+  wireOpenApps();
+});
+afterEach(() => {
+  act(() => render(null, root)); root.remove();
+  resetOpenAppsForTest(); sidebarLayout.value = "browser"; layout.value = { mode: 1, items: [] }; toasts.value = [];
+  vi.unstubAllGlobals(); vi.resetAllMocks();
+});
+const open = (...ids: string[]) => { for (const appId of ids) openView({ appId }); };
+
+describe("in the Browser layout", () => {
+  it("has a row for every open app, and a press goes back to one", () => {
+    open("notes", "canvas", "builder");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect(rows()).toEqual(["notes", "canvas", "builder"]);
+    expect(row("builder").querySelector(".sb-r")?.getAttribute("aria-current")).toBe("true");
+    press(row("notes").querySelector(".sb-r"));
+    expect(layout.value.items.map((i) => i.appId)).toEqual(["notes"]);
+    expect(rows()).toEqual(["notes", "canvas", "builder"]);
+    expect(row("notes").querySelector(".sb-r")?.getAttribute("aria-current")).toBe("true");
+  });
+
+  it("opens out the app on screen and folds the others to one line with a count", () => {
+    sidebarEntries.value = [board("Roadmap"), board("Ideas"), { ...board("Trip"), appId: "notes" }];
+    open("canvas", "notes");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect(root.querySelector('[aria-label="Trip"]')).not.toBeNull();
+    expect(root.querySelector('[aria-label="Roadmap"]')).toBeNull();
+    expect(row("canvas").querySelector(".sb-r")?.getAttribute("aria-label")).toBe("Canvas, 2 items");
+    // Looking inside does not leave the app in front.
+    press(root.querySelector('[aria-label="Unfold Canvas"]'));
+    expect(root.querySelector('[aria-label="Roadmap"]')).not.toBeNull();
+    expect(layout.value.items[0]?.appId).toBe("notes");
+    press(root.querySelector('[aria-label="Roadmap"]'));
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Roadmap" }), "activate");
+  });
+
+  it("says on a folded app that one of its items has something new", () => {
+    sidebarEntries.value = [board("Roadmap", { state: { unread: true } }), { ...board("Trip"), appId: "notes" }];
+    open("canvas", "notes");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect(row("canvas").querySelector(".sb-dot")).not.toBeNull();
+    expect(row("canvas").querySelector(".sb-r")?.getAttribute("aria-label")).toBe("Canvas, 1 item, needs attention");
+    press(root.querySelector('[aria-label="Unfold Canvas"]')); // open, the item says it itself
+    expect(row("canvas").querySelector(".sb-dot")).toBeNull();
+  });
+
+  it("marks the item that is showing, not its app as well", () => {
+    sidebarEntries.value = [board("Roadmap", { state: { active: true } }), board("Ideas")];
+    open("canvas");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect([...root.querySelectorAll('[aria-current="true"]')].map((e) => e.getAttribute("aria-label"))).toEqual(["Roadmap"]);
+    press(root.querySelector('[aria-label="Fold Canvas"]'));
+    expect([...root.querySelectorAll('[aria-current="true"]')].map((e) => e.getAttribute("aria-label"))).toEqual(["Canvas, 2 items, in front"]);
+  });
+
+  it("keeps the items of an app that is not open in a section of their own", () => {
+    sidebarEntries.value = [board("Roadmap")];
+    open("notes");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect(rows()).toEqual(["notes"]);
+    expect(root.querySelector('[aria-label="Roadmap"]')).not.toBeNull();
+  });
+
+  it("closes an app from its row", () => {
+    open("notes", "canvas");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    press(root.querySelector('[aria-label="Close Canvas"]'));
+    expect(rows()).toEqual(["notes"]);
+    expect(layout.value.items.map((i) => i.appId)).toEqual(["notes"]);
+  });
+
+  it("puts the ones left alone longest behind More when many are open, never one that waits for the person", () => {
+    const many = Array.from({ length: 10 }, (_, i) => `a${i}`);
+    apps.value = many.map((id) => app(id, id));
+    open(...many);
+    badges.value = { a0: "1" } as never;
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect(rows()).toEqual(["a0", "a5", "a6", "a7", "a8", "a9"]);
+    press(root.querySelector('[aria-label="More, 4 apps"]'));
+    expect(rows()).toHaveLength(10);
+  });
+});
+
+describe("in the other layouts", () => {
+  it("stands above the list, and only when there is somewhere to go", () => {
+    sidebarLayout.value = "thread";
+    open("notes");
+    act(() => render(h(Sidebar, { sheet: true }), root));
+    expect(root.querySelector(".sb-openapps")).toBeNull();
+    act(() => open("canvas"));
+    expect(rows()).toEqual(["notes", "canvas"]);
+    press(row("notes").querySelector(".sb-r"));
+    expect(layout.value.items.map((i) => i.appId)).toEqual(["notes"]);
+    expect(row("notes").querySelector(".sb-r")?.getAttribute("aria-pressed")).toBe("true");
+  });
+});

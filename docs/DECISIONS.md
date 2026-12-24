@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Open apps in the sidebar (see `docs/design/open-apps.md`)
+
+Builder's calls, made while making open apps easy to switch between.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D127 | Moving between open apps | (1) Every open app has one row in the sidebar, in the order the apps were opened. The apps on screen are opened out with their items; each of the others is one line, and a triangle looks inside without leaving the app in front. (2) A press on a row, or Ctrl+` for the last app, brings the app back as it was left. (3) An app may have several views at work: asked for another document while it is busy, it can say so and Mini opens another view, and the first goes on hidden. | Showing only the front app's items was turned down: another app's item would take two trips. The other layouts show the same rows above their list. An app is never closed because another was opened over it. |
+
 ## 2026-12-24: The menu bar window (see `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
 
 The owner chose the layout from a clickable design: "Ask, see, start", the control panel with it, "Ask" named "Chat", and the conversation as its own view.
