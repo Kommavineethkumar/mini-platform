@@ -1,0 +1,24 @@
+/* An open task (TaskSheet.tsx, taskLayout.ts): the due date with what goes with it, the less used parts, and what Mini knows. */
+.due-cell { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.due-cell > .date-none .inp { width: 100%; }
+/* A label stands beside its field, not beside the field and what is under it. */
+.kv > .k:has(+ .due-cell), .kv > .k:has(+ .stack) { align-self: start; line-height: calc(30px * var(--text-scale)); } /* style-ok: the height of a field in this grid */
+/* The words start where the values start; only their hover wash reaches past them. */
+.due-acts, .notes-acts { display: flex; flex-wrap: wrap; align-items: center; min-height: var(--hit-sm); margin-inline: calc(-1 * var(--sp-2)); }
+/* A date in one press on the left, time for the task on the right; what comes later has its place already. */
+.due-time { display: flex; flex-wrap: wrap; margin-inline-start: auto; }
+.due-acts .btn, .notes-acts > .btn, .hand-line > .btn { flex: none; color: var(--muted); font-weight: var(--fw-regular); }
+.due-acts .btn:hover, .notes-acts > .btn:hover, .hand-line > .btn:hover { color: var(--ink); }
+.notes-acts:empty { display: none; }
+.notes-part { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.notes-part > .lbl { margin: 0; }
+.notes-field { gap: var(--sp-3); }
+.parts { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.kv-more > .blockers { margin-top: var(--sp-25); }
+.plan-line { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); font-variant-numeric: tabular-nums; }
+/* Quiet lines, one under the other, each as tall as the next whether it holds a button or not. */
+.about { display: flex; flex-direction: column; color: var(--muted); font-size: var(--fs-sm); }
+.about > * { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); min-height: var(--hit-sm); margin: 0; font-variant-numeric: tabular-nums; }
+.about > .from-notes { display: block; align-content: center; }
+.about .btn { color: var(--ink2); }
+.about > .tb-surface { padding: 0; border: 0; }

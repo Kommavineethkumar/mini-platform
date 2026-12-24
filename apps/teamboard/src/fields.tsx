@@ -1,6 +1,7 @@
 // Controls and read-outs for the board's custom fields. One control per field type; the same file draws the chips on cards.
 import { useRef, useState } from "preact/hooks";
-import { Checkbox, Chip, DateField, Icon, NumberField } from "@mini/kit";
+import { Checkbox, Chip, Icon, NumberField } from "@mini/kit";
+import { DateOrNone } from "./DateOrNone";
 import { pickName } from "./boardPeople";
 import { colorHue, dueInfo, hostOf, isEmptyValue, isWebUrl, optionById, valueWords } from "./core";
 import type { FieldDef, FieldOption, FieldValue, Person } from "./core";
@@ -62,7 +63,7 @@ export function FieldControl(p: ControlProps) {
     case "date":
       return (
         <div class="due-row">
-          <DateField ariaLabel={def.name} value={typeof value === "string" ? value : ""} disabled={disabled} min="1970-01-01" max="2200-12-31" onInput={(v) => onChange(v || undefined)} />
+          <DateOrNone ariaLabel={def.name} value={typeof value === "string" ? value : ""} disabled={disabled} min="1970-01-01" max="2200-12-31" onInput={(v) => onChange(v || undefined)} />
           {value && !disabled && <button type="button" class="btn ghost sm" onClick={() => onChange(undefined)}>Clear</button>}
         </div>
       );
