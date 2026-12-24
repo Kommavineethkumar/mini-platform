@@ -47,7 +47,7 @@ export function DecksView({ library, focusDeck, limit, dayFor, askedOf, openOf, 
       <div class="column first" ref={root}>
         {live}
         <Empty level={1} icon="layers" title="Make your first deck" sub="Write a question on one side and the answer on the other. Review a few cards a day, and each one comes back when it is time to see it again."
-          action={<Button kind="primary" onClick={() => onNewDeck("one")}>Make a deck</Button>} />
+          action={<Button kind="primary" onClick={() => onNewDeck("one")}>Add deck</Button>} />
         <div class="starters">
           <Button icon="list" onClick={() => onNewDeck("list")}>Paste a list</Button>
           <Button icon="upload" onClick={onImport}>Import a file</Button>
@@ -66,7 +66,7 @@ export function DecksView({ library, focusDeck, limit, dayFor, askedOf, openOf, 
         <h1 tabIndex={-1}>Flashcards</h1>
         <Button icon="plus" onClick={() => onAdd("one")}>Add cards</Button>
         <More label="More" items={[
-          { label: "New deck", icon: "plus", onSelect: () => onNewDeck("one") },
+          { label: "Add deck", icon: "plus", onSelect: () => onNewDeck("one") },
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
           { label: "Import", icon: "upload", onSelect: onImport },
           { label: "Export", icon: "download", onSelect: onExport },

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.53.0",
+  "version": "0.56.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -21,7 +21,10 @@
       "title": "Schedule",
       "slots": [
         "full-page",
-        "pane",
+        "pane"
+      ],
+      "default": "full-page"
+    },
     {
       "id": "meeting",
       "title": "Meeting",
@@ -31,9 +34,6 @@
       ],
       "default": "sidebar-panel",
       "unlisted": true
-    }
-  ],
-      "default": "full-page"
     }
   ],
   "capabilities": [
@@ -567,7 +567,7 @@
           },
           "about": {
             "type": "object",
-            "description": "Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there and the task's title. Refused from anyone else.",
+            "description": "Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there, the task's title and, for Board, the id of the project it is in (empty for the workspace's own board). Refused from anyone else.",
             "properties": {
               "app": {
                 "type": "string"
@@ -576,6 +576,9 @@
                 "type": "string"
               },
               "title": {
+                "type": "string"
+              },
+              "project": {
                 "type": "string"
               }
             },
@@ -901,7 +904,7 @@
     {
       "id": "schedule.about.list.v1",
       "title": "When an app's tasks are planned",
-      "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Answered only to that app and to the person.",
+      "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Board may also name to-dos in Notes it holds. Answered only to that app and to the person.",
       "input": {
         "type": "object",
         "properties": {
@@ -915,6 +918,29 @@
               "type": "string"
             },
             "description": "The tasks' ids in that app, at most 100."
+          },
+          "todos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "noteId": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "noteId",
+                "text"
+              ]
+            },
+            "description": "Only for Board: to-dos in Notes it holds, each with the id to answer it by, its note and its words, at most 100."
           }
         },
         "required": [
@@ -981,6 +1007,26 @@
         "required": [
           "tasks"
         ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.page.links.v1",
+      "title": "Pages your events link to",
+      "description": "For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. Only me events are left out unless Chat may read them. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "type": "object" } },
+          "more": { "type": "boolean" }
+        },
+        "required": ["items"]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -1556,14 +1602,14 @@
       "key": "labsDateTime",
       "type": "boolean",
       "title": "Labs: Time for your dates",
-      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see these events. Off by default; also in Settings › Labs.",
+      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Pressing a trip also lists your events on its days and, in a schedule others see, offers to fill in an event called Away for those days: it says nothing of the trip, and nobody sees it until you create it. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see the hours you set aside. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsAppDates",
       "type": "boolean",
       "title": "Labs: Dates from your apps",
-      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -1597,7 +1643,7 @@
       "key": "labsAfterwards",
       "type": "boolean",
       "title": "Labs: After a meeting",
-      "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+      "description": "Adds two buttons to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
