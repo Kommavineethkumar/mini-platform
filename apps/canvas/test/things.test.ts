@@ -225,6 +225,7 @@ describe("how it is drawn", () => {
   });
   it("names the app a file opens in once that is known", () => {
     const of = (offered: ReadonlySet<string> | null) => said(board(FILE), { things: { shared: false, states: new Map(), offered } }).at(-1);
+    expect(thingFace(FILE, { is: "gone" }, new Set(["reader.open.v1"])).app).toBe("Files");
     expect([of(null), of(new Set()), of(new Set(["reader.open.v1"]))]).toEqual(["File", "Files", "Reader"]);
   });
   it("lays its words out again for another size, and leaves out what has no room", () => {

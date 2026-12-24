@@ -11,5 +11,6 @@
 .thing-picker .thing-sub { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
 .thing-picker .thing-added { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ink); font-size: var(--fs-meta); }
 .thing-picker .thing-none { margin: var(--sp-1) 0 0; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.thing-picker .thing-list .thing-none { margin-bottom: var(--sp-1); }
 .thing-picker .thing-count { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 @media (forced-colors: active) { .thing-picker .thing-row[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

@@ -242,8 +242,9 @@ export const nextState = (was: ThingState | undefined, now: ThingState): ThingSt
 export interface ThingFace { title: string; line: string; /** What `line` starts with that is late. */ late?: string; icon: string; app: string; pill?: { text: string; done: boolean }; when?: string; gone: boolean }
 export function thingFace(t: Thing, state: ThingState = WAITING, offered: Offered = null): ThingFace {
   const known = state.is === "known" ? state : state.is === "waiting" ? undefined : state.was, base = { title: known?.title || t.title, icon: thingIcon(t), app: opensIn(t, offered) ?? THINGS[t.kind].word };
-  if (state.is === "gone") return { ...base, line: THINGS[t.kind].gone, gone: true };
-  if (state.is === "unread") return { ...base, line: state.why, gone: false };
+  // What is gone, or whose app is off, opens nowhere else: the foot names the app the words are about.
+  if (state.is === "gone") return { ...base, app: THINGS[t.kind].appName, line: THINGS[t.kind].gone, gone: true };
+  if (state.is === "unread") return { ...base, ...(state.off ? { app: THINGS[t.kind].appName } : {}), line: state.why, gone: false };
   return {
     ...base, line: known?.line ?? "", ...(known?.late ? { late: known.late } : {}),
     ...(known?.state ? { pill: { text: known.state, done: known.done === true } } : {}), ...(known?.when ? { when: known.when } : {}), gone: false,
