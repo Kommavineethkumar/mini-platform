@@ -6,7 +6,6 @@ import { AMOUNT_MAX, plural } from "./core";
 import { AddSection, useSaving, useTicks, type Ticks } from "./parts";
 import type { Someone } from "./people";
 import { attempt, bring, moveRows, trips, under, type Desk } from "./shared";
-import type { Made } from "./teamRooms";
 import type { BringOut, TripOut } from "./worker";
 
 const MENU = 200;
@@ -35,8 +34,8 @@ export const useBringTicks = (data: TripOut, desk: Desk): Ticks<BringOut> => use
 
 export function BringList({ data, desk, ticks }: { data: TripOut; desk: Desk; ticks: Ticks<BringOut> }) {
   const { trip, people = [], bring: items = [] } = data, { fixed } = desk;
-  const [menu, setMenu] = useState<{ x: number; y: number; item: BringOut } | null>(null);
-  const [editing, setEditing] = useState<{ item: BringOut; made: Made | undefined } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [editing, setEditing] = useState<BringOut | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useListMotion(box, items.map((i) => i.id));
   const me = people.find((p) => p.you)?.id ?? "", free = items.filter((i) => !i.who).length;
@@ -65,11 +64,12 @@ export function BringList({ data, desk, ticks }: { data: TripOut; desk: Desk; ti
             <span class="tr-grow">{what}<span class="muted tr-small">{i.who ? `${who?.name ?? "Someone"} ${packed ? "has packed it" : "brings it"}` : "Nobody brings it yet"}</span></span>
             {!i.who && !fixed && <span data-col="tick"><Button size="sm" label={`I’ll bring it: ${i.name}`} onClick={() => void give(i, me)}>I’ll bring it</Button></span>}
           </span>}
-        {!fixed && <span data-col="menu"><IconButton icon="more" label={`More for ${i.name}`} haspopup="menu" onClick={(e) => setMenu({ ...under(e, MENU), item: i })} /></span>}
+        {!fixed && <span data-col="menu"><IconButton icon="more" label={`More for ${i.name}`} haspopup="menu" onClick={(e) => setMenu({ ...under(e, MENU), id: i.id })} /></span>}
       </li>
     );
   };
-  const at = menu?.item, ask = (run: () => void) => () => { setMenu(null); run(); };
+  // As it is now: a teammate may have changed it since the menu opened.
+  const at = menu ? items.find((i) => i.id === menu.id) : undefined, ask = (run: () => void) => () => { setMenu(null); run(); };
   return <>
     <div ref={box}>
       <AddSection title="For everyone" add="Add for everyone" placeholder="First-aid kit" onAdd={fixed ? undefined : add}
@@ -80,14 +80,14 @@ export function BringList({ data, desk, ticks }: { data: TripOut; desk: Desk; ti
       </AddSection>
     </div>
     {menu && at && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.name}`} onClose={() => setMenu(null)}>
-      <MenuItem icon="edit" onClick={ask(() => setEditing({ item: at, made: trips.reading(trip.id, `k.${at.id}`) }))}>Edit…</MenuItem>
+      <MenuItem icon="edit" onClick={ask(() => setEditing(at))}>Edit…</MenuItem>
       {at.who === me ? <MenuItem icon="x" onClick={ask(() => void give(at, ""))}>I can’t bring it</MenuItem>
         : <MenuItem icon="check" onClick={ask(() => void give(at, me, true))}>{at.who ? "I’ll bring it instead" : "I’ll bring it"}</MenuItem>}
       <MenuSep />
       <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
     </Popover>}
-    {editing && <BringForm item={editing.item} people={people} onClose={() => setEditing(null)} onSave={async (f) => {
-      const r = await bring.update(trip.id, editing.item.id, { ...f, instead: true }, editing.made);
+    {editing && <BringForm item={editing} people={people} onClose={() => setEditing(null)} onSave={async (f) => {
+      const r = await bring.update(trip.id, editing.id, { ...f, instead: true }, trips.reading(`k.${editing.id}`, editing));
       setEditing(null);
       await desk.reload();
       desk.tell(`Saved: ${r.item.name}`, r.undo);
