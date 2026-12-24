@@ -7,7 +7,7 @@
 import type { CollabScope } from "@mini/types";
 import { HostError, api } from "../api/client";
 import { peopleOf } from "./firstDayStore";
-import { whyNotKept } from "./firstStepsStore";
+import { NotKept, whyNotKept } from "./firstStepsStore";
 import { bare } from "./inboxLogic";
 import { placeName, placePath } from "./starters";
 import { contexts, toast } from "./store";
@@ -39,6 +39,9 @@ export async function wrapUp(scope: CollabScope, facts: Facts, words: string, ca
   const out: Wrapped = { carried: 0, ...(carry ? { to: carry.to } : {}), stayed: [], free: 0, unsaid: "", was: null, said: null, went: [] }, stayed: string[] = [], name = placeName(scope);
   let last: unknown;
   if (!facts.closed) {
+    // Two who press: the second one hears of it, so that how it went is not said twice and their Undo does not open what a teammate finished.
+    const now = await readFacts(scope).catch((e) => { throw whyNotKept(e, scope); });
+    if (now?.closed) throw new NotKept(now.status === "completed" ? "A teammate finished this project a moment ago. Look at it again." : "A teammate archived this project a moment ago. Look at it again.");
     try { await ask(scope, "PATCH", placePath(scope), { status: "completed" }); out.was = facts.status; }
     catch (e) { throw whyNotKept(e, scope); }
   }
