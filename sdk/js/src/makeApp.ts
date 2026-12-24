@@ -24,13 +24,34 @@ export type SeedKind = (typeof SEED_KINDS)[number];
 /** What a column holds, as far as the sender knows. `choice` has a few values that come up again and again. */
 export const SEED_COLUMN_TYPES = ["text", "number", "date", "yesno", "choice", "link", "email"] as const;
 export type SeedColumnType = (typeof SEED_COLUMN_TYPES)[number];
-export interface SeedColumn { name: string; type?: SeedColumnType; choices?: string[] }
+export interface SeedColumn {
+  name: string; type?: SeedColumnType; choices?: string[];
+  /** In a `sheet`: the sending app keeps this kind itself, with these choices in this order. Without it, `type` is a guess from the cells. */
+  known?: true;
+}
 export interface SeedTable {
   columns: SeedColumn[];
   /** The first few rows as they are shown, a cell for each column. */
   rows: string[][];
   /** How many rows there are in all. */
   count: number;
+}
+/**
+ * The same table whole, for an app that is made from it without a model: every row, as far as SEED_SHEET allows. Builder keeps it on this
+ * device. It is never shown to a model, and never in an app's package.
+ */
+export interface SeedSheet {
+  /** What the table itself is called, when that is not the name of the thing it is in. */
+  name?: string;
+  /** A column may have no name here. */
+  columns: SeedColumn[];
+  rows: string[][];
+  /** How many rows there are in all: more than `rows` when only the first ones came. */
+  count: number;
+  /** There are more rows than `count` says, and nobody knows how many. */
+  part?: true;
+  /** There were more columns than came. */
+  wide?: true;
 }
 /** One line of a list the thing holds: a to-do, a step, a task. `done` only when it can be ticked off. */
 export interface SeedItem { text: string; done?: boolean }
@@ -49,11 +70,18 @@ export interface AppSeed {
   cut?: true;
   list?: SeedItem[];
   table?: SeedTable;
+  sheet?: SeedSheet;
   back?: IntentBack;
 }
+/** `table.rows` can hold every row: the first ones are shown, and all of them go in `sheet`. A `sheet` of its own takes their place. */
 export type AppSeedInput = Omit<AppSeed, "v" | "id" | "at" | "cut" | "back"> & { back?: IntentBack };
 
 export const SEED_LIMITS = { title: 120, text: 6000, items: 80, item: 200, columns: 24, column: 60, choices: 8, choice: 40, rows: 5, cell: 80 } as const;
+/**
+ * What a whole table may be. `bytes` is its rows as JSON: a view is opened by an event, and WebKit on Linux loses one over about 850 KB
+ * (measured for "Open in Tables", apps/browser/src/openInTables.ts), so with the rest of a seed it has to stay under that.
+ */
+export const SEED_SHEET = { columns: 60, rows: 5000, cell: 10_000, choices: 24, choice: 60, bytes: 750_000 } as const;
 /** A seed older than this is not used: view params can come back with a restored layout long after the press. */
 export const SEED_MAX_AGE_MS = 10 * 60_000;
 
@@ -89,6 +117,29 @@ function readTable(v: unknown): SeedTable | null {
   return { columns, rows, count };
 }
 
+const bytesOf = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
+/** A whole table, or null when there is none, or when only its first rows were given to look at. */
+function readSheet(v: unknown): SeedSheet | null {
+  if (!isRecord(v) || !Array.isArray(v.columns) || !v.columns.length || !Array.isArray(v.rows)) return null;
+  const columns = v.columns.slice(0, SEED_SHEET.columns).map((c): SeedColumn => {
+    const from = isRecord(c) ? c : {}, type = SEED_COLUMN_TYPES.find((t) => t === from.type);
+    const choices = type === "choice" && Array.isArray(from.choices) ? [...new Set(from.choices.map((w) => line(w, SEED_SHEET.choice)).filter(Boolean))].slice(0, SEED_SHEET.choices) : [];
+    return { name: line(from.name, SEED_LIMITS.column), ...(type ? { type } : {}), ...(choices.length ? { choices } : {}), ...(type && from.known === true ? { known: true as const } : {}) };
+  });
+  const rows: string[][] = [];
+  let bytes = 0;
+  for (const r of v.rows.slice(0, SEED_SHEET.rows)) {
+    const row = columns.map((_, i) => { const c = Array.isArray(r) ? r[i] : ""; return typeof c === "string" ? cut(block(c), SEED_SHEET.cell) : ""; });
+    bytes += bytesOf(row) + 1;
+    if (bytes > SEED_SHEET.bytes) break;
+    rows.push(row);
+  }
+  const count = typeof v.count === "number" && Number.isFinite(v.count) ? Math.max(Math.floor(v.count), v.rows.length) : v.rows.length;
+  if (!rows.length || (v.rows.length <= SEED_LIMITS.rows && count > v.rows.length)) return null;
+  const name = line(v.name, SEED_LIMITS.title);
+  return { ...(name ? { name } : {}), columns, rows, count, ...(v.part === true ? { part: true as const } : {}), ...(v.columns.length > columns.length || v.wide === true ? { wide: true as const } : {}) };
+}
+
 function readList(v: unknown): SeedItem[] {
   if (!Array.isArray(v)) return [];
   return v.flatMap((i): SeedItem[] => {
@@ -105,10 +156,11 @@ function build(v: Record<string, unknown>, id: string, at: number): AppSeed | nu
   const text = [...whole].slice(0, SEED_LIMITS.text).join("");
   const list = readList(v.list);
   const table = readTable(v.table);
+  const sheet = readSheet(v.sheet);
   const back = parseIntentBack(v.back);
   return {
     v: 1, id, at, kind, title, ...(text ? { text } : {}), ...(text.length < whole.length || (text && v.cut === true) ? { cut: true as const } : {}),
-    ...(list.length ? { list } : {}), ...(table ? { table } : {}), ...(back ? { back } : {}),
+    ...(list.length ? { list } : {}), ...(table ? { table } : {}), ...(sheet ? { sheet } : {}), ...(back ? { back } : {}),
   };
 }
 
@@ -116,7 +168,7 @@ function build(v: Record<string, unknown>, id: string, at: number): AppSeed | nu
 export function makeAppRequest(input: AppSeedInput, now: number = Date.now(), random: () => number = Math.random): { intent: typeof MAKE_APP_INTENT; data: AppSeed } {
   let id = "";
   for (let i = 0; i < 16; i++) id += Math.floor(random() * 36).toString(36);
-  const seed = build({ ...input, title: line(input.title, SEED_LIMITS.title) || `Untitled ${input.kind}` }, id, now);
+  const seed = build({ ...input, sheet: input.sheet ?? input.table, title: line(input.title, SEED_LIMITS.title) || `Untitled ${input.kind}` }, id, now);
   if (!seed) throw new TypeError("makeAppRequest needs a kind Builder knows");
   return { intent: MAKE_APP_INTENT, data: seed };
 }

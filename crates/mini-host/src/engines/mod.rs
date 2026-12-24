@@ -30,6 +30,7 @@ pub mod er1;
 pub mod kept_downloads;
 pub mod launchcheck;
 pub mod sites;
+pub mod stay_out;
 
 #[cfg(test)]
 mod download_tests;
@@ -112,8 +113,11 @@ fn parse_color_scheme(scheme: &str) -> MiniResult<Option<&'static str>> {
     }
 }
 /// The answer of `conditions`. A fact the system does not give is left out: a caller then goes ahead without it.
-fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, paused: bool) -> Value {
+fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, paused: bool, cut_off: bool) -> Value {
     let mut out = json!({ "paused": paused });
+    if cut_off {
+        out["online"] = json!(false);
+    }
     if sample.total_mem_bytes > 0 {
         out["totalMemoryBytes"] = json!(sample.total_mem_bytes);
         out["availableMemoryBytes"] = json!(sample.available_mem_bytes);
@@ -123,6 +127,15 @@ fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, p
         out["power"] = json!(power.as_str());
     }
     out
+}
+
+/// Whether nothing beyond this computer's own networks can be reached: the system has no route out, as with Wi-Fi off. It asks the
+/// routing table (an address set aside for documentation stands for "anywhere"); connecting a datagram socket sends nothing. A proxy on
+/// the own network may lead out without a route, so with one the answer is that nobody knows.
+fn cut_off() -> bool {
+    let proxied = ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"].iter().any(|name| [name.to_string(), name.to_lowercase()].iter().any(|n| std::env::var_os(n).is_some_and(|v| !v.is_empty())));
+    let way = |own: &str, any: &str| std::net::UdpSocket::bind(own).is_ok_and(|s| s.connect(any).is_ok());
+    !proxied && !way("0.0.0.0:0", "192.0.2.1:9") && !way("[::]:0", "[2001:db8::1]:9")
 }
 
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
@@ -934,6 +947,7 @@ impl Engines {
         e["features"] = spec.features_json();
         if let Some(md) = &spec.min_upstream {
             e["minUpstream"] = json!(md);
+            e["startsUntil"] = json!(er1::starts_until(md));
         }
         if let Some((days, level)) = stale {
             e["staleDays"] = json!(days);
@@ -2278,6 +2292,7 @@ impl WebviewRouter {
         }
         if op == "create" {
             mini_contract::webview_download::hold_requested(&args)?;
+            stay_out::StayOut::parse(&args)?;
         }
         // Speculative DNS + TCP/TLS/QUIC preconnect on link/tab hover or URL typing (best-effort, zero error on fallback).
         if op == "preconnect" {
@@ -2355,6 +2370,10 @@ impl WebviewRouter {
                 let route = create_route(wants_cef, eng.cef.enabled(), &args)?;
                 let cef_available = route != CreateRoute::Other;
                 if route == CreateRoute::Cef {
+                    // Only the person's own store opens there. A page that has to stay out of somewhere is not opened in an engine that can't keep it out.
+                    if stay_out::StayOut::parse(&args)?.is_some() {
+                        return Err(MiniError::new(ErrorCode::UnsupportedRole, "This engine cannot keep a page away from an address.").with_detail(json!({ "code": "unsupported" })));
+                    }
                     let url = match args.get("url").and_then(Value::as_str) {
                         Some(u) if !u.is_empty() => validate_nav_url(u)?,
                         _ => "about:blank".into(),
@@ -2404,7 +2423,8 @@ impl WebviewRouter {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }
                 let hold = mini_contract::webview_download::hold_requested(&args)?;
-                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold).await?;
+                let stay_out = stay_out::StayOut::parse(&args)?;
+                let (id, navigation_error) = cr.create_staying_out(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold, stay_out).await?;
                 let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
                 if let Some(error) = navigation_error {
                     response["loading"] = json!(false);
@@ -2512,8 +2532,8 @@ impl WebviewRouter {
             }
             "conditions" => {
                 let sample = cef::sample_system_resources_cached();
-                let power = tokio::task::spawn_blocking(crate::power::now).await.ok().flatten();
-                Ok(CapOutput::Json(conditions(sample, power, crate::background::paused(eng.state()?.as_ref()))))
+                let (power, cut_off) = tokio::task::spawn_blocking(|| (crate::power::now(), cut_off())).await.unwrap_or_default();
+                Ok(CapOutput::Json(conditions(sample, power, crate::background::paused(eng.state()?.as_ref()), cut_off)))
             }
             "setAppearance" => {
                 // Mini's theme for every page in the downloadable engines, open now and opened later. The built-in
@@ -2840,11 +2860,12 @@ mod tests {
     fn conditions_leave_out_what_the_system_does_not_say() {
         let calm = cef::ResourceSample { total_mem_bytes: 8 << 30, available_mem_bytes: 3 << 30, mem_used_pct: 62.0, cpu_used_pct: 12.34 };
         assert_eq!(
-            conditions(calm, Some(crate::power::Power::Saving), true),
+            conditions(calm, Some(crate::power::Power::Saving), true, false),
             json!({ "paused": true, "totalMemoryBytes": 8u64 << 30, "availableMemoryBytes": 3u64 << 30, "cpuUsedPct": 12.3, "power": "saving" })
         );
         let unknown = cef::ResourceSample { total_mem_bytes: 0, available_mem_bytes: 0, mem_used_pct: 50.0, cpu_used_pct: 0.0 };
-        assert_eq!(conditions(unknown, None, false), json!({ "paused": false }), "no memory reading is not no memory");
+        assert_eq!(conditions(unknown, None, false, false), json!({ "paused": false }), "no memory reading is not no memory");
+        assert_eq!(conditions(unknown, None, false, true), json!({ "paused": false, "online": false }));
     }
 
     #[test]
@@ -3153,7 +3174,10 @@ mod tests {
         assert_eq!(m.id, "dev.mini.engine.chromium");
         let s = EngineSpec::parse(m.engine_block().unwrap()).unwrap();
         assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
-        assert_eq!(s.min_upstream.as_deref(), Some("2026-12-17"), "the pack says which upstream stable it includes");
+        // Its age is `tools/chromium-pack.mjs check`'s to judge, which says how to update it; this test holds on any day.
+        assert!(s.min_upstream.is_some(), "the pack says which upstream stable it includes");
+        let source = m.engine_block().unwrap()["minUpstreamSource"].as_str().unwrap().to_owned();
+        assert!(source.contains(&s.version), "and where that date comes from, for this very version: {source}");
         for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {
             let a = &s.artifacts[p];
             assert!(a.url.contains(&s.version) && a.url.ends_with(&format!("chrome-{p}.zip")), "{p}");

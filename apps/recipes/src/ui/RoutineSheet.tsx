@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { followersOf, goneWords, renamedWords } from "../chain";
 import { type BotRef, type Recipe, type Routine, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, setAllowedAction } from "../core";
-import { FINISHED, PAGE_EVENT, fillFor } from "../events";
+import { FINISHED, PAGE_EVENT, RECORD, fillFor } from "../events";
 import type { RoutineStart } from "../offer";
 import { QUESTION } from "../question";
 import type { Start } from "../ready/starts";
@@ -40,16 +40,16 @@ const WHEN_LINE = "You hear from it only when it needs you. Change “When done�
 const NONE: readonly Recipe[] = [];
 const NO_ROWS: readonly RoutineRow[] = [];
 
-export function RoutineSheet({ recipe, routine, fixing: opened, presetInputs, start, ready, onKeep, cover, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; /** Opened to change the answer its last run stopped at (FixIt.tsx). */ fixing?: Fixing | undefined; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** A ready-made one to begin from (../ready/starts.ts). */ ready?: Start; /** Before the routine is saved: keep its recipe, when it is not there yet. Answers how to take that back. */ onKeep?: (r: Routine) => Promise<() => Promise<unknown>>; /** A teammate's ask for cover that this one answers: its times and its end are theirs. */ cover?: Cover; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, routine, fixing: opened, presetInputs, start, idea, ready, onKeep, cover, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; /** Opened to change the answer its last run stopped at (FixIt.tsx). */ fixing?: Fixing | undefined; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** An idea of Recipes (../madeIdeas.ts), not kept yet. */ idea?: boolean; /** A ready-made one to begin from (../ready/starts.ts). */ ready?: Start; /** Before the routine is saved: keep its recipe, when it is not there yet. Answers how to take that back. */ onKeep?: (r: Routine) => Promise<() => Promise<unknown>>; /** A teammate's ask for cover that this one answers: its times and its end are theirs. */ cover?: Cover; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
   const covering = useMemo(() => coveringOf(cover, routine), [cover, routine]);
   const [label, paintLabel] = useState(routine?.label ?? (cover ? `${recipe.title}, for ${cover.by}`.slice(0, 80) : start?.label) ?? ready?.title ?? recipe.title);
   const currentLabel = useRef(label);
   const composingName = useRef(false);
   const setLabel = (text: string) => { currentLabel.current = text; paintLabel(text); };
-  const f = useRoutineForm({ recipe, routine, presetInputs, start: cover ? { schedule: cover.schedule } : start, ready, recipes, routines, installed });
-  const { sched, form, tz, canWait, wait, own, event, onEvent, when, trigger, after, watch, cooldown, catchUp, respectFocus, notify, setting, fill, values, givesOfNow, error, setError, formError, preview } = f;
+  const f = useRoutineForm({ recipe, routine, presetInputs, start: cover ? { schedule: cover.schedule } : start, ready, recipes, routines, installed, actions });
+  const { sched, form, tz, canWait, wait, own, event, source, onEvent, when, trigger, after, watch, record, cooldown, catchUp, respectFocus, notify, setting, fill, values, givesOfNow, error, setError, formError, preview } = f;
   const [bot, setBot] = useState<{ id: string; title: string }>({ id: routine?.botTrigger?.botId ?? "", title: routine?.botTrigger?.botTitle ?? "" });
   const [botEvent, setBotEvent] = useState(routine?.botTrigger?.event ?? ROUTINE_EVENT);
   const [botSend, setBotSend] = useState<string[]>(() => Object.keys(routine?.botTrigger?.payload ?? {}).filter((k) => routine?.botTrigger?.payload?.[k] === `{{${k}}}`));
@@ -69,7 +69,7 @@ export function RoutineSheet({ recipe, routine, fixing: opened, presetInputs, st
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
   const { kind, every, unit, at, days, cron } = sched;
-  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, f.perDay, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, trigger === PAGE_EVENT ? watch?.id : null, ...(canWait ? wait.all : [])]);
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, f.perDay, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, trigger === PAGE_EVENT ? watch?.id : null, trigger === RECORD ? record : null, ...(canWait ? wait.all : [])]);
   const words = wordsWith(values);
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
@@ -164,11 +164,12 @@ export function RoutineSheet({ recipe, routine, fixing: opened, presetInputs, st
   const lost = !!cover && !!paused && left.some((t) => paused.until === undefined || t < paused.until);
   const sub = cover ? `Until ${dayWords(cover.day)}. Then it goes off by itself` : routine ? (last ? `Last ran ${midLine(formatWhen(last, tz, Date.now(), form.timeZone))}${lastRun ? ` · finished in ${Math.max(1, Math.round(lastRun.durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” by itself while Mini is open`;
   /** Run now needs what only the event brings, so it is not offered. */
-  const waits = onEvent && recipe.inputs.some((i) => i.required && fillFor(event, recipe.inputs, fill, givesOfNow())[i.name] !== undefined && !values[i.name]?.trim());
+  const waits = onEvent && recipe.inputs.some((i) => i.required && fillFor(source, recipe.inputs, fill, givesOfNow())[i.name] !== undefined && !values[i.name]?.trim());
 
   // After another recipe there is nothing to look at beforehand: what it hands on is only there once it ran.
   // A page change can be tried without the lab: it runs with nobody there, on words from outside.
-  const canTry = (canWait || event === PAGE_EVENT) && onEvent && event !== FINISHED && (own ? typeof wait.when !== "string" : !!trigger.trim());
+  // What an app the person made holds is not looked back at: only what comes next counts.
+  const canTry = (canWait || event === PAGE_EVENT) && onEvent && event !== FINISHED && event !== RECORD && (own ? typeof wait.when !== "string" : !!trigger.trim());
   const tryIt = () => trying.start({
     recipe, routine: { ...(own && typeof wait.when !== "string" ? { when: wait.when } : { triggerOnEvent: trigger.trim(), ...(trigger === PAGE_EVENT && watch ? { watch } : {}) }), inputs: f.currentValues.current, eventInputs: fillFor(event, recipe.inputs, fill) },
     allow: keptAllow(), id: saved?.id, tz, ...(bot.id ? { after: `After it, ${bot.title ? `“${bot.title}”` : "a bot"} would be started.` } : {}),
@@ -176,17 +177,18 @@ export function RoutineSheet({ recipe, routine, fixing: opened, presetInputs, st
   // Tried first: what would have started it takes the form's place, and gives it back as it was. Close goes back too, not away with what was typed.
   if (trying.open) return <Sheet title={trying.title} sub={trying.sub} width={440} onClose={trying.back} label="Routine" footer={<Button icon="left" onClick={trying.back}>Back</Button>}>{trying.body}</Sheet>;
   return (<FixingField.Provider value={fixing}>
-      <Sheet title={cover ? `Cover for ${cover.by}` : routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={() => { if (!trying.left() && !mutating.current) close(); }} label="Routine"
+      <Sheet title={cover ? `Cover for ${cover.by}` : routine ? "Edit routine" : "New routine"} sub={idea ? "Nothing runs until you save it. You can change its steps in Recipes afterwards." : sub} width={440} onClose={() => { if (!trying.left() && !mutating.current) close(); }} label="Routine"
       footer={<>
         {routine && <IconButton icon="trash" label={busy === "remove" ? "Deleting routine…" : "Delete routine"} onClick={remove} disabled={busy !== null} />}
         <span style={{ flex: 1 }} />
         {canTry && <Button icon="eye" class="wt-open" title="See what would have started it, and what it would do. It only reads, and changes nothing" disabled={busy !== null} onClick={tryIt}>Try it</Button>}
         {cover && <Button onClick={() => { if (!mutating.current) close(); }} disabled={busy !== null}>Cancel</Button>}
-        {!waits && !cover && <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>}
+        {!waits && !cover && !idea && <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>}
         <Button kind="primary" onClick={() => save(false)} disabled={busy !== null || (!!cover && (left.length === 0 || lost))}>{busy === "save" ? "Saving…" : cover ? "Say yes and turn it on" : "Save"}</Button>
       </>}>
       {canWait ? <WhenDo w={wait} event={trigger} time={onEvent ? undefined : formError ? "At a time you choose" : scheduleWords(form)} recipe={recipe} /> : <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={28} />}
       {ready && <StartNote start={ready} />}
+      {idea && <div class="st-note rc-sub"><p>{recipe.description}</p></div>}
       <Field label="Name" value={label} onInput={setLabel}
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={text => { setLabel(text); composingName.current = false; }} />

@@ -15,7 +15,7 @@ export async function shareOwn(rows: readonly ChoreRow[], shared: Shared, reload
     try { for (const u of undos.splice(0).reverse()) await mini.call(u.action, u.input); } finally { await reload(); }
     await added.back();
   };
-  try { for (const row of rows) undos.push((await chores.call("chores.delete.v1", { id: row.id })).undo); } catch (e) { await back(); throw e; }
+  try { for (const row of rows) undos.push((await chores.call("chores.delete.v1", { id: row.id })).undo); } catch (e) { await back().catch(() => {}); throw e; }
   await reload();
   return { ids: added.ids, back };
 }

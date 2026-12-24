@@ -165,11 +165,27 @@ describe("an edit of a card", () => {
     expect(editor()).toBeNull();
     const el = await startEdit();
     await type(el, "Something else");
+<<<<<<< HEAD
     // Escape only closes the edit and keeps the change (session-card-edit.test.tsx); Cancel lets it go.
     await act(() => { [...root.querySelectorAll<HTMLButtonElement>(".card-edit button")].find((b) => b.textContent === "Cancel")?.click(); });
     expect(editor()).toBeNull();
+=======
+    await act(() => { [...(el.form?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Cancel")?.click(); });
+>>>>>>> origin/main
     await leave();
     expect(unfinished()).toEqual([]);
+  });
+
+  it("is kept when Escape closes it, and Edit brings its words back", async () => {
+    await enter("Offsite ideas");
+    const el = await startEdit();
+    await type(el, "Something else");
+    await act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(editor()).toBeNull();
+    await leave();
+    expect(unfinished()).toEqual(["Offsite ideas"]);
+    await enter("Offsite ideas");
+    expect((editor() ?? await startEdit()).value).toBe("Something else");
   });
 
   it("says so, and keeps the words to copy, when the card was changed or deleted meanwhile", async () => {

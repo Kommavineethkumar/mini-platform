@@ -3,16 +3,19 @@
 //!
 //! The index is a throwaway, per-namespace SQLite `:memory:` connection built from a stream of already-opened KV rows
 //! (`key`, document JSON). It keeps only: the key, one "verify in JS" flag, a few narrowly typed metadata numbers and,
-//! for ASCII-only texts, an FTS5 trigram index over `text` (contentless: the text itself is not stored as a column, the
+//! for almost every text, an FTS5 trigram index over `text` (contentless: the text itself is not stored as a column, the
 //! document JSON never is). It answers one question: "which keys could contain this already-lowercased term?" with a
 //! superset of the keys whose `text.toLowerCase().includes(term)` is true, in KV key (byte) order, or an explicit
 //! [`Fallback`] — never a partial set. Ranking, snippets and the exact check stay in JS.
 //!
 //! Superset argument, per row:
 //! - The row is always included (`verify = 1`) unless its JSON is strict RFC 8259, `text` is a string found exactly once
-//!   along its path (JSON1 takes the first duplicate, `JSON.parse` the last), and the decoded text is ASCII without NUL.
-//! - For an ASCII text, JS `toLowerCase` is ASCII folding, which is what the trigram tokenizer (`case_sensitive 0`) does,
-//!   so a quoted phrase match of an ASCII-graphic term of >= 3 bytes is exactly a case-insensitive substring match.
+//!   along its path (JSON1 takes the first duplicate, `JSON.parse` the last), and the decoded text is valid UTF-8
+//!   without NUL and without the two characters JS lowercases to ASCII letters (see [`folds_as_ascii`]).
+//! - In such a text the ASCII letters of `text.toLowerCase()` are exactly the ASCII letters of the text, folded, which
+//!   is what the trigram tokenizer (`case_sensitive 0`) does to them. An ASCII-graphic term of >= 3 bytes can only lie
+//!   inside a run of ASCII, whatever stands around it, so a quoted phrase match of it finds every row that holds it.
+//!   (The tokenizer may fold a few more characters to ASCII, such as U+017F: at worst one more key for JS to look at.)
 //! - Notes requires every query word (`ws.every(w => body.includes(w))`), so matching one chosen word is a superset.
 //!
 //! A query may carry a facet ([`mini_contract::DocumentFacet`]) over the one string a Notes row keeps for it
@@ -518,6 +521,12 @@ fn path_ok(p: &str) -> bool {
         })
 }
 
+/// Whether JS `toLowerCase` gives this text no ASCII letter that is not an ASCII letter in it already. Two characters
+/// do: U+212A KELVIN SIGN ("k") and U+0130 ("i" and a combining dot). A NUL would end the text for SQLite.
+fn folds_as_ascii(text: &str) -> bool {
+    !text.contains(['\0', '\u{212A}', '\u{0130}'])
+}
+
 type Meta = (i64, f64, i64);
 
 /// What a row's facet field holds, as far as the index may trust it.
@@ -592,10 +601,9 @@ fn read_probe<'r>(
         }
     };
     let text = match (r.get_ref(0)?, r.get_ref(1)?) {
-        (ValueRef::Text(t), ValueRef::Text(v))
-            if t == b"text" && !dup && v.iter().all(|b| *b != 0 && b.is_ascii()) =>
-        {
-            std::str::from_utf8(v).ok() // ASCII, so always valid UTF-8
+        (ValueRef::Text(t), ValueRef::Text(v)) if t == b"text" && !dup => {
+            // A lone surrogate is not UTF-8 here: such a text is left to JS.
+            std::str::from_utf8(v).ok().filter(|t| folds_as_ascii(t))
         }
         _ => None,
     };

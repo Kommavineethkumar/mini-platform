@@ -49,6 +49,7 @@ export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type L
 export { ADD_ON_MENU_TIMEOUT_MS, ADD_ON_RUN_TIMEOUT_MS, type AddOnRunResult, type MiniAddOns } from "./addOns";
 export type { MiniLinks, WentToLink } from "./links";
 export { intentOf, parseIntentBack, INTENT_BACK_MAX_BYTES, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
+export { OPEN_LINKS_INTENT, OPEN_LINKS_MAX, openLinkKey, openLinks, openLinksLabel, parseOpenLinks, webLinksIn, type OpenLink, type OpenLinksAsk, type OpenLinksData } from "./openLinks";
 export * from "./makeApp";
 export { makeStatus, type MiniStatus } from "./status";
 export * from "./activities";
