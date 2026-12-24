@@ -270,6 +270,44 @@ describe("the plan", () => {
   });
 });
 
+describe("what is still to book", () => {
+  it("is added with one line, booked from there with one undo, and says so on the trip", async () => {
+    const id = await tuscany();
+    await mount({ trip: id, tab: "bookings" });
+    expect(part("Still to book")).toContain("so nothing is forgotten");
+    await press("Add something to book");
+    const line = await type("Add something to book", "Hotel in Pisa"); await key(line, "Enter");
+    await type("Add something to book", "Train to Rome"); await key(line, "Enter");
+    expect(document.activeElement).toBe(line);
+    expect(part("Still to book")).toContain("Train to Rome");
+    // On a trip of one's own there is nobody else to do it.
+    expect(text()).not.toMatch(/Nobody|will book it/);
+    await press("I booked it: Hotel in Pisa");
+    expect([field("Title").value, field("Kind").value]).toEqual(["Hotel in Pisa", "stay"]);
+    await type("Booking code", "PISA9");
+    await save();
+    expect(part("Still to book")).not.toContain("Hotel in Pisa");
+    expect(focused()).toContain("Hotel in Pisa");
+    expect(text()).toContain("PISA9");
+    await press("Undo");
+    expect(part("Still to book")).toContain("Hotel in Pisa");
+    expect(text()).not.toContain("PISA9");
+    await press("More for Hotel in Pisa");
+    expect(has("I’ll book it")).toBe(false);
+    await press("Edit…");
+    expect(dialog()?.textContent).toContain("Edit what to book");
+    expect(dialog()?.textContent).not.toContain("Booking code");
+    await type("Title", "Hotel in Lucca"); await save();
+    expect(part("Still to book")).toContain("Hotel in Lucca");
+    await press("More for Train to Rome"); await press("Delete");
+    expect(part("Still to book")).not.toContain("Train to Rome");
+    // The list of trips says how much is left, and leads there.
+    await act(async () => { render(null, root); }); await mount();
+    await press("Still to book");
+    expect(part("Still to book")).toContain("Hotel in Lucca");
+  });
+});
+
 describe("bookings", () => {
   it("adds one, guesses its kind from the title, copies its code and shows it on the plan", async () => {
     await mount({ trip: await tuscany(), tab: "bookings" });
