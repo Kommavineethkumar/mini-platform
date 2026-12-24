@@ -49,7 +49,7 @@ export const rowIn = (r: RowOut): Row => ({
 
 /** `details`: what stands on a draft. An invoice that went out has its own. */
 export function invoiceOut(inv: Invoice, details: Details, today: string): InvoiceOut {
-  const sums = sumsOf(inv), row = rowOf(inv, sums), from = inv.from ?? details, dec = (n: number): number => toDecimal(n, inv.currency);
+  const sums = sumsOf(inv), row = rowOf(inv, sums), from = inv.from?.name ? inv.from : details, dec = (n: number): number => toDecimal(n, inv.currency);
   const out: InvoiceOut = {
     ...rowOut(row, today), clientAddress: inv.client.address, clientTaxNumber: inv.client.taxNumber,
     lines: inv.lines.map((l, i) => ({ what: l.what, quantity: l.quantity / 1000, price: dec(l.price), amount: dec(sums.lines[i] ?? 0) })),

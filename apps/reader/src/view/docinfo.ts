@@ -73,12 +73,12 @@ const HIDDEN = /[\u202a-\u202e\u2066-\u2069\u200b\ufeff]/g;
 /** A value as text: hidden characters removed, control characters made spaces, runs of white space one space, trimmed and cut to `MAX_TEXT`. */
 function cleanText(v: unknown): string {
   if (typeof v !== "string") return "";
-  const t = v.replace(HIDDEN, "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim();
+  const t = v.replace(HIDDEN, "").replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim();
   if (t.length <= MAX_TEXT) return t;
   let cut = MAX_TEXT - 1;
   const last = t.charCodeAt(cut - 1);
   if (last >= 0xd800 && last <= 0xdbff) cut--; // a high surrogate whose pair would be cut off
-  return t.slice(0, cut) + "…";
+  return `${t.slice(0, cut)}…`;
 }
 
 /** The exact calendar value when a valid PDF date gave no clock time. */

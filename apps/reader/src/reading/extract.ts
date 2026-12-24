@@ -41,7 +41,7 @@ async function loadFonts(doc: PdfDocument, page: PdfPage, ids: Set<string>): Pro
   if (still.length) await waitForFonts(page, still);
   for (const id of still) {
     if (hasFont(page, id)) continue;
-    if (!known) unresolvable.set(doc, (known = new Set()));
+    if (!known) { known = new Set(); unresolvable.set(doc, known); }
     known.add(id);
   }
 }

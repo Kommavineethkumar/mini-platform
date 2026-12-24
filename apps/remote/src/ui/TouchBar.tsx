@@ -364,7 +364,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
         {open === "more" ? (
           <div class="tb-scrub tb-menu" role="menu" aria-label="More" onKeyDown={stripKeys}>{menu}</div>
         ) : (
-          <div class="tb-scrub" onKeyDown={stripKeys} onFocusIn={(e) => { inStrip.current = e.target as Element; }}>
+          <div role="group" aria-label={open === "apps" ? "Apps" : open === "needs" ? "Needs you" : "Top bar"} class="tb-scrub" onKeyDown={stripKeys} onFocusIn={(e) => { inStrip.current = e.target as Element; }}>
             {open === "apps" && <AppSwitcher ctl={ctl} onPick={close} compact />}
             {open === "needs" && reqs.map((r, i) => <RequestCard key={r.id} ctl={ctl} req={r} compact place={i} />)}
             {open === "needs" && !reqs.length && <span class="muted">Nothing needs you.</span>}

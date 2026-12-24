@@ -86,7 +86,7 @@ try {
 | [Remote](app-actions/remote.md) | Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere. | 2 |
 | [Schedule](app-actions/schedule.md) | The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events and whose turn it is to lead them, live sessions in Mini, and what comes next. | 23 |
 | [Shared costs](app-actions/sharedcosts.md) | Write down who paid what in a group, and see who owes whom with the fewest payments. | 31 |
-| [Spending](app-actions/spending.md) | Write down what you spend in a few seconds, and see where the month's money goes. | 15 |
+| [Spending](app-actions/spending.md) | Write down what you spend in a few seconds, and see where the month's money goes. | 16 |
 | [System Monitor](app-actions/sysmon.md) | How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. | 5 |
 | [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 15 |
 | [Terminal](app-actions/terminal.md) | Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. | 12 |

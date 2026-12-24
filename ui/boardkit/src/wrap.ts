@@ -6,7 +6,7 @@ const clusters = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.S
 export const letters = (word: string): string[] => (clusters ? Array.from(clusters.segment(word), (s) => s.segment) : [...word]);
 
 /** A letter that takes about as much room as it is tall: Chinese, Japanese, Korean, full-width forms and emoji. */
-const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}\p{Emoji_Presentation}\u3000-\u303f\uff01-\uff60\uffe0-\uffe6\ufe0f]/u;
+const WIDE = /[\ufe0f\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}\p{Emoji_Presentation}\u3000-\u303f\uff01-\uff60\uffe0-\uffe6]/u;
 /** How much room a text takes when a narrow letter of a fixed-width font counts as one: for where nothing can be measured. */
 export const room = (text: string): number => (WIDE.test(text) ? letters(text).reduce((n, l) => n + (WIDE.test(l) ? 1.62 : 1), 0) : text.length);
 

@@ -264,7 +264,8 @@ async function rehearseMove() {
   });
 
   await check("preview: the owner sees what would travel, who is named, and what stays behind, before anything is created", async () => {
-    const pv = X.preview = await S.p.ok("GET", exportPath(), S.op.token);
+    const pv = await S.p.ok("GET", exportPath(), S.op.token);
+    X.preview = pv;
     must(pv.format === move.BUNDLE_FORMAT && pv.version === move.BUNDLE_VERSION, "preview format/version differ from the app's", pv);
     must(pv.counts.tasks === 3 && pv.counts.milestones === 1 && pv.counts.dependencies === 1 && pv.counts.projectUpdates === 1, "preview counts are off", pv.counts);
     const whats = pv.excluded.map((e) => e.what);
@@ -285,7 +286,8 @@ async function rehearseMove() {
   await check("export: a transcript cannot be picked; the bundle carries only what was previewed and picked, and nothing that must stay behind", async () => {
     const bad = await S.p.call("POST", exportPath(), S.op.token, { artifactIds: [S.report.id, S.transcript.id] });
     must(bad.status === 400 && code(bad) === "artifact_not_exportable", `a transcript was exportable: ${bad.status} ${code(bad)}`);
-    const bundle = X.bundle = await S.p.ok("POST", exportPath(), S.op.token, { artifactIds: [S.report.id, S.spec.id] });
+    const bundle = await S.p.ok("POST", exportPath(), S.op.token, { artifactIds: [S.report.id, S.spec.id] });
+    X.bundle = bundle;
     X.text = JSON.stringify(bundle);
     for (const m of NEVER) must(!X.text.includes(m), `${m} is in the bundle`);
     for (const s of secrets) must(!X.text.includes(s), "a token, password, setup code or snapshot link token is in the bundle");
@@ -348,7 +350,8 @@ async function rehearseMove() {
     const choice = { ...move.initialChoice(ids), [S.rahul.id]: D.dee.id, [S.priya.id]: null, [S.op.id]: D.op.id };
     const map = move.identityMap(ids, choice);
     must(map && Object.keys(map).length === ids.length, "the app could not build a complete map", map);
-    const rc = X.receipt = await D.p.ok("POST", importPath(D.ws), D.op.token, { bundle: X.bundle, identityMap: map });
+    const rc = await D.p.ok("POST", importPath(D.ws), D.op.token, { bundle: X.bundle, identityMap: map });
+    X.receipt = rc;
     must(rc.grantsCarried === false && rc.alreadyImported === false, "the receipt does not say no grants were carried", rc);
     for (const k of ["tasks", "milestones", "dependencies", "projectUpdates", "artifacts"]) must(rc.moved[k] === rc.expected[k], `moved ${k} ${rc.moved[k]} != expected ${rc.expected[k]}`, rc);
     must(rc.lead?.mappedTo === D.dee.id && rc.lead?.applied === true, "the mapped lead was not applied though Dee can see the workspace", rc.lead);

@@ -930,7 +930,7 @@ it.each(["no PDF", "a workspace PDF"] as const)(
       if (path === "/me") return { orgs: [] };
       if (path === "/document-reviews/review") return { ...view, revisions: [olderReviewed.revision, second.revision] };
       if (path === "/document-reviews/review/revisions/1?pdf=1") return wrong ? second : olderReviewed;
-      throw new Error("Unexpected fixture route " + path);
+      throw new Error(`Unexpected fixture route ${path}`);
     });
     await act(async () => { render(<App />, host); });
     if (initial === "a workspace PDF") {

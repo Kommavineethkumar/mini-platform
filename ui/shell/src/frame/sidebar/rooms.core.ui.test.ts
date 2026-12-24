@@ -32,7 +32,7 @@ import { useRoomsSidebarEnv, paneItem as v, mockSidebarApp as app, must, pressKe
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 
 const env = useRoomsSidebarEnv();
-const { draw, rowOf, beside } = env;
+const { draw, beside } = env;
 beforeEach(() => { vi.mocked(sidebarCommand).mockClear(); });
 describe("Rooms · rooms list", () => {
   const entry = (appId: string, id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId, id, kind: "tab", title: id, ...extra });

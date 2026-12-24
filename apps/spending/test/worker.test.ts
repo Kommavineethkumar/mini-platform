@@ -142,12 +142,19 @@ it("puts aside what it cannot read before writing over it", async () => {
 });
 
 describe("changing and deleting", () => {
+  it("puts back only what a change changed, so a later change to something else stays", async () => {
+    const { id } = (await run("spending.add.v1", { amount: 12, what: "Tea" })).entry;
+    const first = await run("spending.update.v1", { id, amount: 14 });
+    await run("spending.update.v1", { id, what: "Tea and cake" });
+    expect((await run("spending.update.v1", first.undo?.input as { id: string })).entry).toMatchObject({ amount: 12, what: "Tea and cake" });
+    expect((await run("spending.update.v1", { id, amount: 12 })).undo).toBeNull();
+  });
   it("changes the fields given, moves between months, and can be put back", async () => {
     const id = await add("300 groceries 2026-12-02");
     const r = await run("spending.update.v1", { id, amount: 310.5, date: "2026-11-30", note: "with Ana" });
     expect(r.entry).toMatchObject({ id, amount: 310.5, what: "groceries", category: "Food", date: "2026-11-30", note: "with Ana" });
     expect([await whats("2026-12"), await whats("2026-11")]).toEqual([[], ["groceries"]]);
-    const back = await run("spending.update.v1", r.undo.input as { id: string });
+    const back = await run("spending.update.v1", r.undo?.input as { id: string });
     expect(back.entry).toMatchObject({ amount: 300, date: "2026-12-02" });
     expect(back.entry.note).toBeUndefined();
     expect(await whats("2026-11")).toEqual([]);
@@ -243,7 +250,7 @@ describe("the currency, limits and categories", () => {
     const id = await add("20 cinema");
     await run("spending.category.save.v1", { category: "Fun", hidden: true });
     const moved = await run("spending.update.v1", { id, category: "Food" });
-    expect((await run("spending.update.v1", moved.undo.input as { id: string })).entry.category).toBe("Fun");
+    expect((await run("spending.update.v1", moved.undo?.input as { id: string })).entry.category).toBe("Fun");
     const s = await run("spending.launcher.month.v1", {}), items = "sections" in s ? s.sections.flatMap((x): LauncherItem[] => x.items) : [];
     const again = items.find((i) => i.title === "cinema")?.actions?.find((a) => a.title === "Add the same today");
     expect((await run("spending.add.v1", (again?.do === "run" ? again.input : {}) as { amount: number })).entry).toMatchObject({ what: "cinema", amount: 20 });
@@ -434,7 +441,7 @@ describe("entries another app writes", () => {
     expect((await as(bills, "spending.linked.v1", { prefix: "b1:" })).entries[0]?.changed).toBe(true);
     for (const work of [{ amount: 1 }, { remove: true }]) expect(await as(bills, "spending.linked.update.v1", { ...at, ...work })).toEqual({ result: "kept" });
     expect((await run("spending.month.v1", { month: "2026-11" })).total).toBe(13000);
-    await run("spending.update.v1", mine.undo.input as { id: string });
+    await run("spending.update.v1", mine.undo?.input as { id: string });
     expect(await as(bills, "spending.linked.update.v1", { ...at, remove: true })).toEqual({ result: "removed" });
     expect(await as(bills, "spending.linked.update.v1", { ...at, remove: true })).toEqual({ result: "gone" });
     // Out by mistake: it comes back as it was, still the app's.
@@ -537,4 +544,33 @@ describe("the launcher and the widget", () => {
 
 it("uses the computer's own day", () => {
   expect(dayOf(new Date(Date.now()))).toBe("2026-12-20");
+});
+
+describe("putting several entries in another category", () => {
+  const cats = async (month?: string): Promise<string[]> => (await run("spending.month.v1", month ? { month } : {})).entries.map((e) => `${e.what}: ${e.category}`).sort();
+  it("moves them across months in one go, counts only what changed, and is taken back by its undo", async () => {
+    const ids = [await add("80 pret"), await add("90 pret 1 dec"), await add("70 pret 20 nov"), await add("60 bus")];
+    await run("spending.update.v1", { id: ids[1] ?? "", category: "Fun" });
+    const before = [await cats(), await cats("2026-11")];
+    const r = await run("spending.categories.set.v1", { entries: ids.slice(0, 3).map((id) => ({ id, category: "food" })) });
+    expect(r).toMatchObject({ changed: 3, message: "Moved 3 entries to Food." });
+    expect([await cats(), await cats("2026-11")]).toEqual([["bus: Transport", "pret: Food", "pret: Food"], ["pret: Food"]]);
+    expect(await run("spending.categories.set.v1", { entries: [{ id: ids[0] ?? "", category: "Food" }, { id: "gone", category: "Food" }] })).toEqual({ changed: 0, message: "Nothing had to change." });
+    await run("spending.categories.set.v1", r.undo?.input as Actions["spending.categories.set.v1"]["input"]);
+    expect([await cats(), await cats("2026-11")]).toEqual(before);
+  });
+  it("changes nothing when a category is not there or the list is empty", async () => {
+    const id = await add("80 pret");
+    expect(await refusal("spending.categories.set.v1", { entries: [{ id, category: "Food" }, { id, category: "Sweets" }] })).toContain("There is no category “Sweets”.");
+    expect(await refusal("spending.categories.set.v1", { entries: [] })).toContain("entries must be a list");
+  });
+  it("leaves them here when their import is taken back, as one entry that was changed", async () => {
+    const file = { text: "Date,Description,Amount\n2026-12-01,PRET 22,-4.00\n2026-12-02,PRET 9,-5.00\n2026-12-03,ODD SHOP,-6.00\n", name: "bank.csv" };
+    const r = await run("spending.import.v1", file);
+    const { entries } = await run("spending.search.v1", { query: "pret" });
+    await run("spending.categories.set.v1", { entries: entries.map((e) => ({ id: e.id, category: "Food" })) });
+    expect((await run("spending.import.v1", file)).added).toBe(0);
+    await run("spending.import.undo.v1", { id: r.id });
+    expect(await cats()).toEqual(["PRET 22: Food", "PRET 9: Food"]);
+  });
 });

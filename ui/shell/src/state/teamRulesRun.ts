@@ -21,7 +21,7 @@ import { itemLink } from "@mini/types/itemLink";
 import { placePath } from "./starters";
 import { contexts, toast } from "./store";
 import { openRules } from "./teamRulesOpen";
-import { dropLookBack, dropMade, startEvent, startLookBack, startNote } from "./teamRulesMake";
+import { askEverybody, dropAsked, dropLookBack, dropMade, startEvent, startLookBack, startNote } from "./teamRulesMake";
 import { forgetRules, offHere, rulesIn, rulesSession } from "./teamRulesStore";
 import { owe, owedNow, owes, paid, type Owed } from "./teamRulesOwed";
 import { dropQuietly, keepQuietly, loadShelf, keptEntry } from "./teamShelf";
@@ -87,7 +87,7 @@ export async function rulesFor(scope: CollabScope | null | undefined): Promise<R
   return offHere(scope) || offFor(entries, scope.self.id) ? [] : rulesOf(entries).filter((r) => r.on && !r.newer);
 }
 /** What a rule acts on: the item, what its new tasks are named after, and how the task is now when it is one. */
-interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** It is late, or due soon, or a day came: nobody did anything. */ day?: Run["day"]; /** What a look back is about, when that is not the item. */ span?: string }
+interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** It is late, or due soon, or a day came: nobody did anything. */ day?: Run["day"]; /** What a look back is about, when that is not the item. */ span?: string; /** When it comes round again: a question asked now is over by then. */ again?: number }
 /** Do what one rule says, if nobody has yet, and say whether it was done now. `what` names what started it, the same in each Mini that hears of it. */
 export async function runRule(scope: CollabScope, rule: Rule, what: string, about: About, again = false): Promise<boolean> {
   const steps = rule.does.filter((s) => !needless(s, about.now)), { now } = about;
@@ -269,7 +269,7 @@ async function relabel(account: string, id: string, to: (has: string[]) => strin
 }
 
 /** Do one step, as this person. It never throws: a step that did not go through is told, and the next one still goes. */
-async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, span }: About): Promise<StepDone> {
+async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, span, again }: About): Promise<StepDone> {
   const account = scope.account ?? "", me = scope.self, isTask = item.app === TEAMBOARD_APP, task = `tasks/${enc(item.key)}`;
   try {
     switch (s.do) {
@@ -322,11 +322,12 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, 
         return { ok: true, words: `Made it due ${dayWords(due)}`, back: { kind: "due", to: due } };
       }
       case "look": return await startLookBack(scope, span ?? words);
+      case "ask": return await askEverybody(scope, s, again);
       case "note": return await startNote(scope, s, item, words);
       case "event": return await startEvent(scope, s, item, words);
     }
   } catch (e) {
-    const not = { task: "The task was not added", shelf: "Not put on the team shelf", say: "Nothing was written on it", give: `Not given to ${s.do === "give" ? s.to.name : ""}`, move: `Not moved to ${s.do === "move" ? s.column.name : ""}`, hand: `Not handed to ${s.do === "hand" ? s.to.name : ""}`, label: "The label was not added", due: "No day was set", look: "No look back was started", note: "The note was not started", event: "Nothing was put on the Schedule" }[s.do];
+    const not = { task: "The task was not added", shelf: "Not put on the team shelf", say: "Nothing was written on it", give: `Not given to ${s.do === "give" ? s.to.name : ""}`, move: `Not moved to ${s.do === "move" ? s.column.name : ""}`, hand: `Not handed to ${s.do === "hand" ? s.to.name : ""}`, label: "The label was not added", due: "No day was set", look: "No look back was started", ask: "Nobody was asked", note: "The note was not started", event: "Nothing was put on the Schedule" }[s.do];
     return { ok: false, words: `${not}: ${why(e)}` };
   }
 }
@@ -361,6 +362,7 @@ async function takeBack(scope: CollabScope, item: RunItem, b: Back): Promise<boo
   if (b.kind === "shelf") return dropQuietly(scope, { appId: item.app, key: item.key, via: RULE_VIA });
   if ("seq" in b) return dropMade(scope, b);
   if (b.kind === "look") return dropLookBack(scope, b.id);
+  if (b.kind === "ask") return dropAsked(scope, b.id);
   const now = await readTask(account, b.kind === "task" ? b.id : item.key).catch((e) => { if (e instanceof HostError && e.status === 404) return null; throw e; });
   if (!now) return b.kind === "task";
   if (b.kind === "task") { if (now.updatedAt !== b.at || now.comments) return false; await api.portal(account, "DELETE", `tasks/${enc(b.id)}`); return true; }

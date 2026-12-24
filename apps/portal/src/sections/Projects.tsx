@@ -185,7 +185,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
         <List class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></List>
       )}
       {loadingCounts && all.length === 0 ? <LoadingRows rows={4} /> : all.length === 0 ? (
-        <EmptyState icon="kanban" title="No projects yet" sub={places.length ? "Start one, then add the people who work on it." : s.isAdmin ? "A project lives in a workspace, so make that first." : "You have not been added to a project. A workspace admin can add you."}
+        <EmptyState icon="kanban" title="No projects yet" sub={places.length ? "Start one. Everyone in its workspace can open it." : s.isAdmin ? "A project lives in a workspace, so make that first." : s.org.workspaces.length ? "A workspace admin can start one, and it shows up here." : "You are not in a workspace yet. An admin can add you to one."}
           action={places.length ? newProject : s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Make a workspace</Button> : undefined} />
       ) : rows.length === 0 ? (
         <EmptyState icon="filter" title="No projects match" sub="Clear the search or show all projects." action={<Button onClick={() => { setQ(""); setScope("all"); setWs(""); }}>Show all projects</Button>} />
