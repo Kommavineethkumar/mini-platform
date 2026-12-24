@@ -83,6 +83,11 @@ one. The owner chose two of three drawn directions, and they are one design (`ui
 running copy for a moment costs the same for two screens or twelve. The pictures of the last few versions are kept, so Undo shows
 its own at once. A field's words are in the picture; a password never is.
 
+**A blank preview on Linux.** WebKitGTK can load a frame's page and draw nothing of it until something else in the window moves: a new
+version stood blank, and a picture stayed white in dark. `ui/repaint.ts` gives a frame another opacity for two frames after its load, at once and
+again when the screen has settled, which makes the browser draw it. Only WebKit on Linux gets this. A picture's frame is also hidden until its
+page is there, so a card shows its own ground and never a white flash. A new frame that shows an app calls `drawFrame` in its `onLoad`.
+
 Under 720 px, and with the no-code view off, the app and the chat keep their old places. A narrow window has Map on its bar.
 
 ## Publish and About this app

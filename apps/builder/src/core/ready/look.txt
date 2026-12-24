@@ -83,4 +83,5 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 @media (max-width: 640px) {
   #record > header > .grow, .bar > .grow { flex-basis: 100%; }
   .bar > select.field { flex: 1; }
+  .result strong { font-size: 22px; white-space: nowrap; }
 }
