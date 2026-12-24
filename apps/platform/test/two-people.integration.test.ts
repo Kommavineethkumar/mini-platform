@@ -101,10 +101,20 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     expect(finished.done).toMatchObject({ output: { changed: true } });
     expect((await messages()).at(-1)).toMatchObject({ from: `user:${ben.id}`, body: "The top row is done" });
     expect((await room("items")).entries[ID].value).not.toHaveProperty("with");
+    // What Ben said there is marked as decided by Asha's agent, and what they agreed on the phone is written and marked in one go.
+    const agreed = await allowed("platform.team.discussion.decide.v1", { ...item, seq: 4, text: "The top row is done" });
+    expect(agreed).toMatchObject({ card: { what: { text: "Mark as decided on 'Launch board'" }, preview: { text: "The top row is done" } }, done: { output: { changed: true, seq: 4 } } });
+    expect((await allowed("platform.team.discussion.decide.v1", { ...item, text: "Release on Friday" })).done).toMatchObject({ output: { changed: true, seq: 5 } });
+    const lines = async (p: typeof ben) => (await p.asAgent("Claude", "platform.team.items.v1", { show: "decisions" })).output.items[0]?.decided.map((d: Record<string, unknown>) => [d.text, d.decidedBy, d.via]);
+    expect(await lines(ben)).toEqual([["Release on Friday", "Asha", "Claude"], ["The top row is done", "Asha", "Claude"]]);
+    const off = await allowed("platform.team.discussion.undecide.v1", { ...item, seq: 4, text: "The top row is done" }, ben);
+    expect(off).toMatchObject({ card: { what: { text: "Take a decision off 'Launch board'" }, preview: { text: "The top row is done" } }, done: { output: { changed: true } } });
+    expect(await lines(vic), "a viewer sees what was decided too").toEqual([["Release on Friday", "Asha", "Claude"]]);
+    await expect(vic.action("platform.team.discussion.undecide.v1", { ...item, seq: 5, text: "Release on Friday" })).rejects.toThrow(/Vic may look here but not change it/);
     // And Asha's closes it, for both, with its name on it.
     const closed = await allowed("platform.team.discussion.resolve.v1", item);
     expect(closed).toMatchObject({ card: { what: { text: "Resolve the discussion of 'Launch board'" } }, done: { output: { changed: true } } });
-    expect((await room("items")).entries[ID].value).toMatchObject({ count: 4, resolved: { by: asha.id, byName: "Asha", via: "Claude" } });
+    expect((await room("items")).entries[ID].value).toMatchObject({ count: 5, decided: [{ seq: 5, via: "Claude" }], resolved: { by: asha.id, byName: "Asha", via: "Claude" } });
 
     // Vic may only look, and what an agent calls by another title is nobody's yes.
     await expect(vic.action("platform.team.discussion.reply.v1", { ...item, text: "Hi" })).rejects.toThrow(/Vic may look here but not write/);
