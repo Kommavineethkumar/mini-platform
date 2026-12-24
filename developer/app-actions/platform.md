@@ -1677,7 +1677,6 @@ const out = await ctx.invoke("platform.reminder.remove.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `removed` | boolean |  |
 | `undo` | object | The action that takes it back. |
 

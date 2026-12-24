@@ -314,8 +314,10 @@ async function childTurn(host: ChildRunHost, spec: SubAgentSpec, parentStepId: s
       options: {
         ...host.options,
         ...spec.model,
-        // Its own window, and no step down from a step down.
-        ...(spec.easy ? { contextWindow: spec.easy.contextWindow, easySteps: undefined } : {}),
+        // A bot's own backup is for that bot; every other helper has the run's.
+        ...(spec.roleSpec?.fallbackModel ? { fallbackModel: spec.roleSpec.fallbackModel } : {}),
+        // Its own window, and no step down from a step down. One that fails goes back to the chat's model before any other.
+        ...(spec.easy ? { contextWindow: spec.easy.contextWindow, easySteps: undefined, fallbackModel: undefined } : {}),
         mode: spec.mode,
         research: spec.research,
         maxSteps: spec.maxSteps,

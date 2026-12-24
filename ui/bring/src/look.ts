@@ -2,7 +2,7 @@
 // files to hand it. Files are only looked at (kinds.ts says what each is); nothing is kept, sent or changed. Runs in a window, as
 // unpacking needs it. A ZIP is opened again when it is handed over, so what is unpacked is not held while the list is on screen.
 import type { BroughtFile } from "./drop";
-import { amountOf, bare, CALENDARS_TOGETHER, type Kind, kindOfBytes, kindOfName, kindOfText, NOTES_TOGETHER, OTHER_TOGETHER, otherKind, PICTURES_TOGETHER, RECIPES_TOGETHER, type Taker } from "./kinds";
+import { amountOf, bare, CALENDARS_TOGETHER, HIGHLIGHTS_TOGETHER, type Kind, kindOfBytes, kindOfName, kindOfText, NOTES_TOGETHER, OTHER_TOGETHER, otherKind, PICTURES_TOGETHER, RECIPES_TOGETHER, type Taker } from "./kinds";
 import { decodeText, FileRefusal, megabytes, readBytes, refusalWords } from "./text";
 import { openZip, type ZipEntry } from "./unzip";
 
@@ -176,7 +176,7 @@ async function lookInZip(file: File, path: string, opts: LookOptions, left: Left
   const only = groups.filter((g) => g.kind.together !== PICTURES_TOGETHER || groups.length === 1);
   return groups.map((g, i) => {
     const [taker] = g.kind.to, mine = new Set(g.pieces.map((p) => p.path));
-    const asIs = only.length === 1 && only[0] === g && taker !== undefined && TAKES_ZIP.includes(taker);
+    const asIs = only.length === 1 && only[0] === g && taker !== undefined && TAKES_ZIP.includes(taker) && g.kind.together !== HIGHLIGHTS_TOGETHER;
     const kind = google && !/Google/.test(g.kind.what) ? { ...g.kind, what: GOOGLE[g.kind.what] ?? g.kind.what } : g.kind;
     return {
       key: `${path}#${i}`, from: bare(path), count: g.pieces.length, kind,

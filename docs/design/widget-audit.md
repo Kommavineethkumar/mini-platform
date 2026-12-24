@@ -62,6 +62,9 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `workouts` | new | 1 | `week` | s m l (m) | sidebar, dashboard | private | list | This week's workouts, or the last one, with a box to write one down. |
 | `invoices` | new | 1 | `waiting` | s m l (m) | sidebar, dashboard | private | list | The invoices still to be paid, overdue ones first. |
 | `watchread` | new | 1 | `underway` | s m l (m) | sidebar, dashboard | private | list | What is under way with its next step, or one idea for the day. |
+| `qrcodes` | new | 1 | `saved` | s m l (m) | sidebar, dashboard | private | list | The saved codes, by name and kind. |
+| `countdowns` | new | 1 | `next` | s m (s) | sidebar, dashboard | private | list | The next three dates with the time left. |
+| `vehicles` | new | 1 | `next` | s m l (m) | sidebar, dashboard | private | list | What runs out next, with the days or distance left. |
 
 Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16, and **34** with Voice's `messages` and Notes' `todos` of 2026-12-24 (the small apps marked "new", and Schedule's, the Editor's `changes` and Cookbook's `shopping`, are not in these totals). The Tests app (2026-12-24) adds one more, `testing/tests`. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
 
@@ -109,6 +112,9 @@ Read together on 2026-12-24 with an ordinary week of data (`tools/e2e/widgets-ev
 | `workouts/week` | `storage.kv` | kv records of the app's own workouts | nothing marked, so all of it is redacted |
 | `invoices/waiting` | `storage.kv` | kv records of the app's own invoices | every row `private: true`; the glance is a count, never an amount |
 | `watchread/underway` | `storage.kv` | kv records of the app's own titles | nothing marked, so all of it is redacted |
+| `qrcodes/saved` | `storage.kv` | kv records of the codes a person saved | nothing marked, so all of it is redacted; a Wi-Fi password is never in it |
+| `countdowns/next` | `storage.kv` | kv records of the app's own dates | nothing marked, so all of it is redacted |
+| `vehicles/next` | `storage.kv` | kv records of the app's own vehicles | nothing marked, so all of it is redacted |
 
 Every `needs` is a subset of the app's own capabilities; no capability was added to any app. The Editor and Voice `recent` widgets (2026-12-16) also use capabilities those apps already declared.
 

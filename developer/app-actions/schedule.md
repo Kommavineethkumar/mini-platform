@@ -14,7 +14,6 @@ The week of your workspace or project, shared with your team: meetings, brainsto
 | [Find open times on my schedule](#find-open-times-on-my-schedule) | The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM, local time), soonest first, at most one before noon and one after it each day. | Reads |
 | [Read your working hours](#read-your-working-hours) | The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. | Reads |
 | [List the pages your events link to](#list-the-pages-your-events-link-to) | For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. | Reads |
-| [List events made from an app's own things](#list-events-made-from-an-apps-own-things) | The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. | Reads |
 | [Name events for a link](#name-events-for-a-link) | For links between items of different apps: what the events with these keys are called and when they are, or which events a few words find. | Reads |
 | [List events made from an app's own things](#list-events-made-from-an-apps-own-things) | The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. | Reads |
 | [List private events with someone](#list-private-events-with-someone) | The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. | Reads |
@@ -407,40 +406,6 @@ It takes nothing.
 | --- | --- | --- |
 | `items` | list of objects |  |
 | `more` | boolean |  |
-
-## List events made from an app's own things
-
-`schedule.origin.events.v1`
-
-The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered to that app itself, to the person, and to an assistant at work for them, which hears when an event is but not the title of one only the person can see.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("schedule.origin.events.v1", { app: "…", params: {} });
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `app` (needed) | string | The id of the app whose thing it is; an app asks about its own only. |
-| `params` (needed) | object | What the way back of the thing holds, 1 to 4 short texts, such as a session's id. An event whose way back holds all of them is found. |
-| `ids` | list of strings | Optional. Events on a shared schedule that the app heard of from teammates, by their ids, at most 50. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `events` | list of objects |  |
-| `events[].id` | string |  |
-| `events[].start` | number | ms time. |
-| `events[].end` | number | ms time. |
-| `events[].title` | string |  |
-| `events[].repeats` | boolean |  |
-| `events[].private` | boolean | true for an Only me event. |
-| `events[].params` | object | The texts of the way back it was made with. Left out for an event only its id was known of. |
-| `incomplete` | boolean | true when not every event could be read or listed, or this device has not heard of one that was named. |
 
 ## Name events for a link
 

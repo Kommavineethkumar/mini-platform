@@ -1159,6 +1159,7 @@ impl Bridge {
             task: self.task.clone(),
             wait_ms,
             stain: None,
+            private: None,
             claim: None,
             idempotency_key: None,
             attended: false,

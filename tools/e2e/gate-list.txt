@@ -293,6 +293,9 @@ canvas-team-event.e2e.mjs
 # date, Undo, over several days, other days, Schedule showing it and leading back, forty notes, dark, narrow, far out, and switched off.
 # 10 of 10 checks, three runs in a row. Needs packed apps. About 70 seconds.
 canvas-timeline.e2e.mjs
+# Added 2026-12-24 with reports from facts (docs/design/agent-reports.md): the Agent writes one from Spending and Bills, and Update facts in
+# Notes reads the apps again and keeps what the person wrote. Scripted model, no key.
+agent-report.e2e.mjs
 
 # Added 2026-12-24 with widgets in a team: one Portal, three people at three hosts, one organisation and two projects. A task given and
 # ticked, two ticks in one moment, another project, shared and own events, a release, the team's chores, subscriptions and belongings,
