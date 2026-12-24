@@ -179,7 +179,10 @@ export function rankFor<T extends Rankable>(catalog: readonly T[], ask: string):
     for (const w of asked) {
       const by = rare.get(w) ?? 1;
       const n = by * (a.name.has(w) ? 4 : a.id.has(w) ? 3 : a.title.has(w) ? 2 : 0);
-      if (n && !(FAINT.has(w) && !a.name.has(w))) named += n;
+      // How an app is set up, and what it copies out, is called up by the app's name or its own word: "a unit converter" is
+      // not about which units Workouts is set to.
+      const byTitle = !a.name.has(w) && !a.id.has(w);
+      if (n && !(FAINT.has(w) && !a.name.has(w)) && !(a.last && byTitle)) named += n;
       else if (n) extra += n * 0.8;
       else if (a.about.has(w) || a.gives.has(w)) {
         extra += by * (a.about.has(w) ? 1 : 0.5);
