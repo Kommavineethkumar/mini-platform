@@ -12,6 +12,7 @@ import { hopFrom } from "./hop";
 import { isMiniError, mini } from "@mini/sdk";
 import { isKind, KIND_ICON, KIND_LABEL, type Kind, type Person } from "./model";
 import { KIND_KEY } from "./Home";
+import { onDevice } from "./kept";
 import { ME, useRoom } from "./rooms";
 import {
   ANSWER_WORDS, ANSWERS, answersFor, expected, fuseOf, GOING_ROOM, goingId, goingWords, LIVE_AHEAD_ACTION, liveAheadLab, MINUTE,
@@ -234,8 +235,8 @@ function Ticket({ a, i, st, onGo, punched, onAnswered }: { a: Ahead; i: number; 
 }
 
 function rememberedKind(): Kind {
-  try { const k = localStorage.getItem(KIND_KEY); if (isKind(k)) return k; } catch { /* storage off */ }
-  return "brainstorm";
+  const k = onDevice.getItem(KIND_KEY);
+  return isKind(k) ? k : "brainstorm";
 }
 
 /** Open Schedule's New event form with Live in Mini on; nothing is planned until the person saves it there. */
@@ -281,10 +282,10 @@ export function LiveTickets({ st, onGo, listedNow, canPlan }: { st: LiveAheadSta
 
 /** Which nudges were already shown on this device, kept for a day. */
 function useTold(): [ReadonlyMap<string, number>, (key: string) => void] {
-  const [told, setTold] = useState<ReadonlyMap<string, number>>(() => { try { return readTold(localStorage.getItem(TOLD_KEY), Date.now()); } catch { return new Map(); } });
+  const [told, setTold] = useState<ReadonlyMap<string, number>>(() => readTold(onDevice.getItem(TOLD_KEY), Date.now()));
   const tell = (key: string) => setTold((t) => {
     const next = new Map(t).set(key, Date.now());
-    try { localStorage.setItem(TOLD_KEY, writeTold(next)); } catch { /* this view still remembers */ }
+    onDevice.setItem(TOLD_KEY, writeTold(next));
     return next;
   });
   return [told, tell];

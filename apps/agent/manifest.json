@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.29.0",
+  "version": "1.32.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3604,7 +3604,7 @@
     },
     {
       "id": "agent.widget.bots.v1",
-      "title": "Bot fleet widget",
+      "title": "Bots widget",
       "description": "Bots that need attention (circuit open, failing, dead letters) first, then active and paused ones, as a Dashboard widget.",
       "input": {
         "type": "object",
@@ -3805,7 +3805,7 @@
     {
       "id": "runs",
       "title": "Agent runs",
-      "description": "The latest runs and what they are doing",
+      "description": "What the agent is doing now and for how long, with Pause and a box to ask it something",
       "action": "agent.widget.runs.v1",
       "sizes": [
         "s",
@@ -3835,23 +3835,95 @@
         "title": "Agent runs",
         "items": [
           {
+            "id": "r1",
             "title": "Summarise this week's notes",
-            "subtitle": "Step 3 of 5",
+            "subtitle": "4 min · Step 3 of 5: Group them by project",
+            "tint": "agent",
             "icon": "agent",
-            "badge": "running"
+            "open": {
+              "app": "dev.mini.agent",
+              "view": "main",
+              "params": {
+                "conversationId": "c1"
+              }
+            }
           },
           {
+            "id": "r2",
             "title": "Tidy the downloads folder",
-            "subtitle": "Finished",
-            "icon": "check"
+            "subtitle": "Ran for 2 min",
+            "badge": "Done",
+            "tint": "ok",
+            "icon": "agent",
+            "open": {
+              "app": "dev.mini.agent",
+              "view": "main",
+              "params": {
+                "conversationId": "c2"
+              }
+            }
+          },
+          {
+            "id": "r3",
+            "title": "Find flights to Pune",
+            "subtitle": "The page asked to sign in",
+            "badge": "Failed",
+            "tint": "danger",
+            "icon": "agent",
+            "open": {
+              "app": "dev.mini.agent",
+              "view": "main",
+              "params": {
+                "conversationId": "c3"
+              }
+            }
           }
-        ]
+        ],
+        "actions": [
+          {
+            "id": "agent.run.pause.v1",
+            "label": "Pause run",
+            "icon": "pause",
+            "input": {
+              "task": "r1"
+            },
+            "done": "Pauses at its next step",
+            "undo": {
+              "id": "agent.run.pause.v1",
+              "input": {
+                "task": "r1",
+                "resume": true
+              }
+            }
+          }
+        ],
+        "add": {
+          "id": "agent.ask.v1",
+          "label": "Ask the agent",
+          "field": "prompt",
+          "placeholder": "Ask the agent",
+          "done": "The answer is in its chat"
+        },
+        "footer": {
+          "text": "Open the Agent",
+          "open": {
+            "app": "dev.mini.agent",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "1 running",
+          "icon": "agent",
+          "tint": "agent"
+        },
+        "value": 1,
+        "subtitle": "going now"
       }
     },
     {
       "id": "needs-you",
       "title": "Needs you",
-      "description": "Agent steps waiting for your decision",
+      "description": "What the agent asks of you, the one that runs out first on top",
       "action": "agent.widget.needs.v1",
       "sizes": [
         "s",
@@ -3881,18 +3953,56 @@
         "title": "Needs you",
         "items": [
           {
-            "title": "Send the weekly report?",
-            "subtitle": "The agent wants to email your team",
-            "icon": "bell",
-            "tint": "warn"
+            "id": "q1",
+            "title": "Send mail to your team",
+            "subtitle": "Runs out in 8 min · Weekly report",
+            "badge": "Decide",
+            "tint": "warn",
+            "icon": "hand",
+            "open": {
+              "app": "core",
+              "view": "requests",
+              "params": {
+                "id": "q1"
+              }
+            }
+          },
+          {
+            "id": "q2",
+            "title": "Which folder should the photos go in?",
+            "subtitle": "Tidy the downloads folder",
+            "badge": "Answer",
+            "tint": "warn",
+            "icon": "hand",
+            "open": {
+              "app": "core",
+              "view": "requests",
+              "params": {
+                "id": "q2"
+              }
+            }
           }
-        ]
+        ],
+        "footer": {
+          "text": "Open Requests",
+          "open": {
+            "app": "core",
+            "view": "requests"
+          }
+        },
+        "glance": {
+          "text": "2 waiting for you",
+          "icon": "hand",
+          "tint": "warn"
+        },
+        "value": 2,
+        "subtitle": "waiting"
       }
     },
     {
       "id": "bots",
-      "title": "Bot fleet",
-      "description": "Active bots, circuit health and dead-letter alerts.",
+      "title": "Bots",
+      "description": "Your bots, and which ones need a look",
       "action": "agent.widget.bots.v1",
       "sizes": [
         "s",
@@ -3918,23 +4028,53 @@
       ],
       "preview": {
         "kind": "list",
-        "title": "Bot fleet",
+        "title": "Bots",
         "items": [
           {
+            "id": "b1",
             "title": "Inbox triage",
-            "subtitle": "Asks first · 2 triggers",
+            "subtitle": "Stopped after repeated failures",
+            "badge": "Stopped",
+            "tint": "danger",
             "icon": "agent",
-            "badge": "Stopped after repeated failures",
-            "tint": "danger"
+            "open": {
+              "app": "dev.mini.agent",
+              "view": "main",
+              "params": {
+                "conversationId": "b1"
+              }
+            }
           },
           {
+            "id": "b2",
             "title": "Morning briefing",
-            "subtitle": "Read only · 1 trigger",
+            "subtitle": "Reads the news · Runs by itself",
+            "badge": "Ready",
+            "tint": "ok",
             "icon": "agent",
-            "badge": "Active",
-            "tint": "ok"
+            "open": {
+              "app": "dev.mini.agent",
+              "view": "main",
+              "params": {
+                "conversationId": "b2"
+              }
+            }
           }
-        ]
+        ],
+        "footer": {
+          "text": "Open the Agent",
+          "open": {
+            "app": "dev.mini.agent",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "1 needs a look",
+          "icon": "agent",
+          "tint": "danger"
+        },
+        "value": 1,
+        "subtitle": "needs a look"
       }
     }
   ],

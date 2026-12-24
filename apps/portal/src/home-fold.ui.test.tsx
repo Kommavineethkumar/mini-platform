@@ -16,13 +16,15 @@ const fx = vi.hoisted(() => ({
   tasks: vi.fn(async () => [] as unknown[]),
   catalog: vi.fn(async () => [{ packageId: "notes.app", name: "Notes", version: "1.0.0", approvedAt: 1 }] as unknown[]),
   go: vi.fn(),
+  studio: [] as { id: string; name: string; role: string }[],
+  projects: vi.fn(async () => [] as unknown[]),
 }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: { kv: { get: async () => undefined, set: async () => undefined } } }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: "acct", role: fx.role, isOperator: false,
   me: { user: { id: "me", name: "Ari" } },
   org: { id: "acme", name: "Halcyon Works", workspaces: [
-    { id: "a", name: "Studio", role: "admin", projects: [] },
+    { id: "a", name: "Studio", role: "admin", projects: fx.studio },
     { id: "b", name: "Ops", role: "member", projects: [] },
   ] },
   nav: { params: {} }, go: fx.go, nameOf: (id: string) => id,
@@ -30,7 +32,7 @@ vi.mock("./session", () => ({ useSession: () => ({
 vi.mock("./portal", () => ({
   effectiveTemplate: fx.apps, effectivePolicy: async () => ({}), skills: fx.skills, orgTasks: fx.tasks,
   snapshots: fx.snapshots, people: async () => [], catalog: fx.catalog, audit: async () => [],
-  agentRequests: async () => [], pendingListings: async () => [],
+  agentRequests: async () => [], pendingListings: async () => [], projects: fx.projects,
 }));
 vi.mock("./sections/CollaborationInbox", () => ({
   CollaborationInbox: ({ layout: Layout }: { layout: (props: { needs: () => null }) => ReturnType<typeof h> }) => h(Layout, { needs: () => null }),
@@ -48,7 +50,7 @@ const head = () => fold()?.querySelector<HTMLButtonElement>(".mini-disc-head");
 const body = () => fold()?.querySelector<HTMLElement>(".mini-disc-body");
 const titled = (title: string) => [...root.querySelectorAll("section")].find((el) => el.querySelector("h3")?.textContent === title);
 
-beforeEach(() => { forgetFolds(); fx.role = "admin"; document.body.append(root); });
+beforeEach(() => { forgetFolds(); fx.role = "admin"; fx.studio = []; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); vi.clearAllMocks(); });
 
 it("retires a shared Home row at its deadline without a late open or another fetch", async () => {
@@ -130,4 +132,29 @@ it("opens More on Home by itself when something inside failed", async () => {
   await paint();
   expect(head()?.getAttribute("aria-expanded")).toBe("true");
   expect(body()?.textContent).toContain("Shared items unavailable");
+});
+
+it("folds a workspace's archived projects into one line, and counts only the ones still going on", async () => {
+  fx.studio = [{ id: "p1", name: "Payments", role: "" }, { id: "p2", name: "Old website", role: "" }];
+  fx.projects.mockResolvedValue([{ id: "p1", name: "Payments", status: "active" }, { id: "p2", name: "Old website", status: "archived" }]);
+  await paint();
+  const card = () => root.querySelector('[aria-label="Your workspaces"] > li');
+  await vi.waitFor(() => expect(card()?.textContent).toContain("1 archived project"));
+  expect(card()?.textContent).toContain("1 project");
+  expect(card()?.textContent).not.toContain("Old website");
+  const line = [...(card()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "1 archived project");
+  expect(line?.getAttribute("aria-expanded")).toBe("false");
+  await act(() => line?.click());
+  const old = [...(card()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Old website");
+  await act(() => old?.click());
+  expect(fx.go).toHaveBeenCalledWith("projects", { project: "p2" });
+});
+
+it("keeps every project in its place when what is archived cannot be read", async () => {
+  fx.studio = [{ id: "p2", name: "Old website", role: "" }];
+  fx.projects.mockRejectedValue(new Error("offline"));
+  await paint();
+  await vi.waitFor(() => expect(fx.projects).toHaveBeenCalled());
+  expect(root.querySelector('[aria-label="Projects in Studio"]')?.textContent).toContain("Old website");
+  expect(root.textContent).not.toContain("archived project");
 });

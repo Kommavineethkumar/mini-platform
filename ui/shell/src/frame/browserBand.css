@@ -103,6 +103,10 @@
 .bb-field.private { background: var(--private-wash, var(--raised)); box-shadow: var(--pill-shadow), 0 0 0 1px var(--private, var(--hair)); }
 .bb-field.agent { box-shadow: var(--pill-shadow), 0 0 0 1px var(--agent-line, var(--hair)); }
 .bb-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); height: 28px; padding: 0; }
+/* The one site being searched from the address field: its name, and a press to stop. */
+.bb-scope { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 45%; height: 24px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--sel); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; }
+.bb-scope span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-scope:hover { background: var(--press); }
 .bb-field input::placeholder { color: var(--faint, var(--muted)); }
 .bb-sug { margin-top: var(--sp-15); padding: var(--sp-1); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair); max-height: min(calc(60 * var(--dvh)), 420px); overflow-y: auto; }
 .bb-addr.centered .bb-field {

@@ -102,7 +102,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-ib { width: var(--icon-hit, 26px); height: var(--icon-hit, 26px); flex: none; border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--muted, var(--sb-label3)); padding: 0; }
 .sb-ib:hover { background: var(--sb-fill2); color: var(--sb-label); }
 
-.sb-top { padding: 0 var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); flex: none; }
+.sb-top { position: relative; padding: 0 var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); flex: none; }
 /* Calm (declutter §1.5): the search row is borderless and unfilled at rest; hover fills it, focus wears the kit ring. */
 .search-pill { min-height: max(36px, var(--row, 28px)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); background: transparent; border: 0; box-shadow: none; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .search-pill:hover { background: var(--sb-fill2); }
@@ -532,6 +532,14 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sb-pin[data-drop="before"]::before { left: -2px; }
 .sb-pin[data-drop="after"]::after { right: -2px; }
 .sb-pins[data-drop="into"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); /* style-ok: the ring every drop target wears */ }
+/* With nothing pinned: the place a dragged tab can be pinned, over the bottom of the sidebar's top part (PinFirst.tsx). */
+.sb-pinfirst {
+  position: absolute; z-index: 2; inset: auto var(--sp-3) 0; height: min(100%, 46px); box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-lg); font-size: var(--fs-meta); color: var(--ink);
+  background: linear-gradient(var(--a-drop-rest), var(--a-drop-rest)), var(--sb-ring); border: 1.5px dashed var(--a-drop-edge); /* style-ok: the dashed edge of a place that can take the drag, as a pane's */
+}
+.sb-pinfirst > * { pointer-events: none; }
+.sb-pinfirst[data-drop="into"] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-ring); }
 /* A folder or tab a row would go into, and (Pair lab) the app icon a drag would split with. */
 .sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); }
 @keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }

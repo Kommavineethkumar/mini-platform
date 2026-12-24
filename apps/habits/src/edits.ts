@@ -6,6 +6,7 @@ import { DAY_IDS, longDate, parseDate, wordList } from "./days";
 const problem = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 export const invalid = (message: string): Error => problem("invalid_input", message);
 export const notFound = (message: string): Error => problem("not_found", message);
+export const forbidden = (message: string): Error => problem("forbidden", message);
 export const conflict = (message: string): Error => problem("conflict", message);
 
 /** The details of a habit as an action takes them. What is left out keeps its value, or the plain default for a new one. */
