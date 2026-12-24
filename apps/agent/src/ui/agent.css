@@ -2251,6 +2251,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-queue-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* A narrow pane or a phone has no room for the words beside a movable row's five buttons: the buttons get the line under them. */
 .ag-queue-tray { container: ag-queue / inline-size; }
+/* The tray is the box: a status line in it has no box of its own. */
+.ag-queue-tray > .queue:not(.ag-queue-chip) { padding: 0; background: none; box-shadow: none; }
 @container ag-queue (max-width: 460px) {
   .ag-queue-chip[draggable="true"] { height: auto; flex-wrap: wrap; row-gap: 0; padding-block: var(--sp-05); border-radius: var(--r-lg); }
   .ag-queue-chip[draggable="true"]::after { content: ""; flex: 0 0 100%; height: 0; order: 1; }
