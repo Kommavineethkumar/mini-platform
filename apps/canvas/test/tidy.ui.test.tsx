@@ -90,7 +90,7 @@ const distinct = (ls: number[][]) => ls.filter((l, i) => ls.findIndex((o) => o.j
 /** The straight lines stroked since `drawn` was last cleared: the guides (shapes are rects and ellipses). */
 const lines = () => {
   const out: number[][] = [];
-  drawn.forEach((d, i) => { if (d[0] === "lineTo" && drawn[i - 1]?.[0] === "moveTo") out.push([...(drawn[i - 1].slice(1) as number[]), ...(d.slice(1) as number[])]); });
+  drawn.forEach((d, i) => { if (d[0] === "lineTo" && drawn[i - 1]?.[0] === "moveTo") out.push([...(drawn[i - 1].slice(1) as number[]), ...(d.slice(1) as number[])].map(Math.floor)); }); // a guide is drawn on the middle of its screen pixel
   return out;
 };
 

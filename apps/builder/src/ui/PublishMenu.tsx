@@ -13,7 +13,7 @@ import type { OrgShare } from "../core/workshopStore";
 // Publish (build plan §2, phases U6 and U7): the header's Publish button and its panel, which says what the app will do in Mini
 // and whether this Mini has it already. "Add to my Mini" runs the smoke run when
 // the app changed since the last one, bumps the patch version, keeps one app id for the draft and sends the package to Mini's
-// own install review. The review answers the person, not Builder, so the "Added" toast waits until the app is in Mini's list.
+// own install review. The review answers the person, not Builder, so Publish calls the app added once it is in Mini's list.
 // In an organisation project a second button shares the same package with the project: a maintainer publishes it, anyone else
 // sends it for review. Both freeze the draft as it is now with the smoke run that passed for it.
 
@@ -199,22 +199,19 @@ export function PublishMenu(p: PublishMenuProps) {
     }
   };
 
-  /** Looks at Mini's app list until this version is there, then says so with Open; after WAIT_MS it stops looking. */
+  /** Looks at Mini's app list until this version is there, then lets the panel say so; after WAIT_MS it stops looking. */
   const waitForInstall = async (d: Draft, signal: AbortSignal) => {
     const list = p.installed;
     if (!list) return;
-    const view = viewOf(d);
     const until = Date.now() + WAIT_MS;
     while (!signal.aborted) {
       let rows: InstalledApp[];
       try { rows = await list(); } catch { return; }
       if (signal.aborted) return;
       if (rows.some((r) => r.id === d.id && r.version === d.version)) {
-        const open = p.open;
-        say({
-          id: "publish", kind: "ok", text: "Added to your Mini.", duration: ADDED_TOAST_MS,
-          ...(open && view ? { actions: [{ label: "Open", kind: "primary" as const, run: () => open(d.id, view) }] } : {}),
-        });
+        // Mini's own install window has said so and offers Open; the panel says it from now on.
+        setHave({ id: d.id, version: d.version });
+        setToasts((all) => all.filter((t) => t.id !== "publish"));
         return;
       }
       if (Date.now() >= until) { say({ id: "publish", text: "Still waiting for your OK in Mini." }); return; }

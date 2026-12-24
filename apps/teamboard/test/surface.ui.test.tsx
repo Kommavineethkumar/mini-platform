@@ -249,7 +249,7 @@ describe("One surface on the Team board", () => {
     await open();
     await state(linked("Plan\nfirst line"));
     await openSheet();
-    const title = need(document.querySelector<HTMLInputElement>('input[aria-label="Task title"]'), "title");
+    const title = need(document.querySelector<HTMLInputElement>('[aria-label="Task title"]'), "title");
     title.value = "Plan for Friday";
     await act(async () => { title.dispatchEvent(new Event("input", { bubbles: true })); });
     await state(linked("Plan\nfirst line"));
