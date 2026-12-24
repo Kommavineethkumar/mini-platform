@@ -14,19 +14,24 @@ import { AppIcon, Icon, reducedMotion } from "@mini/kit";
 import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
+import { announce } from "../../state/announce";
+import { AGENT_APP } from "../../state/labs";
 import { askingOf } from "../../state/askPulse";
 import { labProjects } from "../../state/labSignals";
-import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project } from "../../state/projects";
+import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project, type ProjectItem } from "../../state/projects";
 import {
-  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, openKept, passOver, projectPick, projects, projectsLocked,
+  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, openKept, passOver, projectBrief, projectPick, projects, projectsLocked,
   removeFromProject, renamingProject,
 } from "../../state/projectsStore";
-import { activeLabel, appById, focused, focusView, layout, openView, sidebarSheet } from "../../state/store";
+import { activeLabel, appById, focused, focusView, layout, openView, sidebarSheet, toast } from "../../state/store";
 import { appName, entries, folded, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, prettySite, type SbEntry } from "../../state/sidebarModel";
+import { canCloseRow } from "./closeUndo";
 import { sidebarCommand, sidebarCreate } from "./commands";
 import { endDrag, leave, sbDragAll, sbDrop } from "./dnd";
 import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
+import { closeRows } from "./pickedActs";
+import { handToAgent } from "./tabActions";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 
 /** Projects in sight before "More". */
@@ -245,6 +250,26 @@ function showApp(appId: string) {
   if (here) focusView(here.id); else openView({ appId });
 }
 
+/** Pages opened by one press at most, so a big project does not fill the window. */
+const OPEN_AT_ONCE = 12;
+async function openPagesOf(p: Project, pages: readonly ProjectItem[]) {
+  for (const i of pages.slice(0, OPEN_AT_ONCE)) {
+    await openKept(p.id, i, (e) => sidebarCommand(e, "activate"));
+    await new Promise((r) => setTimeout(r, OPEN_GAP_MS)); // each is its own tab: the Browser takes one address at a time
+  }
+  if (pages.length > OPEN_AT_ONCE) toast(`Opened the first ${OPEN_AT_ONCE}. The rest are a press away in the project.`, { icon: "folder" });
+}
+const OPEN_GAP_MS = 250;
+
+/**
+ * The Agent beside what is open, with the project as a chip in its composer: its name, what it is for and the names of what is in
+ * it. Only on the person's press, and nothing is sent until they ask (D102).
+ */
+function askAboutProject(p: Project) {
+  const text = projectBrief(p);
+  if (text && handToAgent({ kind: "text", title: p.name, text })) announce(`The Agent is open with ${p.name} attached.`);
+}
+
 /** The apps of the project as one band: each as wide as its share, and a press opens it. */
 function Band({ p }: { p: Project }) {
   const share = new Map(stripesOf(p).map((s) => [s.appId, s.n] as const));
@@ -301,6 +326,12 @@ export function ProjectHead({ p }: { p: Project }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`.pj-row[data-project="${CSS.escape(p.id)}"] .sb-r`)?.focus({ preventScroll: true }));
   };
   const under = (el: Element, dx = 0): PanelAt => { const r = el.getBoundingClientRect(); return { id: p.id, x: Math.max(8, r.left + dx), y: r.bottom + 4 }; };
+  const held = heldBy(p, entries.value).filter((h) => h.item.kind === "tab");
+  const openPages = held.flatMap((h) => (h.live && !h.live.pinned && canCloseRow(h.live) ? [h.live] : []));
+  const closedPages = held.filter((h) => !h.live).map((h) => h.item);
+  const pages = { open: openPages.length, closed: closedPages.length, putAway: () => { void closeRows(openPages); }, bringBack: () => { void openPagesOf(p, closedPages); } };
+  // The Agent is offered while only the person is looking: what it is handed names everything in the project.
+  const canAsk = onlyYou.value && !!appById.value.get(AGENT_APP)?.enabled;
   return (
     <div ref={box} class="pj-head" style={{ "--pj": projectColor(p) }} data-mini-region="shell.sidebar.project" data-mini-region-label="Project">
       <button type="button" class="pj-back" onClick={back}><Icon name="left" size={11} stroke={1.8} /><span class="t">Everything</span></button>
@@ -309,12 +340,13 @@ export function ProjectHead({ p }: { p: Project }) {
         {renamingProject.value === p.id
           ? <NameField key={p.id} p={p} onDone={() => requestAnimationFrame(() => { if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(".pj-name")?.focus({ preventScroll: true }); })} />
           : <button type="button" class="pj-name" title={p.team ? `${p.name}\nA project of your team` : "Rename"} disabled={!!p.team} onClick={() => { renamingProject.value = p.id; }} onContextMenu={(ev) => { ev.preventDefault(); setMenu({ id: p.id, x: ev.clientX, y: ev.clientY }); }}>{p.name}</button>}
+        {canAsk && <button type="button" class="sb-x" aria-label={`Ask the Agent about ${p.name}`} title="Ask the Agent about this project" onClick={() => askAboutProject(p)}><Icon name="agent" size={14} /></button>}
         <button type="button" class="sb-x" aria-label={`Add to ${p.name}`} title="Add…" aria-haspopup="dialog" aria-expanded={!!adding} onClick={(ev) => setAdding(under(ev.currentTarget, -230))}><Icon name="plus" size={14} stroke={1.7} /></button>
         <button type="button" class="sb-x" aria-label={`More for ${p.name}`} title="More" aria-haspopup="menu" aria-expanded={!!menu} onClick={(ev) => setMenu(under(ev.currentTarget, -200))}><Icon name="more" size={14} /></button>
       </div>
       <About p={p} editing={about} onDone={() => setAbout(false)} />
       <Band p={p} />
-      {menu && <ProjectMenu at={menu} onClose={() => setMenu(null)} onAbout={() => setAbout(true)} />}
+      {menu && <ProjectMenu at={menu} onClose={() => setMenu(null)} onAbout={() => setAbout(true)} pages={pages} />}
       {adding && <AddThings at={adding} onClose={() => setAdding(null)} />}
     </div>
   );

@@ -218,6 +218,25 @@ export function addRows(s: ProjectsState, id: string, rows: readonly SbEntry[], 
 export function removeItems(s: ProjectsState, id: string, keys: ReadonlySet<string>): ProjectsState {
   return put(s, id, (p) => { const items = p.items.filter((i) => !keys.has(itemKey(i))); return items.length === p.items.length ? p : { ...p, items }; });
 }
+/** Put things in that are not open, found by search. */
+export function addItems(s: ProjectsState, id: string, found: readonly ProjectItem[]): Added {
+  const added: ProjectItem[] = [];
+  let full = 0;
+  const state = put(s, id, (p) => {
+    let items = p.items;
+    for (const i of found) {
+      if (hasItem({ items }, i)) continue;
+      if (items.length >= MAX_ITEMS) { full++; continue; }
+      items = [...items, i];
+      added.push(i);
+    }
+    return items === p.items ? p : { ...p, items };
+  });
+  return { state, added, full };
+}
+/** Is this very thing in the project: the same id, or for a page the same address. */
+export const hasItem = (p: Pick<Project, "items">, i: ProjectItem): boolean =>
+  p.items.some((x) => itemKey(x) === itemKey(i) || (i.kind === "tab" && !!i.url && x.kind === "tab" && x.url === i.url));
 /** Put removed things back where they were (Undo); one that came back meanwhile is left as it is. */
 export function restoreItems(s: ProjectsState, id: string, was: readonly ProjectItem[]): ProjectsState {
   return put(s, id, (p) => {
@@ -309,6 +328,18 @@ export function insideWords(p: Pick<Project, "items">, appName: (id: string) => 
     const w = kind && NOUN[kind];
     return w ? `${n} ${w[n === 1 ? 0 : 1]}` : `${n} in ${appName(appId)}`;
   }).join(", ");
+}
+/** Things named in what the Agent is handed about a project. */
+export const BRIEF_ITEMS = 60;
+/**
+ * A project in words, for the Agent when the person asks about it: its name, what it is for, and what is in it by name, a page with
+ * its address. Never what a thing says inside: that is read by asking for it, each under its own app's permissions.
+ */
+export function briefOf(p: Pick<Project, "name" | "about" | "items">, appName: (id: string) => string): string {
+  const what = (i: ProjectItem) => `- ${NOUN[i.kind]?.[0].replace(/^./, (c) => c.toUpperCase()) ?? appName(i.appId)}: ${i.title}${i.url ? ` (${i.url})` : ""}`;
+  const more = p.items.length - BRIEF_ITEMS;
+  return [`Project: ${p.name}`, ...(p.about ? [`What it is for: ${p.about}`] : []),
+    ...(p.items.length ? ["In it, by name only:", ...p.items.slice(0, BRIEF_ITEMS).map(what)] : ["Nothing is in it yet."]), ...(more > 0 ? [`and ${more} more`] : [])].join("\n");
 }
 /** What a thing is called while its name may not be shown. */
 export const maskedTitle = (i: Pick<ProjectItem, "kind">): string => (i.kind === "tab" ? "A page" : i.kind === "chat" ? "A chat" : i.kind === "session" ? "A session" : i.kind === "task" ? "A task" : "An item");

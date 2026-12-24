@@ -1,13 +1,17 @@
 // The pop-ups of Projects (Projects.tsx; docs/design/projects.md): what to do with a project, which projects a row is in, and
 // adding things and apps to the one that is open. All are the kit's Popover.
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
+import type { ActionInfo } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon, launcherApps } from "../../state/launcher";
 import { labProjects } from "../../state/labSignals";
-import { canHold, holds, PROJECT_COLORS, projectColor } from "../../state/projects";
-import { addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openTeamSpace, projectPick, projects, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
+import { searchWorkspace } from "../../state/crossSearch";
+import { canHold, hasItem, holds, itemKey, PROJECT_COLORS, projectColor, type ProjectItem } from "../../state/projects";
+import { FIND_KINDS, itemOfHit } from "../../state/projectSearch";
+import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openTeamSpace, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
+import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
 import { ProjectTile } from "./Projects";
 import { EntryIcon } from "./rows";
@@ -17,7 +21,7 @@ export interface PanelAt { id: string; x: number; y: number }
 
 const colorName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 /** A project's own menu: rename, what it is for, its colour, the team's space, delete. */
-export function ProjectMenu({ at, onClose, onAbout }: { at: PanelAt; onClose: () => void; onAbout?: () => void }) {
+export function ProjectMenu({ at, onClose, onAbout, pages }: { at: PanelAt; onClose: () => void; onAbout?: () => void; /** Its pages: how many are open and closed, and what to do with them all. */ pages?: { open: number; closed: number; putAway: () => void; bringBack: () => void } }) {
   const p = projects.value.find((x) => x.id === at.id);
   if (!p) return null;
   const run = (f: () => void) => () => { onClose(); f(); };
@@ -28,6 +32,8 @@ export function ProjectMenu({ at, onClose, onAbout }: { at: PanelAt; onClose: ()
       {!p.team && <MenuItem icon="edit" onClick={run(() => { if (currentProject.peek()?.id !== p.id) enterProject(p.id); renamingProject.value = p.id; })}>Rename…</MenuItem>}
       {onAbout && <MenuItem icon="note" onClick={run(onAbout)}>{p.about ? "Edit what it's for…" : "Say what it's for…"}</MenuItem>}
       {p.team && <MenuItem icon="flag" sub="Its board, milestones and people" onClick={run(() => openTeamSpace(p))}>Open the team's space</MenuItem>}
+      {pages && pages.closed > 0 && <MenuItem icon="popout" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
+      {pages && pages.open > 0 && <MenuItem icon="x" sub="They stay in the project" onClick={run(pages.putAway)}>{pages.open === 1 ? "Close its page" : `Close its ${pages.open} pages`}</MenuItem>}
       <MenuSep />
       <fieldset class="pj-colors" aria-label="Colour">
         {PROJECT_COLORS.map((c) => (
@@ -71,7 +77,26 @@ function ProjectPick({ rows, x, y }: { rows: readonly SbEntry[]; x: number; y: n
 const ADD_ROWS = 30;
 const ADD_APPS = 6;
 
-/** Add what is open, and apps, to a project. It stays open, so several can be added one after another. */
+/** Things of the workspace that are not open, by words: notes, chats, files, tasks, bookmarks and pages visited. */
+function useFound(q: string): { items: ProjectItem[]; busy: boolean } {
+  const [found, setFound] = useState<{ q: string; items: ProjectItem[] }>({ q: "", items: [] });
+  const actions = useRef<Promise<ActionInfo[]> | null>(null);
+  const query = q.trim();
+  useEffect(() => {
+    if (query.length < 2) return;
+    let live = true;
+    const t = setTimeout(() => {
+      actions.current ??= api.actions().catch(() => []);
+      void actions.current.then((list) => searchWorkspace(query, list, api.invoke, activeContext.peek(), FIND_KINDS)).then((r) => {
+        if (live) setFound({ q: query, items: r.hits.flatMap((h) => itemOfHit(h, Date.now()) ?? []) });
+      }).catch(() => { if (live) setFound({ q: query, items: [] }); });
+    }, 180);
+    return () => { live = false; clearTimeout(t); };
+  }, [query]);
+  return query.length < 2 ? { items: [], busy: false } : { items: found.items, busy: found.q !== query };
+}
+
+/** Add what is open, anything the workspace has, and apps, to a project. It stays open, so several can be added one after another. */
 export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void }) {
   const [q, setQ] = useState("");
   const p = projects.value.find((x) => x.id === at.id);
@@ -82,10 +107,13 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
   const hit = (s: string) => words.every((w) => s.toLowerCase().includes(w));
   const now = new Map(entries.value.map((e) => [keyOf(e), e] as const));
   const rows = order.flatMap((k) => now.get(k) ?? []).filter((e) => hit(`${e.title} ${e.url ?? ""} ${appName(e.appId)}`)).slice(0, ADD_ROWS);
+  const { items, busy } = useFound(q);
+  // One that is open is in the list above already.
+  const closed = items.filter((i) => !now.has(itemKey(i)) && !rows.some((e) => e.kind === "tab" && holds({ items: [i] }, e)));
   const apps = launcherApps.value.filter((a) => hit(a.manifest.name)).slice(0, words.length ? ADD_ROWS : ADD_APPS);
   return (
     <Popover x={at.x} y={at.y} width={288} onClose={onClose} label={`Add to ${p.name}`} role="dialog">
-      <div class="pj-find"><Icon name="search" size={13} /><input type="text" placeholder="Find something open, or an app" aria-label={`Find something to add to ${p.name}`} value={q} onInput={(e) => setQ(e.currentTarget.value)} /></div>
+      <div class="pj-find"><Icon name="search" size={13} /><input type="text" placeholder="Find a page, note, chat or app" aria-label={`Find something to add to ${p.name}`} value={q} onInput={(e) => setQ(e.currentTarget.value)} /></div>
       <div class="pj-pickl">
         {rows.length > 0 && <div class="sb-mh">Open and recent</div>}
         {rows.map((e) => {
@@ -93,6 +121,15 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
           return (
             <button key={keyOf(e)} type="button" class="pj-pick" aria-pressed={on} title={e.title} onClick={() => { if (on) removeRow(p.id, e); else addToProject(p.id, [e], { quiet: true }); }}>
               <EntryIcon e={e} /><span class="t">{e.title}</span>{on && <Icon name="check" size={13} />}
+            </button>
+          );
+        })}
+        {closed.length > 0 && <div class="sb-mh">Not open</div>}
+        {closed.map((i) => {
+          const on = hasItem(p, i);
+          return (
+            <button key={itemKey(i)} type="button" class="pj-pick" aria-pressed={on} title={[i.title, i.url].filter(Boolean).join("\n")} onClick={() => { if (on) removeFromProject(p.id, new Set(p.items.filter((x) => hasItem({ items: [x] }, i)).map(itemKey))); else addFound(p.id, [i]); }}>
+              <EntryIcon e={{ appId: i.appId, id: i.id, kind: i.kind, title: i.title }} /><span class="t">{i.title}</span>{on && <Icon name="check" size={13} />}
             </button>
           );
         })}
@@ -105,7 +142,7 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
             </button>
           );
         })}
-        {!rows.length && !apps.length && <p class="pj-cant">Nothing open matches that.</p>}
+        {!rows.length && !apps.length && !closed.length && <p class="pj-cant" role="status">{busy ? "Looking…" : "Nothing here has those words."}</p>}
       </div>
     </Popover>
   );
