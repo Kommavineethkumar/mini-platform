@@ -4,7 +4,7 @@
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, READ_GROUP_LATER_ACTION, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
-import { mayUsePage, offersOn, offersTab } from "./offersOpen";
+import { addFromPage, mayAdd, offersOn } from "./offersOpen";
 import { canCompare, compareOn, openCompare } from "./compareOpen";
 import { goBackFrom, openLinksOn } from "./groupBack";
 import { closedTabsOn } from "./closedTabsLab";
@@ -19,6 +19,7 @@ import { recentTabs } from "./core/recentTabs";
 import { PRIVATE_REFUSED, canReadLater, saveTabForLater } from "./readLater";
 import { askPageSet } from "./pageSetAsk";
 import { laterReadyAsk } from "./laterReady";
+import { lookForSchedule, takesHere } from "./pageDates";
 import { readPageAloud } from "./readAloud";
 import { activeTab, settings, tabs } from "./state";
 import { isAway } from "./core/place";
@@ -149,11 +150,13 @@ async function run(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<Done> {
       await handleSidebarCommand("sidebar.action", { id: tab.id, action: BOOKMARK_TABS_GROUP });
       return { ok: true };
     case "browser.page.use.v1":
-      if (!offersOn.peek()) throw refuse("Turn on Add from a page in Labs first.");
       if (!tab || !isWebUrl(tab.url)) throw refuse("Open a web page first.");
       if (tab.agent) throw refuse("This tab is the assistant's. Open the page in a tab of your own to add from it.");
-      if (!mayUsePage(tab, pages.peek()[tab.id], engineInfoOfTab(tab.id))) throw refuse("Mini can't read this page here.");
-      offersTab.value = tab.id;
+      if (tab.private && !offersOn.peek()) throw refuse("Private pages are not shared with other apps.");
+      // The menus know already which apps are here; the command bar can be quicker than that.
+      await lookForSchedule();
+      if (!mayAdd(tab, pages.peek()[tab.id], engineInfoOfTab(tab.id))) throw refuse(offersOn.peek() || takesHere() ? "Mini can't read this page here." : "Add Schedule or Trips from the Library first, or turn on Add from a page in Labs.");
+      void addFromPage(tab.id);
       return { ok: true };
     case "browser.page.takeNotes.v1":
       if (tab?.private) throw refuse("Private pages are not shared with other apps.");

@@ -56,18 +56,15 @@ export const TABLES_LABEL = "Get a table from this page…";
 /** Get one thing from this page (pageAnswer/ask.ts): the same row in the band's menu and the Browser's own. */
 export const ANSWER_ITEM = "menu:pageAnswer";
 export const ANSWER_LABEL = "Get one thing from this page…";
-/** Add dates from this page (pageDates.ts), to look at in Schedule: the same row in both menus. */
+/** Rows of their own once, "Add dates from this page…" and "Add a booking to Trips…". OFFERS_ITEM has both now; the ids still do what they did. */
 export const DATES_ITEM = "menu:dates";
-export const DATES_LABEL = "Add dates from this page…";
-/** Add a booking to Trips (pageBooking.ts), to check in a form there: the same row in both menus. */
 export const BOOKING_ITEM = "menu:booking";
-export const BOOKING_LABEL = "Add a booking to Trips…";
 /** Save files from this page (pageFiles.ts), in both menus as well. */
 export const FILES_ITEM = "menu:files";
 export const FILES_LABEL = "Save files from this page…";
 /** Over the rows that need words selected on the page first: the same in the band's menu and the Browser's own. */
 export const SELECTED_TITLE = "Text you selected";
-/** Labs, Add from a page (offersOpen.ts): the same row in the band's menu, the Browser's own and the page's. */
+/** Whatever a page holds that an app here can keep (offersOpen.ts): one row, the same in the band's menu, the Browser's own and the page's. */
 export const OFFERS_ITEM = "menu:offers";
 export const OFFERS_LABEL = "Add from this page…";
 
@@ -201,14 +198,10 @@ export interface ToolbarInput {
   collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
-  /** Labs, Add from a page: the tab's page can be read for it (offersOpen.ts `mayUsePage`). */
+  /** Something here can take something from the tab's page (offersOpen.ts `mayAdd`): the menu offers Add from this page. */
   offers?: boolean;
   /** The page is the person's own and on the web (pageAnswer/ask.ts `canAsk`): the menu offers Get one thing from this page. */
   pageAnswer?: boolean;
-  /** The tab's page can be read for its dates and Schedule is here (pageDates.ts `canTakeDates`): the menu offers Add dates from this page. */
-  dates?: boolean;
-  /** The same for a booking, while Trips is here (`canTakeBooking`): the menu offers Add a booking to Trips. */
-  booking?: boolean;
   /** The page may go on a collection (collectCard.ts `canAddCard`): never a private tab's or an agent's. */
   addCard?: boolean;
   /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
@@ -315,8 +308,6 @@ const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what�
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_OFFERS: ToolbarMenuEntry = { id: OFFERS_ITEM, label: OFFERS_LABEL, icon: "box" };
 const MENU_PAGE_ANSWER: ToolbarMenuEntry = { id: ANSWER_ITEM, label: ANSWER_LABEL, icon: "eye" };
-const MENU_DATES: ToolbarMenuEntry = { id: DATES_ITEM, label: DATES_LABEL, icon: "cal" };
-const MENU_BOOKING: ToolbarMenuEntry = { id: BOOKING_ITEM, label: BOOKING_LABEL, icon: "map" };
 const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
 const MENU_COLLECTIONS: ToolbarMenuEntry = { id: COLLECTIONS_ITEM, label: "Collections", icon: "layers" };
 const MENU_FILES: ToolbarMenuEntry = { id: FILES_ITEM, label: FILES_LABEL, icon: "download" };
@@ -463,7 +454,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
     save: [
       ...when(i.web, MENU_NOTE_PAGE), ...when(i.web && i.addCard, MENU_ADD_CARD), ...when(own && i.markPage, MENU_MARK_PAGE), ...when(own && i.collect, MENU_COLLECT),
       ...when(own && i.pageAnswer, MENU_PAGE_ANSWER), ...when(i.web && i.offers, MENU_OFFERS),
-      ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(i.web && i.booking, MENU_BOOKING), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
+      ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
     ],
     read: [
       ...when(i.web && !i.isPrivate, MENU_READ_ALOUD), ...when(i.web && i.translate, MENU_TRANSLATE),

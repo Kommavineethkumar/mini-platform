@@ -102,9 +102,13 @@ Type what you want in the address bar, at the top of the window, and pick `Let M
 
 This needs the Agent app and an AI service. Mini does up to three jobs at once, and starts none from a private tab. Answers can be wrong, so open the pages before you rely on one.
 
-## Put a page's dates in Schedule
+## Add dates or a booking from a page
 
-On a page with dates, such as a school calendar or a match list, choose `Save from this page`, `Add dates from this page…`. It is there when you have the Schedule app. Tick the ones you want in Schedule. Nothing is added before that.
+On a page with dates, such as a school calendar, or with a flight, a stay or a ticket you booked, choose `Save from this page`, `Add from this page…`. With one thing on the page, its form opens at once: tick the dates you want in Schedule, or check the booking in Trips. With several, pick from a short list. Nothing is added before you say so there.
+
+Dates need the Schedule app and bookings the Trips app. Turn on `Add from a page` in Settings, Labs, and the same row also finds events, people, recipes, subscriptions and bills. In a private tab nothing is handed to another app.
+
+This was `Add dates from this page…` and `Add a booking to Trips…` before. The search bar still finds it by those names.
 
 ## Keep things from a page
 
