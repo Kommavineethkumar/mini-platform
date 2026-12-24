@@ -1,0 +1,111 @@
+html, body, #app { height: 100%; }
+body { overflow: hidden; background: var(--ground); }
+.boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
+
+/* One centred column; from 760 px the month's numbers stand beside its entries. */
+.page { container: page / inline-size; box-sizing: border-box; height: 100%; overflow-y: auto; padding-block: var(--sp-4) var(--sp-12); }
+.column { max-width: 920px; margin-inline: auto; padding-inline: var(--sp-3); }
+:where(.page, .mini-dialog) :where(p, h2, h3, ul) { margin: 0; padding: 0; }
+.page ul, .cats, .left { list-style: none; }
+.grow { flex: 1; }
+.waiting { display: grid; gap: var(--sp-4); }
+
+/* ---------------------------------------------------------------- the entry line */
+.entry { position: relative; z-index: var(--z-sticky, 1); }
+.entry-line { display: flex; gap: var(--sp-2); }
+.entry-inp { flex: 1; min-width: 0; min-height: var(--hit-lg); height: auto; font-size: max(var(--field-fs), var(--fs-lead)); text-overflow: ellipsis; }
+/* It lies over the month while the person types, so nothing under it moves. */
+.entry-panel { position: absolute; inset-inline: 0; top: calc(100% + var(--sp-15)); display: grid; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.entry-read { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.entry-read b { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.entry-day::before { content: "· "; }
+.entry-help { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); color: var(--ink2); }
+.entry-help svg { flex: none; }
+.entry > .entry-help { padding-top: var(--sp-2); }
+
+/* ---------------------------------------------------------------- the month */
+.month-bar { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-4); min-height: var(--hit); }
+.month-bar h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }
+.month-bar > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
+.month-bar > span { display: flex; }
+.month { display: grid; gap: var(--sp-5); margin-top: var(--sp-2); }
+
+.side { display: grid; align-content: start; gap: var(--sp-2); min-width: 0; }
+.total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
+.total b { font-family: var(--font-display); font-size: calc(var(--fs-head) * 1.5); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.side-line { font-size: var(--fs-sm); text-wrap: pretty; }
+.limit { display: grid; gap: var(--sp-15); margin-top: var(--sp-1); }
+.limit .side-line { color: var(--ink2); }
+.track { display: block; height: 6px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.track > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--accent); }
+
+.bars { display: grid; margin-inline: calc(-1 * var(--sp-2)); margin-top: var(--sp-2); }
+.bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-2); width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh-tight); text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.bar > .track { grid-column: 1 / -1; height: 4px; margin-top: var(--sp-05); background: transparent; }
+.bar > .track > span { min-width: 2px; background: color-mix(in srgb, var(--accent) 62%, var(--ground)); }
+.limit[data-over] > .track > span { background: var(--warn); }
+.bar-limit { grid-column: 1 / -1; font-size: var(--fs-sm); }
+.bar:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
+.bar[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.bar[aria-pressed="true"] .bar-name { font-weight: var(--fw-semibold); }
+.bar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* ---------------------------------------------------------------- entries */
+.list { min-width: 0; }
+.filter-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-4); font-size: var(--fs-sm); }
+.days { display: grid; gap: var(--sp-4); }
+.day { min-width: 0; }
+.day-head { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 0 var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--hair-0); margin-bottom: var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+/* The day's total stands over the amounts, clear of the entries' own buttons. */
+.day-head > .num { margin-inline-end: calc(var(--icon-hit) + var(--sp-2)); font-weight: var(--fw-regular); }
+.days .mini-lr { min-height: max(32px, var(--row)); }
+.row-about { color: var(--muted); font-size: var(--fs-sm); margin-inline-start: var(--sp-1); }
+.row-amount { color: var(--ink); }
+.days li[data-new] .mini-lr { background: var(--info-wash); }
+
+/* ---------------------------------------------------------------- search, first run */
+.search { display: block; max-width: 720px; margin-top: var(--sp-4); }
+.search-bar { display: flex; align-items: center; gap: var(--sp-2); }
+.search-bar > :first-child { flex: 1; min-width: 0; }
+.found-line { min-height: calc(var(--fs-sm) * 1.5); padding: var(--sp-2) 0 var(--sp-3); font-size: var(--fs-sm); }
+.first-note { font-size: var(--fs-sm); text-align: center; }
+
+/* ---------------------------------------------------------------- dialogs */
+.fields { display: grid; gap: var(--sp-35); }
+/* The disclosure's own padding goes outside, so its fields line up with the others. */
+.fields > .mini-disc, .found > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); }
+.pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); padding-top: var(--sp-2); }
+.mini-dialog .to-start { margin-inline-end: auto; }
+.cats { display: grid; gap: var(--sp-15); }
+.cats li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(56px, auto); align-items: start; gap: var(--sp-2); }
+.cats .btn { min-height: var(--field-h); }
+.cats li[data-hidden] .inp { color: var(--muted); }
+.cat-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); margin-bottom: var(--sp-3); padding-bottom: var(--sp-4); border-bottom: 1px solid var(--hair-0); }
+.cat-problem { grid-column: 1 / -1; font-size: var(--fs-sm); color: var(--danger-ink); }
+.choice .hint { margin-block: var(--sp-15) 0; }
+.found { display: grid; gap: var(--sp-25); }
+.found p { text-wrap: pretty; }
+.sample { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.sample td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-top: 1px solid var(--hair-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The description takes the room that is left, and is the one that is cut. */
+.sample td:nth-child(2) { width: 100%; max-width: 0; }
+@media (max-width: 420px) { .sample td:nth-child(3) { display: none; } }
+.sample td:last-child { padding-inline-end: 0; text-align: end; }
+.left { display: grid; gap: var(--sp-1); padding: var(--sp-1) 0 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+.bars-more { justify-self: start; }
+@container page (max-width: 639.98px) {
+  .bars:not([data-all]) > li:nth-child(n + 5) { display: none; }
+}
+@container page (min-width: 640px) {
+  .bars-more { display: none; }
+  .column { padding-inline: var(--sp-5); }
+  .month { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: var(--sp-8); margin-top: var(--sp-3); }
+}
+@media (forced-colors: active) {
+  .track { border: 1px solid CanvasText; }
+  .track > span { background: CanvasText; forced-color-adjust: none; }
+  .bar[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .entry-panel { border: 1px solid CanvasText; }
+}

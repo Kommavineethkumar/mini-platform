@@ -89,7 +89,7 @@ describe("terminal manifest and worker", () => {
   it("ui actions are the ones the view answers", () => {
     expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.last.ask.v1", "terminal.last.run.v1", "terminal.output.v1", "terminal.show.v1", "terminal.start.v1", "terminal.view.v1"]);
   });
-  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off and shell.sidebar for its sessions", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "shell.sidebar"]));
+  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, model for the Labs that ask one, and shell.sidebar for its sessions", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "model", "shell.sidebar"]));
 
   it("the sessions widget lists the running shells with their folders, and says so when there are none (AK8)", async () => {
     const sessions = [{ id: "pty_1", pid: 9, cwd: "/w/mini", shell: "/bin/bash", status: "running", startedAt: 5 }, { id: "pty_2", status: "exited", exitCode: 1 }];

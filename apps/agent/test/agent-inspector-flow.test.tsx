@@ -93,14 +93,14 @@ describe("AGT-08 · the run page", () => {
     const { c } = await setup();
     await open(c, run({ steps: VISION_STEPS(), checkpointId: "ckpt_r1" }));
     expect(text(".run-count .num")).toBe("4 steps");
-    expect(text(".run-reach")).toBe("3 reads · 1 write in Mini · 0 outside Mini");
+    expect(text(".run-reach")).toBe("3 reads · 1 write in Mini");
   });
 
   it("keeps N of M while the run is going", async () => {
     const { c } = await setup();
     await open(c, run({ status: "running", endedAt: undefined, steps: [step({ action: "notes.read.v1", risk: "read" }), step({ action: "notes.write.v1", risk: "write_local", status: "running", endedAt: undefined })] }));
     expect(text(".run-count .num")).toBe("1 of 2");
-    expect(text(".run-reach")).toBe("1 read · 0 writes in Mini · 0 outside Mini · 1 going");
+    expect(text(".run-reach")).toBe("1 read · 1 going");
   });
 
   it("gives the receipt a Reversible chip and a short table, and keeps the Activity rows", async () => {
@@ -116,13 +116,20 @@ describe("AGT-08 · the run page", () => {
     expect([...side.querySelectorAll("button")].some((b) => b.textContent === "Open in Activity")).toBe(true);
   });
 
+  it("names an action the catalog no longer holds by its step's title, not its id", async () => {
+    const { c } = await setup();
+    await open(c, run({ steps: [step({ action: "gone.look_up.v1", title: "Look up a word", risk: "read" })] }));
+    const names = [...byLabel("What it can touch").querySelectorAll(".touch .nm")].map((n) => n.textContent);
+    expect(names).toEqual(["Look up a word"]);
+  });
+
   it("says Not reversible once a step reached outside Mini", async () => {
     const { c } = await setup();
     await open(c, run({ steps: [step({ action: "mail.send.v1", risk: "send_publish" })], checkpointId: "ckpt_r1" }));
     const side = byLabel("What it can touch");
     expect(side.textContent).toContain("Not reversible");
     expect(side.textContent).toContain("1 step reached outside Mini");
-    expect(text(".run-reach")).toBe("0 reads · 0 writes in Mini · 1 outside Mini");
+    expect(text(".run-reach")).toBe("1 outside Mini");
   });
 });
 

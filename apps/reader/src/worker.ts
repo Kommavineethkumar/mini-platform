@@ -8,11 +8,14 @@ import { basename, requirePdfPath } from "./policy";
 import { readingScreen } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
+import { excerptsOn } from "./keptExcerpts";
+import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/library";
+import { studyKey } from "./study/model";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
-  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation }; output: { saved: DocRecord } };
+  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation; back?: { index: number; updatedAt: number } }; output: { saved: DocRecord } };
   "reader.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
   "reader.prefs.get.v1": { input: undefined; output: { prefs: Prefs } };
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
@@ -130,6 +133,22 @@ async function library(ctx: WorkerCtx, max?: number): Promise<DocRecord[]> {
   return records.filter((r): r is DocRecord => !!r && typeof r.path === "string");
 }
 
+/** The Reader's storage as study/library.ts reads it, from the worker. */
+const studyStore = (ctx: WorkerCtx) => ({
+  get: async <T>(key: string): Promise<T | undefined> => (await kv.get<T>(ctx, key)) ?? undefined,
+  getPrefix: async <T>(prefix?: string, limit?: number): Promise<{ key: string; value: T }[]> => {
+    const r = await ctx.cap<{ entries?: { key: string; value: T }[] } | null>("storage.kv", "getPrefix", { prefix, limit });
+    return Array.isArray(r?.entries) ? r.entries : [];
+  },
+  list: async (prefix?: string): Promise<string[]> => (await ctx.cap<{ keys?: string[] } | null>("storage.kv", "list", { prefix }))?.keys ?? [],
+});
+
+/** What the person excerpted from one PDF of the workspace. */
+async function studyOf(ctx: WorkerCtx, path: string): Promise<PdfExcerpts | undefined> {
+  const { workspace } = ctx.context, key = studyKey(workspace, path), at = pathOfKey(key, workspace);
+  return at ? studyFrom(at, await kv.get<unknown>(ctx, key)) ?? undefined : undefined;
+}
+
 export default defineWorker<ReaderActions>({
   /** The Reader's own recents: for the Reader, the person and Mini; anyone else hears an empty library (kept.ts `listsLibrary`). */
   async "reader.library.list.v1"(input, ctx) {
@@ -147,11 +166,15 @@ export default defineWorker<ReaderActions>({
     // record another save has since replaced must be planned again.
     return change(ctx, [key, RECENT_KEY], ([stored, recentRaw]) => {
       const previous = stored as DocRecord | null;
+      // Undo of a forget: the line goes back where it was. Opened again since, the newer place stays.
+      const back = Number.isSafeInteger(input.back?.index) && Number.isFinite(input.back?.updatedAt) ? input.back : undefined;
+      if (back && previous && pathsOf(recentRaw).includes(path)) return { entries: { [key]: previous }, deleteKeys: [], result: { saved: previous } };
       const title = (typeof input.title === "string" && input.title.trim() ? input.title.trim() : previous?.title || basename(path)).slice(0, 160);
       // A save that does not carry a rotation (every page turn) leaves the stored one as it is.
       const rotation = input.rotation === undefined ? previous?.rotation : cleanRotation(input.rotation);
-      const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Date.now(), ...(rotation === undefined ? {} : { rotation }) };
-      const next = [path, ...new Set(pathsOf(recentRaw).filter((p) => p !== path))];
+      const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Math.min(Date.now(), back?.updatedAt ?? Number.POSITIVE_INFINITY), ...(rotation === undefined ? {} : { rotation }) };
+      const next = [...new Set(pathsOf(recentRaw).filter((p) => p !== path))];
+      next.splice(Math.max(0, back?.index ?? 0), 0, path);
       const dropped = next.slice(MAX_RECENT).map(docKey).filter((k) => k !== key);
       return { entries: { [key]: saved, [RECENT_KEY]: next.slice(0, MAX_RECENT) }, deleteKeys: dropped, result: { saved } };
     });
@@ -182,17 +205,17 @@ export default defineWorker<ReaderActions>({
     return readingScreen(listsLibrary(ctx.actor as never, ctx.task) ? await library(ctx, MAX_RECENT) : []);
   },
 
-  /** `kept.items` v1 (kept.ts): the recent PDFs, for the Notes app acting for the person and nobody else. */
+  /** `kept.items` v1 (kept.ts): the recent PDFs and, with Study on, the excerpts, for the Notes app acting for the person and nobody else. */
   async "reader.kept.list.v1"(input, ctx) {
     if (!readsLibrary(ctx.actor as never, ctx.task)) return EMPTY_LIST;
-    return keptList(input ?? {}, await library(ctx, MAX_RECENT), docKey);
+    return keptList(input ?? {}, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await loadStudies(studyStore(ctx), ctx.context.workspace) : undefined);
   },
 
-  /** `kept.items` v1 "about": a document is where the person stopped reading it; any other subject has nothing. */
+  /** `kept.items` v1 "about": a document is where the person stopped reading it; with Study on, what they excerpted from it; any other subject has nothing. */
   async "reader.kept.about.v1"(input, ctx) {
     const subject = parseKeptSubject((input as { subject?: unknown } | undefined)?.subject);
     if (!readsLibrary(ctx.actor as never, ctx.task) || subject?.kind !== "document") return keptAbout(input ?? {}, null, [], docKey);
-    return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey);
+    return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await studyOf(ctx, subject.path) : undefined);
   },
 
   async "reader.widget.continue.v1"(input, ctx) {

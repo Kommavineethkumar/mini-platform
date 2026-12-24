@@ -6,6 +6,7 @@ import { canExport, validateDraft } from "../core/validate";
 import type { Draft, Issue } from "../core/types";
 import { base64, installPackage } from "../core/package";
 import { CopyButton } from "./CopyButton";
+import { DownloadToast, useDownload } from "./useDownload";
 import { FirstLookEditor } from "./FirstLook";
 import { badFolder as isBadFolder, cleanFolder, writeAppFolder } from "../core/exportFolder";
 import { folderTakenBanner, stoppedLine, type Stopped } from "../core/accessTaken";
@@ -25,13 +26,6 @@ const WHY: Record<Exclude<FsState, "ready" | "probing" | "taken">, string> = {
   "no-folder": "This workspace has no folder to write into, so it offers a download.",
   standalone: "Builder is running outside Mini, so it offers a download.",
 };
-
-export function download(name: string, bytes: Uint8Array) {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
 
 /** One-click export: write the app folder with host.fs, or hand over a .zip (and a copy of every file) when files are not available. */
 /** `issues` and the file list follow `settled` (App's copy of the draft that catches up after a burst of typing); writing, the
@@ -79,13 +73,12 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
     } catch (e) { setError((e as Error).message || "Could not write the files."); }
     setBusy(false);
   };
-  const downloadZip = () => { const now = current(); if (now.ok) download(`${slug}.zip`, zipFiles(now.files, slug)); };
+  const saving = useDownload();
+  const downloadZip = () => { const now = current(); if (now.ok) void saving.start(`${slug}.zip`, () => zipFiles(now.files, slug)); };
   const copyAll = () => bundleText(current().files);
 
   const packable = Boolean(settled.app);
-  const downloadApp = () => {
-    try { download(`${slug}.minipkg`, installPackage(draft)); setError(null); } catch (e) { setError((e as Error).message || "Could not make the file."); }
-  };
+  const downloadApp = () => { void saving.start(`${slug}.minipkg`, () => installPackage(draft)); };
 
   const why = !ok ? "Fix what is listed under Problems, then export." : undefined;
   return (
@@ -105,7 +98,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
           </div>
         </div>
       )}
-      {!packable && <LocalInstall draft={draft} ok={ok} busy={busy} fsState={fsState} slug={slug} onError={setError} />}
+      {!packable && <LocalInstall draft={draft} ok={ok} busy={busy} fsState={fsState} onDownload={downloadApp} onError={setError} />}
       {packable ? null : writable ? (
         <div class="stack">
           <div>
@@ -146,6 +139,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
       </div>
       </>}
     </section>
+    <DownloadToast said={saving.said} onGone={saving.clear} />
     </>
   );
 }
@@ -166,7 +160,7 @@ function TakenNote({ stopped, openLibrary }: { stopped: Stopped | null; openLibr
  * a local build for just you; Builder never grants itself anything. Only a visual draft can be packed here: a code project is
  * exported and built first, then installed from Library › Install from file….
  */
-function LocalInstall({ draft, ok, busy, fsState, slug, onError }: { draft: Draft; ok: boolean; busy: boolean; fsState: FsState; slug: string; onError: (e: string) => void }) {
+function LocalInstall({ draft, ok, busy, fsState, onDownload, onError }: { draft: Draft; ok: boolean; busy: boolean; fsState: FsState; onDownload: () => void; onError: (e: string) => void }) {
   const [sent, setSent] = useState(false);
   useEffect(() => { setSent(false); }, [draft.projectId, draft.id]);
   const inMini = fsState !== "standalone";
@@ -184,7 +178,7 @@ function LocalInstall({ draft, ok, busy, fsState, slug, onError }: { draft: Draf
       {draft.visual && (
         <div class="row-gap">
           <button type="button" class="btn primary" disabled={!ok || busy || !inMini} onClick={install}>Install…</button>
-          <button type="button" class="btn" disabled={!ok} onClick={() => { try { download(`${slug}.minipkg`, installPackage(draft)); } catch (e) { onError(String(e)); } }}>Export installable package</button>
+          <button type="button" class="btn" disabled={!ok} onClick={onDownload}>Export installable package</button>
         </div>
       )}
       {draft.visual && !inMini && <p class="muted small">Builder is running outside Mini, so it can only export the package.</p>}

@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import { fake, SHARED, state } from "./labsHarness";
 
 export interface FakeEntry<V> { id: string; value: V; seq: number; by: string; at: number; pending?: true }
+export interface FakePeer { client: string; id: string; name: string; role: string; live?: Record<string, unknown> }
 export function makeRoom<V>(name: string, o: { viewer?: boolean; label?: string; kind?: "project" | "workspace" } = {}) {
   const entries = new Map<string, FakeEntry<V>>(), on = new Map<string, Set<(e: unknown) => void>>();
   const say = (type: string, e: unknown) => { for (const cb of [...(on.get(type) ?? [])]) cb(e); };
@@ -16,7 +17,10 @@ export function makeRoom<V>(name: string, o: { viewer?: boolean; label?: string;
     name, scope, capabilities: can, readOnly: !!o.viewer, status: "live", fail: null as Error | null, closed: 0,
     /** While true, what is written here stays with this device, as when the Portal cannot be reached. */
     queue: false,
-    get: (id: string) => entries.get(id), entries: () => [...entries.values()], arrangement: () => ({}), presence: () => [],
+    get: (id: string) => entries.get(id), entries: () => [...entries.values()], arrangement: () => ({}),
+    /** Who else has this room open, and what they say of themselves. `meet` changes it. */
+    peers: [] as FakePeer[], presence: () => room.peers, setPresence: vi.fn((_: { live?: Record<string, unknown> | null }) => {}),
+    meet: (...peers: FakePeer[]) => { const joined = peers.filter(p => !room.peers.some(q => q.client === p.client)); room.peers = peers; say("presence", { joined, left: [] }); },
     update: vi.fn(async (id: string, value: V, w?: { ifSeq?: number }) => {
       if (room.fail) throw room.fail;
       if (w?.ifSeq !== undefined && (entries.get(id)?.seq ?? 0) !== w.ifSeq) throw conflict();

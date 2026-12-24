@@ -34,6 +34,8 @@
   border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   animation: mini-fade var(--dur-base) var(--ease);
 }
+/* Above the count when that is in the footer, from the sidebar's own side of the window. */
+.tide[data-foot] .tide-tray { left: auto; inset-inline-start: var(--sp-2); bottom: calc(var(--tide-foot) + var(--hit-sm)); transform: none; }
 .tide-tray:focus { outline: none; }
 /* Until the native pages under it have made way (TideLine.tsx), so it is never seen behind one. */
 .tide-tray[data-waiting] { visibility: hidden; }

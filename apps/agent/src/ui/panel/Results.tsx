@@ -4,6 +4,7 @@
 import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { agentsLaunchParams } from "../../core/launch";
+import { shownSources, sourceName } from "../../core/sources";
 import type { Run, Source } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { familyCounts, familyLine, flatFamily } from "../agents/family";
@@ -41,6 +42,7 @@ export const fileName = (path: string): string => path.split(/[\\/]/).filter(Boo
 export function sourceHosts(sources: readonly Source[]): string[] {
   const out = new Set<string>();
   for (const src of sources) {
+    if (!src.url) continue;
     try {
       out.add(new URL(src.url).hostname.replace(/^www\./, ""));
     } catch {
@@ -83,7 +85,10 @@ function Card({ kind, lead, title, sub, hint, tip, onOpen }: { kind: string; lea
 export function ResultCards({ c, run }: { c: Controller; run: Run }) {
   if (!runEnded(run)) return null;
   const files = changedFiles(run);
-  const hosts = sourceHosts(run.sources ?? []);
+  // What was read, not every link that came past: the same list the answer's chips start with.
+  const read = shownSources(run).read;
+  const docs = read.filter((s) => s.ref).map(sourceName);
+  const hosts = [...sourceHosts(read), ...docs];
   if (!files.length && !hosts.length) return null;
   const inspect = () => openRun(c, run.id);
   return (
@@ -93,7 +98,7 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
         <Card kind="files" lead={<Icon name="file" size={13} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
       {hosts.length > 0 && (
-        <Card kind="sources" lead={<Icon name="book" size={13} />} title={`${count(hosts.length, "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="sources" lead={<Icon name="book" size={13} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
     </div>
   );
