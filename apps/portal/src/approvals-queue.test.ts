@@ -539,5 +539,8 @@ describe("queue helpers", () => {
   it("titles a listing like the vision row", () => {
     expect(listingTitle({ name: "Focus timer", packageId: "p", version: "0.1.0" })).toBe("Focus timer 0.1.0");
     expect(listingSub({ requestedBy: "u", requestedByName: "Tomasz Wren", scopeName: "Platform" }, () => "?")).toBe("Tomasz Wren · Platform");
+    // The portal names a deleted account "Unknown"; an older one sends no name at all.
+    expect(listingSub({ requestedBy: "u", requestedByName: "Unknown", scopeName: "Platform" }, () => "?")).toBe("A former member · Platform");
+    expect(listingSub({ requestedBy: "u", requestedByName: "" }, () => "Priya Nair")).toBe("Priya Nair");
   });
 });

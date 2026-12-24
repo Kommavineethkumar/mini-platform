@@ -69,8 +69,8 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-wait-words > .muted { font-size: var(--pt-fs-sm); }
 .adm-wait-acts { display: inline-flex; gap: var(--sp-15); margin-left: auto; }
 
-/* Catalog's view picker: never inside a scroller, which would cut the field's lower edge. */
-.adm-show { display: flex; }
+/* Catalog's view picker: as wide as its words, and never inside a scroller, which would cut the field's lower edge. */
+.adm-show { flex: none; max-width: 100%; }
 
 /* Activity: the count line sits inside the card, on the table's own left edge. */
 .adm-table-note { padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-sm); }

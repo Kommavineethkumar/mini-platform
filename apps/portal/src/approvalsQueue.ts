@@ -3,6 +3,7 @@
 import { actionsFor, type JointRun } from "./jointRun";
 import { decidedWords } from "./approvalCard";
 import type { AgentRequest, Device, Listing } from "./types";
+import { FORMER } from "./util";
 
 export type QueueKind = "listings" | "agent" | "devices" | "joint" | "project";
 export const QUEUE_KINDS: readonly QueueKind[] = ["listings", "agent", "devices", "joint", "project"];
@@ -40,8 +41,12 @@ export function reasonError(decision: "approve" | "sendBack", reason: string): s
 }
 
 export const listingTitle = (l: Pick<Listing, "name" | "packageId" | "version">): string => `${l.name ?? l.packageId} ${l.version}`;
+/** Who asked for a listing. The portal says "Unknown" for an account that is gone. */
+export function requesterName(l: Pick<Listing, "requestedByName" | "requestedBy">, nameOf: (id: string) => string): string {
+  return l.requestedByName === "Unknown" ? FORMER : l.requestedByName || nameOf(l.requestedBy);
+}
 export function listingSub(l: Pick<Listing, "requestedByName" | "requestedBy" | "scopeName">, nameOf: (id: string) => string): string {
-  const who = l.requestedByName ?? nameOf(l.requestedBy);
+  const who = requesterName(l, nameOf);
   return l.scopeName ? `${who} · ${l.scopeName}` : who;
 }
 
