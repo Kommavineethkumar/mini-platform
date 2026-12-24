@@ -226,8 +226,9 @@ export function useConnections(
     return start ? [{ id: start }] : here;
   }, [open?.trail, lib]);
 
-  if (!on) return { shown: false, row: null, page: null, notice: null };
+  if (!on) return { shown: false, row: null, page: null, notice: null, hide: () => {} };
   return {
+    hide: () => setOpen(null),
     shown,
     show: (id) => void show("around", id),
     row: notes && (
