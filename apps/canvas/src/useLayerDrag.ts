@@ -91,6 +91,8 @@ export function useLayerDrag(host: LayerDragHost) {
     onPointerDown: (e: PointerEvent) => {
       spent.current = false;
       const button = e.target instanceof Element ? e.target.closest<HTMLElement>("button[data-layer-id]") : null;
+      // A press let go outside the list was never heard of here: it is over.
+      if (held.current && held.current.pointer === e.pointerId) end(false);
       if (!live.current.on || held.current || !button || e.button !== 0 || e.pointerType === "touch" || e.shiftKey || e.ctrlKey || e.metaKey) return;
       held.current = { pointer: e.pointerId, id: button.dataset.layerId as ShapeId, ids: null, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, at: null, frame: 0 };
     },

@@ -378,6 +378,17 @@ describe("a frame's fold", () => {
       expect((await shapes()).get("me1:5")?.parent.id).toBe("me1:3");
     });
 
+    it("starts afresh after a press that was let go outside the list", async () => {
+      await layers();
+      await send("pointerdown", need(row("me1:5"), "row"), yOf("me1:5"));
+      await send("pointerdown", need(row("me1:4"), "row"), yOf("me1:4"));
+      await send("pointermove", list(), yOf("me1:3"));
+      expect(row("me1:4")?.closest("li")?.hasAttribute("data-held")).toBe(true);
+      expect(row("me1:5")?.closest("li")?.hasAttribute("data-held")).toBe(false);
+      await send("pointercancel", list(), yOf("me1:3"));
+      expect(marked()).toEqual([]);
+    });
+
     it("leaves a finger to scroll the list", async () => {
       await layers();
       await send("pointerdown", need(row("me1:5"), "row"), yOf("me1:5"), { pointerType: "touch" });
