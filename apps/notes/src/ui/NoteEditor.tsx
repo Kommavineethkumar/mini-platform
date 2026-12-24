@@ -388,7 +388,7 @@ export function NoteEditor({
           <MissedNotice missed={reads?.missed ?? null} />
           {reads && sel.kind === "note" && <AskedLine reads={reads} announce={announce} toText={() => (taRef.current ?? previewRef.current)?.focus({ preventScroll: true })} />}
           <MissedNotice missed={who?.missed ?? null} />
-          {who && sel.kind === "note" && !previewing && <YourTodos key={sel.id} mine={who.mine} show={who.show} />}
+          {who && sel.kind === "note" && !previewing && <YourTodos key={sel.id} mine={who.mine} show={who.show} taRef={taRef} />}
           <HistoryPanel history={history} workspace={workspace} />
           {!previewing && current && runKind && (
             <RunBlock key={`${workspace.current}:${current.id}`} kind={runKind} noteId={current.id} text={draft} shared={team} />
@@ -477,7 +477,7 @@ export function NoteEditor({
           <span class="sr-only" role="status">{saveWords}</span>
           <div class="foot" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
             {save === "saving" && <><Spinner color="currentColor" /> Saving…</>}
-            {(blank || (sel.kind === "new" && save === "idle")) && <>Saves as you type</>}
+            {(blank || (sel.kind === "new" && save === "idle" && pending.current === null)) && <>Saves as you type</>}
             {save === "saved" && !previewing && !blank && <><Icon name="check" size={11} /> Saved</>}
             {save === "error" && (failCard ? <span class="err">Not saved</span>
               : <span class="err">{checkSavedNote ? saveErr : `Not saved: ${saveErr}`} <button type="button" class="btn sm" onClick={checkSavedNote ?? (() => void flush())}>{checkSavedNote ? "Check saved note" : "Retry"}</button></span>)}

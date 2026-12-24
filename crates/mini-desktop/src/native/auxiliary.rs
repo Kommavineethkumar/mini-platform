@@ -423,6 +423,35 @@ impl Native {
         }
     }
 
+    /// Window `win` has the list of installed applications and asks for their pictures. They are read on a background thread
+    /// and arrive a few at a time, so the list never waits for them.
+    pub fn send_system_app_icons(&self, win: &str) {
+        if !self.desktop_services || self.system_apps.is_empty() { return; }
+        #[cfg(target_os = "linux")]
+        let theme = gtk::prelude::GtkSettingsExt::gtk_icon_theme_name(&match gtk::Settings::default() { Some(s) => s, None => return }).map(|t| t.to_string());
+        #[cfg(not(target_os = "linux"))]
+        let theme: Option<String> = None;
+        let paths: Vec<String> = self.system_apps.iter().map(|a| a.path.clone()).collect();
+        let (win, notify) = (win.to_string(), self.notify.clone());
+        let spawned = std::thread::Builder::new().name("mini-sysapp-icons".into()).spawn(move || {
+            crate::sysapp_icons::read_all(&paths, theme.as_deref(), |icons| notify(NativeNote::SystemAppIcons { win: win.clone(), icons }));
+        });
+        if let Err(e) = spawned {
+            tracing::debug!("could not start reading the pictures of installed apps: {e}");
+        }
+    }
+
+    pub(super) fn system_app_icons_read(&self, win: &str, icons: &[(String, crate::sysapp_icons::Icon)]) {
+        let script = scripts::system_app_icons_script(&crate::sysapp_icons::as_json(icons));
+        if win == PALETTE_WINDOW {
+            if let Some(p) = &self.palette {
+                let _ = p.view.evaluate_script(&script);
+            }
+        } else {
+            self.run_in_shell_of(win, &script);
+        }
+    }
+
     pub fn push_palette_state(&mut self) {
         // The cached list goes out now; a stale one is rescanned in the background and pushed again when it changes.
         self.refresh_system_apps(false);
