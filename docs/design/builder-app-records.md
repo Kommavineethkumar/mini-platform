@@ -44,14 +44,12 @@ the Agent adding a lead and the person adding another cannot lose either. The la
 
 `mini.table("leads")` gives `all()`, `get(id)`, `add(fields)`, `update(id, fields)`, `remove(id)`, `restore(record)`,
 `onChange(fn)` and `examples(list)`. All records are read before the app's script starts, so reads are plain values, not
-promises; writes are saved a moment later and tried again until Mini takes them.
+promises; writes are saved a moment later and tried again for as long as the app is open. The person is told while one is not saved
+(`builder-saves.md`). A value over the 1 MB Mini keeps under one key is refused at once, as a full browser does it: `setItem` throws a
+`QuotaExceededError`, and what was kept before stays.
 
-When a save does not go through, for a record, a file or a value in localStorage, one notice at the foot of the app says so
-until it does ("Your latest changes aren't saved."), with Try again. It says it too when what was saved could not be read:
-then localStorage writes nothing back. A value over the 1 MB Mini keeps under one key is refused at once, as a full browser
-does it: `setItem` throws a `QuotaExceededError`, and what was kept before stays (`runtime.ts`).
-
-- A value that does not fit is an `Error` whose message is a sentence for the person ("Give the company of the lead.").
+- A value that does not fit is an `Error` whose message is a sentence for the person ("Give the company of the lead."). Text over
+  the limit of its field is refused too, not cut. When the app's code does not catch it, Mini's line in the app says it.
 - `onChange` runs once per turn after any change, whoever made it, so an app draws from one place.
 - `examples` shows records until the person has one of their own. They live in the page only: never saved, never seen by
   the Agent. The first record of the person's own ends them in every table, for good; an example that record links to is kept
