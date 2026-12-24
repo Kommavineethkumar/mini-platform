@@ -5,6 +5,7 @@ import { convertIndent, type LineChange } from "../src/indent/convert";
 import { defaultIndent, detectIndent, type Indent, indentLabel } from "../src/indent/detect";
 import { globToRegExp, indentByRules, parseEditorConfig, rulesFor, tidyForSave } from "../src/indent/editorconfig";
 import { landing, reindent } from "../src/indent/paste";
+import { worked } from "./cpu";
 
 const TABS: Indent = { tabs: true, size: 4 }, two: Indent = { tabs: false, size: 2 }, four: Indent = { tabs: false, size: 4 };
 const apply = (text: string, changes: readonly LineChange[]): string => [...changes].reverse().reduce((t, c) => t.slice(0, c.from) + c.insert + t.slice(c.to), text);
@@ -175,7 +176,7 @@ it("pasted code starts where it lands and takes the file's own steps", () => {
 });
 
 it("a long file is read in an instant", () => {
-  const long = `class A:\n${"    def f(self):\n        return 1\n\n".repeat(20_000)}`, t = performance.now();
+  const long = `class A:\n${"    def f(self):\n        return 1\n\n".repeat(20_000)}`, t = worked();
   expect(detectIndent(long, "python")).toEqual(four);
-  expect(performance.now() - t).toBeLessThan(60);
+  expect(worked() - t).toBeLessThan(60);
 });

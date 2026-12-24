@@ -322,7 +322,7 @@ export type LabId =
   | "codeguides"
   | "commitfiles"
   | "runandfix"
-  | "findnames"
+  | "findnames" | "sayedit"
   | "sharefree"
   | "everyonesday"
   | "whatholds"
@@ -3264,6 +3264,13 @@ export const LABS: readonly Lab[] = [
     get sentence() { return `Press F12, or ${keyClick("Mod")} a name, to go to where it is defined; Back in the status bar returns you. You can also give a name a new one in this file, and find any function or heading in the folder.`; },
     get where() { return `Editor: F12 on a name; Quick open (${formatShortcut("Mod+P")}), then "@" and a name`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsNames" },
+  },
+  {
+    id: "sayedit",
+    name: "Change code by saying so",
+    get sentence() { return `Select lines, or put the caret in a function, press ${formatShortcut("Mod+Shift+I")} and say what should change. The model you chose answers with new lines, shown next to the old ones, and nothing in the file changes until you press Keep. On an empty line it writes something new. Before the first time you see what is sent.`; },
+    get where() { return `Editor: ${formatShortcut("Mod+Shift+I")} in the text, or Change… in the bar over selected lines`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsSayEdit" },
   },
   // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
   // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.

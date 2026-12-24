@@ -228,7 +228,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.18.0",
+    "version": "1.19.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -243,6 +243,7 @@
           "${workspace}"
         ]
       },
+      "model": {},
       "shell.sidebar": {
         "privacy": "private"
       },
