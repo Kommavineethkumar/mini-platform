@@ -3,7 +3,7 @@
 // teammate added already it says who and why in place of adding it twice.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, TextArea } from "@mini/kit";
-import { WHY_MAX, teamPageName } from "../core/teamPages";
+import { WHY_MAX, teamPageName, type Offer } from "../core/teamPages";
 import { useOcclusion } from "../tabActions";
 import { addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamPlace } from "../teamPages";
 import { addedWords } from "./teamWords";
@@ -12,6 +12,16 @@ import "./TeamPages.css";
 export function TeamPageDialog() {
   const ask = teamAsk.value;
   return ask && <Ask key={ask.row?.id ?? ask.offer.url} {...ask} />;
+}
+
+/** A line for each thing about an address that is worth a look before it goes. */
+export function OfferNotes({ offer }: { offer: Offer }) {
+  const look = [
+    offer.cut && "Sign-in details were taken out of this address, so check that it still opens the page.",
+    offer.code && "This address holds a long code. If it opens the page for anyone who has it, the team can use it too.",
+    offer.nearby && "Only people on the same network as you can open this page.",
+  ].filter((x): x is string => !!x);
+  return look.length ? <ul class="tp-look">{look.map((x) => <li key={x}><Icon name="warn" size={14} />{x}</li>)}</ul> : null;
 }
 
 function Ask({ offer, row }: NonNullable<typeof teamAsk.value>) {
@@ -48,11 +58,6 @@ function Ask({ offer, row }: NonNullable<typeof teamAsk.value>) {
   );
 
   const save = () => void run(() => (row ? changeTeamPage(row.id, title, why) : addTeamPage(offer, title, why)));
-  const look = [
-    offer.cut && "Sign-in details were taken out of this address, so check that it still opens the page.",
-    offer.code && "This address holds a long code. If it opens the page for anyone who has it, the team can use it too.",
-    offer.nearby && "Only people on the same network as you can open this page.",
-  ].filter((x): x is string => !!x);
   return (
     <Dialog title={row ? "Edit page" : "Add to team reading list"} sub={`Everyone in ${place} sees this.`} width={400} onClose={close}
       footer={<>
@@ -68,7 +73,7 @@ function Ask({ offer, row }: NonNullable<typeof teamAsk.value>) {
           <div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div>
         </div>
         <TextArea label="Why it’s worth reading" value={why} onInput={setWhy} rows={2} maxLength={WHY_MAX} disabled={busy} hint="Optional. Teammates see it when they open the page." />
-        {look.length > 0 && <ul class="tp-look">{look.map((x) => <li key={x}><Icon name="warn" size={14} />{x}</li>)}</ul>}
+        <OfferNotes offer={offer} />
         {error && <ErrorNote error={error} />}
       </div>
     </Dialog>

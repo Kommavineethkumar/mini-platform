@@ -47,6 +47,7 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 
 - Add one to three `launcher.commands` for what people do most: `run` an action, `open` a view, or answer with a `screen` (a list to search, drawn by Mini) from an action with `sideEffect: "none"`. Titles start with a verb.
 - On a row, put opening first, then copying, then changes with `after: "refresh"`, and anything that deletes last with `tone: "danger"`. Test the answer with `checkLauncherScreen`.
+- A screen can also have formatted text (`markdown`), pictures, one `filter`, an `empty` state with a button, and `refreshEvery` for what changes while it is open.
 - The fields, the limits and a whole example are in `developer/launcher.md`.
 
 ## Installing
