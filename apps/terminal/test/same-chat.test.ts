@@ -49,9 +49,23 @@ it("says it passed once, with how many tries it took; run again later it is a ne
   expect(w.same.tell("s")).toBeNull();
   w.run("s", "npm test", { at: 80, exit: 0 });
   expect(w.same.tell("s")).toMatchObject({ kind: "passed", tries: 3 });
+  const told = w.changed.mock.calls.length, before = w.same.ended;
+  w.same.ended = () => {}; // the line at the foot of the pane asks first
   w.run("s", "npm test", { at: 90 });
+  w.same.ended = before;
   expect(w.same.tell("s")).toBeNull();
   expect(w.same.checks(AGENT)).toEqual([]);
+  expect(w.changed.mock.calls.length).toBe(told + 1); // so the chat no longer says it passed
+});
+
+it("says while it runs", async () => {
+  const w = world();
+  w.same.wait("s", "npm test", "/w", REPLY, "s", 50);
+  const e = w.run("s", "npm test", { at: 60, exit: 0 });
+  w.sessions.set("s", { last: { entry: { ...e, n: 9, startedAt: 70, running: true, exit: null, endedAt: null }, lines: () => ({ lines: [], cut: false }) } });
+  w.same.wait("s", "npm test", "/w", REPLY, "s", 65); // the next fix
+  w.same.started("s");
+  await vi.waitFor(() => expect(w.same.checks(AGENT)[0]).toMatchObject({ running: true, last: null }));
 });
 
 it("tells an app only of its own chats, and keeps the newest fix", () => {

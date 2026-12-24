@@ -78,7 +78,8 @@ export class SameChat {
     this.d.changed?.();
   }
 
-  started(session: string): void { if (this.look(session)) this.d.changed?.(); }
+  /** The shell's mark comes before the command's text is taken in, so it is looked at a moment later. */
+  started(session: string): void { setTimeout(() => { if (this.look(session)) this.d.changed?.(); }, 0); }
   ended(session: string): void { if (this.look(session)) this.d.changed?.(); }
 
   /** Take in the session's command as it stands now. The one that waits for it, null when none does. */
@@ -86,7 +87,7 @@ export class SameChat {
     const e = this.d.session(session)?.last.entry, w = e?.command ? this.waits.get(at(session, e.command)) : undefined;
     if (!e || !w || e.startedAt === null || e.startedAt < w.since) return null;
     if (w.cwd && e.cwd && FULL.test(w.cwd) && tidy(e.cwd) !== w.cwd) return null;
-    if (w.seen !== e && w.last?.exit === 0) { this.waits.delete(at(session, w.command)); return w; }
+    if (w.seen !== e && w.last?.exit === 0) { this.waits.delete(at(session, w.command)); this.d.changed?.(); return null; }
     if (e.running) { w.running = true; return w; }
     if (w.seen === e) return w;
     w.seen = e;
