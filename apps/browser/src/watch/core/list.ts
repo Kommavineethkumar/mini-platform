@@ -80,6 +80,8 @@ export function lineOf(w: ShownWatch, now: number): Line {
 
 /** What one check came to, for the list of them. */
 export function checkWords(c: Check, problemSays: (code: NonNullable<Check["problem"]>) => string): string {
+  // Of a price, what it was says more than that nothing happened.
+  if (c.price || c.out) return sentence([c.price && priceWords(c.price), c.out && "sold out"].filter(Boolean).join(", "));
   switch (c.result) {
     case "match": return c.quote || c.added?.length ? "Found something" : "It happened";
     case "true": return "Still so";

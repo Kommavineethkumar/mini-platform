@@ -9,10 +9,13 @@ import { ANY_CHANGE, SAYS_START, hintFor, starters, type Hint, type PageNow } fr
 import { everyWords } from "../watch/core/cadence";
 import { problemWords } from "../watch/core/trouble";
 import { checkWords, dayWords, partName, sentence } from "../watch/core/list";
+import { amountIn } from "../watch/core/priceChoice";
 import { goesOn, ruleOf } from "../watch/core/rule";
-import { ASK_MAX, DAY, DEFAULT_DAYS, type Check } from "../watch/core/types";
+import { isShopRule } from "../watch/core/shop";
+import { ASK_MAX, DAY, DEFAULT_DAYS, type Check, type ShopState } from "../watch/core/types";
 import { changeWatch, heardWords, lastChecks, planWatch, quietWords, removeWatch, startWatch, tryWatch, watchAsk, type Tried, type WatchAsk, type WatchChoice } from "../watchPages";
 import { SiteTile } from "./common";
+import { PriceChoices, PriceHistory } from "./WatchPrice";
 import { useFocusBack } from "./focusFell";
 import "./Watch.css";
 
@@ -66,6 +69,8 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   /** The address as it stands in the field: a press right after the last key must not save the one before. */
   const to = given || normalizeWebUrl(address.trim()) || "";
   const [ask, setAsk] = useState(watch?.ask ?? startAsk ?? "");
+  /** Which size, or which of the page's prices, the person means. */
+  const [held, setHeld] = useState<ShopState>({ ...(watch?.shop?.size ? { size: watch.shop.size } : {}), ...(watch?.shop?.pick ? { pick: watch.shop.pick } : {}) }), picked = !!(held.size || held.pick);
   const [every, setEvery] = useState(String(watch?.every ?? 60));
   const [at, setAt] = useState(watch?.at ?? "");
   const [once, setOnce] = useState<boolean | null>(watch?.once ?? null);
@@ -81,7 +86,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
 
   // Of one part of a page the form does not say how it is now: a line elsewhere on the page would answer for it.
   const page = usePageNow(watch?.part ? "" : url, given ? tabId : undefined), now = page.state === "read" ? page.page : null;
-  const rule = ruleOf(ask), hint = hintFor(ask, now, rule), said = useSettled(ask, SAY_MS), shown = hintFor(said, now);
+  const rule = ruleOf(ask), hint = hintFor(ask, now, rule, held), said = useSettled(ask, SAY_MS), shown = hintFor(said, now, undefined, held);
   const reader = hint.kind === "reader", tellOnce = once ?? !goesOn(rule), rightAway = heard ?? !goesOn(rule), slow = Number(every) >= 1440;
   // A tab that never got a name is called by its address: the page's own name says more.
   const name = watch?.title || (title && title !== displayHost(given) ? title : "") || now?.title || "";
@@ -92,8 +97,10 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   useLayoutEffect(() => { if (given) words()?.focus(); }, []);
   const put = (next: string) => {
     setAsk(next); setError("");
-    requestAnimationFrame(() => { const el = words(), to = next === SAYS_START ? next.length - 1 : next.length; el?.focus(); el?.setSelectionRange(to, to); });
+    requestAnimationFrame(() => { const el = words(), to = next === SAYS_START ? next.length - 1 : next.length; el?.focus(); el?.setSelectionRange(...(amountIn(next) ?? [to, to] as const)); });
   };
+  // A press that takes its own button away hands the keyboard on.
+  const refocus = (to: string) => requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(to)?.focus());
   const askReader = async () => {
     const about = ask;
     setNeedsYes(false);
@@ -104,13 +111,13 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
     setRead((r) => (r?.ask === about ? next : r));
   };
 
-  const stopped = !to || !url || (!watch && page.state === "trouble" && page.stops) || hint.kind === "cannot" || hint.kind === "unfinished" || (reader && model === false);
+  const stopped = !to || !url || (!watch && page.state === "trouble" && page.stops) || hint.kind === "cannot" || hint.kind === "choose" || hint.kind === "unfinished" || (reader && model === false);
   const close = () => { if (!busy) watchAsk.value = null; };
   const save = async () => {
     if (busy || stopped) return;
     if (reader && !allow) { setNeedsYes(true); box.current?.querySelector<HTMLElement>(".wd-yes input")?.focus(); return; }
     setBusy(true); setError("");
-    const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, rightAway, allowModel: allow, ...(days ? { days: Number(days) } : {}) };
+    const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, rightAway, allowModel: allow, ...(days ? { days: Number(days) } : {}), ...(isShopRule(rule) && (picked || watch?.shop?.size || watch?.shop?.pick) ? { shop: picked ? held : null } : {}) };
     try {
       await (watch ? changeWatch(watch, choice, to) : startWatch({ url: to, title: to === url ? name : "", tabId }, choice));
       watchAsk.value = null;
@@ -149,7 +156,8 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
           </ChipGroup>}
         </div>
 
-        <Now page={page} hint={shown} stale={said !== ask} editing={!!watch} model={model} onPick={put}
+        {watch?.lastOkAt !== undefined && isShopRule(watch.rule) && <PriceHistory watch={watch} />}
+        <Now page={page} hint={shown} onChoose={(s) => { setHeld(s); setError(""); refocus("textarea"); }} onAgain={picked && isShopRule(rule) ? () => { setHeld({}); refocus(".wd-choices button"); } : undefined} stale={said !== ask} editing={!!watch} model={model} onPick={put}
           reader={<ReaderNow allow={allow} onAllow={(v) => { setAllow(v); setNeedsYes(false); if (v && url) void askReader(); else setRead(null); }} needsYes={needsYes} ask={ask} read={read} onAsk={() => void askReader()} better={shown.better} onPick={put} />} />
 
         <div class="wd-pace">
@@ -181,10 +189,10 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   );
 }
 
-const MARK: Record<Hint["kind"], string> = { new: "check", there: "eye", away: "clock", already: "info", reader: "eye", cannot: "warn", unfinished: "edit" };
+const MARK: Record<Hint["kind"], string> = { new: "check", there: "eye", away: "clock", already: "info", reader: "eye", cannot: "warn", unfinished: "edit", choose: "list" };
 
 /** What is so on the page now, and better words where these won't do. One place that a screen reader hears change. */
-function Now({ page, hint, stale, editing, model, onPick, reader }: { page: Page; hint: Hint; stale: boolean; editing: boolean; model: boolean | null; onPick(s: string): void; reader: preact.ComponentChildren }) {
+function Now({ page, hint, stale, editing, model, onPick, onChoose, onAgain, reader }: { page: Page; hint: Hint; onChoose(s: ShopState): void; onAgain?: () => void; stale: boolean; editing: boolean; model: boolean | null; onPick(s: string): void; reader: preact.ComponentChildren }) {
   const slow = useDelayed(page.state === "reading");
   const trouble = page.state === "trouble" ? page : null;
   if (trouble && (trouble.stops || hint.kind === "new")) return <div class="wd-now" data-tone={trouble.stops && !editing ? "warn" : undefined} role="status"><Icon name="warn" size={15} /><div><p>{trouble.text}</p></div></div>;
@@ -201,6 +209,8 @@ function Now({ page, hint, stale, editing, model, onPick, reader }: { page: Page
           {hint.quote && <q class="wd-q" dir="auto">{hint.quote}</q>}
           {page.state === "reading" && slow && <p class="muted">Reading the page to see how it is now…</p>}
         </div>
+        {hint.choices && <PriceChoices choices={hint.choices} onPick={onChoose} />}
+        {onAgain && <div><Button size="sm" kind="ghost" onClick={onAgain}>Choose another price</Button></div>}
         <Better list={hint.better} onPick={onPick} />
       </div>
     </div>
