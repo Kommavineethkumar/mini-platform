@@ -99,7 +99,7 @@ export function BookDialog({ row, me, today, onSave, onClose }: { row: Row; me: 
 
 export function CheckDialog({ team, count, onSave, onClose }: { team: string; count: number; onSave: () => Promise<void>; onClose: () => void }) {
   return (
-    <Form title="Check what is where" sub={`Everyone in ${team} is asked where ${count === 1 ? "the shared thing is" : `the ${count} shared things are`}: whoever has a thing, or else whoever looks after it.`} yes="Ask everyone" onSave={onSave} onClose={onClose}>
+    <Form title="Check what is where" sub={`Everyone in ${team} is asked where ${count === 1 ? "the shared thing is" : `the ${count} shared things are`}: whoever has a thing, or else whoever looks after it.`} yes="Ask everyone" typed={[]} onSave={onSave} onClose={onClose}>
       {() => <p class="hint">You see here what was found and what was not. Taking a thing or bringing it back counts too.</p>}
     </Form>
   );
