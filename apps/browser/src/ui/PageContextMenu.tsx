@@ -13,6 +13,7 @@ import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
 import { peekLink } from "../peekLink";
 import { saveLinkForLater } from "../readLater";
+import { OPEN_LINKED_PDF_LABEL, OPEN_PDF_LABEL, openPdfInReader, pdfInLink, pdfInTab } from "../openPdf";
 import { pagePlace } from "../pagePlaceRun";
 import { automationOf, engineById, engines } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -92,12 +93,15 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   // Read later never holds a page of a private tab, so its links are not offered there either.
   const laterLinkRow = tab && !privateTab ? <MenuItem icon="clock" onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
   const copyLinkRow = <MenuItem icon="link" onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
+  // A PDF, behind the link or as the page itself: the one app that reads it is a press away (openPdf.ts, never from a private tab).
+  const linkedPdf = pdfInLink(tab, hit.linkUrl);
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
     <MenuItem icon="left" disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
     <MenuItem icon="right" disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
     <MenuItem icon="refresh" onClick={() => run(() => control(tabId, "reload"))}>Reload</MenuItem>
     {hasLink && <>
       <MenuSep />
+      {linkedPdf && <MenuItem icon="reader" onClick={() => run(() => openPdfInReader(tabId, linkedPdf, menu.source))}>{OPEN_LINKED_PDF_LABEL}</MenuItem>}
       {!linkedImage && previewRow}
       {linkOpenAtRest && openLinkRow}
       {laterAtRest && laterLinkRow}
@@ -118,6 +122,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       })}>{p.label}</MenuItem>)}
     </>}
     <MenuSep />
+    {!linkedPdf && pdfInTab(tab) && <MenuItem icon="reader" onClick={() => run(() => openPdfInReader(tabId, undefined, menu.source))}>{OPEN_PDF_LABEL}</MenuItem>}
     <PageActions part="daily" sendAtRest={sendAtRest} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {onLiveCard && <MenuItem icon="eye" onClick={() => run(() => onLiveCard(atPoint))}>Make a live card from this…</MenuItem>}
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>

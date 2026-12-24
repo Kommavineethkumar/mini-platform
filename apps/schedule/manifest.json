@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.30.0",
+  "version": "0.37.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -29,15 +29,15 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep the schedule, who is coming, what to talk about, who takes turns leading, what came of it and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
+      "reason": "Keep the schedule, who is coming, what to talk about, who takes turns leading, what came of it and the busy times people share, your Only me events, which other apps' dates you show, which of your other workspaces you hide, and the changes you make offline, on this device"
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, the dates of the apps you pick under Dates from your apps, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks and, while you use Fit my tasks, the dated to-dos in your notes to find time for them, tick such a to-do in its note when you press for it, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an event that is open, on now, about to start or just over has notes of yours, and make them only when you press Take notes, and add a meeting's next step to the Board as a task only when you press Make it a task, and, while people take turns leading an event, ask the Board who can change things here, so that someone who left is taken out, and, with its Labs switch on, look in Notes, Files, Browser, Reader, Editor and Builder for something to have ready for an event while you search there"
+      "reason": "Read due dates from the Board, the dates of the apps you pick under Dates from your apps, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks and, while you use Fit my tasks, the dated to-dos in your notes to find time for them, tick such a to-do in its note when you press for it, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an event that is open, on now, about to start or just over has notes of yours, and make them only when you press Take notes, and when you open an event with other people on it, look for what is still open with them in your notes and on the Board, and put it on that event's list in Notes only when you press Bring up, and ask Canvas whether it can open a board for an event, and add a meeting's next step to the Board as a task only when you press Make it a task, and, while people take turns leading an event, ask the Board who can change things here, so that someone who left is taken out, and, with its Labs switch on, look in Notes, Files, Browser, Reader, Editor and Builder for something to have ready for an event while you search there, and see whether Focus is here to offer Start focus"
     },
     {
       "id": "shell.views",
-      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, or a meeting's next step once it is a task, show Browser before opening an event's links, open an event's notes in Notes when you press it, and open Recipes with an event to run one on it, and open what you wanted ready for an event in its own app when you press it"
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, or a meeting's next step once it is a task, show Browser before opening an event's links, open an event's notes in Notes, or its board in Canvas, when you press it, and open Recipes with an event to run one on it, and open what you wanted ready for an event in its own app when you press it, and open Focus with the task a time is set aside for when you press Start focus"
     },
     {
       "id": "notify",
@@ -803,6 +803,10 @@
           },
           "incomplete": {
             "type": "boolean"
+          },
+          "dates": {
+            "type": "boolean",
+            "description": "true while an app may offer to set time aside for its own dates."
           }
         },
         "required": [
@@ -1263,14 +1267,14 @@
       "key": "labsBring",
       "type": "boolean",
       "title": "Labs: Have things ready for a meeting",
-      "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. Other apps are only asked while you search. Off by default; also in Settings › Labs.",
+      "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. A note or file that was written in since last time says so. Other apps are only asked while you search, and Notes and Files about what is on the list while it is on screen. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsDateTime",
       "type": "boolean",
       "title": "Labs: Time for your dates",
-      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Only you see these events. Off by default; also in Settings › Labs.",
+      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see these events. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -1299,6 +1303,13 @@
       "type": "boolean",
       "title": "Labs: After a meeting",
       "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDuring",
+      "type": "boolean",
+      "title": "Labs: While a meeting is on",
+      "description": "While one of your meetings is on, its card in Up next also says which point it is at and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -1333,7 +1344,7 @@
       "key": "meetingNotesAfter",
       "type": "boolean",
       "title": "Ask about notes after a meeting",
-      "description": "While reminders are on, shows one card when an event of yours has ended and its notes have open to-dos or decisions. Review opens the notes, ready to add the to-dos to Board.",
+      "description": "While reminders are on, shows one card when an event of yours has ended and its notes have open to-dos or decisions. Review opens the notes, ready to add them to Board.",
       "default": true
     }
   ],

@@ -198,10 +198,14 @@ describe("toolbarMenu", () => {
   it("carries what the in-pane More menu had", () => {
     const m = ids(base);
     expect(m).not.toContain("menu:newTab");
-    for (const id of ["menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:share", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
+    for (const id of ["menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
   });
   it("leaves out what does not apply", () => {
-    expect(ids({ ...base, standalone: true })).not.toContain("menu:share");
+    // Send to… is a page item, so it is at rest in More and can stand in the bar: only for a page that may be sent.
+    const send = (i: ToolbarInput) => toolbarItems(i).find((x) => x.id === "menu:share");
+    expect(send({ ...base, canShare: true })).toMatchObject({ title: "Send to…", default: "menu", shortcut: "Mod+Alt+Shift+S" });
+    expect(send({ ...base, canShare: false })).toBeUndefined();
+    expect(send({ ...base, canShare: true, standalone: true })).toBeUndefined();
     expect(ids({ ...base, standalone: true })).not.toContain("menu:walkthrough");
     expect(ids({ ...base, inspectable: false })).not.toContain("menu:inspect");
     // Print: in the words its engine calls for, and only where the engine can print the page.
@@ -216,7 +220,7 @@ describe("toolbarMenu", () => {
   it("carries Kept About This Page beside the page's actions, as the Browser's own menu does, on a web page only", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === KEPT_ABOUT_ITEM);
-    expect(m[at]?.label).toBe("Notes about this page");
+    expect(m[at]?.label).toBe("Where you used this page");
     expect(m[at - 1]?.id).toBe("page:recipe");
     expect(m[at + 1]?.id).toBe("page:askSelection");
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);

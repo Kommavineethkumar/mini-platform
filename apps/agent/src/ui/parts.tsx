@@ -1085,6 +1085,8 @@ export interface RunHooks {
   onApplyFix?: (run: Run, prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
   /** The ⋯ menu under a finished run (Save to Notes, Fork from here; the copy icon is beside it), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;
+  /** The row under the chat's latest answer when it is a list of things to do or one moment (AnswerNext.tsx). */
+  next?: (run: Run, reply: string) => ComponentChildren;
 }
 
 /**
@@ -1327,7 +1329,7 @@ function RunPlan({ run, c, live, actions }: { run: Run; c: Controller; live: boo
   return <details class="ag-fold plan-past"><summary>{what}: {kept.title}</summary>{card}</details>;
 }
 
-export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, menu, next, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -1382,6 +1384,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
         <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {!compact && reply && next?.(run, reply)}
       {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">

@@ -95,6 +95,7 @@ pub mod restore; // Bringing a backup back: preview, restore, undo (docs/design/
 pub mod retention;
 pub mod schedule;
 pub mod service;
+pub mod service_data;
 pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
 pub mod card; // Trust: the approval card the host builds for a request (TRUST-SPEC.md 5.2)
 pub mod sidebar;
@@ -346,6 +347,7 @@ impl HostBuilder {
         let schedule_cap = Arc::new(schedule::ScheduleCap::default());
         caps.entry(schedule::CAPABILITY.to_string()).or_insert_with(|| schedule_cap.clone() as Arc<dyn Capability>);
         // Long-running helpers owned by apps (`host.service`, service.rs).
+        mini_caps::runtimes::init(&self.profile_dir);
         let services = service::Services::new(&self.profile_dir);
         caps.entry(service::CAPABILITY.to_string()).or_insert_with(|| Arc::new(service::ServiceCap(services.clone())) as Arc<dyn Capability>);
         // Browser engines (§ 3.6): `host.webview` is served by the engine router, which keeps the
@@ -397,6 +399,7 @@ impl HostBuilder {
             binary_frame_sockets: Default::default(),
             wire: Default::default(),
             frame_source: Default::default(),
+            services: services.clone(),
             decided,
             caps,
             worker: self.worker.take(),
@@ -424,6 +427,7 @@ impl HostBuilder {
             links: links::Inbox::default(),
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
+            watching: schedule::Watching::default(),
             proactive: proactive::Hub::default(),
             remote: remote::Hub::default(),
             event_sync_started: std::sync::atomic::AtomicBool::new(false),
@@ -888,6 +892,11 @@ impl RunningHost {
             let _ = r.await;
         }
         n
+    }
+    /// For tests: how long a file must keep its size before it counts as arrived, for schedules set from now on.
+    #[doc(hidden)]
+    pub fn set_arrival_settle(&self, ms: i64) {
+        self.state.watching.set_settle(ms)
     }
     /// Fire the background triggers due at `now_ms` right away (as the host's own loop does) and wait for those runs. Returns how many ran.
     /// For tests and tools.

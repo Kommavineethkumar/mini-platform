@@ -161,6 +161,12 @@ export function reads(id: string, value: unknown): string | null {
 }
 const entryReads = (e: Entry | null | undefined): string | null => { if (!e) return null; const { by: _by, spent: _mine, ...rest } = { spent: undefined, ...e }; return JSON.stringify(rest); };
 
+/** As `reads`, without what teammates said about the entry: a question about a cost, or that a payment came. */
+export function readsAlone(id: string, value: unknown): string {
+  const { question: _question, got: _got, ...rest } = JSON.parse(reads(id, value) ?? "{}") as Obj;
+  return JSON.stringify(rest);
+}
+
 /** What a change to a group comes to, entry by entry of its room. */
 export function changesFrom(before: Whole, after: Whole, self: Teammate): Change[] {
   const out: Change[] = [], a = before.group, b = after.group;
