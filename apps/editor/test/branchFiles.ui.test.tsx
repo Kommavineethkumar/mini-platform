@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { readWork, workKey } from "../src/lastWork";
+import { WORKSPACE } from "../src/paths";
 import { gitHost } from "./gitHost";
 
 const mocks = vi.hoisted(() => ({
@@ -135,7 +136,7 @@ it("forgets a branch that is gone", async () => {
 it("the last run that failed on a branch is offered with it, and only put at the prompt", async () => {
   await bothBranches(); await press("Reopen"); await soon(() => expect(tabs()).toEqual(["b.txt", "a.txt"]));
   const run = { id: "r1", command: "npm test", folder: mocks.host.dir, endedAt: Date.now() + 10, took: 1, exit: 1, errors: 1, warnings: 0, files: [{ path: `${mocks.host.dir}/a.txt`, problems: [{ line: 2, words: "no" }] }], left: null, tries: 1, running: false };
-  mocks.host.fs.stat = ((stat) => async (p: string) => ({ ...(await stat(p.replace(mocks.host.dir, "${workspace}"))), name: p.replace("${workspace}", mocks.host.dir).replace(/\/$/, "").split("/").pop() }))(mocks.host.fs.stat);
+  mocks.host.fs.stat = ((stat) => async (p: string) => ({ ...(await stat(p.replace(mocks.host.dir, WORKSPACE))), name: p.replace(WORKSPACE, mocks.host.dir).replace(/\/$/, "").split("/").pop() }))(mocks.host.fs.stat);
   await act(async () => { mocks.link?.({ v: 1, run }); }); await wait(200);
   mocks.host.run("switch", "-q", "feature-x"); await back(); await soon(() => expect(line()).toContain("feature-x now"));
   expect(line()).not.toContain("npm test");
@@ -154,7 +155,7 @@ it("the branch in the status bar lists the others and puts the command in Termin
   expect(rows().map((r) => r.textContent).join("\n")).toContain("feature-x, Last commit today");
   expect(rows().find((r) => r.textContent?.startsWith("it's"))?.disabled).toBe(true);
   await act(async () => { rows().find((r) => r.textContent?.startsWith("odd;name"))?.click(); });
-  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: "${workspace}/", command: "git switch 'odd;name'" } });
+  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/`, command: "git switch 'odd;name'" } });
 });
 
 it("on no branch, without git and with the switch off there is nothing", async () => {
