@@ -2,7 +2,7 @@
 // personal thing comes first and is the only one said:
 //
 //     Ben mentioned you                  a comment (Comment pins, Labs) not read on this device, nor answered since
-//     Asha asked you to look at 2 things until you answered them (looks.ts)
+//     Asha asked you to look at 2 things until you answered them (askLook.ts)
 //     2 answers in since you looked      from people you asked to look
 //     Your question was answered         since you last had the session open
 //     2 questions open                   asked by others, or by Builder, and not answered by anyone
@@ -21,7 +21,7 @@ import { openIn, questionsOf } from "./answers";
 import { lastSeen } from "./catchUp";
 import { onDevice } from "./kept";
 import type { Landing } from "./landing";
-import { answersSince, answersText, askedText, looksOf } from "./looks";
+import { answersSince, answersText, askedText, looksOf } from "./askLook";
 import { boardOf, isTask, roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
 import { pinsRoomOf, readSeen, threadsOf, validPin, type PinEntry, type PinItem } from "./pins";
 import { ME } from "./rooms";

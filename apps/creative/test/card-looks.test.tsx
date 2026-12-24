@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { lookId, type Look } from "../src/looks";
+import { lookId, type Look } from "../src/askLook";
 import type { Entry, Item, Person } from "../src/model";
 import { landOn } from "../src/landing";
 import { sharedRoom } from "./support/sharedRoom";

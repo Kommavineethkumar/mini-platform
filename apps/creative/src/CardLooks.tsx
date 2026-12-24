@@ -1,4 +1,4 @@
-// Asks to look (looks.ts), on the board: one small line under a card that says whom it waits for and what they said, the two
+// Asks to look (askLook.ts), on the board: one small line under a card that says whom it waits for and what they said, the two
 // answers for the one who was asked, with a way to the next thing they were asked about, and the dialog that asks. The same lines
 // for the whole session stand once above the board. Nothing shows where nobody was asked, and someone who may only look reads the
 // lines without buttons.
@@ -7,9 +7,9 @@ import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, IconButton, LinkButton, Select } from "@mini/kit";
 import { CardField } from "./CardField";
 import { focusLost } from "./keepFocus";
-import { already, askable, linesOf, LOOK_CHANGE_MAX, LOOK_NOTE_MAX, nextLook, WHOLE, type LookLine, type Looks, type LookView } from "./looks";
+import { already, askable, linesOf, LOOK_CHANGE_MAX, LOOK_NOTE_MAX, nextLook, WHOLE, type LookLine, type Looks, type LookView } from "./askLook";
 import { dateText, oneLine, type Person } from "./model";
-import "./looks.css";
+import "./askLook.css";
 
 /** The row in the menus, as Canvas's "Ask someone" says it. */
 export const ASK_TO_LOOK = "Ask someone to look…";

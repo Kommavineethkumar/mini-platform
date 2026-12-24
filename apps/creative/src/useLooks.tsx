@@ -1,4 +1,4 @@
-// Ask for a look, wired to a session (looks.ts): asking, answering, taking an ask back, and going from one thing to look at to the
+// Ask for a look, wired to a session (askLook.ts): asking, answering, taking an ask back, and going from one thing to look at to the
 // next. The session hands all of it down in one context, as it does the answers, so a card takes one line to show its asks and a
 // vote redraws none of them.
 //
@@ -13,7 +13,7 @@ import { AskDialog, LooksContext, type LooksBoard } from "./CardLooks";
 import { readPeople } from "./CardTask";
 import { inPlace, LIST_PEOPLE, taskPlace } from "./cardTasks";
 import type { Landing } from "./landing";
-import { already, lookId, looksOf, NO_LOOKS, WHOLE, type Look, type LookView, type Looks } from "./looks";
+import { already, lookId, looksOf, NO_LOOKS, WHOLE, type Look, type LookView, type Looks } from "./askLook";
 import { oneLine, type Entry, type Item, type Person } from "./model";
 import { explain, type Room } from "./rooms";
 import type { Removed } from "./undo";

@@ -1,6 +1,6 @@
-// Ask for a look, in words and order (src/looks.ts), what the list of sessions says of it, and what a session's room takes.
+// Ask for a look, in words and order (src/askLook.ts), what the list of sessions says of it, and what a session's room takes.
 import { describe, expect, it } from "vitest";
-import { askable, askedText, linesOf, lookId, looksOf, nextLook, NO_LOOKS, WHOLE, type Look } from "../src/looks";
+import { askable, askedText, linesOf, lookId, looksOf, nextLook, NO_LOOKS, WHOLE, type Look } from "../src/askLook";
 import { removalOf, validItem, type Entry, type Item } from "../src/model";
 import { waitingIn } from "../src/waitingFor";
 
