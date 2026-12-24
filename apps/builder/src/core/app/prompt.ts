@@ -9,7 +9,7 @@ import type { AppHeader } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
 import { notesText } from "../appnotes";
 import { APP_KIT_CLASS_TEXT } from "./kit";
-import { DEFAULT_STYLE, frameFor, type Style } from "./look";
+import { DEFAULT_STYLE, frameFor, HELPER_SIGNATURES, type Style } from "./look";
 import { clip, withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
 import { RECORDS_BUILD_TEXT, TEAM_PLAN_TEXT } from "./records";
@@ -164,6 +164,9 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 >>>>>>> REPLACE
 
 Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. To rename the app, add one line before the blocks: @@NAME followed by the new name (its title and main heading then change by themselves); to change its icon to a symbol, one line: @@ICON followed by an icon name from the header's list. Either line can be the whole reply. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Mini draws the app's icon and its pictures (<use href="#art-…">): never draw them yourself. When the change asks for one of them to be made or changed, add a line before the blocks, @@DRAW icon: <what it should show> or @@DRAW art-empty: <what it should show>, and no blocks when that is all. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
+
+Functions Mini supplies. The file may call them and mostly does not hold them; that is right, so never write one yourself. A change that adds a form, board, calendar, chart or filter uses them:
+${HELPER_SIGNATURES}
 
 Change: `;
 
