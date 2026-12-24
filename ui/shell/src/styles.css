@@ -295,9 +295,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .frame-fault .ts { white-space: normal; }
 /* In a narrow pane its buttons go under the words instead of squeezing them into a column. */
 .frame-fault { flex-wrap: wrap; row-gap: var(--sp-15); }
-.frame-fault .tt { flex: 1 1 180px; }
+.frame-fault .tt { flex: 1 1 180px; display: block; } /* all of the words: they were cut at two lines, right after a full stop ("longer.…") */
 .frame-fault .ta { margin-inline-start: auto; }
-.frame-fault { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--sp-6)); }
+/* The cross keeps the end of the notice: with a button beside it, a narrow pane sent it to a line of its own at the start. */
+.frame-fault:has(> .ta):has(> .tx) { padding-inline-end: calc(var(--hit-sm) + var(--sp-35)); }
+.frame-fault:has(> .ta) > .tx { position: absolute; inset-block-start: calc(50% - var(--hit-sm) / 2); inset-inline-end: var(--sp-2); }
+/* Centred by its margins, not a transform: the kit's rise moves the transform, so the notice slid in from half a pane to the right. */
+.frame-fault { position: absolute; inset-inline: 0; margin-inline: auto; top: var(--sp-3); width: max-content; max-width: calc(100% - var(--sp-6)); }
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
 .frame-note.frame-note-card > .mini-error-state { width: 100%; }

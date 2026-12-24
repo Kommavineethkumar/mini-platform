@@ -23,6 +23,34 @@ function focusBox(stack: HTMLElement): ClearRect[] {
   return r.width > 0 && r.height > 0 && r.height <= FOCUS_TALL ? [{ x: r.left, y: r.top, w: r.width, h: r.height }] : [];
 }
 
+/** At phone widths the commands button rests in the corner where a message box has its Send (frame/PhoneShell.tsx): it goes up
+ *  by `--fan-lift` as a notice does, and the notices then stay off it too. Its box, or none when there is no such button. */
+export function placeFan(): ClearRect[] {
+  const fan = document.querySelector<HTMLElement>(".phone-fan");
+  const btn = fan?.querySelector<HTMLElement>(".pf-button");
+  if (!fan || !btn) return [];
+  const r = btn.getBoundingClientRect();
+  const scale = btn.offsetWidth > 0 && r.width > 0 ? r.width / btn.offsetWidth : 1; // window zoom
+  const lifted = (Number.parseFloat(fan.style.getPropertyValue("--fan-lift")) || 0) * scale;
+  const lift = Math.round(toastLift({ x: r.left, w: r.width, bottom: r.bottom + lifted, h: r.height }, keepClearBoxes()) / scale);
+  if (lift) fan.style.setProperty("--fan-lift", `${lift}px`); else fan.style.removeProperty("--fan-lift");
+  return lift ? [{ x: r.left, y: r.top + lifted - lift * scale, w: r.width, h: r.height }] : [];
+}
+
+/** Places the button when what is to stay clear changes, and as its frame changes size (the box grows with what is typed). */
+export function useFanLift(): void {
+  const rev = keepClearRev.value;
+  const moved = [winW.value, winH.value, layout.value];
+  useLayoutEffect(() => { placeFan(); });
+  useEffect(() => {
+    const h = setTimeout(placeFan, SETTLE_MS);
+    if (typeof ResizeObserver !== "function") return () => clearTimeout(h);
+    const sizes = new ResizeObserver(() => { placeFan(); });
+    for (const el of keepClearFrames()) sizes.observe(el);
+    return () => { clearTimeout(h); sizes.disconnect(); };
+  }, [rev, ...moved]);
+}
+
 export function placeToasts(root: HTMLElement): void {
   const stack = root.querySelector<HTMLElement>(".mini-toasts");
   const cards = stack ? stack.querySelectorAll<HTMLElement>(".mini-toast:not(.leaving)") : [];
@@ -32,7 +60,7 @@ export function placeToasts(root: HTMLElement): void {
   const scale = stack.offsetWidth > 0 && box.width > 0 ? box.width / stack.offsetWidth : 1; // window zoom
   const lifted = (Number.parseFloat(root.style.getPropertyValue("--toast-lift")) || 0) * scale;
   const behind = Math.min(cards.length - 1, PEEK) * PEEK_STEP + (stack.querySelector(".more") ? MORE : 0);
-  const lift = Math.round(toastLift({ x: box.left, w: box.width, bottom: box.bottom + lifted, h: (front.offsetHeight + behind) * scale }, [...keepClearBoxes(), ...focusBox(stack)]) / scale);
+  const lift = Math.round(toastLift({ x: box.left, w: box.width, bottom: box.bottom + lifted, h: (front.offsetHeight + behind) * scale }, [...keepClearBoxes(), ...placeFan(), ...focusBox(stack)]) / scale);
   if (lift) root.style.setProperty("--toast-lift", `${lift}px`); else root.style.removeProperty("--toast-lift");
 }
 
