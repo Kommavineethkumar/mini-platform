@@ -881,7 +881,7 @@ export function recordNotes(tables: readonly TableSpec[]): string[] {
   if (tables.length === 0) return [];
   const names = tables.map((t) => t.many);
   const list = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return [`The Agent and your other apps can look up its ${list}. The Agent can also add, change and remove them, and asks you first.`];
+  return [`The Agent and your other apps can look up its ${list}. The Agent can also add, change and remove them, and asks you first.`, `Only you see its ${list} until you share them with your workspace, from the line at the top of the app.`];
 }
 
 // ---- the worker --------------------------------------------------------------------------------------

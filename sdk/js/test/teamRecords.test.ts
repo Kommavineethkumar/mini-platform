@@ -208,7 +208,7 @@ describe("working together", () => {
     const before = o.room("t-deals")?.opsPosted().length;
     await expect(kim.store("deals").set("a", { name: "Changed" })).rejects.toThrow("You can look at these records but not change them.");
     await expect(kim.store("deals").remove("a")).rejects.toThrow("You can look at these records but not change them.");
-    expect(o.room("t-deals")?.opsPosted()).toHaveLength(before);
+    expect(o.room("t-deals")?.opsPosted()).toHaveLength(before ?? 0);
   });
 
   it("an edit goes out with what it started from, so the Portal can merge two people's fields", async () => {
