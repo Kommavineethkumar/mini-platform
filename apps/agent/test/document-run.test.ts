@@ -49,6 +49,16 @@ describe("a report in a chat", () => {
     expect(JSON.stringify(p.requests.at(-1)?.messages)).not.toContain("t1~1");
   });
 
+  it("asks each app once for what its things are called, and the source leads to the very one", async () => {
+    const w = new World(), asked: unknown[] = [];
+    const p = start(w, [write(), [text("Done."), done()]], [...ACTIONS, app("bills.linked.items.v1", "Bills")]);
+    p.invokeImpl = (a, i) => { if (a !== "bills.linked.items.v1") return w.invoke(a, i); asked.push(i); return { status: "ok", invocation: "i", output: { items: [{ key: "mine:Rent", title: "Rent", kind: "Bill" }] } }; };
+    const { run } = await runTurn(p, { text: "Write up my month", options: opts({ origin: "ui", rememberTasks: false }) });
+    expect(asked).toEqual([{ keys: ["mine:Rent", "Rent"] }]);
+    expect(run.steps.filter((s) => s.kind === "tool").map((s) => s.action)).toEqual(["spending.month.v1", "bills.list.v1", "bills.linked.items.v1", "notes.create.v1"]);
+    expect(w.notes.get("n_1")!.text).toContain("[^bills]: [Rent](mini://open?app=dev.mini.bills&item=mine%3ARent) in Bills, 1 listed.");
+  });
+
   it("asks once, with the finished words, and writes nothing on a no", async () => {
     const w = new World(), p = start(w, [write(), [text("Not done."), done()]]);
     let shown = "";

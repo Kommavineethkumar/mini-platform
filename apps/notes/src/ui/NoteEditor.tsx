@@ -197,7 +197,6 @@ function useSaveWords(note: string, save: SaveState, err: string): string {
   return words;
 }
 
-/** The app a footnote names, opened as it stands. */
 /** The app a fact is from, or the very thing in it. One that is in another workspace says so and opens nothing. */
 const openApp = ({ app, item }: Place) => {
   if (item) {
