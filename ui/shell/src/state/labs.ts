@@ -2369,8 +2369,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "whohasroom",
     name: "Who has room",
-    sentence: "Shows each person's open tasks beside their next two weeks: days away, hours busy and what is due. Tasks nobody has are at the top, ready to hand to someone with an undo. Nobody is ranked.",
-    where: "An organisation's Board: More, Who has room",
+    sentence: "Shows each person's open tasks, on this board and the others you can open, beside their next two weeks: days away, hours busy and what is due. Hand a task to someone there, with an undo, and see who is away wherever a task is given to somebody. Nobody is ranked.",
+    where: "An organisation's Board: More, Who has room, or the launcher",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWhoHasRoom" },
   },
   {
@@ -2963,9 +2963,9 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "filepreviews",
-    name: "See files, not just names",
-    sentence: "Pictures show as pictures in the preview, Markdown is laid out as a page with its raw text one press away, and a folder that holds pictures can show them as a grid. Nothing in your files changes.",
-    where: "Files: pick a picture or a Markdown file, or \"Pictures\" above the list",
+    name: "See a folder's pictures as a grid",
+    sentence: "A folder that holds pictures can show them as a grid, so you find one by how it looks. Press a picture to see it larger. Nothing in your files changes.",
+    where: "Files: \"Pictures\" above the list, in a folder with pictures",
     switch: { kind: "app", app: FILES_APP, key: "labsPreviews" },
   },
   {

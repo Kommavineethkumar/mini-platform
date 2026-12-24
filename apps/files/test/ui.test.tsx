@@ -32,6 +32,8 @@ vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMoc
   sdkMocks.uiActions.set(action, handler);
   return () => { if (sdkMocks.uiActions.get(action) === handler) sdkMocks.uiActions.delete(action); };
 }, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast, toastError: sdkMocks.toastError }, intents: { send: sdkMocks.send } } }));
+/** Markdown as the open file shows it: a heading without its mark. */
+const asPage = (text: string) => text.replace(/^#+ /gm, "");
 const must = <T,>(v: T | null | undefined, what = "a value"): T => { if (v == null) throw new Error(`expected ${what}`); return v; };
 const host = document.createElement("div");
 /** Unfolds the banner stack ("{n} more"), so every notice is on screen. */
@@ -1145,7 +1147,7 @@ describe("Checkpoints rewind", () => {
     });
     try {
       await mount();
-      await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(opened));
+      await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(asPage(opened)));
       await click(byText("Edit"));
       const area = host.querySelector<HTMLTextAreaElement>("textarea");
       if (!area) throw new Error("Missing Files editor");
@@ -1487,7 +1489,7 @@ describe("Checkpoints rewind", () => {
 
       try {
         await mount();
-        await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(opened));
+        await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(asPage(opened)));
         await click(byText("Edit"));
         const editor = must(textarea());
         await type(editor, submitted);
@@ -1568,7 +1570,7 @@ describe("Checkpoints rewind", () => {
     await click([...host.querySelectorAll(".file-row")].find(row => row.textContent?.includes("next.md")));
     expect(host.textContent).toContain("Discard unsaved changes?");
     await click(byText("Discard changes"));
-    await vi.waitFor(() => expect(host.textContent).toContain("# Next"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Next"));
     await click(byText("Edit"));
     const later = must(host.querySelector<HTMLTextAreaElement>("textarea"));
     await type(later, "# Next private draft");
@@ -1807,7 +1809,7 @@ describe("Checkpoints rewind", () => {
     await click(row(from));
     await vi.waitFor(() => expect(row(original)).not.toBeNull());
     await click(row(original));
-    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(saved));
+    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(asPage(saved)));
     await click(byText("Edit"));
     const editor = must(host.querySelector<HTMLTextAreaElement>("textarea"));
     await type(editor, draft);
@@ -1848,7 +1850,7 @@ describe("Checkpoints rewind", () => {
     }
     await vi.waitFor(() => expect(row(relocated)).not.toBeNull());
     expect(host.querySelector(".preview-path")?.textContent).toBe(relocated);
-    expect(host.querySelector(".preview-content")?.textContent).toContain(draft);
+    expect(host.querySelector(".preview-content")?.textContent).toContain(asPage(draft));
     expect(apiMocks.list.mock.calls.slice(lists)).toEqual(outcome === "refused" ? [[to, true], [to, true]] : [[to, true]]);
     expect(apiMocks.read.mock.calls.slice(reads)).toEqual([]);
     expect(apiMocks.rename.mock.calls.slice(renames)).toEqual([[from, to]]);
@@ -1868,7 +1870,7 @@ describe("Checkpoints rewind", () => {
     apiMocks.read.mockImplementationOnce(async path => worker["files.read.v1"]({ path }, ctx));
     apiMocks.rename.mockImplementationOnce(async (path, name) => worker["files.rename.v1"]({ path, name }, ctx));
     await mount();
-    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(saved));
+    await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(asPage(saved)));
     await click(byText("Edit"));
     const editor = must(host.querySelector<HTMLTextAreaElement>("textarea"));
     await type(editor, draft);

@@ -9,15 +9,18 @@
 import "./onboarding.css";
 import "./stage.css";
 import { LeadTile } from "../../frame/LeadTile";
-import { type ComponentChildren, Fragment, isValidElement, toChildArray } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
+import { type ComponentChildren, createContext, Fragment, isValidElement, toChildArray } from "preact";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useScrollEdges } from "@mini/kit";
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
+import { setupIsIn } from "../../state/setupDraft";
 import { loadContext, onboarded, relaySessionId } from "../../state/store";
 import { openBringIn } from "../../frame/bringIn/store";
-import { labFifteen, labMoving } from "../../state/labSignals";
+import { arrivedInvite, takeInvite } from "../../state/joinLink";
+import { visibleInterval } from "../../state/visibleInterval";
+import { labDoor, labFifteen, labMoving } from "../../state/labSignals";
 import { applyFifteen, clearPending, planContext, readPending, savePending } from "../../state/fifteenStore";
 import { keptChoices, planFifteen, type ChoiceId, type FifteenAnswers } from "../../state/fifteen";
 import { FifteenSentence } from "./Fifteen";
@@ -26,6 +29,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
 import { JoinResult } from "../common/JoinApps";
+import { findActive } from "../common/scopes";
 import { type PageProps, leaveOnboarding, leaveOnboardingInPlace, shellNavigate } from "../common/shell";
 import { noteBundledApps } from "../../state/bundledApps";
 import { goalsNow } from "../../state/startGoals";
@@ -49,6 +53,8 @@ import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { keyKeeper, needsRecovery } from "./recoveryModel";
 import { labBackdrop } from "../../state/labSignals";
 import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
+import { TeamReady, inTeam } from "./TeamReady";
+import { useJoinInvite } from "./JoinInvite";
 import { Preview, type PreviewApp, previewView } from "./Preview";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
@@ -143,7 +149,7 @@ export function OnboardingPage(props: PageProps) {
   const next = () => go(nextStep(start, step, express, without), 1);
   const back = () => { const p = prevStep(start, step, express, without); if (p) go(p, -1); };
   const info = stepInfo(start, step, express, without);
-  const ctx: Ctx = { start, next, back, toast: props.toast, navigate: props.navigate, info };
+  const ctx: Ctx = { start, short: express, next, back, toast: props.toast, navigate: props.navigate, info };
   const stepRef = useRef<HTMLFieldSetElement>(null);
 
   // The locked sidebar beside this page shows each choice before it is applied (state/setupDraft.ts).
@@ -180,6 +186,22 @@ export function OnboardingPage(props: PageProps) {
     if (s !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); setStart(s); }
     go(nextStep(s, "welcome", false, without), 1);
   };
+  /** "I have an invite": read it, join, and into the team's workspace. The personal one keeps its usual name and is left alone. */
+  const invited = () => {
+    clearPending();
+    void applyWorkspaceName(name).catch(() => { /* keeps the default name; Settings can rename it */ });
+    setConnectedAccount(undefined); setJoinedDestination(undefined);
+    setStart("org"); setExpress(true); setPicked(undefined); go("account", 1);
+  };
+  // Mini was opened by the invite itself (state/joinLink.ts): straight to it, wherever setup is, unless they have joined already.
+  const [arrived, setArrived] = useState<string>();
+  const waiting = arrivedInvite.value;
+  useEffect(() => {
+    if (!waiting) return;
+    setArrived(takeInvite());
+    if (step !== "done" && !connectedAccount) invited();
+  }, [waiting]);
+  const lookForModel = () => void autoConnectModel(setQuickNote).then(() => setModelsLooked((n) => n + 1));
   /** Fifteen seconds: That's it keeps the sentence for the last step, which installs the starter pack and then applies it. */
   const keepFifteen = (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => {
     savePending(answers, undone, startedAt);
@@ -247,27 +269,29 @@ export function OnboardingPage(props: PageProps) {
         {labBackdrop.value && step !== "welcome" && <div class="onb-progress" aria-hidden="true"><i style={{ transform: `scaleX(${step === "done" ? 1 : Math.min(1, Math.max(0.04, (info.index - 1) / Math.max(1, info.total - 1)))})` }} /></div>}
         <div class={`card onb-card${wide && stepsOf(start, step, express, without) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} without={without} />
+          <SayHeading.Provider value={setAnnounce}>
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
-            {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} onLook={setLooking} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
+            {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} onInvited={invited} onLook={setLooking} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
             {step === "apps" && <Apps {...ctx} picked={picked} onPick={setPicked} />}
             {step === "model" && <ModelStep {...ctx} />}
-            {step === "account" && <Account {...ctx} {...(start === "portal" ? portal : undefined)} onConnected={(id, destination) => { setConnectedAccount(id); setJoinedDestination(destination); }} />}
+            {step === "account" && <Account key={arrived ?? ""} {...ctx} arrived={express ? arrived : undefined} {...(start === "portal" ? portal : undefined)} onConnected={(id, destination) => { setConnectedAccount(id); setJoinedDestination(destination); if (express) lookForModel(); }} />}
             {step === "managed" && <Managed {...ctx} accountId={connectedAccount} joinedDestination={joinedDestination}
               onChoose={(id, dest) => { setConnectedAccount(id); setJoinedDestination(dest); }} />}
             {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode, login) => { setPortal((prev) => ({ initialPortal, setupCode, ...(login ?? (prev && prev.initialPortal === initialPortal ? { email: prev.email, password: prev.password } : undefined)) })); next(); }} />}
-            {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} onCheer={setCheer} onGoal={setGoal} modelNote={quickNote} modelsLooked={modelsLooked} />}
+            {step === "done" && <Done {...ctx} team={start === "org" && express} picked={picked} express={express} onRows={setRows} onCheer={setCheer} onGoal={setGoal} modelNote={quickNote} modelsLooked={modelsLooked} />}
           </fieldset>
+          </SayHeading.Provider>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
         </div>
-        {!labBackdrop.value && <Preview view={inHand ? "goal" : previewView(step, step === "welcome" ? looking : start, installing)} goal={inHand} name={naming ? name : tree?.local.find((w) => w.id === tree.active.workspace)?.name ?? name} apps={drawn} />}
+        {!labBackdrop.value && <Preview view={inHand ? "goal" : previewView(step, step === "welcome" ? looking : start, installing)} goal={inHand} name={naming ? name : tree?.local.find((w) => w.id === tree.active.workspace)?.name ?? (express && inTeam() ? findActive(tree ?? undefined)?.wsName : undefined) ?? name} apps={drawn} />}
       </div>
     </Page>
   );
 }
 
-export interface Ctx { start: Start; next: () => void; back: () => void; toast: PageProps["toast"]; navigate: PageProps["navigate"]; info: { index: number; total: number } }
+export interface Ctx { start: Start; /** The short way in, which counts no steps. */ short?: boolean; next: () => void; back: () => void; toast: PageProps["toast"]; navigate: PageProps["navigate"]; info: { index: number; total: number } }
 
 /** Names of the steps, by path: the same step reads differently when you are joining a portal or setting one up. */
 const STEP_NAMES: Record<Start, Partial<Record<Step, string>>> = {
@@ -279,7 +303,7 @@ const STEP_NAMES: Record<Start, Partial<Record<Step, string>>> = {
 /** The named steps of the chosen path, after Welcome (none for Quick start). Progress is still `mini.onboarding.progress`. */
 function stepsOf(start: Start, step: Step, express: boolean, without?: Step): Step[] | undefined {
   const flow = flowOf(start, express, without).slice(1);
-  return step === "welcome" || !flow.length ? undefined : flow;
+  return step === "welcome" || !flow.length || express ? undefined : flow;
 }
 
 /** Wide enough for the card to keep its steps in a column beside the content (the card collapses to one column at 720 px). */
@@ -315,10 +339,15 @@ function inReadingOrder(right: ComponentChildren): ComponentChildren {
   return toChildArray((right.props as { children?: ComponentChildren }).children).reverse();
 }
 
+/** Reads a step's heading out. A step can change its heading while it shows (the last one, once it knows the goals). */
+const SayHeading = createContext<(title: string) => void>(() => {});
+
 function Frame({ title, sub, children, left, right }: { title: string; sub?: string; children?: any; left?: any; right?: any }) {
   // A step taller than the window scrolls inside it: the cut edge fades (kit .mini-scroll-fade), and the buttons stay in view.
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body);
+  const say = useContext(SayHeading);
+  useEffect(() => say(title), [title]);
   return (
     <>
       <div class="onb-head">
@@ -331,28 +360,26 @@ function Frame({ title, sub, children, left, right }: { title: string; sub?: str
     </>
   );
 }
-const stepText = (c: Ctx) => `Step ${c.info.index - 1} of ${c.info.total - 1}`;
+const stepText = (c: Ctx) => c.short ? undefined : `Step ${c.info.index - 1} of ${c.info.total - 1}`;
 
 /** An icon that settles in (scale and blur, no bounce) every time `k` changes: Copy -> Check, Installing -> Ready. */
 export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size?: number }) => <span key={k} class="onb-swap" aria-hidden="true"><Icon name={name} size={size} /></span>;
 
 // ------------------------------------------------------------------ welcome: three paths as cards (flow ONB-02)
 // For me is the large lead card and starts chosen and open, so Quick start stays one press away. The cards are one radio
-// group: the arrow keys (and Home, End) move the choice, Enter, Space or a click opens the chosen card in place with its
-// short detail and its buttons, and Enter on an open card runs its first button.
-function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => void; onQuick: () => Promise<void>; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
+// group: the arrow keys (and Home, End), Space or a click choose a card. The chosen one opens in place with its short detail and
+// its buttons, so Tab goes from the choice to what it does, and Enter on it runs its first button.
+function Welcome(c: Ctx & { onPath: (s: Start) => void; onInvited?: () => void; onLook?: (s: Start) => void; onQuick: () => Promise<void>; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<Start>(c.start);
-  const [open, setOpen] = useState<Start>(c.start);
   useEffect(() => { c.onLook?.(sel); }, [sel]); // the picture beside the choices follows the one in hand
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
-  const primary = (v: Start) => { if (busy) return; if (v === "me") void quick(); else c.onPath(v); };
-  const choose = (v: Start) => { setSel(v); setOpen(v); };
+  const primary = (v: Start) => { if (busy) return; if (v === "me") void quick(); else if (v === "org" && c.onInvited) c.onInvited(); else c.onPath(v); };
   const onKey = (e: KeyboardEvent, i: number, v: Start) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (open === v && sel === v && e.key === "Enter") primary(v); else choose(v);
+      if (sel === v && e.key === "Enter") primary(v); else setSel(v);
       return;
     }
     const n = moveChoice(e.key, i, WELCOME_PATHS.length);
@@ -368,17 +395,17 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
       <p class="muted onb-desc onb-lede">A calm browser, an agent that asks first, and apps that work together. <span class="onb-ask">How do you want to use it?</span></p>
       <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
         {WELCOME_PATHS.map((p, i) => {
-          const on = sel === p.v, shown = on && open === p.v;
+          const on = sel === p.v;
           return (
-            <div class={`onb-mode-card onb-path${on ? " on" : ""}${p.lead ? " lead" : ""}${shown ? " open" : ""}`} data-path={p.v}>
+            <div class={`onb-mode-card onb-path${on ? " on" : ""}${p.lead ? " lead" : ""}${on ? " open" : ""}`} data-path={p.v}>
               {/* biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radio card whose detail opens in place below it, per the ARIA radio group pattern */}
               <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
-                aria-describedby={shown ? `onb-path-${p.v}` : undefined} onClick={() => choose(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i, p.v)}>
+                aria-describedby={on ? `onb-path-${p.v}` : undefined} onClick={() => setSel(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i, p.v)}>
                 <span class="onb-tile" aria-hidden="true"><Icon name={p.icon} size={p.lead ? 18 : 16} /></span>
                 <span class="onb-mode-tx"><b>{p.title}{p.lead && <span class="onb-lead-tag">Recommended</span>}</b><span class="muted onb-desc">{p.sub}</span></span>
                 <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
               </button>
-              {shown && (
+              {on && (
                 <div class="onb-path-more" id={`onb-path-${p.v}`} data-onb-path-open={p.v}>
                   {p.v !== "me" && <p class="muted onb-desc onb-fine">{p.detail}</p>}
                   {p.v === "me" ? (
@@ -387,6 +414,11 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
                         {busy ? <><Spinner size={12} />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}
                       </button>
                       <button type="button" class="btn ghost onb-act onb-press" data-onb-guided onClick={() => c.onPath("me")} disabled={busy} aria-describedby="onb-guided-what">Choose each step</button>
+                    </div>
+                  ) : p.v === "org" && c.onInvited ? (
+                    <div class="onb-hello-acts">
+                      <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-invited onClick={c.onInvited} disabled={busy}>I have an invite<Icon name="right" size={13} /></button>
+                      <button type="button" class="btn ghost onb-act onb-press" data-onb-continue={p.v} onClick={() => c.onPath(p.v)} disabled={busy}>Choose each step</button>
                     </div>
                   ) : (
                     <div class="onb-hello-acts">
@@ -818,7 +850,7 @@ export function ModelStep(c: Ctx) {
               <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>What it may do on its own</div>
               <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
             </div>
-            <Segmented<AgentMode> label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
+            <Segmented<AgentMode> kind="choice" label="What it may do on its own" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
           </div>
           <div class="onb-note"><Icon name="lock" size={13} />Keys go to the vault. The agent never sees them, and everything it does is in Activity.</div>
         </div>
@@ -860,7 +892,7 @@ const ACCOUNT_SUB: Record<ConnectForm["mode"], string> = {
   recover: "Use the one-time code your portal’s operator gave you.",
 };
 
-function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: string; password?: string; onConnected(id: string, destination?: JoinedDestination): void }) {
+function Account(c: Ctx & { /** The invite link that opened Mini. */ arrived?: string; initialPortal?: string; setupCode?: string; email?: string; password?: string; onConnected(id: string, destination?: JoinedDestination): void }) {
   const [busyAfter, setBusyAfter] = useState(false);
   const [opening, setOpening] = useState(false);
   const live = useRef(true);
@@ -877,7 +909,7 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
   const before = (contextsSignal.value?.accounts ?? []).map((a) => a.id);
-  const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, email: c.email ?? "", password: c.password ?? "", mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (message, res) => {
+  const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, email: c.email ?? "", password: c.password ?? "", ...(c.arrived ? { invite: c.arrived, portal: parseInvite(c.arrived)?.portalUrl ?? "" } : {}), mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (message, res) => {
     if (!live.current) return;
     const rid = (res as { id?: string } | null | undefined)?.id;
     if (message === connectDoneText("invite") && typeof rid === "string" && rid) confirmedInvite.current = rid;
@@ -957,6 +989,16 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
     if (conn.busy) conn.cancel();
     c.back();
   };
+  const [byHand, setByHand] = useState(false);
+  // "I have an invite": the invite is read first, and the full form is one press away.
+  const short = c.short === true && !byHand && !labDoor.value;
+  const pasteInvite = <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />;
+  const working = busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>;
+  const join = useJoinInvite({
+    conn, busy: busyAfter, arrived: c.arrived, onBack: back, paste: pasteInvite, progress: <>{working}<ErrorNote error={problem} /></>,
+    onJoin: () => { setProblem(undefined); if (live.current && !busyAfter && !confirmedInvite.current) void go(); },
+    onByHand: (mode) => { conn.set({ mode }); setByHand(true); },
+  });
   if (workspaceCheck) return (
     <Frame title="Invitation accepted" sub="Mini couldn’t check your team workspace. You don’t need to join again." left={stepText(c)}
       right={<><Button kind="ghost" onClick={back}>Back</Button><Button kind="primary" disabled={busyAfter}
@@ -964,6 +1006,7 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
       <ErrorNote error={problem} />
     </Frame>
   );
+  if (short) return <Frame title={join.title} sub={join.sub} right={join.right}>{join.body}</Frame>;
   return (
     <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : conn.f.mode === "recover" ? "Recover your account" : "Sign in to your portal"}
       sub={conn.f.mode === "create" && conn.f.setupCode ? "Your portal is running. The first account you create becomes its operator." : ACCOUNT_SUB[conn.f.mode]} left={stepText(c)}
@@ -971,13 +1014,13 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
       {gate.stage === "door" && <DoorPanel m={gate.model} />}
       {gate.stage === "reading" && <p role="status" class="muted">Reading the invite…</p>}
       {gate.showing && conn.busy && <ConnectProgress onCancel={conn.cancel} />}
-      {!gate.showing && conn.f.mode === "invite" && !conn.busy && !busyAfter && <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
+      {!gate.showing && conn.f.mode === "invite" && !conn.busy && !busyAfter && pasteInvite}
       {offline && <StatePanel kind="offline" title="You are offline" message="Connect to the internet, then try again. What you typed is kept." action={{ label: "Try again", onClick: () => setOffline(!navigator.onLine) }} />}
       {!gate.showing && <fieldset disabled={busyAfter} style={{ display: "contents" }}><ConnectFields c={conn} onSubmit={() => {
         if (!live.current || confirmedInvite.current) return;
         if (doorApplies(conn.f)) { setProblem(undefined); void gate.ask(); } else void go();
       }} /></fieldset>}
-      {busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>}
+      {working}
       <ErrorNote error={problem} />
     </Frame>
   );
@@ -999,6 +1042,15 @@ function ManagedConnection({ c, account, status }: { c: Ctx; account: AccountNod
   const retry = () => act.run(async () => {
     try { await api.refreshAccount(account.id); } finally { await refreshContexts(); }
   });
+  // On the short way somebody is waiting for this very thing: Mini looks by itself, and their own workspace is there meanwhile.
+  useEffect(() => (c.short ? visibleInterval(() => { void api.refreshAccount(account.id).then(refreshContexts, () => {}); }, 15_000) : undefined), [c.short, account.id]);
+  if (c.short) return <Frame title={pending ? "Your team has to let this computer in" : "Your team’s server does not answer"}
+    sub={pending ? "You have joined. Ask an admin there to approve this computer: in the Portal app, under Devices. This page goes on by itself once they do." : "You have joined, but Mini cannot open the team’s workspace right now. This page goes on by itself once it can."}
+    right={<><Button kind="ghost" disabled={act.busy} onClick={c.next}>Use Mini on your own meanwhile</Button>
+      <Button kind="primary" disabled={act.busy} onClick={() => void retry()}>{act.busy ? "Checking…" : "Check again"}</Button></>}>
+    <p class="join-as"><b>{account.user.email}</b> at {account.portalUrl.replace(/^https?:\/\//, "")}</p>
+    <ErrorNote error={act.error} />
+  </Frame>;
   return <Frame title={pending ? "Waiting for device approval" : "Your Portal is offline"}
     sub={pending ? "Ask an organisation administrator to approve this device in Portal → Devices → Waiting for approval. Then choose Check Portal again."
       : "Mini can’t confirm this Portal’s workspaces right now. Your current workspace stays open."}
@@ -1026,15 +1078,21 @@ function Managed(c: Ctx & {
   if (acct && destinations.length > 0 && (!destination || !known || !inDestination(acct.id, destination))) {
     return <WorkspaceDestination key={acct.id} {...c} account={acct} destinations={destinations} />;
   }
+  if (c.short && acct && destination) return <Onward go={c.next} />;
   return <ManagedSummary {...c} acct={acct} key={JSON.stringify([acct?.id, acct?.user.id, tree?.active.account, tree?.active.org, tree?.active.workspace, tree?.active.project])} />;
 }
+
+/** The team's workspace is open and there is nothing to choose: go on without a stop. */
+function Onward({ go }: { go: () => void }) { useLayoutEffect(go, []); return null; }
 
 function WorkspaceDestination(c: Ctx & {
   account: AccountNode; destinations: ReturnType<typeof teamDestinations>;
   onChoose(account: string, dest: JoinedDestination): void;
 }) {
-  const [picked, setPicked] = useState("");
-  const pickedNow = useRef("");
+  // They pressed Join for the one place an invite was for (an approval came in between, or a server that did not answer): it opens by itself.
+  const only = c.short && c.destinations.length === 1 && c.destinations[0] ? destinationKey(c.destinations[0]) : "";
+  const [picked, setPicked] = useState(only);
+  const pickedNow = useRef(only);
   const act = useAction();
   const closing = useRef(false);
   const mounted = useRef(true);
@@ -1074,6 +1132,8 @@ function WorkspaceDestination(c: Ctx & {
       });
     } finally { closing.current = false; }
   };
+  useEffect(() => { if (only) void open(); }, []);
+  if (only && !act.error) return <Frame title="Opening your team’s workspace" right={null}><p role="status" class="muted">This takes a moment.</p></Frame>;
   return <Frame title="Choose your team workspace" sub="Select where to start. Mini will only apply that workspace’s apps and settings." left={stepText(c)}
     right={<><Button kind="ghost" disabled={act.busy} onClick={() => { if (!closing.current) c.back(); }}>Back</Button>
       <Button kind="primary" disabled={!pickedDestination || act.busy} onClick={() => void open()}>{act.busy ? "Opening…" : "Open workspace"}</Button></>}>
@@ -1189,7 +1249,7 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
           <Icon name="right" size={13} />
         </Button></>}>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }} disabled={act.busy}>
-        <Segmented<"local" | "server"> label="Portal location" value={location} onChange={setLocation}
+        <Segmented<"local" | "server"> kind="choice" label="Where the portal runs" value={location} onChange={setLocation}
           items={[{ value: "local", label: "This computer" }, { value: "server", label: "Team server" }]} />
       </fieldset>
       {location === "local" ? (
@@ -1273,7 +1333,7 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
   );
 }
 
-export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (rows: Record<string, RowState>) => void; onCheer?: (on: boolean) => void; onGoal?: (g: StartGoal | undefined) => void; modelNote?: string; modelsLooked?: number }) {
+export function Done(c: Ctx & { /** They came with an invite: the team's workspace is what comes next, not a choice of goals. */ team?: boolean; picked?: string[]; express?: boolean; onRows?: (rows: Record<string, RowState>) => void; onCheer?: (on: boolean) => void; onGoal?: (g: StartGoal | undefined) => void; modelNote?: string; modelsLooked?: number }) {
   const cat = useLoad(() => api.catalog(), []);
   const prov = useLoad(() => api.providers(), [c.modelsLooked]);
   const det = useLoad(() => api.detected(), [c.modelsLooked]);
@@ -1414,11 +1474,14 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   }, [chosen, rows, apps, busy]);
   const steps = c.info.total - 1;
   useEffect(() => { c.onCheer?.(!busy); return () => c.onCheer?.(false); }, [busy]);
+  // Its apps are in: the sidebar beside this screen can be used (frame/Frame.tsx `Gate` leaves setup when something opens there).
+  const isIn = !busy && apps.length > 0;
+  useEffect(() => { setupIsIn.value = isIn; return () => { setupIsIn.value = false; }; }, [isIn]);
   const progressLine = <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: "var(--sp-15)" }} />;
   const installs = total > 0 && (
     <fieldset class="onb-list" aria-label="Starter apps">
       {busy && goals.length === 0 && progressLine}
-      <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
+      <div class="sr-only" role="status" aria-live="polite">{busy ? "Adding your starter apps" : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
       <div class="onb-rows">
         {sortFirstParty((cat.data ?? []).filter((e) => rows[e.packageId])).map((e) => {
           const st = rows[e.packageId];
@@ -1472,6 +1535,9 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
       {reviews && <CombinedReview reviews={reviews} onClose={() => finishReview([], true)} onDone={(failed) => finishReview(failed, false)} />}
     </>
   );
+  if (c.team && inTeam()) {
+    return <TeamReady frame={Frame} busy={busy} total={total} settled={settled} progress={progressLine} problems={<>{refreshFailed}{problems}</>} keep={<RecoveryPill toast={c.toast} />} />;
+  }
   if (goals.length > 0) {
     const art = (id: string) => { const e = cat.data?.find((x) => x.packageId === id); return <AppIcon icon={e?.icon} packId={id} name={e?.name ?? id} category={e?.category} size={32} />; };
     return (

@@ -22,6 +22,8 @@ export const floatSaid = signal<Said | "doing" | null>(null);
 
 /** Whether the main window answered since this window was shown. */
 let there = false;
+/** For tests: they wait for the answer itself, since how long it takes is up to the computer. */
+export const __mainThereForTests = () => there;
 /** Under a floating launcher now. Everywhere else the functions here are the plain ones. */
 let on = false;
 let closing = false;

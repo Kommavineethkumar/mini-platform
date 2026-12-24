@@ -459,6 +459,8 @@ export interface SlimTask {
   updatedAt: number;
   /** When it was made (listed tasks only). Left out for one of the board's own starting points that nobody has touched. */
   createdAt?: number;
+  /** One of those starting points: about the board, and nothing to do. Another app leaves it out of what it offers (listed tasks only). */
+  starter?: true;
   /** Whether it is held up, where the board can say so (listed tasks only). A finished task never is. */
   blocked?: boolean;
   /** The titles of the open tasks it waits for. Left out when none is known. */

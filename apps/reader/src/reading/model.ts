@@ -544,7 +544,8 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
     if (prev) {
       const flowChange = prev.flowGroup !== ln.flowGroup;
       const gap = flowChange ? Infinity : Math.abs(prev.y - ln.y);
-      const bigGap = flowChange || gap > bodyH * 1.8;
+      // Measured in its own size where the text is larger than the body: a two-line lead stands further apart and is one paragraph.
+      const bigGap = flowChange || gap > (heading ? bodyH : Math.max(bodyH, Math.min(prev.h, ln.h))) * 1.8;
       const roleChange = para.length > 0 && (paraRole !== "p") !== heading;
       const sizeShift = !heading && para.length > 0 && Math.abs(ln.h - paraScale * bodyH) > bodyH * 0.18;
       if ((bigGap || roleChange || sizeShift) && !isList) flushPara();

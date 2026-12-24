@@ -4,6 +4,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
@@ -140,6 +141,9 @@ export function App() {
     const row = trip?.trip ?? (isAhead(list?.trips[0]) ? list?.trips[0] : undefined);
     if (list) mini.ui.setTitle(TITLE, row ? `${row.name}: ${row.when}` : undefined);
   }, [list, trip]);
+  // The first trip with days, made since Trips was opened: Mini may offer to show them in Schedule.
+  const dated = (list?.trips ?? []).filter((t) => t.from && isAhead(t)), days = useRef(crossing()).current(mini.context?.workspace, !!list, dated.length > 0) ? dated[0] : undefined;
+  useEffect(() => tellFirstDone(days ? { what: "trip.dates", id: days.id, day: days.from } : null), [days?.id, days?.from]);
   const waiting = !list || (place && !trip);
   // A trip is read in a moment, so what was on screen stays that long; only a slower read shows that it is under way.
   const column = useRef<HTMLDivElement>(null), drawn = useRef<ComponentChildren>(null), at = useRef({ screen: "", tab: "" }), slow = useDelayed(!!waiting);
@@ -184,7 +188,7 @@ export function App() {
         <MenuItem icon="upload" onClick={() => { setMenu(null); setImporting({}); }}>Import a calendar file…</MenuItem>
         {!!list?.deleted.length && <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>}
       </Popover>}
-      {adding && <TripForm onClose={() => setAdding(false)} onSave={async (v) => {
+      {adding && <TripForm today={list?.today ?? ""} onClose={() => setAdding(false)} onSave={async (v) => {
         const r = await trips.call("trips.add.v1", v);
         setAdding(false);
         open(r.trip.id);
@@ -200,7 +204,7 @@ export function App() {
           await reload();
           desk.tell(`Added to ${to.name}: ${r.booking.title}`, r.undo, r.booking.when);
         }} />
-        : <TripForm key={arrived.n} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
+        : <TripForm key={arrived.n} today={list.today} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
       {deleted && list && <DeletedTrips deleted={list.deleted} onClose={() => setDeleted(false)} onRestore={(id) => attempt(desk, async () => {
         const r = await trips.call("trips.restore.v1", { id });
         setDeleted(false);

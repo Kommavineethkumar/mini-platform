@@ -294,14 +294,14 @@ function Links({ inst }: { inst: Instance }) {
   }
   return (
     <div class="links dash-scroll" ref={scroller}>
-      <div class="lk-all" role="list">
+      <ul class="lk-all">
       {links.map((l) => (
-        <button type="button" role="listitem" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
+        <li class="lk-one"><button type="button" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
           <span class="lk-ic"><Icon name={l.icon && l.icon.length < 20 ? l.icon : l.url ? "globe" : "box"} size={14} /></span>
           <span class="lk-t">{l.title}</span>
-        </button>
+        </button></li>
       ))}
-      </div>
+      </ul>
       {own && <button type="button" class="lk lk-add" aria-label="Add a link" title="Add a link" aria-haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst, add: true }; }}><Icon name="plus" size={14} /></button>}
     </div>
   );

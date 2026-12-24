@@ -86,3 +86,12 @@ it("sends the person to the assistant's sign-in, and Mini looks for the end of i
   expect(toasts.value.map((t) => t.text)).toEqual(["Sign in to Claude Code in the Terminal. Mini connects it when you are done."]);
   apps.value = [];
 });
+
+it("starts the keyboard in its first part, also while it is still looking", async () => {
+  vi.spyOn(api, "rescanDetected").mockReturnValue(new Promise(() => {}));
+  await open("found", { runtimes: [] });
+  expect(document.body.textContent).toContain("Looking for tools and models");
+  expect(document.activeElement?.textContent).toBe("Look again");
+  await click("Look again");
+  expect(api.rescanDetected).toHaveBeenCalledTimes(1);
+});

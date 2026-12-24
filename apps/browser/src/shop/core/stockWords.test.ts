@@ -43,6 +43,6 @@ describe("amounts in shops of India and its neighbours", () => {
 
 it("has no word that mixes two scripts", () => {
   const block = (c: string): number => Math.floor(((c.codePointAt(0) ?? 0) - 0x900) / 0x80), odd: string[] = [];
-  for (const file of ["shop/core/stockWords.ts", "shop/core/moneyWords.ts", "watch/core/askLanguages.ts"]) for (const [w] of readFileSync(join(__dirname, "../..", file), "utf8").matchAll(/[\u0900-\u0963\u0966-\u0d7f]+/g)) if (new Set([...w].map(block)).size > 1) odd.push(`${file}: ${w}`);
+  for (const file of ["shop/core/stockWords.ts", "shop/core/moneyWords.ts", "watch/core/askLanguages.ts", "watch/core/ask.ts", "watch/core/health.ts", "core/timeWords.ts", "core/watchOfferPage.ts"]) for (const [w] of readFileSync(join(__dirname, "../..", file), "utf8").matchAll(/[\u0900-\u0963\u0966-\u0d7f]+/g)) if (new Set([...w].map(block)).size > 1) odd.push(`${file}: ${w}`);
   expect(odd).toEqual([]);
 });

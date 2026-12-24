@@ -87,6 +87,12 @@ export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
   return [...found.values()].sort((a, b) => a.prefix.localeCompare(b.prefix));
 }
 
+/** In a team whose schedule this device has no copy of, neither its events nor the days away: Schedule was never opened here for it. */
+export function neverOpened(keys: string[], c: WidgetContext): boolean {
+  const team = teamSchedule(c);
+  return !!team && !keys.some((k) => k === `${team}/meta` || k === `${team}-away/meta` || k.startsWith(`${team}/e/`));
+}
+
 /** The team room beside `room` that holds who is coming (replies.ts), when this device has a copy of it. */
 export function repliesRoom(keys: string[], rooms: Room[]): string | null {
   const shared = rooms.find((r) => !r.private);

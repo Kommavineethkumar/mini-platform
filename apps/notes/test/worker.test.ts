@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
-import worker from "../src/worker";
+import worker, { OWN_NOTE } from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
 describe("manifest and worker agree", () => {
@@ -24,6 +24,12 @@ describe("manifest and worker agree", () => {
 });
 
 describe("notes worker actions", () => {
+  it("says that a note made while a team's place is open is the person's own", async () => {
+    const { ctx } = fakeCtx();
+    expect(await worker["notes.create.v1"]({ text: "Mine" }, ctx)).not.toHaveProperty("message");
+    ctx.context = { account: "acct_1", workspace: "ws_1", org: "org_1" } as never;
+    expect(await worker["notes.create.v1"]({ text: "Mine too" }, ctx)).toMatchObject({ message: OWN_NOTE });
+  });
   it("create → list → search → update → delete", async () => {
     const { ctx, store } = fakeCtx();
     const a = await worker["notes.create.v1"]({ text: "Groceries\nmilk and eggs" }, ctx);

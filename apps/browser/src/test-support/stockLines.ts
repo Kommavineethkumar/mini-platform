@@ -23,6 +23,17 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | 10 % Rabatt mit dem Code WINTER10
     none | Größentabelle
     none | In der Filiale Köln derzeit nicht vorrätig
+    out | Derzeit leider vergriffen
+    out | Restlos ausverkauft
+    in | Auf Lager, sofort lieferbar
+    in | Verfügbar
+    low | Nur noch wenige Tickets
+    buy | In den Einkaufswagen
+    ask | Benachrichtigen, wenn wieder verfügbar
+    none | Nur noch 2 Tage: 10 % Rabatt mit Code WINTER
+    none | Lieferzeit 3–5 Werktage
+    none | In der Filiale Köln nicht vorrätig
+    none | 30 Tage kostenlose Rückgabe
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "fr": String.raw`
     out | Rupture de stock
@@ -45,6 +56,14 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Avis clients (87)
     none | Guide des tailles
     none | Indisponible dans votre magasin de Lyon
+    out | Victime de son succès
+    in | En stock, expédié sous 24 h
+    in | Il reste des places
+    low | Dernières pièces disponibles
+    none | Plus que 3 jours pour profiter de -20 %
+    none | Livraison offerte dès 49 €
+    none | Indisponible en magasin à Lyon Part-Dieu
+    none | Garantie 2 ans
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "es": String.raw`
     out | Agotado
@@ -66,6 +85,14 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Guía de tallas
     none | Devoluciones gratuitas durante 30 días
     none | Agotado en la tienda de Sevilla
+    out | Producto no disponible por el momento
+    in | Disponible para envío inmediato
+    low 4 | ¡Solo quedan 4 unidades!
+    low | Últimas entradas
+    none | Quedan 2 días para usar tu cupón
+    none | Recíbelo entre el martes y el jueves
+    none | Sin existencias en la tienda de Sevilla
+    none | 128 opiniones de clientes
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "it": String.raw`
     out | Esaurito
@@ -86,6 +113,12 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Recensioni dei clienti
     none | Guida alle taglie
     none | Non disponibile nel negozio di Torino
+    low 1 | Ne resta solo 1
+    low 5 | Solo 5 pezzi rimasti
+    low | Ultimi posti disponibili
+    ask | Avvisami quando torna disponibile
+    none | Ancora 2 giorni per usare il codice sconto
+    none | Consegna prevista: 3-4 giorni lavorativi
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "pt": String.raw`
     out | Esgotado
@@ -107,6 +140,11 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Avaliações de clientes
     none | Guia de tamanhos
     none | Esgotado na loja do Porto
+    in | Pronta entrega
+    low 2 | Restam apenas 2 unidades
+    none | Cupom válido só por mais 2 dias
+    none | Indisponível na loja do Shopping Morumbi
+    none | Garantia de 12 meses do fabricante
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "nl": String.raw`
     out | Uitverkocht
@@ -127,6 +165,11 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Reviews van klanten (56)
     none | Maattabel
     none | Niet op voorraad in filiaal Utrecht
+    in | Vandaag besteld, morgen in huis: ruim op voorraad
+    none | Nog 2 dagen: 15% korting met code DEAL15
+    none | Niet op voorraad in winkel Rotterdam
+    none | 30 dagen bedenktijd en gratis retourneren
+    none | Klanten geven dit een 8,9
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "hi": String.raw`
     out | आउट ऑफ स्टॉक
@@ -148,6 +191,14 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | साइज़ चार्ट
     none | कैश ऑन डिलीवरी उपलब्ध
     none | दिल्ली स्टोर में स्टॉक में नहीं है
+    in | स्टॉक में उपलब्ध
+    in | टिकट उपलब्ध हैं
+    low 2 | सिर्फ़ 2 बचे हैं
+    low | सीमित स्टॉक, जल्दी करें
+    none | कूपन की वैधता: सिर्फ़ 2 दिन बाकी
+    none | 5 दिनों में डिलीवरी
+    none | दिल्ली स्टोर में उपलब्ध नहीं
+    none | 7 दिन में वापसी की सुविधा
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "hi-Latn": String.raw`
     out | Abhi stock mein nahi hai
@@ -168,6 +219,14 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Coupon lagayein aur ₹100 bachayein
     none | Size chart dekhein
     none | Mumbai store mein stock khatam
+    out | Abhi available nahi hai
+    low 3 | Sirf 3 bache hain
+    low | Bas thode hi bache hain, jaldi karein
+    ask | Stock aane par mujhe batayein
+    none | Offer khatam hone mein 2 din baaki
+    none | Free delivery 499 se upar ke order par
+    none | Mumbai store mein stock nahi hai
+    none | 10 din mein aasaan return
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "ta": String.raw`
     out | ஸ்டாக் இல்லை
@@ -188,6 +247,17 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | வாடிக்கையாளர் மதிப்புரைகள்
     none | சைஸ் சார்ட்
     none | சென்னை கடையில் ஸ்டாக் இல்லை
+    out | கையிருப்பில் இல்லை
+    out | அனைத்து டிக்கெட்டுகளும் விற்றுத் தீர்ந்தன
+    in | கையிருப்பில் உள்ளது
+    in | டிக்கெட்டுகள் கிடைக்கின்றன
+    low 2 | 2 மட்டுமே மீதமுள்ளது
+    low | சில மட்டுமே மீதமுள்ளன
+    ask | மீண்டும் வந்ததும் எனக்குத் தெரிவி
+    none | கூப்பன் முடிய இன்னும் 2 நாட்களே உள்ளன
+    none | 4 நாட்களில் டெலிவரி
+    none | சென்னை கடையில் கையிருப்பு இல்லை
+    none | 1 வருட உத்தரவாதம்
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "te": String.raw`
     out | స్టాక్ లేదు
@@ -208,6 +278,13 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | కస్టమర్ రివ్యూలు
     none | సైజ్ చార్ట్
     none | హైదరాబాద్ స్టోర్‌లో స్టాక్ లేదు
+    out | టికెట్లన్నీ అమ్ముడయ్యాయి
+    low 4 | కేవలం 4 మాత్రమే మిగిలి ఉన్నాయి
+    low | కొన్ని మాత్రమే మిగిలాయి
+    ask | స్టాక్ వచ్చినప్పుడు నాకు తెలియజేయండి
+    none | ఆఫర్ ముగియడానికి ఇంకా 2 రోజులు మాత్రమే
+    none | 3 రోజుల్లో డెలివరీ
+    none | 10 రోజుల్లో రిటర్న్ చేయవచ్చు
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "bn": String.raw`
     out | স্টক শেষ
@@ -228,6 +305,14 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | ক্রেতাদের রিভিউ
     none | সাইজ চার্ট
     none | ঢাকার শোরুমে স্টক শেষ
+    out | স্টকে নেই
+    in | এখন পাওয়া যাচ্ছে
+    low 3 | মাত্র ৩টি বাকি আছে
+    low | অল্প কয়েকটি বাকি
+    none | কুপনের মেয়াদ আর মাত্র ২ দিন
+    none | ৩-৫ দিনের মধ্যে ডেলিভারি
+    none | কলকাতা শোরুমে স্টক নেই
+    none | ৭ দিনের মধ্যে ফেরতযোগ্য
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "mr": String.raw`
     out | स्टॉक संपला
@@ -248,6 +333,15 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | ग्राहकांचे अभिप्राय
     none | साइज चार्ट
     none | पुणे दुकानात स्टॉक संपला
+    out | स्टॉक संपला आहे
+    in | स्टॉकमध्ये उपलब्ध
+    in | तिकिटे उपलब्ध आहेत
+    low 5 | फक्त 5 शिल्लक
+    low | शेवटचे काही नग शिल्लक
+    none | ऑफर संपायला फक्त 2 दिवस शिल्लक
+    none | 4 दिवसांत घरपोच
+    none | पुणे दुकानात उपलब्ध नाही
+    none | 1 वर्षाची वॉरंटी
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "gu": String.raw`
     out | સ્ટોકમાં નથી
@@ -268,6 +362,12 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | ગ્રાહકોના રિવ્યૂ
     none | સાઇઝ ચાર્ટ
     none | અમદાવાદ સ્ટોરમાં સ્ટોક નથી
+    low 2 | માત્ર 2 બાકી
+    low | થોડા જ નંગ બાકી છે
+    ask | સ્ટોકમાં આવે ત્યારે મને જણાવો
+    none | કૂપન માટે માત્ર 2 દિવસ બાકી
+    none | 5 દિવસમાં ડિલિવરી
+    none | અમદાવાદ સ્ટોરમાં ઉપલબ્ધ નથી
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "kn": String.raw`
     out | ಸ್ಟಾಕ್ ಇಲ್ಲ
@@ -288,6 +388,13 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | ಗ್ರಾಹಕರ ವಿಮರ್ಶೆಗಳು
     none | ಸೈಜ್ ಚಾರ್ಟ್
     none | ಬೆಂಗಳೂರು ಮಳಿಗೆಯಲ್ಲಿ ಸ್ಟಾಕ್ ಇಲ್ಲ
+    out | ಟಿಕೆಟ್‌ಗಳು ಮಾರಾಟವಾಗಿವೆ
+    low | ಕೆಲವೇ ಉಳಿದಿವೆ
+    ask | ಸ್ಟಾಕ್ ಬಂದಾಗ ನನಗೆ ತಿಳಿಸಿ
+    none | ಕೂಪನ್‌ಗೆ ಇನ್ನು 2 ದಿನ ಮಾತ್ರ ಬಾಕಿ
+    none | 4 ದಿನಗಳಲ್ಲಿ ಡೆಲಿವರಿ
+    none | ಮೈಸೂರು ಅಂಗಡಿಯಲ್ಲಿ ಸ್ಟಾಕ್ ಇಲ್ಲ
+    none | 1 ವರ್ಷದ ವಾರಂಟಿ
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "ml": String.raw`
     out | സ്റ്റോക്കില്ല
@@ -308,6 +415,14 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | ഉപഭോക്തൃ അവലോകനങ്ങൾ
     none | സൈസ് ചാർട്ട്
     none | കൊച്ചി ഷോറൂമിൽ സ്റ്റോക്കില്ല
+    out | ടിക്കറ്റുകൾ വിറ്റുതീർന്നു
+    in | ഇപ്പോൾ ലഭ്യമാണ്
+    low 2 | ഇനി 2 എണ്ണം മാത്രം
+    low | കുറച്ചെണ്ണം മാത്രം ബാക്കി
+    ask | സ്റ്റോക്ക് വരുമ്പോൾ എന്നെ അറിയിക്കുക
+    none | ഓഫർ തീരാൻ ഇനി 2 ദിവസം മാത്രം
+    none | 5 ദിവസത്തിനുള്ളിൽ ഡെലിവറി
+    none | 10 ദിവസത്തിനകം തിരിച്ചുനൽകാം
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "pa": String.raw`
     out | ਸਟਾਕ ਵਿੱਚ ਨਹੀਂ ਹੈ
@@ -328,6 +443,13 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | ਗਾਹਕਾਂ ਦੇ ਰਿਵਿਊ
     none | ਸਾਈਜ਼ ਚਾਰਟ
     none | ਲੁਧਿਆਣਾ ਸਟੋਰ ਵਿੱਚ ਸਟਾਕ ਖਤਮ
+    low 4 | ਸਿਰਫ਼ 4 ਬਾਕੀ
+    low | ਥੋੜ੍ਹੇ ਹੀ ਬਚੇ ਹਨ
+    ask | ਸਟਾਕ ਆਉਣ ਤੇ ਮੈਨੂੰ ਦੱਸੋ
+    none | ਕੂਪਨ ਦੇ ਸਿਰਫ਼ 2 ਦਿਨ ਬਾਕੀ
+    none | 3 ਦਿਨਾਂ ਵਿੱਚ ਡਿਲੀਵਰੀ
+    none | ਲੁਧਿਆਣਾ ਸਟੋਰ ਵਿੱਚ ਸਟਾਕ ਨਹੀਂ
+    none | 250 ਗਾਹਕਾਂ ਦੇ ਰਿਵਿਊ
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "ur": String.raw`
     out | آؤٹ آف اسٹاک
@@ -348,5 +470,11 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | صارفین کے تبصرے
     none | سائز چارٹ
     none | لاہور اسٹور میں اسٹاک ختم
+    low | محدود تعداد باقی ہے
+    ask | دستیاب ہونے پر مجھے مطلع کریں
+    none | کوپن ختم ہونے میں صرف 2 دن باقی
+    none | 4 دن میں ڈیلیوری
+    none | لاہور برانچ میں دستیاب نہیں
+    none | 7 دن کے اندر واپسی ممکن
   `.split("\n").map((l) => l.trim()).filter(Boolean),
 };
