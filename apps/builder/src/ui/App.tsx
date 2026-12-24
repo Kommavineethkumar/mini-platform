@@ -884,10 +884,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!want.length) return;
     let live = true;
     void Promise.all(want.map(async (a) => {
-      try { return { a, pic: pictureOf((await host.store.project(a.id)).app?.html) }; } catch { return { a, pic: undefined }; }
+      try { return { a, pic: pictureOf((await host.store.project(a.id)).app?.html), read: true }; } catch { return { a, pic: undefined, read: false }; }
     })).then((got) => {
       if (!live) return;
-      for (const { a } of got) pictureAt.current.set(a.id, a.updatedAt);
+      // A failed read is not a confirmed absent picture. A later explicit visit can retry it.
+      for (const { a, read } of got) if (read) pictureAt.current.set(a.id, a.updatedAt);
       setPictures((now) => {
         const next = { ...now };
         for (const { a, pic } of got) {

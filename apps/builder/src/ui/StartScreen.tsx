@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Skeleton, TextArea, ago } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
@@ -147,6 +147,10 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProjectInfo | null>(null);
   const list = apps ?? null;
+  const groups = ways && list ? groupWays(list) : null;
+  // A hidden or vanished family cannot reopen itself if the lab or its copies return.
+  const familyVisible = !!family && !!groups?.some(({ app, ways: copies }) => app.id === family && copies.length > 0);
+  useLayoutEffect(() => { if (family && !familyVisible) setFamily(null); }, [family, familyVisible]);
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
@@ -188,7 +192,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
           : "Apps you make are kept here, so you can come back and change them any time."}</p>
       ) : (
         <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"}>
-          {(ways ? groupWays(list) : list.map((app) => ({ app, ways: [] as ProjectInfo[] }))).map(({ app: a, ways: copies }) => {
+          {(groups ?? list.map((app) => ({ app, ways: [] as ProjectInfo[] }))).map(({ app: a, ways: copies }) => {
             const pic = pictures?.[a.id];
             const shown = family === a.id && copies.length > 0;
             return [
