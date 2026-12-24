@@ -29,6 +29,9 @@ import type { PersonalHeld } from "./personal";
 
 const NEW_AGENT = "agent:+new";
 
+/** A title is one line of text: a pasted line break becomes a space. */
+const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
+
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
@@ -761,16 +764,21 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         </Popover>
       )}
       <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
-        title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))}
-          onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", e.currentTarget.value)} />}
-        sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
+        title={<span class="sheet-title-box" data-title={title}>
+          {/* A long title wraps and stays readable; it is still one line of text, so Enter and pasted line breaks add none. */}
+          <textarea class="sheet-title" aria-label="Task title" rows={1} value={title} readOnly={!canEdit || saving} maxLength={200}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) e.preventDefault(); }}
+            onInput={(e) => editDraft(() => setTitle(oneLine(e.currentTarget.value)))}
+            onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", oneLine(e.currentTarget.value))} />
+        </span>}
+        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
         footer={
           discard ? (
             <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
               onClick={() => { if (currentDiscard.current === discard) discard.then(); }}>Discard</Button></>
           ) : canEdit ? (
             <>
-              {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
+              {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}><span class="ts-delete">Delete</span></Button>}
               <span class="grow" />
               {run}
               {moreButton}
