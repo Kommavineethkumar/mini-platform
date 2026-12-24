@@ -266,7 +266,8 @@ import { PdfNote } from "./PdfNote";
 import { answerPanel, canAsk, endLost } from "../pageAnswer/ask";
 import { canTakeTables, tablesTab } from "../pageTables";
 import { mayUsePage, offersTab } from "../offersOpen";
-import { addPageDates, canTakeDates } from "../pageDates";
+import { addPageBooking } from "../pageBooking";
+import { addPageDates, canTakeBooking, canTakeDates } from "../pageDates";
 import { allSitesFor, canAddSite, siteFor, siteMenuLabel, siteSearchPanel, startSiteSearches } from "../siteSearches";
 import { siteSuggestions, siteTarget } from "../core/siteSearch";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
@@ -303,7 +304,7 @@ import { keptCopy, mayRead, pageWordsOn, watchPageWords } from "../pageWordsLab"
 import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { DATES_ITEM, DATES_LABEL } from "../core/toolbar";
+import { BOOKING_ITEM, BOOKING_LABEL, DATES_ITEM, DATES_LABEL } from "../core/toolbar";
 import { PAGE_LINKS_ITEM } from "../core/toolbar";
 import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, FOLLOW_SITE_ITEM, GROUP_BACK_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, OFFERS_ITEM, OFFERS_LABEL, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, backGroup, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
@@ -636,7 +637,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const canAnswer = !stopped && !standalone && canAsk(tab, info);
   const makeApp = useMakeApp();
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
-  const canDates = !stopped && canTakeDates(tab, info, engInfo);
+  const canDates = !stopped && canTakeDates(tab, info, engInfo), canBooking = !stopped && canTakeBooking(tab, info, engInfo);
   const canTake = !stopped && canCollect(tab, info, engInfo);
   // Add from a page (Labs): wherever a page can be read for its tables.
   const canOffers = !stopped && mayUsePage(tab, info, engInfo);
@@ -1614,7 +1615,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     tables: canTables,
     offers: canOffers,
     pageAnswer: canAnswer,
-    dates: canDates,
+    dates: canDates, booking: canBooking,
     files: canFiles,
     siteSearch: siteSearchLabel,
     watchPage: !standalone && canWatch(tab) ? watchLabel(tab.url) : undefined,
@@ -1804,6 +1805,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case ANSWER_ITEM: if (tab && canAnswer) answerPanel.value = { url: tab.url, title: tab.title, tabId: tab.id }; break;
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
         case DATES_ITEM: if (tab && canDates) void addPageDates(tab.id); break;
+        case BOOKING_ITEM: if (tab && canBooking) void addPageBooking(tab.id); break;
         case FILES_ITEM: if (tab && canFiles) filesTab.value = tab.id; break;
         case SITE_SEARCH_ITEM: if (tab && siteSearchLabel) siteSearchPanel.value = { view: "page", tabId: tab.id }; break;
         case TAKE_NOTES_ITEM: if (tab) takeNotesBeside(tab.id); break;
@@ -2306,7 +2308,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
                 {!standalone && canPractice && <MenuItem icon="copy" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
                 {agentStorageSite && <MenuItem icon="db" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
               </MenuGroup>
-              <MenuGroup {...MENU_GROUPS.save} groups={menuGroups} flat={!canMarkPage && !canGuide && !canTake && !canOffers && !canAnswer && !canTables && !canFiles && !canDates && !canAddCard(tab)}>
+              <MenuGroup {...MENU_GROUPS.save} groups={menuGroups} flat={!canMarkPage && !canGuide && !canTake && !canOffers && !canAnswer && !canTables && !canFiles && !canDates && !canBooking && !canAddCard(tab)}>
                 <PageActions part="save" tabId={tab.id} onDone={() => setMenu(null)} />
                 {canAddCard(tab) && <MenuItem icon="layers" onClick={() => { setMenu(null); void collectPage(tab.id).catch(toastErr); }}>{COLLECT_LABEL}</MenuItem>}
                 {canMarkPage && <MenuItem icon="image" onClick={() => { setMenu(null); markUp(tab.id); }}>Take a picture of this page…</MenuItem>}
@@ -2316,6 +2318,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
                 {canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
                 {canFiles && <MenuItem icon="download" onClick={() => { setMenu(null); filesTab.value = tab.id; }}>{FILES_LABEL}</MenuItem>}
                 {canDates && <MenuItem icon="cal" onClick={() => { setMenu(null); void addPageDates(tab.id); }}>{DATES_LABEL}</MenuItem>}
+                {canBooking && <MenuItem icon="map" onClick={() => { setMenu(null); void addPageBooking(tab.id); }}>{BOOKING_LABEL}</MenuItem>}
                 {canGuide && <MenuItem icon="list" onClick={() => { setMenu(null); makeGuide(tab.id); }}>Make a how-to guide…</MenuItem>}
               </MenuGroup>
               <MenuGroup {...MENU_GROUPS.read} groups={menuGroups} flat={!canTranslate && darkNow === undefined && !videoNow}>

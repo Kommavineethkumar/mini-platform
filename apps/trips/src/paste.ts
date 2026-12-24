@@ -31,6 +31,8 @@ const DATES: readonly { re: RegExp; read: (m: RegExpExecArray, d: DateReader) =>
 ];
 const TIME = /\b(\d{1,2})(?::([0-5]\d)(?::[0-5]\d)?|\.([0-5]\d)(?=\s*[ap]\.?m)|h([0-5]\d)?(?![a-z])|(?=\s*[ap]\.?m\b))(?:\s*([ap])\.?m\b\.?)?/gi;
 
+/** Ends what is said of a day that is not sure. */
+export const UNSURE = ", so fill in the day yourself.";
 class DateReader {
   readonly notes = new Set<string>();
   constructor(private readonly near: Near) {}
@@ -44,7 +46,7 @@ class DateReader {
     if (year) return dayOf(Number(year), m, d);
     const y = Number(this.near.from?.slice(0, 4));
     const day = y ? [y, y + 1, y - 1].map((n) => dayOf(n, m, d)).find((x) => this.fits(x, 60)) : undefined;
-    this.notes.add(day ? `The text gives no year. ${day.slice(0, 4)} comes from the dates of this trip.` : `The text gives no year for ${d} ${MONTHS[m - 1]}, so fill in the day yourself.`);
+    this.notes.add(day ? `The text gives no year. ${day.slice(0, 4)} comes from the dates of this trip.` : `The text gives no year for ${d} ${MONTHS[m - 1]}${UNSURE}`);
     return day ?? null;
   }
   figures(a: number, b: number, year: number, dayFirst: boolean, written: string): string | null {
@@ -53,7 +55,7 @@ class DateReader {
     const fit = [dm, md].filter((x) => this.fits(x, 3));
     const say = (day: string) => dateText(day, day);
     if (fit.length === 1 && fit[0]) { this.notes.add(`${written} can be ${say(dm)} or ${say(md)}. The dates of this trip fit ${say(fit[0])}.`); return fit[0]; }
-    this.notes.add(`${written} can be ${say(dm)} or ${say(md)}, so fill in the day yourself.`);
+    this.notes.add(`${written} can be ${say(dm)} or ${say(md)}${UNSURE}`);
     return null;
   }
 }
@@ -149,6 +151,7 @@ export function typeOf(text: string): BookingType | undefined {
 }
 
 const CODE = "(\\d{3,4}(?:[. ]\\d{3}){1,3}|[A-Z0-9][A-Z0-9-]{3,19})(?![A-Za-z0-9])";
+export const MANY_CODES = "There is more than one code in the text. Check that this is the one you need.";
 const LABELS = [
   "(?:[Bb]ooking|[Rr]eservation|[Cc]onfirmation|BOOKING|RESERVATION|CONFIRMATION)(?:\\s+(?:[Rr]eference|REFERENCE|[Rr]ef|REF|[Cc]ode|CODE|[Nn]umber|NUMBER|[Nn]o|[Nn]r|ID|id))+",
   "PNR|[Rr]ecord [Ll]ocator",
@@ -174,7 +177,7 @@ const PLACE = "\\p{Lu}[\\p{L}'’.() -]{1,40}?", TITLE = "\\p{Lu}[\\p{L}\\p{N}'�
 function titleOf(text: string, type: BookingType | undefined): string | undefined {
   if (type === "flight" || type === "train" || type === "bus") {
     const name = { flight: "Flight", train: "Train", bus: "Bus" }[type];
-    const number = type === "flight" ? /\bflight(?:\s+(?:number|no\.?))?[ :]*([A-Z][A-Z0-9]|\d[A-Z])\s?(\d{1,4})\b/i.exec(text) : null;
+    const number = type === "flight" ? /\bflight(?:\s+(?:number|no\.?))?[ :]*([A-Z][A-Z0-9]|\d[A-Z])\s?(\d{1,4})\b/i.exec(text) ?? /^(?!AM|PM)([A-Z][A-Z0-9]|\d[A-Z])\s?(\d{2,4})$/m.exec(text) : null;
     const route = new RegExp(`(${PLACE})\\s*(?:→|➔|➝|->)\\s*(${PLACE})(?=\\s*(?:[,;|\\n]|\\d|$))`, "u").exec(text) ?? new RegExp(`\\b[Ff]rom:?\\s+(${PLACE})\\s+to:?\\s+(${PLACE})(?=\\s*(?:[,;|\\n]|\\.\\s|\\.$|\\d|$)|\\s+(?:on|at|is|departs?|arrives?|leaves?)\\b)`, "u").exec(text)
       // "Chennai (MAA) to Goa (GOX)": the airports' letters say that these are two places.
       ?? new RegExp(`^(${PLACE}) \\([A-Z]{3}\\)\\s*(?:to|-|–)\\s*(${PLACE}) \\([A-Z]{3}\\)`, "mu").exec(text);
@@ -195,9 +198,11 @@ function addressUnder(text: string, title: string | undefined): string | undefin
   return (next.match(/,/g) ?? []).length >= 2 && /\d/.test(next) && !/[:@]|https?|\b20\d\d\b(?!\d)|\b\d{1,2}[:.]\d\d\b/.test(next) ? tidy(next) : undefined;
 }
 
+const cleaned = (pasted: string): string => pasted.slice(0, TEXT_MAX).replace(/\r\n?/g, "\n").replace(/[\u00a0\t]/g, " ").split("\n").map((l) => l.replace(/^(?:>\s?)+/, "").trim()).filter(Boolean).join("\n");
+
 /** What the text of a confirmation says about a booking. Nothing found is an empty suggestion. */
 export function readBooking(pasted: string, near: Near = {}): Suggestion {
-  const text = pasted.slice(0, TEXT_MAX).replace(/\r\n?/g, "\n").replace(/[\u00a0\t]/g, " ").split("\n").map((l) => l.replace(/^(?:>\s?)+/, "").trim()).filter(Boolean).join("\n");
+  const text = cleaned(pasted);
   const dates = new DateReader(near);
   // A mail pasted as one paragraph: each sentence stands for itself.
   const { start, end, more } = readTimes(marksIn(text.replace(/([.!?])\s+(?=\p{Lu})/gu, "$1\n").split("\n"), dates));
@@ -208,7 +213,7 @@ export function readBooking(pasted: string, near: Near = {}): Suggestion {
   const toTime = end.day === null ? undefined : (end.time ?? undefined);
   if (from && !to && start.time && toTime && toTime < start.time) notes.push("The end is earlier than the start. If it ends on another day, fill in that day.");
   if (more) notes.push("There may be more than one journey in the text. This is the first one; add the others on their own.");
-  if (codes.length > 1) notes.push("There is more than one code in the text. Check that this is the one you need.");
+  if (codes.length > 1) notes.push(MANY_CODES);
   const title = titleOf(text, type);
   const phone = /\b(?:phone|telephone|tel|call us|mobile)\b[^+\d\n]{0,16}(\+?\d[\d ()./-]{6,20}\d)/i.exec(text)?.[1];
   const all = {
@@ -217,4 +222,29 @@ export function readBooking(pasted: string, near: Near = {}): Suggestion {
   };
   if (!from && (start.time || end.time)) notes.push(`The text gives ${[start.time, end.time].filter(Boolean).join(" and ")} as the time, but no day that is sure.`);
   return { ...Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)), notes };
+}
+
+/** Where each journey after the first begins: at the first line after the last time of the one before. */
+function legStarts(lines: readonly string[], near: Near): number[] {
+  const marks = marksIn(lines, new DateReader(near)), out: number[] = [];
+  let left = false, time = -1;
+  for (const m of marks) {
+    if (m.kind === "time") { time = m.line; continue; }
+    if (m.kind !== "start") continue;
+    if (left && time >= 0) { const at = Math.min(time + 1, m.line); if (at > (out[out.length - 1] ?? 0)) out.push(at); time = -1; }
+    left = true;
+  }
+  return out;
+}
+const LEGS_MAX = 12;
+/** Every journey in the text, in its order: a flight with a change, or there and back. One code often stands once for all of them. */
+export function readBookings(pasted: string, near: Near = {}): Suggestion[] {
+  const whole = readBooking(pasted, near), text = cleaned(pasted), lines = text.split("\n");
+  if (whole.type !== "flight" && whole.type !== "train" && whole.type !== "bus") return [whole];
+  const starts = [0, ...legStarts(lines, near)].slice(0, LEGS_MAX);
+  const legs = starts.map((at, i) => readBooking(lines.slice(at, starts[i + 1]).join("\n"), near));
+  // Only journeys that each have a time are told apart; the text is one booking otherwise, with what is to be checked said.
+  if (legs.length < 2 || legs.some((l) => !l.fromTime && !l.notes.length)) return [whole];
+  const codes = codesIn(text), [code] = codes;
+  return legs.map((l) => ({ ...l, type: l.type === "flight" || l.type === "train" || l.type === "bus" ? l.type : whole.type, ...(l.code ?? code ? { code: l.code ?? code } : {}), notes: [...l.notes, ...(codes.length > 1 && !l.code ? [MANY_CODES] : [])] }));
 }

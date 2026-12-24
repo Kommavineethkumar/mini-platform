@@ -4666,12 +4666,9 @@
         "properties": {
           "trip": {
             "type": "string",
-            "description": "The trip's id or name"
+            "description": "The trip's id or name. Left out: only whether pages can be watched"
           }
-        },
-        "required": [
-          "trip"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -5202,6 +5199,11 @@
   "intents": [
     {
       "intent": "share.text",
+      "title": "Add to a trip",
+      "view": "main"
+    },
+    {
+      "intent": "pick.booking",
       "title": "Add to a trip",
       "view": "main"
     }
