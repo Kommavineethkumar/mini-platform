@@ -4,6 +4,7 @@ import type { CapabilityRequest, Grant } from "@mini/types";
 import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
 import { clock, dayHeading } from "./format";
 import { mini } from "../../state/mini";
+import { namesFor } from "../../state/actionNames";
 import { CONSENT_ID } from "@mini/types/topbarActivities";
 import { appNameFromId } from "@mini/types/appNames";
 
@@ -82,19 +83,34 @@ export const namedActions = (l: Pick<TouchLine, "id" | "constraints"> | undefine
   return Array.isArray(only) ? only.filter((a): a is string => typeof a === "string" && a.length > 0) : [];
 };
 
+/** One app and what may be used of it, each action in words beside its exact id. */
+export interface AppActions { app: string; actions: { id: string; words: string }[] }
+
+/** Actions by the app each belongs to, with the title its app gives it when that is known, else its id read as words. */
+export function actionsByApp(ids: readonly string[]): AppActions[] {
+  const byApp = new Map<string, AppActions["actions"]>();
+  const known = namesFor(ids);
+  const add = (app: string, id: string, words: string) => byApp.set(app, [...(byApp.get(app) ?? []), { id, words }]);
+  for (const id of ids) {
+    const n = known[id];
+    if (n) { add(n.app, id, /^\p{Lu}(?!\p{Lu})/u.test(n.title) ? n.title.charAt(0).toLowerCase() + n.title.slice(1) : n.title); continue; }
+    const [app = "", ...rest] = id.replace(/\.v\d+$/, "").split(".");
+    const name = app.includes("*") ? "any app" : appNameFromId(`dev.mini.${app}`);
+    add(name, id, rest.join(" ").replace(/[-_*]+/g, " ").replace(/\s+/g, " ").trim() || "any");
+  }
+  return [...byApp].map(([app, actions]) => ({ app, actions }));
+}
+
+/** With more actions than this, a sentence counts them, and the access table lists each one under it. */
+export const FEW_ACTIONS = 6;
+
 /**
- * The same actions by the app each belongs to: "Use only some actions of Spending (add, linked)". Every app is named, however many
+ * The same as a sentence: "Use only these actions of other apps: Spending (add an entry, linked)". Every app is named, however many
  * there are; with more than a few actions they are counted. The exact ids stay in the tile's tip.
  */
 export function actionWords(ids: readonly string[]): string {
-  const byApp = new Map<string, string[]>();
-  for (const id of ids) {
-    const [app = "", ...rest] = id.replace(/\.v\d+$/, "").split(".");
-    const name = app.includes("*") ? "any app" : appNameFromId(`dev.mini.${app}`);
-    byApp.set(name, [...(byApp.get(name) ?? []), rest.join(" ").replace(/[-_*]+/g, " ").replace(/\s+/g, " ").trim() || "any"]);
-  }
-  const few = ids.length <= 6;
-  const each = [...byApp].map(([name, acts]) => `${name} (${few ? acts.join(", ") : acts.length})`);
+  const few = ids.length <= FEW_ACTIONS;
+  const each = actionsByApp(ids).map(({ app, actions }) => `${app} (${few ? actions.map((a) => a.words).join(", ") : actions.length})`);
   return `Use only ${ids.length === 1 ? "this action" : few ? "these actions" : `${ids.length} actions`} of other apps: ${andList(each)}`;
 }
 
