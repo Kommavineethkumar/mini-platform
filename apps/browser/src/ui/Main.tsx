@@ -107,6 +107,7 @@ import { walkthroughOn } from "./walkthroughState";
 import { teamFound } from "../teamFound";
 import { startTeamGroups, teamGroupAsk } from "../teamGroups";
 import { startTeamTakes, teamTakeAsk } from "../teamTakes";
+import { startTeamReplies, teamReplyAsk } from "../teamReplies";
 import { startTeamWants, teamFindAsk, teamWantAsk } from "../teamWants";
 import { askTeamPassage, startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
 import { copyPassage } from "../copyPassage";
@@ -163,6 +164,7 @@ const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) 
 const LazyTeamWantDialog = lazyModule(() => import("./TeamWantDialog").then((m) => m.TeamWantDialog));
 const LazyTeamFindDialog = lazyModule(() => import("./TeamWantDialog").then((m) => m.TeamFindDialog));
 const LazyTeamTakeDialog = lazyModule(() => import("./TeamTakeDialog").then((m) => m.TeamTakeDialog));
+const LazyTeamReplyDialog = lazyModule(() => import("./TeamReplyDialog").then((m) => m.TeamReplyDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
 const LazyLaterReadyDialog = lazyModule(() => import("./LaterReadyDialog").then((m) => m.LaterReadyDialog));
 const LazyPageSetDialog = lazyModule(() => import("./PageSetDialog").then((m) => m.PageSetDialog));
@@ -797,6 +799,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startTeamGroups());
     stops.push(startTeamPassages());
     stops.push(startTeamTakes());
+    stops.push(startTeamReplies());
     stops.push(startTeamWants());
     stops.push(startTeamSites());
     startTeamOld();
@@ -2226,6 +2229,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {teamWantAsk.value && <LazyTeamWantDialog />}
       {teamFindAsk.value && <LazyTeamFindDialog />}
       {teamTakeAsk.value && <LazyTeamTakeDialog />}
+      {teamReplyAsk.value && <LazyTeamReplyDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {pageSetAsk.value && <LazyPageSetDialog />}
       {laterReadyAsk.value && <LazyLaterReadyDialog />}

@@ -29,6 +29,7 @@ If anything fails before this point, read [docs/dev/SETUP.md](docs/dev/SETUP.md)
 | Debug a problem | [docs/dev/DEBUGGING.md](docs/dev/DEBUGGING.md) |
 | Follow the code, UX and security rules | [docs/dev/CONVENTIONS.md](docs/dev/CONVENTIONS.md) |
 | Branch, commit, propose a change, release | [docs/dev/WORKFLOW.md](docs/dev/WORKFLOW.md) |
+| Raise an app's version, add to a shared list, merge without a clash | [docs/dev/MERGING.md](docs/dev/MERGING.md) |
 | Build an app for Mini (not change Mini itself) | [developer/](developer/welcome.md), built with `node tools/build-dev-docs.mjs serve` |
 
 ## The short rules

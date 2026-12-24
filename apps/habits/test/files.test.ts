@@ -50,6 +50,16 @@ async function fill() {
   await run("habits.update.v1", { habit: "Old", stopped: true });
 }
 
+it("asks which number is the day when a spreadsheet saved its own file with days that fit two ways", async () => {
+  await run("habits.add.v1", { name: "Read", from: "2026-01-01" });
+  for (const date of ["2026-02-03", "2026-02-05"]) await run("habits.tick.v1", { name: "Read", date });
+  const csv = (await run("habits.export.v1", {})).csv.replace("2026-02-03", "2/3/2026").replace("2026-02-05", "2/5/2026");
+  restore(); start();
+  expect(await look(csv)).toMatchObject({ dayFirst: true, dayExample: { text: "2/3/2026", date: "2026-03-02" } });
+  await bring(csv, { dayFirst: false });
+  expect([(await day("Read", "2026-02-03"))?.amount, (await day("Read", "2026-02-05"))?.amount, (await day("Read", "2026-03-02"))?.amount]).toEqual([1, 1, 0]);
+});
+
 describe("a CSV of its own", () => {
   it("comes back exactly: rules over time, pauses, amounts, skipped days and the order", async () => {
     await fill();

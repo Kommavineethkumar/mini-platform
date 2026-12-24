@@ -207,7 +207,7 @@ describe("an amount in a field of its own", () => {
   it("takes the amount and nothing else", () => {
     expect(readMoney("₹1,200", INR)).toEqual({ minor: 120000 });
     expect(readMoney(" 1200.50 ", INR)).toEqual({ minor: 120050 });
-    expect(readMoney("12 lunch", INR)).toEqual({ help: "Type the amount as a number, like 12.50." });
+    expect(readMoney("12 lunch", INR)).toEqual({ help: "Type the amount as a number, like 600." });
     expect(readMoney("", INR)).toHaveProperty("help");
     expect(readMoney("3 dec", INR)).toHaveProperty("help");
   });
