@@ -5,8 +5,8 @@ import type { Page, Snippet } from "./notebook";
 const lines = (...l: string[]): string => l.join("\n");
 
 export const FIRST_SCRIPT = lines(
-  "// Welcome! Press Run and inspect: the last expression opens on the right.",
-  "// Then click the tabs above it (Table, Items, Raw...): every object has views.",
+  "// Press Run and inspect: the last line, orders, opens beside this script.",
+  "// Then press the tabs above it (Table, Items, Raw): each shows the same data in another way.",
   "const orders = [",
   '  { id: 1, customer: "Ada", status: "open", total: 120 },',
   '  { id: 2, customer: "Grace", status: "shipped", total: 80 },',
