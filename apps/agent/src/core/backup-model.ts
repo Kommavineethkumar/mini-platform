@@ -21,7 +21,8 @@ export function troubleOf(err: unknown): ModelTrouble | undefined {
   if (outOfCredit(err)) return "spent";
   const cls = classifyError(err), text = messageOf(err);
   if (cls === "rate_limit") return "limit";
-  if (GONE.test(text) && cls !== "transient") return "gone";
+  // Claude's answer names nothing but the model: 404 not_found_error, "model: claude-x".
+  if ((GONE.test(text) && cls !== "transient") || (statusOf(err) === 404 && /not[_\s-]?found|\bmodel\b/i.test(text))) return "gone";
   if (cls === "auth") return "key";
   if (cls !== "transient") return undefined;
   const status = statusOf(err);

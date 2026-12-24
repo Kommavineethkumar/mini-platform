@@ -61,6 +61,9 @@ describe("what is wrong with a model", () => {
   it.each<[keyof typeof FAILS, ModelTrouble | undefined]>([["overloaded", "busy"], ["minute", "limit"], ["hour", "limit"], ["cap", "spent"], ["credit", "spent"], ["gone", "gone"], ["offline", "down"], ["key", "key"], ["wrong", undefined]])("%s is %s", (f, t) => {
     expect(troubleOf(FAILS[f]())).toBe(t);
   });
+  it("knows a missing model in Claude's own words, which say only its name", () => {
+    expect(troubleOf(refusal("model: claude-x", { status: 404, attempts: 1, code: "not_found_error" }))).toBe("gone");
+  });
   it("reads it from the words when the host gives no detail", () => {
     expect(troubleOf(new Error("overloaded"))).toBe("busy");
     expect(troubleOf(new Error("Your credit balance is too low to access the API."))).toBe("spent");
