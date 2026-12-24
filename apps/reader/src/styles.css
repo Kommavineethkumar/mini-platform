@@ -811,3 +811,12 @@ button.reader-at:hover { background: var(--hover); }
   .team-spot { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
 }
 @media print { .reflow .team-words { background: transparent; text-decoration: none; } .reflow [data-teamed] { border: 0; padding: 0; } }
+
+/* Fill in and sign (Labs; fill/): the quiet offer on a PDF that is a form. The rest is fetched with it (fill/fill.css). */
+.fill-offer { position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); /* style-ok: where the bar it opens will be */ }
+.fill-offer > span { min-width: 0; }
+.fill-offer .tool { color: var(--ink); }
+.fill-offer .tool:hover { background: var(--hover); }
+.reader:has(.notices) .fill-offer { display: none; }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .fill-offer { animation: jump-back-in var(--dur-base) var(--ease) both; } }
+@media print { .fill-offer { display: none; } }
