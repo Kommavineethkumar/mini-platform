@@ -13723,8 +13723,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.37.0",
-    "sha256": "d5dde32c3c757ecd493e036bd93a304b17d2688991ac68adb18829b1995ae46b",
-    "size": 1092089,
+    "sha256": "c31221054f3da50e04ba1d90d4320a89f16960c6e3aea2ddfc2251e9aecee962",
+    "size": 1115121,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -17928,7 +17928,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests, and ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",
@@ -19161,14 +19161,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.15.0",
+    "version": "0.17.0",
     "sha256": "c20277de15a9987a565d6ac252016a472e075d2b00c06091a83cc66390232ef9",
     "size": 744071,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.15.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19228,7 +19228,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -27275,14 +27275,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.21.0",
+    "version": "0.22.0",
     "sha256": "8479749f4a6ecc1ad9b9f6fcd388ccc71ebf70f79833abf49fdcc965e02288b4",
     "size": 428796,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41323,14 +41323,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.33.0",
+    "version": "1.36.1",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.33.0",
+      "version": "1.36.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44100,6 +44100,10 @@
           "privacy": "private"
         },
         {
+          "id": "collab.messages",
+          "reason": "Tell a teammate you name in a comment on a team note's text, or ask to read a team note: one short message to them in your team's messages, with the start of your comment or the note's title, and a link. Only when you post a comment that names them, or press Ask. Notes reads none of your messages"
+        },
+        {
           "id": "actions.invoke",
           "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
           "actions": [
@@ -44267,6 +44271,20 @@
           "type": "boolean",
           "title": "Labs: Format the words you choose",
           "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNoteComments",
+          "type": "boolean",
+          "title": "Labs: Comments on the text",
+          "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNoteReads",
+          "type": "boolean",
+          "title": "Labs: Ask people to read this",
+          "description": "In a team's shared note, choose Ask people to read this… in More, pick teammates and, if you like, a day. Each gets one message in their inbox, sees a small mark in the Notes list and one line over the note, and presses I've read it. Everyone on the note can see who has read it and who has not. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded. They need this switch on too. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -51584,14 +51602,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.25.0",
-    "sha256": "6a15d0450445b79a5de2eedee5b13eb22ec0cdc2ac63b76bd557342066f4add7",
-    "size": 386661,
+    "version": "0.26.0",
+    "sha256": "fb2dbad76ca081d22d4d6a5494327323232dee4a9315bbb2f2f03ce323b8d4ed",
+    "size": 397230,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52768,7 +52786,7 @@
         {
           "id": "next",
           "title": "Up next",
-          "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With the River lab on it shows the next two islands of today. Titles only you can see stay hidden while Mini is locked.",
+          "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With \"The day at a glance\" on it shows the next two events of today. Titles only you can see stay hidden while Mini is locked.",
           "action": "schedule.widget.next.v1",
           "sizes": [
             "s",
@@ -52914,7 +52932,7 @@
         {
           "key": "labsRiver",
           "type": "boolean",
-          "title": "Labs: The day as a river",
+          "title": "Labs: The day at a glance",
           "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told (if you share when you are busy, others see only that you are). Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -53014,6 +53032,13 @@
           "type": "boolean",
           "title": "Labs: Dates from your apps",
           "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsGetReady",
+          "type": "boolean",
+          "title": "Labs: Get ready for what is next",
+          "description": "From half an hour before one of your meetings, its card in Up next also says who is coming, what there is to talk about, and what last time left: the points nobody got to and the next steps, yours first. With “Have things ready for a meeting” on, what you put on the event opens from the card too. Everything on it is in the event already, so nobody sees more than before, and a cross puts it away for that meeting. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
