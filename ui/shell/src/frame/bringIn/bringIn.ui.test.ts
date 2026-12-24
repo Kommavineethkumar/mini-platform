@@ -12,8 +12,8 @@ const carry = vi.hoisted(() => ({
 }));
 vi.mock("./carry", () => carry);
 
-import type { ShellApp } from "../../api/client";
-import { apps, toasts } from "../../state/store";
+import { api, type ShellApp } from "../../api/client";
+import { apps, contexts, toasts } from "../../state/store";
 import { PALETTE_COMMANDS } from "../commands";
 import { zipFile } from "@mini/bring/zip";
 import { broughtBackup } from "../../state/broughtBackup";
@@ -91,6 +91,29 @@ describe("the sheet", () => {
     await says("you have not chosen one yet");
     expect(button("Continue in Vault")).toBeUndefined();
     expect([...(dialog()?.querySelectorAll(".btn.primary") ?? [])].map((b) => b.textContent)).toEqual(["Add Vault"]);
+  });
+  it("makes the folder a file needs as part of the press, says so first, and shows the file", async () => {
+    carry.hasFolder.mockResolvedValue(false);
+    const go = vi.fn();
+    carry.keepCopy.mockResolvedValue({ ok: true, note: "Kept as Budget.csv in your workspace folder.", open: { label: "Open in Files", go } });
+    contexts.value = { local: [{ id: "local:ws_1", name: "Personal" }], accounts: [], active: { workspace: "local:ws_1" } } as never;
+    vi.spyOn(api, "status").mockResolvedValue({ profile: "/home/pat/.mini" } as never);
+    const seed = vi.spyOn(api, "seedWorkspace").mockRejectedValueOnce(new Error("The disk is full.")).mockResolvedValue({ id: "local:ws_1", name: "Personal", folder: "/x" });
+    try {
+      openBringIn({ files: [TABLE()] });
+      await says("Mini makes that folder first, at ~/.mini/workspaces/personal, with two short notes in it.");
+      expect(button("Use a folder I have")).toBeDefined();
+      expect(seed).not.toHaveBeenCalled();
+      press("Open in Files");
+      await says("The folder could not be made. The disk is full.");
+      expect(carry.keepCopy).not.toHaveBeenCalled();
+      press("Try again");
+      await says("Mini makes that folder first");
+      press("Open in Files");
+      await vi.waitFor(() => expect(go).toHaveBeenCalledOnce());
+      expect(seed).toHaveBeenLastCalledWith("local:ws_1");
+      expect(carry.keepCopy).toHaveBeenCalledOnce();
+    } finally { contexts.value = null; vi.restoreAllMocks(); }
   });
   it("says it is not sure also when the app it would go to is not here", async () => {
     apps.value = [app("spending")];

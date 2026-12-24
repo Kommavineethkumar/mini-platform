@@ -7,8 +7,10 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, contexts, layout, status } from "../state/store";
 import { newHere, resetNewHereForTests } from "../state/newHereStore";
-import { resetShelfForTests } from "../state/teamShelf";
+import { activeTeamScope } from "../state/itemDiscussions";
+import { loadShelf, resetShelfForTests } from "../state/teamShelf";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { bundledApps, resetBundledAppsForTest } from "../state/bundledApps";
 import { firstPos, shelfValue } from "../state/teamShelfLogic";
 import { storySheet } from "../state/starters";
 import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
@@ -178,6 +180,15 @@ describe("how it goes", () => {
     localStorage.setItem("mini.newhere.v1", JSON.stringify(stored));
     await again();
     expect(card()).toBeNull();
+  });
+  it("offers the apps the team works in that are not here", async () => {
+    joined(1);
+    portal.shelf = kept;
+    apps.value = apps.value.filter((a) => a.id !== NOTES);
+    bundledApps.value = new Map([[NOTES, { packageId: NOTES, version: "1.0.0", source: "local", name: "Notes" }]]) as never;
+    await show(); await act(async () => { await loadShelf(must(activeTeamScope.value)); });
+    expect(texts(".new-here-acts button")).toEqual(["Add Notes, which your team uses", "Introduce yourself", "Got it"]);
+    resetBundledAppsForTest();
   });
   it("a thing whose app is turned off is not offered", async () => {
     joined(1);
