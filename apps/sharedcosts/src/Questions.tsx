@@ -1,7 +1,7 @@
 // The questions for the person, above the group until they are answered: did a payment reach you, and is a cost right that a teammate asks
 // to check. The balances count both from the start, so nothing waits for the answer; it is there so that everyone knows.
 import { BusyButton, Button, Chip, ChipGroup, Dialog, ErrorNote, Field, useKeepFocus, useListMotion } from "@mini/kit";
-import { type ComponentChildren } from "preact";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { dayInWords } from "./days";
 import { QUESTION_MAX } from "./group";
