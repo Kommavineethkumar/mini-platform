@@ -830,8 +830,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .grid-side:has(> .fit-panel) .day-count { display: none; }
 /* The line's own close is at its end, past the words it is about. */
 .schedule-app .rest-line .mini-ib { margin-inline-start: auto; }
-/* One that is on now would have a second edge inside the dashed one. */
-.schedule-app .ev.proposed.live .ev-body { box-shadow: none; }
+/* A dashed block has that edge alone, also one that is on now. */
+.schedule-app .ev.proposed:is(.live, .upcoming, .soon, .past) .ev-body { box-shadow: none; }
 /* Where a block was, under the dashed one: a trace of its shape, with nothing to read or press. */
 .schedule-app .ev-was { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; border-radius: var(--r-sm); background: repeating-linear-gradient(135deg, var(--hair) 0 1px, transparent 1px 6px); box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
 .schedule-app .rest-step { display: flex; flex-direction: column; gap: var(--sp-15); }
