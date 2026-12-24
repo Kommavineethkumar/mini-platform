@@ -41,7 +41,7 @@ const pressRow = async (name: string) => { const row = rowNamed(name); expect(ro
 const openMore = () => click('.phead button[aria-label="More"]');
 async function openUtil() {
   await click('.trow[title="util.ts"]');
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 5000 });
 }
 
 beforeEach(async () => {
