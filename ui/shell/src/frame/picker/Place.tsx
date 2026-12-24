@@ -16,6 +16,8 @@ import { api, explain } from "../../api/client";
 import { coerceInput, initialValues, schemaToFields, type Field, type FormValues } from "../../state/schema";
 import { scoreItem } from "../../state/rank";
 import { FieldInput } from "../PaneField";
+import { lazyComponent } from "../lazy";
+import type { AnswerWays, Exchange } from "../palette/answerOpen";
 import { isRisky, riskSentence } from "../palette/barRows";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
@@ -24,7 +26,10 @@ import { plain } from "./rows";
 export type Place =
   | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: (input: Record<string, unknown>) => void | string | Promise<string | void | null> }
   | { kind: "ask"; title: string; icon?: string; appId?: string; sentence: string; submit: string; danger?: boolean; done: () => void }
-  | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown> };
+  | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown> }
+  /** A quick answer from the person's model (picker/AnswerPlace.tsx). `left`: told when the view closes. */
+  | { kind: "answer"; title: string; icon?: string; appId?: undefined; exchange: Exchange; ways: AnswerWays; left: () => void };
+const AnswerPlace = lazyComponent(() => import("./AnswerPlace").then((m) => m.AnswerPlace));
 
 /** What a place may do outside itself. The palette gives it, for its own window or for the floating one. */
 export interface PlaceHost {
@@ -64,12 +69,12 @@ function PlaceView(props: { place: Place; top: boolean; host: PlaceHost; push: (
       // ⌘K is a row's actions in here. A form has none, so the press does nothing: it never closes the launcher with what was typed.
       if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); }
     }}>
-      {place.kind === "form" ? <FormPlace {...props} place={place} /> : place.kind === "ask" ? <AskPlace {...props} place={place} /> : <ScreenPlace {...props} place={place} />}
+      {place.kind === "form" ? <FormPlace {...props} place={place} /> : place.kind === "ask" ? <AskPlace {...props} place={place} /> : place.kind === "answer" ? <AnswerPlace {...props} place={place} /> : <ScreenPlace {...props} place={place} />}
     </div>
   );
 }
 
-function Crumb({ place, title, pop }: { place: Place; title?: string; pop: () => void }) {
+export function Crumb({ place, title, pop }: { place: Place; title?: string; pop: () => void }) {
   return (
     <>
       <IconButton icon="left" label="Back" onClick={pop} />

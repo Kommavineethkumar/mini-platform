@@ -15,6 +15,6 @@ const BY_ID: readonly (readonly [string, string])[] = [["snippet:", "Snippet"], 
  *  second line is the word already, and, with nothing typed, one under a heading that names the kind. */
 export function kindWord(it: PaletteItem, heading?: string, typed = true): string | null {
   const word = it.kind === "view" ? BY_ID.find(([start]) => it.id.startsWith(start))?.[1] : WORD[it.kind];
-  if (!word || it.sub === word) return null;
+  if (!word || it.sub === word || it.id === "agent:here") return null;
   return !typed && heading !== undefined && (heading === KIND_TITLE[it.kind] || heading === `${word}s`) ? null : word;
 }

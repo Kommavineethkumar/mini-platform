@@ -141,7 +141,7 @@ function ItemList({ items, words }: { items: readonly Item[]; words: readonly st
   );
 }
 
-function Blocks({ blocks, words }: { blocks: readonly PeekBlock[]; words: readonly string[] }) {
+export function Blocks({ blocks, words }: { blocks: readonly PeekBlock[]; words: readonly string[] }) {
   const out = [];
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i] as PeekBlock;
