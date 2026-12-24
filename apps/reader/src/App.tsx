@@ -1433,7 +1433,8 @@ export function App() {
   };
   const removal = useRemoveRecent({
     docs: () => recent, problem: setNotice, reload: () => loadRecent(activeContext()),
-    take: (path) => { setRecent((r) => (r?.documents ? { ...r, documents: r.documents.filter((d) => d.path !== path) } : r)); },
+  const [takenOff, setTakenOff] = useState<readonly string[]>([]);
+    take: (path) => { setTakenOff((t) => [...t, path]); setRecent((r) => (r?.documents ? { ...r, documents: r.documents.filter((d) => d.path !== path) } : r)); },
   });
   const bookmarks = useBookmarks({ session, label: (page) => pageLabels?.[page - 1] || String(page), say, problem: setNotice, moves: home.moves });
   const bookmarked = bookmarks.pages.includes(s.page);
@@ -1796,8 +1797,8 @@ export function App() {
     bookmarks: <BookmarkList current={s.page} onPage={onSidePage} onRemove={(n) => void bookmarks.remove(n)}
       rows={bookmarks.pages.map((page) => ({ page, label: pageLabels?.[page - 1] || String(page), words: bookmarkWords(page, s.outline, model) }))} />,
   };
-  // Nothing to go on reading: PDFs already in the workspace folder are one press away.
-  const folderFinds = useFolderPdfs(s.status === "idle" && currentRecent() && recentRead?.documents?.length === 0 && !session.folder.closed, activeContext()?.workspace);
+  // The workspace folder's other PDFs are one press away, under what there is to go on reading. Not one just taken off that list.
+  const folderFinds = useFolderPdfs(s.status === "idle" && currentRecent() && !!recentRead?.documents && !session.folder.closed, activeContext()?.workspace, [...recent.map((d) => d.path), ...takenOff]);
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
   const stageBody = () => {
@@ -2197,11 +2198,11 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
       {!finding && project && !recentLoading && <ProjectShelf key={project.name} project={project} recent={recent} onOpen={onOpenRecent ?? onOpen} />}
       {!finding && rest.length > 0 && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
-        <RecentList docs={rest} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
+        <RecentList docs={rest} fold={5} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
       </section>}
-      {!finding && !recent.length && inFolder.length > 0 && (
+      {!finding && inFolder.length > 0 && (
         <section aria-label="In your workspace folder">
-          <h2>In your workspace folder</h2>
+          <h2>{recent.length ? "Also in your folder" : "In your workspace folder"}</h2>
           <ul class="recent">{inFolder.map((file) => <li key={file}><button type="button" class="ropen" title={file} onClick={() => onOpen(file)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={16} /></span><span class="rbody"><span class="rt">{basename(file).replace(/\.pdf$/i, "")}</span>{file.includes("/") && <span class="rm">{file.slice(0, file.lastIndexOf("/"))}</span>}</span></button></li>)}</ul>
         </section>
       )}
