@@ -380,11 +380,18 @@ export class Store {
     const there = sanitizeDoc(await this.kv.get(DOC_KEY, ws).catch(() => null));
     if (!there || busy()) return;
     if (this.fromTeam) { await this.load(); return; } // made their own in the other view
+    // A tile added here that was not in storage yet is still this view's to keep: what was read may be from before it was written.
+    const kept = mine.items.filter((i) => this.unseen.has(i.id) && !there.items.some((x) => x.id === i.id)).slice(0, Math.max(0, MAX_ITEMS - there.items.length));
+    for (const i of there.items) this.unseen.delete(i.id);
+    if (kept.length) { there.items.push(...kept); there.edited = true; for (const i of kept) if (i.ref.t === "custom" && mine.customs[i.ref.id]) there.customs[i.ref.id] ??= mine.customs[i.ref.id]; }
     if (JSON.stringify(there) === JSON.stringify(sanitizeDoc(structuredClone(mine)))) return;
     this.history.value = carry(this.history.peek(), mine, there) ?? NO_HISTORY;
     this.doc.value = there;
     this.sync();
+    if (kept.length) this.saveSoon();
   }
+  /** Tiles added in this view that no read of the stored dashboard has shown yet. */
+  private unseen = new Set<string>();
   /** Write now (also on hide), one write at a time, last one wins. */
   flush(): Promise<void> {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
@@ -472,6 +479,7 @@ export class Store {
   private show(id: string | undefined): void { if (id && this.editing.value && !this.fixed.value) this.showId = id; }
   add(inst: Omit<Instance, "id">, custom?: CustomWidget): string {
     const id = uid();
+    this.unseen.add(id);
     this.show(id);
     this.edit((d) => addInstance(custom ? upsertCustom(d, custom) : d, { ...inst, id }), { said: `${inst.title ?? custom?.title ?? this.titleOf({ ...inst, id })} taken off again.` });
     return id;

@@ -150,8 +150,8 @@ function NoteTile({ inst, pin, now, store }: { inst: Instance; pin: NotePin; now
           if (l.t === "md") return <Markdown key={l.at} src={l.text} breaks />;
           if (l.t === "item") return <div key={l.at} class="pin-li" style={{ "--depth": l.depth }}><span class="pin-mark num" aria-hidden="true">{l.mark}</span><span><InlineText src={l.text} /></span></div>;
           const nth = ++check;
-          // Ticks go where they are kept: in the note itself, or on a copy. While the note can't be read there is nowhere to keep one.
-          return <div key={l.at} class="pin-li pin-check" data-done={l.done ? "" : undefined} style={{ "--depth": l.depth }}><Checkbox checked={l.done} disabled={about && !note} label={<InlineText src={l.text || "(empty)"} />} onChange={(on) => (note ? store.pins.tickInNote(inst, note, l.at, on) : store.pins.tick(inst.id, nth, on))} /></div>;
+          // Ticks go where they are kept: in the note itself, or on a copy.
+          return <div key={l.at} class="pin-li pin-check" data-done={l.done ? "" : undefined} style={{ "--depth": l.depth }}><Checkbox checked={l.done} label={<InlineText src={l.text || "(empty)"} />} onChange={(on) => (about ? store.pins.tickInNote(inst, note, l, on) : store.pins.tick(inst.id, nth, on))} /></div>;
         })}
         {shown.cut && <p class="muted pin-cut">{app ? `The rest is in ${app}.` : "The rest is where this came from."}</p>}
       </div>

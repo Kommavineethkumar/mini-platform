@@ -8,7 +8,7 @@
 import { signal } from "@preact/signals";
 import { asDashError } from "./client";
 import { MAX_ITEMS } from "./core/doc";
-import { TASKS_MAX, isLive, isPart, liveLines, noteIsGone, readChat, readEvent, readNote, readTask, tickNote, type Live, type LiveNote } from "./core/livePins";
+import { TASKS_MAX, isLive, isPart, noteIsGone, readChat, readEvent, readNote, readTask, tickNote, type Live, type LiveNote } from "./core/livePins";
 import { arrivalMark, isPin, liveRef, pinFromIntent, pinOf, pinTile, pinTitle, samePin, setCheck, type LiveRef, type Pin } from "./core/pins";
 import type { Instance } from "./core/types";
 import type { Store } from "./store";
@@ -33,7 +33,10 @@ export class Pins {
    * pane was opened with. A pane keeps those and hands them over again each time its page starts, so the last one taken in this
    * pane is remembered, and does nothing the second time.
    */
-  async receive(a: Arrival, opened = false): Promise<void> {
+  receive(a: Arrival, opened = false): Promise<void> { return (this.line = this.line.then(() => this.receiveOne(a, opened), () => this.receiveOne(a, opened))); }
+  /** One at a time, in the order they came: each is added to the dashboard the one before it left. */
+  private line: Promise<void> = Promise.resolve();
+  private async receiveOne(a: Arrival, opened: boolean): Promise<void> {
     const ws = this.store.workspace(), mark = arrivalMark(a, this.pane);
     if (opened && (await this.store.kv.get(PIN_MARK_KEY, ws).catch(() => null)) === mark) return;
     void this.store.kv.set(PIN_MARK_KEY, mark, ws).catch(() => { /* at worst it is offered once more */ });
@@ -119,13 +122,18 @@ export class Pins {
     const { cut: _cut, ...rest } = pin;
     return { ...rest, text: now.text, ...(now.title ? { title: now.title } : {}), ...(now.cut ? { cut: true } : {}) };
   }
-  /** Tick a row in the note itself. The tile shows it at once; a refusal reads the note again. */
-  tickInNote(inst: Instance, note: LiveNote, at: number, done: boolean): void {
-    const ref = this.refOf(inst), row = liveLines(note).find((l) => l.t === "check" && l.at === at);
-    if (ref?.k !== "note" || !row) return;
-    const st = this.store.state(inst.id), lines = note.text.split("\n");
-    lines[at] = lines[at].replace(/\[[ xX]\]/, done ? "[x]" : "[ ]");
-    st.value = { ...st.value, data: { ...note, text: lines.join("\n") } satisfies LiveNote };
+  /**
+   * Tick a row in the note itself; Notes finds it by its words, so a row of the copy will do until the note was read. The tile shows
+   * it at once; a refusal reads the note again.
+   */
+  tickInNote(inst: Instance, note: LiveNote | undefined, row: { at: number; text: string }, done: boolean): void {
+    const ref = this.refOf(inst);
+    if (ref?.k !== "note") return;
+    if (note) {
+      const st = this.store.state(inst.id), lines = note.text.split("\n");
+      lines[row.at] = (lines[row.at] ?? "").replace(/\[[ xX]\]/, done ? "[x]" : "[ ]");
+      st.value = { ...st.value, data: { ...note, text: lines.join("\n") } satisfies LiveNote };
+    }
     void this.store.runAction(inst.id, tickNote(ref.id, row, done, this.store.workspace())).then((ok) => { if (!ok) this.store.refresh(inst.id); });
   }
   /** The thing is gone but its words are worth keeping: the copy stays, and is not looked for again. */

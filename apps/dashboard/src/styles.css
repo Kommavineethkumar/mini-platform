@@ -226,7 +226,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .w[data-size="s"] .pin-count, .w[data-size="s"] .pin-ticks { display: none; }
 .pin-foot .pin-ticks > * { vertical-align: middle; }
 /* A pinned task: its tick, its words, and one quiet row with the column and the day. */
-.pin-task-main { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.pin-task > .pin-task-main { flex-direction: row; align-items: flex-start; gap: var(--sp-2); }
 .pin-task-main > .wv-tick { margin-top: 2px; }
 .pin-task-main > .wv-tick[data-on] { color: var(--raised); background: var(--ok); border-color: var(--ok); }
 .pin-task-tx { min-width: 0; flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }

@@ -115,6 +115,23 @@ describe("what lands", () => {
     store.dispose();
   });
 
+  it("keeps a tile that was just added when what is read back is from before it, and takes several in the order they came", async () => {
+    const { store, mem } = await mountLab(root, { host: host(), items: [CLOCK] });
+    const old = structuredClone(mem.get(DOC_KEY));
+    await act(async () => { await Promise.all([store.pins.receive(COPY), store.pins.receive(PAGE)]); await store.flush(); });
+    await settle();
+    expect(items(store)).toHaveLength(3);
+    mem.set(DOC_KEY, old); // a late read
+    await act(async () => { await store.adopt(); await store.flush(); });
+    expect(items(store).map((i) => (i as { ref?: { id?: string } }).ref?.id)).toEqual(["clock", "note", "page"]);
+    // Seen in storage once, a tile that is gone from it was taken off in another view.
+    await act(async () => { await store.adopt(); });
+    mem.set(DOC_KEY, old);
+    await act(async () => { await store.adopt(); });
+    expect(items(store)).toHaveLength(1);
+    store.dispose();
+  });
+
   it("shows the tile that is there instead of a second one", async () => {
     const { store } = await mountLab(root, { host: host(), items: [] });
     await receive(store, PAGE);
