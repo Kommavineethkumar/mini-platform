@@ -13,6 +13,8 @@ export const SHOW_UI_TOOL = "show_ui";
 export const PROJECTS_LOOK = "projects_look";
 /** Labs (Projects): a chat in one project asks another (core/project-ask.ts). */
 export const PROJECT_ASK = "project_ask";
+/** Look in the chats the team shared (core/team/look.ts). */
+export const TEAM_CHATS = "team_chats";
 export const DELEGATE_TOOL = "delegate";
 export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
 export const READ_OUTPUT_TOOL = "read_output";
@@ -28,7 +30,7 @@ export const BOT_SEEN = "bot_seen";
 /** Bot working-memory tools (`bot-mem:<id>`). */
 export const BOT_MEMORY_TOOLS = new Set([BOT_STATE_GET, BOT_STATE_SET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN]);
 /** The loop's own tools that only read: they may run in a parallel wave with other reads. */
-export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET, PROJECTS_LOOK]);
+export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET, PROJECTS_LOOK, TEAM_CHATS]);
 /** Run health: the agent tells the person what got in its way (core/run-health-reports.ts). Never a tracked tool id. */
 export const REPORT_ISSUE = "report_issue";
 /**
@@ -71,7 +73,7 @@ export const TASK_ASSIGN_TOOL = "task_assign";
 const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
   [TODO_TOOL]: "Update the checklist", [TODO_UPDATE_TOOL]: "Update the checklist", [PLAN_STEP_UPDATE]: "Update the plan",
   [GOAL_GET]: "Check the goal", [GOAL_UPDATE]: "Update the goal", [GOAL_COMPLETE]: "Finish the goal",
-  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
+  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [TEAM_CHATS]: "Look in shared chats", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
   [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [FIND_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model",
   [BOT_STATE_SET]: "Save a note for next time", [BOT_STATE_GET]: "Read its notes", [BOT_STATE_LIST]: "Read its notes", [BOT_STATE_DELETE]: "Remove a note", [BOT_SEEN]: "Mark as seen",
   [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_OPEN_TOOL]: "Move to the canvas", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check", [BRING_UPDATE]: "Tell you about it",

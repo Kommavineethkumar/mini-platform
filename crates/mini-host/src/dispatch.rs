@@ -1774,6 +1774,19 @@ pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<I
     invoke_with_mode(state, actor, req, None).await
 }
 
+/// The mode value for a call the caller wants asked about whatever a lasting rule says ([`call_mode`]).
+const CONFIRM: &str = "confirm";
+
+/// The mode of an `actions.invoke` body. `mustAsk: true` (a check the person turned on wants their yes for this very call)
+/// becomes `confirm`: Ask, and a lasting allow rule does not cover it. It only ever tightens, so Read stays Read.
+pub(crate) fn call_mode(args: &Value) -> Option<String> {
+    let mode = args.get("mode").and_then(|m| m.as_str());
+    if args.get("mustAsk").and_then(Value::as_bool) == Some(true) && mode != Some("read") {
+        return Some(CONFIRM.into());
+    }
+    mode.map(String::from)
+}
+
 /// `mode`: optional stricter agent mode for this call (CR A4), applied to agent/external actors only.
 pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>) -> MiniResult<InvokeResponse> {
     invoke_inner(state, actor, req, mode, false, None, None).await
@@ -1929,7 +1942,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
     let target = where_for_action(&def, &req.input);
     let facts = CallFacts { recipients: recipients_for_action(&def, &req.input), money: crate::card::money_of(&def, &req.input) };
-    let (mut verdict, allowed_by_rule) = evaluate_call(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref(), &facts)?;
+    let must_ask = mode.as_deref() == Some(CONFIRM);
+    let mode_cap = if must_ask { Some("ask") } else { mode.as_deref() };
+    let (mut verdict, allowed_by_rule) = evaluate_call(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode_cap, &facts)?;
     let rule_verdict_allowed = matches!(verdict, Verdict::Allow);
     // Org policy `agent.highRisk` & `agent.domains`: fetch effective policy once per invoke.
     let mut routed: Option<(Value, String)> = None;
@@ -2025,8 +2040,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             verdict = crate::release::gate(state, v, &actor, &def, target.as_deref(), &ctx, verdict)?;
         }
     }
-    // A stained call asks whatever a rule or the mode says (the person's own calls are never asked).
-    if stain.is_some() && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
+    // A stained call, or one a check of the person's wants a yes for, asks whatever a rule or the mode says (the person's
+    // own calls are never asked). A yes for the task still covers the second kind.
+    if (stain.is_some() || must_ask) && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
         verdict = Verdict::Ask;
     }
     let log_ctx = Some(&ctx);
@@ -3336,6 +3352,39 @@ mod tests {
         let ledger = state.store.activity_query(&mini_store::ActivityQuery { q: Some("its own tool".into()), limit: 20, ..Default::default() }).unwrap();
         let kinds: Vec<&str> = ledger.iter().map(|e| e.kind.as_str()).collect();
         assert!(kinds.contains(&"request.created") && kinds.contains(&"request.decided"), "{kinds:?}");
+    }
+
+    // ---------------------------------------------------------------- a call that must be asked about
+
+    #[test]
+    fn must_ask_becomes_a_mode_that_only_tightens() {
+        assert_eq!(call_mode(&json!({})), None);
+        assert_eq!(call_mode(&json!({ "mode": "full" })).as_deref(), Some("full"));
+        assert_eq!(call_mode(&json!({ "mode": "full", "mustAsk": false })).as_deref(), Some("full"));
+        assert_eq!(call_mode(&json!({ "mode": "full", "mustAsk": "yes" })).as_deref(), Some("full"));
+        assert_eq!(call_mode(&json!({ "mode": "ask", "mustAsk": true })).as_deref(), Some(CONFIRM));
+        assert_eq!(call_mode(&json!({ "mustAsk": true })).as_deref(), Some(CONFIRM));
+        assert_eq!(call_mode(&json!({ "mode": "read", "mustAsk": true })).as_deref(), Some("read"), "Read mode still refuses");
+    }
+
+    /// A lasting allow rule lets an outside agent's call through; the same call with `mustAsk` is asked about.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lasting_rule_does_not_cover_a_call_that_must_be_asked() {
+        let (_dir, host) = host();
+        let state = host.state.clone();
+        state.store.app_upsert(&app("com.acme.notes", &["notes.make.v1"], user(), "file", true)).unwrap();
+        let ext = Actor::External { agent_id: "ag-check".into(), name: "Some agent".into() };
+        let call = |mode: Option<String>| {
+            let req = InvokeRequest { action: "notes.make.v1".into(), input: json!({ "title": "t" }), task: None, context: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+            invoke_with_mode(&state, ext.clone(), req, mode)
+        };
+        let rule = json!({ "id": "rule_keep", "actorKind": "external", "actionPattern": "notes.make.v1", "decision": "allow", "source": "local", "createdAt": now_ms() });
+        state.store.rule_insert(&serde_json::from_value(rule).unwrap()).unwrap();
+        // The rule covers it: it goes on to the app's view (which is not there to answer), and nobody is asked.
+        let _ = tokio::time::timeout(Duration::from_millis(300), call(call_mode(&json!({ "mode": "ask" })))).await;
+        assert!(state.store.request_list(Some(RequestStatus::Pending), 10).unwrap().is_empty(), "the rule covers it");
+        assert!(matches!(call(call_mode(&json!({ "mode": "ask", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
+        assert!(matches!(call(call_mode(&json!({ "mode": "full", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
     }
 
     // ---------------------------------------------------------------- a caller that stops waiting

@@ -13,6 +13,7 @@ import { StainHint } from "../pages/common/StainHint";
 import { useRowMotion } from "../pages/common/hooks";
 import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
 import { connectToTeam, inboxBack, inboxError, inboxHeard, inboxLoading, inboxOpen, inboxSnoozed, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, wireInbox } from "../state/inbox";
+import { bellWaiting } from "../state/inboxBell";
 import { wireCatchUp } from "../state/inboxCatchUp";
 import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
@@ -67,7 +68,7 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICO
 
   return (
     <>
-      <button ref={btn} type="button" class={`${cls} tb-inbox`} data-rest={quiet && unread === 0 && !open ? "hover" : undefined} aria-label={inboxLabel(unread)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
+      <button ref={btn} type="button" class={`${cls} tb-inbox`} data-rest={quiet && unread === 0 && !open ? "hover" : undefined} aria-label={inboxLabel(unread, bellWaiting.value)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
         <Icon name="bell" size={size} {...(stroke ? { stroke } : {})} />
         {children}
         {badge && !quiet && <span ref={mark} class="tb-inbox-badge" aria-hidden="true">{badge}</span>}

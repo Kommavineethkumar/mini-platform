@@ -49,16 +49,16 @@ const strikesOnce = () => revoke.mockImplementationOnce(async (id: string) => {
 const must = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Expected the element"); return el; };
 const pressEscape = (el: Element | null) => act(() => { must(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
 
-describe("Add a line", () => {
+describe("Add a permission", () => {
   it("is hidden when the host has no lines endpoint", async () => {
     supported = false;
     await mount();
-    expect(button("Add a line")).toBeUndefined();
+    expect(button("Add a permission")).toBeUndefined();
   });
 
   it("previews the host's sentence and makes the line only after it is typed back", async () => {
     await mount();
-    act(() => { button("Add a line")!.click(); });
+    act(() => { button("Add a permission")!.click(); });
     const sheet = root.querySelector("fieldset.tl-add")!;
     expect(sheet).toBeTruthy();
     type("Action", "mail.send.v1");
@@ -83,13 +83,13 @@ describe("Add a line", () => {
     await flush();
     expect(create).toHaveBeenCalledWith({ who: "agent", action: "mail.send.v1", where: "northwind.example", kind: "send", risk: "medium", expiresInMs: 7 * 86_400_000, confirm: SENTENCE });
     expect(root.querySelector("fieldset.tl-add")).toBeNull();
-    expect(root.querySelector('[role="status"]')?.textContent).toBe(`Made: ${SENTENCE}.`);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe(`Added: ${SENTENCE}.`);
   });
 
   it("says a refusal in plain words", async () => {
     create.mockImplementation(async () => { throw new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "confirm_mismatch" } }); });
     await mount();
-    act(() => { button("Add a line")!.click(); });
+    act(() => { button("Add a permission")!.click(); });
     type("Action", "notes.*");
     await flush(350);
     type("Type the sentence above to confirm", SENTENCE);
@@ -102,7 +102,7 @@ describe("Add a line", () => {
     const NEW = "Allow the agent to do anything in Notes until 9 March";
     create.mockImplementationOnce(async () => { throw new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "confirm_mismatch", sentence: NEW } }); });
     await mount();
-    act(() => { button("Add a line")!.click(); });
+    act(() => { button("Add a permission")!.click(); });
     type("Action", "notes.*");
     await flush(350);
     type("Type the sentence above to confirm", SENTENCE);
@@ -123,11 +123,11 @@ describe("Add a line", () => {
   it("hides the button if the preview turns out to be missing", async () => {
     preview.mockImplementation(async () => null);
     await mount();
-    act(() => { button("Add a line")!.click(); });
+    act(() => { button("Add a permission")!.click(); });
     type("Action", "notes.*");
     await flush(350);
-    expect(button("Add a line")).toBeUndefined();
-    expect(root.querySelector('[role="status"]')?.textContent).toContain("can't make lines here yet");
+    expect(button("Add a permission")).toBeUndefined();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("can't add permissions here yet");
   });
 });
 
@@ -155,7 +155,7 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
   it("offers End after this turn (focused) and End now on Strike, and sends the choice", async () => {
     lines = [harness()];
     await mount();
-    act(() => { button("Strike")!.click(); });
+    act(() => { button("Remove")!.click(); });
     const group = root.querySelector('[role="group"][aria-label="End the agent"]')!;
     expect([...group.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["End after this turn", "End now", "Cancel"]);
     expect(document.activeElement?.textContent?.trim()).toBe("End after this turn");
@@ -163,17 +163,17 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
     await act(async () => { button("End after this turn")!.click(); await Promise.resolve(); });
     await flush();
     expect(revoke).toHaveBeenCalledWith("harness:ag1:1", { when: "after_turn" });
-    expect(root.querySelector('[role="status"]')?.textContent).toBe("Struck: Let Claude Code edit (editor.write) in ~/Projects/mini-docs. Mini ends Claude Code after this turn. Claude Code will ask again.");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Removed: Let Claude Code edit (editor.write) in ~/Projects/mini-docs. Mini ends Claude Code after this turn. Claude Code will ask again.");
   });
 
   it("ends now when asked, and Cancel keeps the line", async () => {
     lines = [harness()];
     await mount();
-    act(() => { button("Strike")!.click(); });
+    act(() => { button("Remove")!.click(); });
     act(() => { button("Cancel")!.click(); });
     expect(root.querySelector('[aria-label="End the agent"]')).toBeNull();
-    expect(button("Strike")).toBeTruthy();
-    act(() => { button("Strike")!.click(); });
+    expect(button("Remove")).toBeTruthy();
+    act(() => { button("Remove")!.click(); });
     await act(async () => { button("End now")!.click(); await Promise.resolve(); });
     await flush();
     expect(revoke).toHaveBeenCalledWith("harness:ag1:1", { when: "now" });
@@ -198,14 +198,14 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
     const end = row().querySelector(".tl-chip.end") as HTMLElement;
     expect(end.textContent).toBe(`Ended ${date}. It asks again.`);
     expect(end.classList.contains("expired")).toBe(true);
-    expect(button("Strike")).toBeUndefined();
+    expect(button("Remove")).toBeUndefined();
     expect(row().textContent).toContain("It will ask again.");
   });
 
   it("strikes other lines in one press, with no body", async () => {
     lines = [harness({ id: "rule:a", ref: { store: "rule", id: "a" }, source: "you", who: { kind: "agent", name: "Agent" }, scope: { kind: "everywhere", label: "Everywhere" }, expiresAt: Date.now() + 40 * 86_400_000, endsWith: undefined, revocable: "now" })];
     await mount();
-    await act(async () => { button("Strike")!.click(); await Promise.resolve(); });
+    await act(async () => { button("Remove")!.click(); await Promise.resolve(); });
     await flush();
     expect(revoke).toHaveBeenCalledWith("rule:a");
   });
@@ -213,16 +213,16 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
   it("puts the keyboard on \"It will ask again\" after End after this turn, and back on Strike after Cancel or Escape", async () => {
     lines = [harness()];
     await mount();
-    act(() => { button("Strike")?.click(); });
+    act(() => { button("Remove")?.click(); });
     act(() => { button("Cancel")?.click(); });
     await flush();
-    expect(document.activeElement).toBe(button("Strike"));
-    act(() => { button("Strike")?.click(); });
+    expect(document.activeElement).toBe(button("Remove"));
+    act(() => { button("Remove")?.click(); });
     pressEscape(root.querySelector('[aria-label="End the agent"]'));
     await flush();
     expect(root.querySelector('[aria-label="End the agent"]')).toBeNull();
-    expect(document.activeElement).toBe(button("Strike"));
-    act(() => { button("Strike")?.click(); });
+    expect(document.activeElement).toBe(button("Remove"));
+    act(() => { button("Remove")?.click(); });
     strikesOnce();
     await act(async () => { button("End after this turn")?.click(); await Promise.resolve(); });
     await flush(); await flush();
@@ -253,7 +253,7 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
     await flush(); await flush();
     expect(restoreTrust).toHaveBeenCalledWith("rule:a");
     expect(document.activeElement).toBe(rowA().querySelector("button.tl-strike"));
-    expect(document.activeElement?.textContent?.trim()).toBe("Strike");
+    expect(document.activeElement?.textContent?.trim()).toBe("Remove");
   });
 
   it("shows a static Pi row with nothing to strike", async () => {
@@ -280,7 +280,7 @@ describe("a vouch record (Labs Stain)", () => {
     const r = row();
     expect(r.querySelector(".tl-sentence")?.textContent).toBe("Vouched by you from harbourferries.example: the agent's send to claims.example");
     expect([...r.querySelectorAll(".tl-chip")].map((c) => c.textContent)).toContain("This send only");
-    expect(button("Strike")).toBeUndefined();
+    expect(button("Remove")).toBeUndefined();
     await act(async () => { (button("Forget") as HTMLButtonElement).click(); await Promise.resolve(); });
     await flush();
     expect(revoke).toHaveBeenCalledWith("vouch:req_1");
@@ -295,7 +295,7 @@ describe("a vouch record (Labs Stain)", () => {
     expect(chips).toContain("Wash");
     expect(chips).toContain("This send only");
     expect(button("Forget")).toBeDefined();
-    expect(button("Strike")).toBeUndefined();
+    expect(button("Remove")).toBeUndefined();
   });
 
   it("has nothing to restore once forgotten", async () => {
