@@ -568,6 +568,10 @@ describe("Shared costs", () => {
     expect(part("Latest")).toContain("Dinner");
     expect(root.querySelector('section[aria-label="Latest"] h2')).not.toBeNull();
     expect(text()).not.toMatch(/Rent|€900/);
+    expect(root.querySelector(".tr-budget")).toBeNull();
+    await theirs("group.update", { group: group.id, budget: 200 });
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle(20);
+    expect(text()).toContain("€80 of the €200 budget spent, €120 left");
     await press("Add a cost"); expect(tripAsked(asked())?.cost).toEqual({ what: "" });
     await press("Open in Shared costs"); expect(asked()).toEqual({ group: group.id });
   });

@@ -3,12 +3,14 @@
 // what is here as it is unless the person asks for the newer copy, and can be undone (RestoreDialog.tsx).
 import { useEffect, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented } from "@mini/kit";
-import { api, type RestoreUndoInfo } from "../../api/client";
+import { api, type AutoBackupStatus, type RestoreUndoInfo } from "../../api/client";
+import { contexts, eventTaps, switchContext } from "../../state/store";
 import { broughtBackup, takeBackup } from "../../state/broughtBackup";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
-import { BACKUP_HOLDS, BACKUP_LEAVES_OUT, lastBackupLine, olderLeftOutLine, undoLine, undoneLine } from "./backupModel";
+import { AutoBackupDialog } from "./AutoBackupDialog";
+import { autoBackupLine, BACKUP_HOLDS, BACKUP_LEAVES_OUT, lastBackupLine, needsSecret, olderLeftOutLine, undoLine, undoneLine } from "./backupModel";
 import { RestoreDialog } from "./RestoreDialog";
 import { backupFileName, backupSecretProblem, base64ToBytes, sizeLabel } from "./privacyModel";
 
@@ -20,17 +22,20 @@ export function downloadBytes(name: string, bytes: Uint8Array, mime = "applicati
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/** Every Mini starts with a workspace called Personal, so the one a restore brings often has the name of one that is here. */
+const switchName = (w: { id: string; name: string }) => (contexts.value?.local.some((l) => l.id !== w.id && l.name === w.name) ? `the restored ${w.name}` : w.name);
+
 type SecretKind = "passphrase" | "recovery";
 
 export function BackupSection() {
   const st = useLoad(() => api.dpBackupStatus(), []);
   const [open, setOpen] = useState<"make" | "restore" | "undo" | undefined>();
-  const [done, setDone] = useState<string | undefined>();
+  const [given, setGiven] = useState<File | undefined>();
+  const [done, setDone] = useState<{ text: string; workspaces: { id: string; name: string }[] } | undefined>();
   const start = (what: "make" | "restore" | "undo") => { setDone(undefined); setOpen(what); };
-  const finish = (message: string) => { setOpen(undefined); setDone(message); void st.reload(); };
+  const finish = (text: string, workspaces: { id: string; name: string }[] = []) => { setOpen(undefined); setGiven(undefined); setDone({ text, workspaces }); void st.reload(); };
   const undo = st.data?.undo;
   // A backup from "Bring something in" opens here.
-  const [given, setGiven] = useState<File | undefined>();
   const waiting = broughtBackup.value;
   useEffect(() => { const file = waiting && takeBackup(); if (file) { setGiven(file); start("restore"); } }, [waiting]);
   return (
@@ -38,14 +43,57 @@ export function BackupSection() {
       <Setting id="backup-make" title="Make a backup" what={BACKUP_HOLDS} sub={st.data && lastBackupLine(st.data.lastAt, Date.now())}
         help={<>Not in the file: {BACKUP_LEAVES_OUT.charAt(0).toLowerCase() + BACKUP_LEAVES_OUT.slice(1)} You can also run <code>mini backup</code> and <code>mini restore</code> in a terminal. Mini asks you to approve them here.</>}
         control={<Button onClick={() => start("make")}>Make a backup</Button>} />
+      <AutoBackup onChange={() => void st.reload()} />
       <Setting id="backup-restore" title="Restore from a backup" sub="Look inside a backup and choose what comes back. What is here stays, and you can undo it."
         control={<Button onClick={() => start("restore")}>Restore from a backup</Button>} />
       {undo && <Setting id="backup-undo" title="Last restore" sub={undoLine(undo)} control={<Button onClick={() => start("undo")}>Undo the restore</Button>} />}
-      {done && <div role="status" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{done}</div>}
+      {done && (
+        <div role="status" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>
+          {done.text}
+          {done.workspaces.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+              {done.workspaces.map((w) => <Button key={w.id} size="sm" onClick={() => void switchContext({ workspace: w.id })}>Switch to {switchName(w)}</Button>)}
+            </div>
+          )}
+        </div>
+      )}
       {open === "make" && <MakeBackup onClose={() => setOpen(undefined)} onDone={finish} />}
       {open === "restore" && <RestoreDialog given={given} onClose={() => { setOpen(undefined); setGiven(undefined); }} onDone={finish} />}
       {open === "undo" && undo && <UndoRestore undo={undo} onClose={() => { setOpen(undefined); void st.reload(); }} onDone={finish} />}
     </SettingGroup>
+  );
+}
+
+/** The row for backups Mini makes by itself. An older Mini on the other end of a connection has none, and then there is no row. */
+function AutoBackup({ onChange }: { onChange: () => void }) {
+  const st = useLoad(() => api.dpAutoBackup(), []);
+  const [open, setOpen] = useState(false);
+  const [now, setNow] = useState<AutoBackupStatus | undefined>();
+  const act = useAction();
+  const reload = () => { setNow(undefined); void st.reload(); onChange(); };
+  // A backup made while this page is open shows at once.
+  useEffect(() => {
+    const tap = (ev: { type: string }) => { if (ev.type === "backup.auto.changed") reload(); };
+    eventTaps.add(tap);
+    return () => { eventTaps.delete(tap); };
+  }, []);
+  const s = now ?? st.data;
+  if (!s || s.locked) return null;
+  const again = async () => { const r = await act.run(() => api.dpAutoBackupRun()); if (r) { setNow(r); onChange(); } };
+  const retry = s.on && s.canChange && s.problem && !needsSecret(s);
+  return (
+    <>
+      <Setting id="backup-auto" title="Back up automatically"
+        what={s.on && s.problem ? <span role="status">{act.busy ? "Trying again." : s.problem.message}</span> : undefined}
+        sub={<>{autoBackupLine(s, Date.now())}{!s.canChange && " You can set this up in Mini on that computer."}{act.error && <ErrorNote error={act.error} />}</>}
+        control={s.canChange ? (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
+            {retry && <Button disabled={act.busy} onClick={() => void again()}>{act.busy ? "Working…" : "Try again"}</Button>}
+            <Button onClick={() => setOpen(true)}>{s.on ? "Change" : "Set up"}</Button>
+          </div>
+        ) : undefined} />
+      {open && <AutoBackupDialog status={s} onClose={() => { setOpen(false); reload(); }} onDone={(r) => { setOpen(false); setNow(r); onChange(); }} />}
+    </>
   );
 }
 

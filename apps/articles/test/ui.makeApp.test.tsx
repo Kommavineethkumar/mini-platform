@@ -58,7 +58,7 @@ it("keeps a full menu to ten rows, and shows the rest in place", async () => {
   await press(row("post:tidepoolnotes:limpet"));
   await more();
   expect(items().length).toBeLessThanOrEqual(10);
-  for (const name of ["Open page", "Listen", "Highlights", "More…"]) expect(item(name), name).toBeTruthy();
+  for (const name of ["Open page", "Read aloud", "Highlights", "More…"]) expect(item(name), name).toBeTruthy();
   expect(item(LABEL)).toBeUndefined();
   await press(must(item("More…")));
   expect(document.activeElement?.textContent).toContain("Back to the start");
