@@ -6,12 +6,13 @@ the person looked. The watching itself is [page-watch.md](page-watch.md).
 
 ## What a person sees
 
-* **A timeline**, newest first. The day stands on the left, each change is one line on the right, and pressing it shows every line that is
-  different. The newest is open already. A filled dot is a change Mini told of.
+* **A timeline**, newest first. The day stands on the left, each change on the right. One line that changed is there to read, the old words
+  struck through beside the new ones, and there is nothing to open. Only a change of several things opens, to each of them. The newest is
+  open already. A filled dot is a change Mini told of.
 * **Words, not a diff.** “Sold out” became “Buy tickets”. The price went down to €49, from €59. New: “There is now a second evening”. No
   line numbers, no plus and minus, no counts of paragraphs. What was and what is stand in the same line, struck through and marked.
 * **Compare two versions**: two lists of dates, and what is different between them in the same words. It starts with the first and the
-  newest, and every change has **Compare with now**. The earlier one always stands first.
+  newest. The earlier one always stands first.
 * **The price line** of a watched price stands above its timeline.
 * **Delete history** at the foot, beside the sentence that says what is kept. It can be undone. The watch goes on, from how the page is now.
 
@@ -42,6 +43,9 @@ A history that would not fit in storage is not written, and the check is saved w
 * Lining up lines and words: `diffParagraphs` and `noiseKey` of the changes since the last visit (`core/lookAgain.ts`). That feature keeps
   pages the person visits, for 30 days and only two versions, so its store is not used here.
 * The price line: `ui/WatchPrice.tsx`.
+* A board of departures is one line many times over, with other times in it. `core/pageDetails.ts` pairs each line with itself: first the
+  ones that stand there as before, then the ones with the same time and place and another status, then by what they still have in common.
+  A line that left the board moves nothing else.
 * The last 40 checks stay in Edit watch. They say how the checking went; the timeline says how the page did.
 
 ## Code

@@ -81,6 +81,9 @@ importers:
 
   apps/articles:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -927,6 +930,9 @@ importers:
 
   apps/people:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit

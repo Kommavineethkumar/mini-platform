@@ -57,7 +57,7 @@ export function siteName(host: string): string {
 export function fallbackIcon(url: string, opts: { private?: boolean; title?: string } = {}): string {
   if (opts.private) return svgDataUrl(tileSvg("P", "#7047d6"));
   if (url.startsWith(INTERNAL_SCHEME)) {
-    return svgDataUrl(glyphSvg(GLYPH[url.slice(INTERNAL_SCHEME.length).split("/")[0] ?? ""] ?? GLYPH.newtab!, "#6b6b73"));
+    return svgDataUrl(glyphSvg(GLYPH[url.slice(INTERNAL_SCHEME.length).split("/")[0] ?? ""] ?? GLYPH.newtab!, "#6b6b73")); // style-ok: drawn as a picture of its own, where Mini's tokens do not reach
   }
   const host = hostOf(url) || opts.title || "?";
   return svgDataUrl(tileSvg(siteLetter(host), tileColor(host)));

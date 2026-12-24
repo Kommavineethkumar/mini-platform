@@ -39,7 +39,7 @@ export function pageAskParams(tab: { url: string; title?: string; private?: bool
 
 /** The URL an `open.url` intent asks the Browser to open, when it is one the Browser shows (http, https). */
 export function openUrlOf(intent: { intent: string; data: unknown } | null | undefined): string | null {
-  if (!intent || intent.intent !== "open.url") return null;
+  if (intent?.intent !== "open.url") return null;
   const url = (intent.data as { url?: unknown } | null)?.url;
   return typeof url === "string" && isWebUrl(url) ? url : null;
 }

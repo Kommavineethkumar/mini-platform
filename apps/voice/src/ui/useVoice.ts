@@ -27,7 +27,7 @@ export function useVoice(): VoiceView {
       c.on("state", (d) => { const p = parseVoiceSession(d); if (p) setState(p); }),
       c.on("signal", (v) => { level.current = v[0] ?? 0; }),
     ];
-    return () => { offs.forEach((f) => f()); c.close(); ref.current = null; };
+    return () => { for (const f of offs) f(); c.close(); ref.current = null; };
   }, []);
   return { state, status, level, call: (name, args) => (ref.current ? ref.current.call(name, args).catch(() => undefined) : Promise.resolve(undefined)) };
 }

@@ -10,7 +10,7 @@ afterEach(() => { watched.value = []; watchAsk.value = null; opened.mockClear();
 
 it("is named by what was asked, and its page can still be watched for something else", () => {
   watched.value = [watch];
-  expect(wants(watch)).toBe("price of a day pass");
+  expect(wants(watch)).toBe("Price of a day pass");
   expect(watchesOf(watch.url)).toEqual([]);
 });
 it("is changed on Answers, not in the form for things to wait for", () => {

@@ -322,10 +322,10 @@ months.
 
 **The list** has four groups, and a heading only when there is more than one: Can't be checked, Watching, Paused, Finished. A row says what
 is waited for and how often, and how it goes; the page's own words stand in quotes. Each row has one button, for the one thing to do
-about it: Pause, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
+about it: Changes over time once something changed, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
 A check never moves a row. A search comes with more than eight.
 
-**Changes over time**, in each row's menu, is how that page has changed: a timeline in words, any two versions compared, and what is kept
+**Changes over time**, on the row once something changed and in its menu before that, is how that page has changed: a timeline in words, any two versions compared, and what is kept
 of it ([watch-history.md](watch-history.md), `ui/WatchHistory.tsx`).
 
 **Pages you visit.** The last part of the page is one switch, **Show what changed since your last visit** (`ui/VisitedChanges.tsx`, the
@@ -347,6 +347,7 @@ that it can tell the person only inside its own window, with the way to turn the
 | What is said about a page that can't be checked | `trouble` from `core/trouble.ts`: its words in the row (`lineOf`), its one `fix` on the row's button (`fixOf` in `ui/WatchedPages.tsx`) |
 | One summary a day, or at once | "When Mini tells you" in More options, in the line under that heading before it is opened, and "Tell me right away" in the row's menu. Certain words, a price or stock are one moment the person waits for, so the form starts with right away; "anything new" starts with the summary |
 | A log in Tables or Notes | The row's own menu, after Edit: Keep a log, which opens `ui/WatchLog.tsx` in a dialog. Undo of a removal brings the log back too |
+| Something else done by itself | The row's own menu: When it changes, do…, where Recipes is installed ([recipes-page-change.md](recipes-page-change.md#ready-made-ones)) |
 | A table kept up to date | Its row opens `ui/WatchTable.tsx` where another opens the form |
 | A page behind a sign-in | "Use my sign-in…", where the form says that the page needs one, and in More options for a page in a tab. It opens a form of its own, and its rows stand last in the list, under "With your sign-in" ([watch-signed-in.md](watch-signed-in.md)) |
 | Offers to watch, on or off | The menu for all pages, beside "Watch a page": Offer to watch pages ([watch-offers.md](watch-offers.md)) |

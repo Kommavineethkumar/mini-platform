@@ -78,7 +78,7 @@ describe("applyPlan", () => {
 
   it("the tailored worker runs and returns valid widget data under the new titles", async () => {
     const api = previewRuntime(previewConfig(d, { theme: "light", endpointUp: true }), { post: () => {}, globals: {}, onMessage: () => {} });
-    const list: any = await api.run("release.widget.open.v1", {});
+    const list: unknown = await api.run("release.widget.open.v1", {});
     expect(list).toMatchObject({ kind: "list", title: "Release checklist tracker: open" });
     expect(checkWidgetData(list)).toEqual([]);
     expect(await api.run("release.widget.done.v1", {})).toMatchObject({ kind: "metric", title: "Release checklist tracker: done" });
@@ -127,7 +127,7 @@ describe("applyPlan", () => {
 
 describe("parseAgentPlan", () => {
   const base = planFromPrompt(PROMPT);
-  const answer = (o: unknown) => "Here you go:\n```json\n" + JSON.stringify(o) + "\n```";
+  const answer = (o: unknown) => `Here you go:\n\`\`\`json\n${JSON.stringify(o)}\n\`\`\``;
 
   it("takes a well-formed answer, wrapped in prose or not", () => {
     const p = parseAgentPlan(answer({ blueprint: "live", name: "Ship list", description: "track release steps", ns: "ship", surfaces: ["main", "widget", "skill"], widgetTitles: { open: "To ship" }, why: "a checklist" }), base)!;
@@ -191,7 +191,7 @@ describe("diffDrafts", () => {
   it("is empty for the same draft, and counts lines for a small edit", () => {
     const d = draftOf("live");
     expect(diffDrafts(d, d)).toEqual({ changes: [], files: [], replaces: false });
-    const e = diffDrafts(d, setFile(d, "worker", d.files.worker + "// one more\n// and another\n"));
+    const e = diffDrafts(d, setFile(d, "worker", `${d.files.worker}// one more\n// and another\n`));
     expect(e.files).toEqual([{ key: "worker", added: 2, removed: 0 }]);
     expect(diffDrafts(draftOf("live"), applyPlan({ ...planFromPrompt(PROMPT), surfaces: ["main"] }, me)).changes.find((c) => c.field === "Surfaces")).toMatchObject({ before: "main, widget", after: "main" });
   });

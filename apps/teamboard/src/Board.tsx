@@ -7,7 +7,7 @@ import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
 import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
-import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
+import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, mayShareHere, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
@@ -1790,6 +1790,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
     card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     card.focus({ preventScroll: true });
   }, [data]);
+  /** A request that was turned down is on the board again: nobody reads any more that it is not, and whoever asked hears of it. */
+  const tookOn = (t: Task) => {
+    const asker = forms.refusals.has(t.id) ? forms.requests.get(t.id)?.person : undefined;
+    forms.takenBack(t.id);
+    if (asker) follows.hear({ task: t, asker, back: true });
+  };
   /** A deleted task comes back where it was, and has the keyboard. */
   const undoDelete = async (u: UndoDelete) => {
     const { deleted } = u, restoreTask = local?.api.restoreTask, bringBack = api.bringBackTask;
@@ -1806,6 +1812,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     say(undoAnnouncement(u));
     cameBack.current = back.id;
     mine.restore(back.id);
+    tookOn(back);
   };
   /** "Set up a project" (projectPlan.ts): the whole plan in one save, and one Undo for it. */
   const setUpProject = async (plan: ProjectPlan): Promise<boolean> => {
@@ -2292,7 +2299,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {forApp && <MenuItem icon="puzzle" onClick={() => { closeMore(); makeAppThis(forApp); }}>{MAKE_APP_LABEL}</MenuItem>}
           {data && can.write && <MenuItem icon="upload" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
           {data && tasks.length > 0 && <MenuItem icon="download" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
-          {data && !personal && <MenuItem icon="share" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
+          {data && !personal && mayShareHere(mini) && <MenuItem icon="share" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
           </MenuGroup>
           {data && personal && <MenuItem icon="layers" onClick={() => { closeMore(); setProjectOpen(true); }}>Set up a project</MenuItem>}
           {data && !personal && can.restore && <MenuItem icon="trash" onClick={() => { closeMore(); setGoneOpen(true); }}>Recently deleted…</MenuItem>}
@@ -2454,12 +2461,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setOpenId(null);
             void applyMove(open.id, column, undefined);
           }} onOpenTask={setOpenId} onDuplicate={(t) => void duplicateTask(t)} onCopyTo={copyTo.offer ? copyTo.ask : undefined} comesRound={round} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
-          onDeleted={(id, was) => {
+          onDeleted={(id, was, no) => {
             focusBeside(id); setOpenId(null); origins.forget(id); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
             // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
-            const linkedElsewhere = !!surface.linkOf(id), words = surface.deleted(id);
+            const asker = no === undefined ? undefined : forms.requests.get(id)?.person, deleted = surface.deleted(id);
+            const linkedElsewhere = !!surface.linkOf(id), words = asker ? `Turned down ${open.title}. ${open.createdBy.name} is told.` : deleted;
+            if (asker) {
+              follows.hear({ task: open, asker, no: no ?? "" });
+              void forms.turnDown(open, no ?? "").then((kept) => { if (!kept) mini.ui.toastError(`${open.createdBy.name} will not see this under “Your requests”. Check your connection.`); });
+            }
             const canBring = was ? !!local?.api.restoreTask : !personal && !!can.restore;
-            if (canBring) { setUndo({ kind: "delete", id, title: was?.task.title ?? open.title, deleted: was ?? null, from: openFrom, expires: Date.now() + UNDO_DELETE_MS }); say(`${words.replace(/\.$/, "")}. Press Z to undo.`); }
+            if (canBring) { setUndo({ kind: "delete", id, title: was?.task.title ?? open.title, deleted: was ?? null, from: openFrom, ...(asker ? { asker: open.createdBy.name } : {}), expires: Date.now() + UNDO_DELETE_MS }); say(`${words.replace(/\.$/, "")}. Press Z to undo.`); }
             else if (activeUndo.current?.id === id) setUndo(null);
             // Undo brings the task back with what is linked to it; the links of one that stays deleted go on a later opening.
             if (!canBring) { linked.forget(id); follows.forget(id); }
@@ -2495,7 +2507,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <textarea class="inp notes" rows={4} readOnly aria-label="Comment draft to copy" value={recoveredTaskDraft.draft.comment} />
         </label>}
       </Dialog>}
-      {data && !personal && goneOpen && <DeletedTasks api={api} meId={meId} there={(id) => tasks.some((t) => t.id === id)} onBack={(t) => { since.own(undefined, t); if (undo?.id === t.id) setUndo(null); void load(true); }} onClose={closeGone} />}
+      {data && !personal && goneOpen && <DeletedTasks api={api} meId={meId} there={(id) => tasks.some((t) => t.id === id)} onBack={(t) => { since.own(undefined, t); if (undo?.id === t.id) setUndo(null); tookOn(t); void load(true); }} onForgotten={forms.forget} onClose={closeGone} />}
       {data && personal && projectOpen && <ProjectSetup today={today} samples={tasks.filter(untouchedSample).length} onAdd={setUpProject} onClose={() => setProjectOpen(false)} />}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
       {msManager && data && (

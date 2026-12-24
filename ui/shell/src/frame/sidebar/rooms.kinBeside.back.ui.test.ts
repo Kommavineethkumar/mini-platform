@@ -21,7 +21,7 @@ vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null) }));
 vi.mock("../bridge", async (orig) => ({ ...(await orig<typeof import("../bridge")>()), frameById: vi.fn(() => ({})) }));
 
 const env = useRoomsSidebarEnv();
-const { draw, rowOf } = env;
+const { draw } = env;
 beforeEach(() => { vi.mocked(sidebarCommand).mockClear(); vi.mocked(frameById).mockImplementation(() => ({}) as never); });
 describe("Rooms · back", () => {
   function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }

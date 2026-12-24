@@ -17,7 +17,7 @@ export const plainDigits = (s: string): string => s.replace(DIGITS, (c) => {
  * Accents and other marks that are left out of many texts: é, ü, å, й, and the vowel points of Arabic and Hebrew. Not the vowel signs of
  * Hindi, Tamil, Bengali, Thai and their like: those are letters, and without them "कम" and "काम" would be one word.
  */
-const ACCENTS = /[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g;
+const ACCENTS = /[\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]/g;
 /** Malayalam's final letters, each also written as its letter with a virama. */
 const FINALS: Record<string, string> = { "ൺ": "ണ്", "ൻ": "ന്", "ർ": "ര്", "ൽ": "ല്", "ൾ": "ള്", "ൿ": "ക്" };
 /** One spelling for the ways a letter of an Indian script, or of Urdu, is typed. The dot of ज़ and ड़ is left out as often as not. */
