@@ -24,20 +24,20 @@ describe("P0 R1: a step the mode skipped is not an ok run", () => {
     const out = await worker["recipes.run.v1"]({ id: "research" }, ctx);
     expect(out.steps.map((s) => s.status)).toEqual(["skipped", "ok"]);
     expect(out.status).toBe("partial");
-    expect(out.summary).toBe("Skipped search: external steps need Full mode (1/2 steps done)");
+    expect(out.summary).toBe("Skipped search: a step that sends something out needs “Run every step” (1/2 steps done)");
     expect(invoked.map((i) => i.action)).toEqual(["notes.create.v1"]);
   });
 
   it("says what each mode needs, and is ok again when nothing was skipped", async () => {
-    expect(gateReason("external")).toBe("external steps need Full mode");
-    expect(gateReason("destructive")).toBe("destructive steps need Full mode");
-    expect(gateReason("local")).toBe("local steps need Ask or Full mode");
-    expect(gateReason(undefined)).toBe("external steps need Full mode");
+    expect(gateReason("external")).toBe("a step that sends something out needs “Run every step”");
+    expect(gateReason("destructive")).toBe("a step that deletes or replaces something needs “Run every step”");
+    expect(gateReason("local")).toBe("a step that changes something needs “Make changes in Mini”");
+    expect(gateReason(undefined)).toBe("a step that sends something out needs “Run every step”");
     const { ctx } = fakeCtx({ actions: ACTIONS, invoke: (a) => ok(a) });
     await withRecipe(ctx, { title: "Read it", mode: "read", steps: [{ action: "notes.create.v1", input: { text: "z" } }, { action: "notes.list.v1" }], actions: ["notes.*"] });
     const r = await worker["recipes.run.v1"]({ id: "read-it" }, ctx);
     expect(r.status).toBe("partial");
-    expect(r.summary).toMatch(/^Skipped Create \(Notes\): local steps need Ask or Full mode/);
+    expect(r.summary).toMatch(/^Skipped Create \(Notes\): a step that changes something needs “Make changes in Mini”/);
     await withRecipe(ctx, { title: "Full run", mode: "full" });
     const f = await worker["recipes.run.v1"]({ id: "full-run" }, ctx);
     expect(f.status).toBe("ok");
@@ -49,7 +49,7 @@ describe("P0 R1: a step the mode skipped is not an ok run", () => {
     await withRecipe(ctx, { title: "With prompt", prompt: "Summarise." });
     const hand = await worker["recipes.run.v1"]({ id: "with-prompt" }, ctx);
     expect(hand.status).toBe("handoff");
-    expect(hand.summary).toContain("Skipped search: external steps need Full mode");
+    expect(hand.summary).toContain("Skipped search: a step that sends something out needs “Run every step”");
     const head = await worker["recipes.run.v1"]({ id: "with-prompt", headless: true }, ctx);
     expect(head.status).toBe("partial");
     expect(head.text).toBe("Done.");
@@ -67,11 +67,11 @@ describe("P0 R1: a step the mode skipped is not an ok run", () => {
   it("the summary helper lists several skips and failures", () => {
     const recipe = { title: "T" } as Recipe;
     const steps = [
-      { action: "a.b.v1", status: "skipped", error: "external steps need Full mode", ms: 0 },
+      { action: "a.b.v1", status: "skipped", error: "a step that sends something out needs “Run every step”", ms: 0 },
       { action: "c.d.v1", label: "Post it", status: "denied", ms: 0 },
       { action: "e.f.v1", status: "ok", ms: 0 },
     ] as any;
-    expect(summarizeRun("partial", steps, recipe)).toBe("Skipped B (a): external steps need Full mode; Post it was not allowed (1/3 steps done)");
+    expect(summarizeRun("partial", steps, recipe)).toBe("Skipped B (a): a step that sends something out needs “Run every step”; Post it was not allowed (1/3 steps done)");
   });
 });
 

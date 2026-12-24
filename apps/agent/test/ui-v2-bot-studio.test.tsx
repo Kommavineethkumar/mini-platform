@@ -202,10 +202,10 @@ describe("Bot Studio v2: Builder", () => {
     await type(field("Failures in a row before it stops"), "5");
     const skill = [...b.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("/review"))!;
     await act(() => { skill.click(); });
-    const full = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Full access"))!;
+    const full = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Make changes in Mini"))!;
     await act(() => { full.click(); });
     expect(b.querySelector(".bs-badge.warn")!.textContent).toContain("without asking");
-    const ask = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Ask before acting"))!;
+    const ask = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Ask first"))!;
     await act(() => { ask.click(); });
     await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(b.textContent).toContain("Saved.");
@@ -282,7 +282,7 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await saveAutomation();
     expect(stored(data, id).botTriggers.map((t: { kind: string }) => t.kind)).toEqual(["webhook", "event"]);
     expect(root.querySelectorAll(".bs-trigger-card")).toHaveLength(2);
-    await act(async () => { byLabel<HTMLButtonElement>("Disable trigger: Deploys")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { byLabel<HTMLButtonElement>("Turn off trigger: Deploys")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(stored(data, id).botTriggers[0].enabled).toBe(true);
     await saveAutomation();
     expect(stored(data, id).botTriggers[0].enabled).toBe(false);

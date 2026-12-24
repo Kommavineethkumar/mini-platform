@@ -1358,7 +1358,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     it("refuses when the history no longer ends the way the chat shows (summarized away, or changed)", () => {
       const items = [user("m1", "first"), runItem("i1", "r1"), user("m2", "second"), runItem("i2", "r2")];
       const runs = { r1: run("r1"), r2: run("r2") };
-      expect(rewindTo(chat(items, [{ role: "user", content: "second" }, assistant("A2")]), "m1", runs)).toMatchObject({ ok: false, reason: expect.stringContaining("summarized") });
+      expect(rewindTo(chat(items, [{ role: "user", content: "second" }, assistant("A2")]), "m1", runs)).toMatchObject({ ok: false, reason: expect.stringContaining("summarised") });
       expect(rewindTo(chat(items, [{ role: "user", content: "first" }, assistant("A1"), { role: "user", content: "something else" }]), "m1", runs)).toMatchObject({ ok: false });
       // The summary merged in front of the message stays when the message is taken back.
       const summarized = chat(items.slice(2), [{ role: "user", content: [{ type: "text", text: "[Summary]" }, { type: "text", text: "second" }] }, assistant("A2")]);
@@ -1962,7 +1962,7 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
     expect(botExtras({ scopes: many }).botAllowedActions).toEqual(many.slice(0, 64));
     expect(botExtras({ scopes: ["p".repeat(100)] }).botAllowedActions).toEqual(["p".repeat(100)]);
     expect(availableBotScopes([], ["*"]).find((s) => s.id === "*")).toMatchObject({ label: "Any action" });
-    expect(accessLine({ mode: "read", scopes: ["*", "notes.*"] })).toBe("Read only · Any action, Notes");
+    expect(accessLine({ mode: "read", scopes: ["*", "notes.*"] })).toBe("Look only · Any action, Notes");
   });
 
   it("saving Bot settings of a Portal bot keeps its * and : scopes and its whole role", async () => {

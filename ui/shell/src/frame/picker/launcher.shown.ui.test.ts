@@ -172,7 +172,7 @@ describe("a press in it", () => {
   });
 });
 
-describe("Keep in my launcher", () => {
+describe("Keep in my command bar", () => {
   it("shows what is kept, then saves it as the person's own command", async () => {
     stored = { launcher: { ...NO_LAUNCHER_SETTINGS, commands: [{ id: "add-dune", title: "Add Dune", do: "ask", prompt: "x" }] } };
     await act(async () => { await loadLauncherSettings(); });

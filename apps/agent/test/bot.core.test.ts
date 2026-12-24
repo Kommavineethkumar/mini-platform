@@ -2530,7 +2530,7 @@ describe("Bot · history", () => {
       const newer = version(2, { botMode: "read", botMaxSteps: 7, botIdentity: { greeting: "Hello", starters: ["What changed?"] } });
       expect(versionDiff(older, newer)).toEqual([
         { label: "first words", removed: [], added: ["Greets with “Hello”", "Suggests “What changed?”"] },
-        { label: "access", removed: ["Asks before acting"], added: ["Read only"] },
+        { label: "access", removed: ["Ask first"], added: ["Look only"] },
         { label: "limits", removed: [], added: ["At most 7 steps a run"] },
       ]);
     });
@@ -2547,7 +2547,7 @@ describe("Bot · history", () => {
         ["tagline", ["Finds things out"]],
         ["role", ["Researcher"]],
         ["instructions", ["Be brief."]],
-        ["access", ["Asks before acting"]],
+        ["access", ["Ask first"]],
       ]);
     });
   });

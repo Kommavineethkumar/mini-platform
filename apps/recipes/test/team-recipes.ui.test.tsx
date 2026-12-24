@@ -543,7 +543,7 @@ it("the author sees who, the note and what would change, and nothing changes bef
   expect(words(dialog())).toContain("Shorter results");
   expect(words(dialog())).toContain("What would change in your recipe");
   expect(words(dialog())).toContain("this week");
-  expect(words(dialog())).toContain("runs in Full mode");
+  expect(words(dialog())).toContain("is set to “Run every step”");
   expect(words(dialog())).toContain("Api keyStays as you have it");
   expect(words(dialog())).toContain("Filled in with: what you have now");
   expect(words(dialog())).not.toMatch(/sk-live|Fill in its/);

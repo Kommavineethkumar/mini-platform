@@ -12,9 +12,9 @@ import { sanitizeToolName } from "./tools";
 import { CAPABILITY_GUIDE, PLATFORM_GUIDE_ACTION, guideToolMatches } from "@mini/types";
 
 const MODE_TEXT: Record<Mode, string> = {
-  ask: "Mode: Ask first. Actions that change anything may need the person's approval; Mini asks them for you.",
-  full: "Mode: Make changes in Mini. You may change data inside Mini without asking; external and destructive actions still need approval.",
-  read: "Mode: Look only. Use the available read-only tools to answer the request. Once a lookup succeeds, use its result. Do not change data. If a change is requested, explain how to make it.",
+  ask: "Ask first: changes may need the person's approval; Mini asks them for you.",
+  full: "Make changes in Mini: you may change data inside Mini without asking; external and destructive actions still need approval.",
+  read: "Look only. Use the available read-only tools to answer the request. Once a lookup succeeds, use its result. Do not change data. If a change is requested, explain how to make it.",
 };
 
 export interface PromptExtras {

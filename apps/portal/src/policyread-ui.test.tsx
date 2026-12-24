@@ -89,7 +89,7 @@ describe("Policies editor with the lab on", () => {
   it("reads the policy in force as sentences, then rewrites them live as the admin edits, sending nothing", async () => {
     render(h(Harness, {}), root);
     await vi.waitFor(() => expect(panel()).toBeTruthy());
-    expect(line("agent.allowFull")?.textContent).toContain("You can't use the agent's Full mode.");
+    expect(line("agent.allowFull")?.textContent).toContain("You can't let the agent make changes without asking.");
     expect(panel()!.textContent).toContain("Reads the same as the version in force.");
 
     await flush();
@@ -97,9 +97,9 @@ describe("Policies editor with the lab on", () => {
     expect(full.disabled).toBe(false);
     await act(() => { full.click(); });
     await flush();
-    expect(line("agent.allowFull")?.textContent).toContain("You may use the agent's Full mode");
+    expect(line("agent.allowFull")?.textContent).toContain("You may let the agent make changes in Mini without asking");
     expect(line("agent.allowFull")?.getAttribute("data-change")).toBe("looser");
-    expect(line("agent.allowFull")?.textContent).toContain("Was: You can't use the agent's Full mode.");
+    expect(line("agent.allowFull")?.textContent).toContain("Was: You can't let the agent make changes without asking.");
     expect(panel()!.textContent).toContain("1 line looser than the version in force.");
     expect(panel()!.textContent).toContain("Looser lines let members, or their agents, do more");
 

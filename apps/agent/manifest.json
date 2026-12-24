@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking before anything external or destructive.",
+  "description": "Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking first before it sends anything out or deletes.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {

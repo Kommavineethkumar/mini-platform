@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking before anything external or destructive. Its id is `dev.mini.agent`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking first before it sends anything out or deletes. Its id is `dev.mini.agent`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |

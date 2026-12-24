@@ -246,7 +246,7 @@ describe("going back", () => {
     const out = await worker["agent.ask.v1"]({ prompt: "Move" }, ctx as never), key = `conv:${out.conversationId}`, m = (await worker["agent.run.moments.v1"]({ conversationId: out.conversationId! }, ctx as never)).moments[0];
     kv.set(key, { ...(kv.get(key) as object), compactions: 1 });
     expect((await worker["agent.run.moments.v1"]({ conversationId: out.conversationId! }, ctx as never)).moments[0].open).toBe(false);
-    await expect(worker["agent.chat.fork.v1"]({ conversationId: out.conversationId!, moment: { task: m.task, id: m.id } }, ctx as never)).rejects.toThrow(/summarized/);
+    await expect(worker["agent.chat.fork.v1"]({ conversationId: out.conversationId!, moment: { task: m.task, id: m.id } }, ctx as never)).rejects.toThrow(/summarised/);
     await expect(worker["agent.run.moments.v1"]({ conversationId: out.conversationId! }, { ...ctx, actor: { kind: "app", appId: "dev.x" } } as never)).rejects.toThrow(/Only the person/);
   });
   it("a stop point and a limit set after a task has ended are for the chat's next one", async () => {
