@@ -103,7 +103,7 @@
 .tc-row-text > .tc-row-hit { display: -webkit-box; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .tc-row-hit mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
 .tc-find { display: block; }
-.tc-catch { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: 0 var(--sp-05); }
+.tc-catch { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
 .tc-looked:empty { display: none; }
 
 .tc-pane { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; min-height: 0; padding: var(--sp-05) var(--sp-3) var(--sp-6) var(--sp-05); overflow: auto; outline: 0; }

@@ -40,7 +40,7 @@ export function CatchUp({ c, host, onOpenChat }: { c: Controller; host: TeamHost
     requestAnimationFrame(() => messageBox()?.focus({ preventScroll: true }));
   };
   return <div class="tc-catch">
-    <Button size="sm" icon="chat" disabled={busy || host.state !== "live"} title="They go along on a new chat of your own. Nothing is sent until you send it." onClick={() => void go()}>
+    <Button size="sm" icon="chat" disabled={busy || host.state !== "live"} title="Starts a new chat with them attached. Nothing is sent until you send it." onClick={() => void go()}>
       {busy ? `Reading ${plain(some.length)}…` : `Catch up on ${all.length > some.length ? `the ${some.length} newest chats` : `${some.length} new chats`}`}
     </Button>
     {error && <p class="tc-quiet" role="alert">{error}</p>}
