@@ -74,7 +74,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev-body:focus-visible, .schedule-app .card-open:focus-visible, .schedule-app .row-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .schedule-app .ev-time, .schedule-app .ev-meta { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .schedule-app .ev.xs .ev-body { flex-direction: row; align-items: center; gap: var(--sp-15); padding-block: 1px; }
-.schedule-app .ev.xs .ev-title { flex: 0 1 auto; }
+/* One line: the title first, whole. The time follows where it fits whole, and otherwise wraps out of sight (the grid shows when it is). */
+.schedule-app .ev.xs :is(.ev-body, .ov-body) { flex-wrap: wrap; row-gap: 0; }
+.schedule-app .ev.xs .ev-title { flex: 0 0 auto; max-width: 100%; height: 100%; }
+.schedule-app .ev.xs .ev-time { flex: none; }
 /* The kind wash is translucent: it sits on --ground so hour lines don't run through the event text. A past event
    fades its fill and stripe, not its text (opacity took the title to 2.7:1 and the time below that). */
 .schedule-app .ev.past .ev-body { background: linear-gradient(color-mix(in srgb, var(--k-wash) 45%, transparent), color-mix(in srgb, var(--k-wash) 45%, transparent)), var(--ground); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }

@@ -485,15 +485,19 @@ export function SegBar({ parts, height = 8 }: { parts: [number, string][]; heigh
 }
 
 const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "rgba(219,102,15,.66)", "rgba(219,102,15,.92)"];
-/** Heat cells: columns are weeks (7 rows each), value 0..4 or raw counts (auto-bucketed). */
-export function HeatGrid({ days, cell = 11, gap = 3 }: { days: number[]; cell?: number; gap?: number }) {
+/**
+ * Heat cells: columns are weeks (7 rows each), value 0..4 or raw counts (auto-bucketed). `titles` says each cell in words (its
+ * date) when pointed at. Where there is no room for every week the oldest are left out, whole weeks at a time, so the newest
+ * always shows: the weeks run from the end and wrap, and only the first line of them has height.
+ */
+export function HeatGrid({ days, titles, cell = 11, gap = 3 }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number }) {
   const max = Math.max(1, ...days);
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
-  const cols: number[][] = [];
-  for (let i = 0; i < days.length; i += 7) cols.push(days.slice(i, i + 7));
+  const cols: number[] = [];
+  for (let i = 0; i < days.length; i += 7) cols.unshift(i);
   return (
-    <div style={{ display: "flex", gap }} role="img" aria-label="Activity per day">
-      {cols.map((c) => <div style={{ display: "flex", flexDirection: "column", gap }}>{c.map((v) => <span title={String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}
+    <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label="Activity per day">
+      {cols.map((at) => <div key={at} style={{ display: "flex", flexDirection: "column", gap, height: "100%" }}>{days.slice(at, at + 7).map((v, i) => <span title={titles ? titles[at + i] || undefined : String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}
     </div>
   );
 }

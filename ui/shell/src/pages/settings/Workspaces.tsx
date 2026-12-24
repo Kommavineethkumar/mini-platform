@@ -54,7 +54,7 @@ export function Workspaces(props: PageProps) {
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
               <div class="tx">
                 <div class="ti">{w.name}</div>
-                <div class="su mono">{w.folder ?? "No folder"}</div>
+                <div class={w.folder ? "su mono" : "su"}>{w.folder ?? "No folder"}</div>
               </div>
               {t.active.workspace === w.id ? <Pill kind="ok" dot>Open</Pill> : <Button size="sm" onClick={() => void switchContext({ workspace: w.id })}>Open</Button>}
               <RowMenu label={`Workspace ${w.name}`} items={[

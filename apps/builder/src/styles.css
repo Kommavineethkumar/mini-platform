@@ -740,6 +740,8 @@ select.inp { padding-right: var(--sp-2); }
 .rp-take[data-near="true"] { border-color: var(--accent); }
 .rp-h { display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; }
 .rp-stage { min-width: 0; border-radius: var(--r-in); overflow: hidden; }
+/* A banner with a line under its title is two lines tall: its button sits in the middle, not beside the first. */
+.bd-start .mini-banner-actions { align-self: center; }
 .rp-stage .frame { height: 260px; }
 
 /* Fan out (Labs): one app per line, side by side like panes; Builder's note floats over them (ui/FanOut.tsx). */

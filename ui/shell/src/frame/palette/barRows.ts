@@ -55,9 +55,9 @@ export function selectionItems(sel: BarSelection, question: string, actions: rea
     });
   }
   const note = actions.find((a) => a.id === NOTE_CREATE);
-  if (note) out.push({ id: "sel:note", kind: "verb", icon: "note", title: "Save the selected text as a note", sub: note.id, data: { action: note, input: { text: sel.text } } });
+  if (note) out.push({ id: "sel:note", kind: "verb", icon: "note", title: "Save the selected text as a note", sub: note.appName || "Notes", data: { action: note, input: { text: sel.text } } });
   const task = actions.find((a) => a.id === TASK_CREATE);
-  if (task) out.push({ id: "sel:task", kind: "verb", icon: "kanban", title: "Add the selected text as a board task", sub: task.id, data: { action: task, input: { title: sel.text.replace(/\s+/g, " ").slice(0, 200) } } });
+  if (task) out.push({ id: "sel:task", kind: "verb", icon: "kanban", title: "Add the selected text as a board task", sub: task.appName || "Board", data: { action: task, input: { title: sel.text.replace(/\s+/g, " ").slice(0, 200) } } });
   return out;
 }
 
@@ -132,7 +132,7 @@ export function becomeItems(sel: BarSelection, actions: readonly ActionInfo[], p
       if (out.length >= SEL_OWN_CAP) break;
       if (a.appId !== paneAppId || HAS_ROW.has(a.id)) continue;
       const key = selectionKey(a, sel.text.length);
-      if (key) out.push({ id: `sel:act:${a.id}`, kind: "verb", icon: "zap", title: `${a.title}: "${short}"`, sub: a.id, data: { action: a, input: { [key]: sel.text } } });
+      if (key) out.push({ id: `sel:act:${a.id}`, kind: "verb", icon: "zap", title: `${a.title}: "${short}"`, sub: a.appName || a.title, data: { action: a, input: { [key]: sel.text } } });
     }
   }
   const url = selectionUrl(sel.text);
