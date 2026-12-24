@@ -25,7 +25,7 @@ import { activate } from "../tabActions";
 import { wv } from "../webview";
 import { COVERS_SCRIPT, listenScript, pollScript, quietScript, readCovers, readPoll, type Poll, type Press } from "./listen";
 import { fileName, noteInput, pageHtml, pictureNameFor, stepsText, type From, type GuidePicture } from "./out";
-import { add, MAX_STEPS, openStep, partAround, pickShot, placeIn, sameWords, shows, suggestTitle, titleHost, wentThere, type Did, type Guide, type ShotFacts, type Step } from "./steps";
+import { add, addLate, MAX_STEPS, openStep, partAround, pickShot, placeIn, sameWords, shows, suggestTitle, titleHost, wentThere, type Did, type Guide, type ShotFacts, type Step } from "./steps";
 
 export type GuideShot = Shot & ShotFacts;
 export interface GuideState {
@@ -122,6 +122,8 @@ interface Run {
   got: string[]; seen: Set<string>;
   /** The page asked last. */
   page: { doc: string; url: string; born: number } | null;
+  /** What was under the pointer when the page was asked last, and whether the pointer had moved just before. */
+  over: { press: Press; hot: boolean } | null;
   /** The listener is in the page. */
   hears: boolean;
   rolling: GuideShot[];
@@ -151,7 +153,7 @@ export function startGuide(tabId: string, d: GuideDeps = live, loop = true): boo
   const t = tabOf(tabId);
   if (!t || !canLassoRegion(t)) { d.say(REFUSED); return false; }
   guide.value = { id: `g${d.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, tabId, phase: "recording", from: { url: t.url, title: t.title }, did: [], shots: {}, history: startHistory(EMPTY) };
-  run = { d, got: [], seen: new Set(), page: null, hears: false, rolling: [], taking: false, took: { at: 0, ms: 0 }, since: 0, wants: new Map(), heads: new Map() };
+  run = { d, got: [], seen: new Set(), page: null, over: null, hears: false, rolling: [], taking: false, took: { at: 0, ms: 0 }, since: 0, wants: new Map(), heads: new Map() };
   const first = openStep("open:0", t.url, d.now());
   if (first) change({ did: [first] });
   if (loop) schedule(0);
@@ -201,7 +203,7 @@ export async function tick(): Promise<number> {
     const rested = p.quiet >= QUIET || p.now - r.since > 1500, gap = Math.max(250, r.took.ms * 2);
     if (p.ready && rested && !r.taking && r.d.now() - r.took.at >= gap && r.d.clear()) void shoot(tabId, p, r);
   }
-  return p.hot || stale ? 60 : 240;
+  return p.over ? 30 : p.hot || stale ? 60 : 240;
 }
 async function ask(tabId: string, g: GuideState, r: Run): Promise<Poll | null> {
   let raw = await r.d.run(tabId, pollScript(g.id, r.got));
@@ -217,14 +219,19 @@ function take(p: Poll, r: Run): void {
   if (!g) return;
   let did = g.did, shots = g.shots;
   if (p.head && !r.heads.has(p.url) && r.heads.size < MAX_STEPS) r.heads.set(p.url, p.head);
-  for (const x of p.presses) {
-    if (r.seen.has(x.id)) continue;
+  const news = p.presses.filter((x) => !r.seen.has(x.id)), left = r.over;
+  // The next page is another site's, and nothing is known to have led there: a press went with the page before it could be heard. It was on
+  // what the pointer was on.
+  if (r.page && r.page.doc !== p.doc && left && titleHost(r.page.url) !== titleHost(p.url) && !did.some((x) => x.kind !== "open" && x.last > p.born - 1500)
+    && (left.hot || (!!left.press.host && titleHost(`https://${left.press.host}`) === titleHost(p.url)))) news.unshift({ ...left.press, id: `over:${p.doc}`, t: p.born });
+  r.over = p.over && { press: p.over, hot: p.hot };
+  for (const x of news) {
     r.seen.add(x.id);
-    const next = add(did, x), it = next.at(-1);
+    const late = (did.at(-1)?.at ?? 0) > x.t + 1000, had = new Set(did.map((y) => y.id)), next = late ? addLate(did, x) : add(did, x), it = late ? next.find((y) => !had.has(y.id)) : next.at(-1);
     did = next;
     if (!it || it.shot || it.press === undefined) continue;
     const found = pickShot(r.rolling, it.press);
-    if (found) { shots = { ...shots, [found.shot.id]: found.shot }; did = [...next.slice(0, -1), { ...it, shot: found.shot.id }]; }
+    if (found) { shots = { ...shots, [found.shot.id]: found.shot }; did = next.map((y) => (y === it ? { ...it, shot: found.shot.id } : y)); }
     if (!found || found.late) r.wants.set(it.id, { press: it.press, until: r.d.now() + 2500 });
   }
   if (r.page?.doc !== p.doc) {

@@ -17,7 +17,7 @@ type Deps = NonNullable<Parameters<typeof L.startGuide>[1]>;
 const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("It is not there"); return v; };
 
 /** A page that answers for itself: 1000 by 600, words 10 px a letter. */
-const page = { doc: "d1", url: "https://hall.example/?s=1", born: 1000, n: 1, quiet: 900, sy: 0, words: [["Book", 105, 205], ["rosa@marsh.example", 700, 20], ["Rosa", 100, 500], ["Marsh", 150, 500]] as [string, number, number][], always: [] as number[][], q: [] as object[], gone: false };
+const page = { doc: "d1", url: "https://hall.example/?s=1", born: 1000, n: 1, quiet: 900, sy: 0, words: [["Book", 105, 205], ["rosa@marsh.example", 700, 20], ["Rosa", 100, 500], ["Marsh", 150, 500]] as [string, number, number][], always: [] as number[][], q: [] as object[], v: null as object | null, gone: false };
 let clock = 10_000, no = 0;
 const press = (by: Record<string, unknown> = {}) => { page.q.push({ i: `${page.doc}:${++no}`, k: "press", t: clock, n: "Book", r: "button", f: "", c: "", p: "", b: [100, 200, 80, 30], x: false, sx: 0, sy: page.sy, vw: 1000, vh: 600, m: page.n, h: "", w: false, o: null, v: true, d: page.doc, u: page.url, ...by }); };
 const scripts: string[] = [];
@@ -31,7 +31,7 @@ const deps = () => ({
       JSON.stringify({ always: page.always, filled: [], frames: [], doc: page.doc, n: page.n })]);
     const got = JSON.parse(/poll\((\[.*?\])\)/.exec(s)?.[1] ?? "[]") as string[];
     page.q = page.q.filter((e) => !got.includes((e as { i: string }).i));
-    return JSON.stringify({ d: page.doc, u: page.url, l: "Hall", h: "", t: clock, o: page.born, n: page.n, a: page.quiet, k: true, z: false, g: [0, page.sy, 1000, 600], q: page.q });
+    return JSON.stringify({ d: page.doc, u: page.url, l: "Hall", h: "", t: clock, o: page.born, n: page.n, a: page.quiet, k: true, z: false, g: [0, page.sy, 1000, 600], q: page.q, v: page.v });
   }),
   capture: vi.fn(async () => "data:image/png;base64,UElD"), load: vi.fn(async () => ({ naturalWidth: 1000, naturalHeight: 600 }) as HTMLImageElement),
   burn: vi.fn(async (img: HTMLImageElement, src: string) => ({ img, src })), front: vi.fn(() => true), clear: vi.fn(() => true), now: () => clock,
@@ -44,7 +44,7 @@ const go = async (times = 1) => { for (let i = 0; i < times; i++) { clock += 300
 const texts = () => must(L.guide.peek()).did.map((x) => x.text);
 beforeEach(() => {
   L.drop(); scripts.length = 0; clock = 10_000;
-  Object.assign(page, { doc: "d1", url: "https://hall.example/?s=1", born: 1000, n: 1, quiet: 900, sy: 0, always: [], q: [], gone: false });
+  Object.assign(page, { doc: "d1", url: "https://hall.example/?s=1", born: 1000, n: 1, quiet: 900, sy: 0, always: [], q: [], v: null, gone: false });
   setTab(); d = deps();
 });
 
@@ -104,6 +104,24 @@ describe("recording", () => {
     expect(must(L.guide.peek()).did[1]?.shot).toBeDefined();
     Object.assign(page, { doc: "d3", url: "https://hall.example/prices?x=1", born: clock + 60_000 }); clock += 60_000; await go();
     expect(texts()).toEqual(["Open hall.example", "Press “Book”", "Open hall.example/prices"]);
+  });
+  it("makes out a press that went with the page to another site, by what the pointer was on", async () => {
+    const link = { i: "d1:over", k: "press", t: clock, n: "Book", r: "link", f: "", c: "", p: "", b: [100, 200, 80, 30], x: false, sx: 0, sy: 0, vw: 1000, vh: 600, m: 1, h: "maps.example", w: false, o: null, v: true, d: "d1", u: page.url };
+    page.v = link; L.startGuide("t1", d, false); await go(2);
+    clock += 100; Object.assign(page, { doc: "d2", url: "https://www.maps.example/x", born: clock, v: null }); await go();
+    expect(texts()).toEqual(["Open hall.example", "Press “Book”, which opens maps.example"]);
+    const g = must(L.guide.peek()); expect(g.did[1]?.shot).toBeDefined();
+    // Back there later, the press itself turns up: it is known.
+    clock += 60_000; Object.assign(page, { doc: "d3", url: "https://hall.example/", born: clock, q: [{ ...link, i: "d1:9", t: must(g.did[1]).at - 40 }] }); await go();
+    expect(texts()).toEqual(["Open hall.example", "Press “Book”, which opens maps.example", "Open hall.example"]);
+    // The pointer rests on a link while an address is typed: that is no press.
+    page.v = { ...link, i: "d3:over", d: "d3" }; await go(); clock += 60_000; Object.assign(page, { doc: "d4", url: "https://news.example/", born: clock, v: null }); await go();
+    expect(texts().at(-1)).toBe("Open news.example");
+  });
+  it("puts a press that comes in late where it belongs", async () => {
+    L.startGuide("t1", d, false); await go(); const then = clock; await go(10); press({ n: "Next", v: false }); await go();
+    press({ t: then, n: "Prices", v: false, b: [500, 20, 60, 20] }); await go();
+    expect(texts()).toEqual(["Open hall.example", "Press “Prices”", "Press “Next”"]);
   });
   it("takes each press once, however often the page tells it", async () => {
     L.startGuide("t1", d, false); await go(); press();

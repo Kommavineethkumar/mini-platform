@@ -55,6 +55,15 @@ describe("the ear in the page", () => {
     expect(said()).toEqual([{ kind: "pick", name: "City", picked: "Lisbon" }, { kind: "pick", name: "Month", field: "card" }, { kind: "check", name: "Morning", near: "Time of day", on: true }, { kind: "check", name: "I agree", on: true }]);
   });
 
+  it("says what link or button the pointer is on, until it leaves", () => {
+    document.body.innerHTML = `<a id="a" href="https://maps.example/">Map</a><p id="p">Text</p>`;
+    poll();
+    const move = (css: string) => el(css).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, composed: true }));
+    move("#a"); expect(must(poll()).over).toMatchObject({ name: "Map", host: "maps.example" });
+    move("#p"); expect(must(poll()).over).toBeNull(); expect(heard()).toEqual([]);
+    move("#a"); document.dispatchEvent(new PointerEvent("pointerout", { bubbles: true })); expect(must(poll()).over).toBeNull();
+  });
+
   it("does not take a drag, a scroll or another button for a press", () => {
     document.body.innerHTML = `<button id="a">Go</button>`;
     poll();

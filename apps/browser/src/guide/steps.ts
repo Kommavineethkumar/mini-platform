@@ -122,6 +122,16 @@ const made = (press: Press, kind = KIND[press.kind], by: Partial<Did> = {}): Did
 };
 const again = (d: Did, by: Partial<Did>): Did => { const next = { ...d, ...by }; return next.press ? { ...next, text: sentence({ ...next, press: next.press }) } : next; };
 
+/**
+ * A press that comes in late, when later ones are known (it waited in a site's own storage until the person came back there): in its place
+ * by time, unless it was made out already.
+ */
+export function addLate(list: readonly Did[], p: Press): Did[] {
+  if (list.length >= MAX_STEPS || list.some((d) => d.press && same(d.press, p) && Math.abs(d.at - p.t) < 3000)) return [...list];
+  const i = list.findIndex((d) => d.at > p.t);
+  return i < 0 ? add(list, p) : [...list.slice(0, i), made(p), ...list.slice(i)];
+}
+
 /** Add one press to the steps: joined to the last one when it is more of the same. */
 export function add(list: readonly Did[], p: Press): Did[] {
   const last = list.at(-1), was = last?.press, head = list.slice(0, -1);
@@ -232,19 +242,22 @@ export function partAround(r: Rect, area: Rect, words: readonly { r: Rect }[] = 
   // What is above a thing says what it is; what is below it seldom does.
   let x0 = hold(r.x + r.w / 2 - w / 2, area.x, area.x + area.w - w), y0 = hold(r.y + r.h / 2 - h * .62, area.y, area.y + area.h - h), x1 = x0 + w, y1 = y0 + h;
   const inside = () => words.map((q) => q.r).filter((q) => q.x < x1 && q.x + q.w > x0 && q.y < y1 && q.y + q.h > y0);
-  // An edge that runs through words moves out past them when they end soon, else in before them. Never over the thing itself.
-  for (const q of inside()) {
-    if (q.y < y0) y0 = Math.max(area.y, q.y - 6);
-    if (q.y + q.h > y1) y1 = q.y - 4 > r.y + r.h + ROOM / 2 ? q.y - 4 : Math.min(area.y + area.h, q.y + q.h + 6);
-  }
-  for (const q of inside().sort((a, b) => a.x - b.x)) if (q.x + q.w > x1) x1 = q.x + q.w + 16 - x1 < 90 ? Math.min(area.x + area.w, q.x + q.w + 16) : Math.max(r.x + r.w + ROOM, q.x - 6);
-  for (const q of inside().sort((a, b) => b.x - a.x)) if (q.x < x0) x0 = x0 - q.x < 90 ? Math.max(area.x, q.x - 8) : Math.min(r.x - ROOM, q.x + q.w + 6);
+  /** The place nearest to `at` where an edge crosses no word, between what must stay in and the picture's own edge. */
+  const free = (at: number, low: number, high: number, spans: readonly (readonly [number, number])[]): number => {
+    for (let d = 0; d <= 320; d += 2) for (const v of [at + d, at - d]) if (v >= low && v <= high && (v === low || v === high || spans.every(([from, to]) => v <= from - 5 || v >= to + 5))) return v;
+    return at;
+  };
+  const down = inside().map((q) => [q.y, q.y + q.h] as const);
+  y0 = free(y0, area.y, Math.max(area.y, r.y - ROOM), down);
+  y1 = free(y1, Math.min(area.y + area.h, r.y + r.h + ROOM), area.y + area.h, down);
+  const across = words.map((q) => q.r).filter((q) => q.y < y1 && q.y + q.h > y0).map((q) => [q.x, q.x + q.w] as const);
+  x0 = free(x0, area.x, Math.max(area.x, r.x - ROOM), across);
+  x1 = free(x1, Math.min(area.x + area.w, r.x + r.w + ROOM), area.x + area.w, across);
   const seen = inside();
   if (seen.length) {
     x1 = Math.min(x1, Math.max(x0 + 420, r.x + r.w + ROOM, ...seen.map((q) => q.x + q.w + 40)));
     y1 = Math.min(y1, Math.max(r.y + r.h + ROOM, ...seen.map((q) => q.y + q.h + 32)));
   }
-  x0 = Math.max(area.x, x0);
   return (x1 - x0) * (y1 - y0) > area.w * area.h * .85 ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 

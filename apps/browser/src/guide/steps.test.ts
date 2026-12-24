@@ -124,7 +124,11 @@ describe("which picture", () => {
   it("is cut to the thing and what is around it, never through a word, and not at all when little is left out", () => {
     const words = [{ r: { x: 20, y: 40, w: 60, h: 20 } }, { r: { x: 680, y: 210, w: 60, h: 20 } }, { r: { x: 200, y: 330, w: 60, h: 20 } }], c = partAround({ x: 100, y: 200, w: 80, h: 30 }, area, words);
     expect(c).toMatchObject({ x: 0, y: 0 });
-    expect(c?.w).toBe(756); expect(c?.h).toBeLessThan(400);
+    const right = (c?.x ?? 0) + (c?.w ?? 0);
+    expect(right <= 675 || right >= 745).toBe(true); expect(c?.h).toBeLessThan(400);
+    // One line begins where another ends: the edge goes back to where neither is cut.
+    const rows = [600, 640, 680, 720, 760].map((x, i) => ({ r: { x, y: 210 + i * 20, w: 60, h: 16 } })), e = partAround({ x: 100, y: 200, w: 80, h: 30 }, area, rows);
+    expect(rows.every(({ r }) => r.x >= (e?.w ?? 0) || r.x + r.w <= (e?.w ?? 0))).toBe(true);
     expect(partAround({ x: 0, y: 0, w: 900, h: 500 }, area)).toBeNull();
     const low = partAround({ x: 900, y: 560, w: 80, h: 30 }, area);
     expect(low && low.x + low.w <= 1000 && low.y + low.h <= 600).toBe(true);

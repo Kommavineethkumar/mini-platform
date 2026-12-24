@@ -42,6 +42,8 @@ export interface Poll {
   n: number; quiet: number; ready: boolean; hot: boolean;
   sx: number; sy: number; vw: number; vh: number;
   presses: Press[];
+  /** The link or button under the pointer: what was most likely pressed when the next page is another site's and the press never arrived. */
+  over: Press | null;
 }
 
 export const MAX_QUEUE = 60;
@@ -197,7 +199,7 @@ export function listenScript(id: string, got: readonly string[]): string {
   };
   const push = (k, e) => { if (done.signal.aborted) return; q.push({ ...e, k, i: DOC + ":" + ++seq }); if (q.length > MAX) q.shift(); keep(); };
 
-  let held = null, focus = null, wrote = null, enterAt = 0, upAt = 0, frame = null;
+  let over = null, under = null, held = null, focus = null, wrote = null, enterAt = 0, upAt = 0, frame = null;
   on(window, "pointerdown", (e) => {
     held = null; moved = Date.now();
     if (!e.isTrusted || e.button !== 0 || !e.isPrimary) return;
@@ -267,7 +269,18 @@ export function listenScript(id: string, got: readonly string[]): string {
     frame = el;
     push("frame", { ...now(el), n: (attr(el, "title") || attr(el, "aria-label")).slice(0, 160), r: "frame", v: false });
   }, 0));
-  on(window, "pointermove", () => { moved = Date.now(); });
+  on(window, "pointermove", (e) => {
+    moved = Date.now();
+    const at = e.composedPath()[0];
+    if (at === under) return;
+    under = at; over = null;
+    if (!e.isTrusted || !at || at.nodeType !== 1) return;
+    const [el, sure] = find(at), role = sure ? roleOf(el) : "";
+    if ((role === "link" && !/^_blank$/i.test(attr(el, "target"))) || (role === "button" && !el.disabled)) over = { el, n: -1, is: null };
+  });
+  on(document, "pointerout", (e) => { if (!e.relatedTarget) under = over = null; });
+  // Looked at again only when the page has changed since.
+  const beneath = () => { if (!over || !over.el.isConnected) return null; if (over.n !== n) { over.n = n; over.is = now(over.el); } return { ...over.is, k: "press", i: DOC + ":over" }; };
   on(window, "scroll", bump); on(window, "resize", bump); on(window, "transitionend", bump); on(window, "animationend", bump); on(document, "load", bump);
   const eyes = new MutationObserver(() => { mut++; bump(); });
   eyes.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -277,7 +290,7 @@ export function listenScript(id: string, got: readonly string[]): string {
     get n() { return n; }, doc: DOC,
     poll(got) {
       if (got.length) { q = q.filter((e) => !got.includes(e.i)); keep(); }
-      return JSON.stringify({ d: DOC, u: location.href, l: String(document.title).slice(0, 300), h: words(document.querySelector("h1"), 100), t: Date.now(), o: performance.timeOrigin, n, a: Date.now() - at, k: document.readyState !== "loading", z: Date.now() - moved < 1200, g: [r1(scrollX), r1(scrollY), innerWidth, innerHeight], q });
+      return JSON.stringify({ d: DOC, u: location.href, l: String(document.title).slice(0, 300), h: words(document.querySelector("h1"), 100), t: Date.now(), o: performance.timeOrigin, n, a: Date.now() - at, k: document.readyState !== "loading", z: Date.now() - moved < 1200, g: [r1(scrollX), r1(scrollY), innerWidth, innerHeight], q, v: beneath() });
     },
     off() { done.abort(); eyes.disconnect(); q = []; keep(); try { delete window.${HOOK}; } catch {} },
   };
@@ -347,6 +360,7 @@ export function readPoll(raw: unknown): Poll | null {
   return {
     doc, url: str(v.u, 4000), title: str(v.l, 300), head: str(v.h, 200), now: v.t, born: v.o, n: v.n, quiet: Math.max(0, v.a), ready: v.k === true, hot: v.z === true, sx, sy, vw, vh,
     presses: (Array.isArray(v.q) ? v.q.slice(0, MAX_QUEUE) : []).flatMap((e) => readPress(e) ?? []),
+    over: readPress(v.v),
   };
 }
 export interface Covers { always: Rect[]; filled: Rect[]; frames: Rect[]; doc: string; n: number }
