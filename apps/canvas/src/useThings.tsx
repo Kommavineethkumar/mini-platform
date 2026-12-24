@@ -27,7 +27,7 @@ import { ThingPicker } from "./ThingPicker";
 import { readThings } from "./thingReads";
 import { addedWords, linkedThings, rowsWanted, rowThings, settleThings } from "./thingsIn";
 import {
-  cardGrid, isLive, nextPlace, nextState, openThing, opensIn, placeTaken, SHARED_WHY, sharedPlace, startSize, THING_CARD, thingCards, thingIcon, thingKey, thingName, thingOf, THINGS, thingWords, whereFrom,
+  cardGrid, isLive, nextPlace, nextState, openThing, opensIn, placeTaken, SHARED_WHY, sharedPlace, startSize, THING_CARD, thingCards, thingIcon, thingKey, thingName, thingOf, thingWords, whereFrom,
   type CardGrid, type ItemThing, type Offered, type Thing, type ThingPlace, type ThingState,
 } from "./things";
 import { ThingWays, type Way } from "./ThingWays";
