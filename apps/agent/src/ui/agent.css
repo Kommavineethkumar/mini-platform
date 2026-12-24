@@ -3,6 +3,10 @@ html, body, #app { height: 100%; }
 body { background: var(--ground); overflow: hidden; }
 #app { display: flex; flex-direction: column; }
 
+/* The kit's field is one line high, text areas included, which cut a three-line box to a line and a half. Here a text area is
+   as tall as its rows. No more weight than the kit's rule, so a box that sets its own height below still does. */
+.inp:where(textarea) { height: auto; padding-block: var(--sp-15); }
+
 .ag-shell { flex: 1; min-height: 0; display: flex; position: relative; }
 .ag-list { width: 232px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
 .ag-list .row { margin: 0 var(--sp-15); border: 0; background: transparent; width: calc(100% - 12px); text-align: left; }
@@ -1865,6 +1869,10 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-bot > p { margin: 0; font-size: var(--fs-sm); }
 .ag-mail-from { font-family: var(--mono); font-size: var(--fs-meta); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-subject { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A task's remarks take a line of their own: in a column they squeezed the title beside them to nothing. */
+.ag-mail-note { grid-column: 1 / -1; overflow-wrap: anywhere; }
+/* A report to read before it is posted has the whole card, its box under its label and its buttons under both. */
+.ag-work-report { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .ag-mail-acts { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 /* AGT-49: Inbox / Answers / Held with their counts, and the Undo line after a delete. */
 .ag-mail-count { margin-left: var(--sp-15); color: var(--muted); font-variant-numeric: tabular-nums; }

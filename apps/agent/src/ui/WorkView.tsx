@@ -541,8 +541,8 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                       <span class="ag-mail-subject">{t.title}</span>
                       {t.work?.claimedAt ? <span class="muted">{ago(t.work.claimedAt)}</span> : null}
                       <Pill kind={tone(t)}>{workLine(t)}</Pill>
-                      {b.details?.[t.id] ? <span class="muted" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
-                      {untagged(b.tag, t) ? <span class="muted">Not tagged #{b.tag}, so it waits for your Start.</span> : null}
+                      {b.details?.[t.id] ? <span class="muted ag-mail-note" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
+                      {untagged(b.tag, t) ? <span class="muted ag-mail-note">Not tagged #{b.tag}, so it waits for your Start.</span> : null}
                       <TaskActions c={c} t={t} ready={fresh} current={() => !!work && freshWork.current === work} {...(b.held?.[t.id] !== undefined ? { held: b.held[t.id] } : {})} />
                     </li>
                   ))}
