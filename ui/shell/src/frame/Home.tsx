@@ -38,6 +38,7 @@ import { MiseCard } from "./MiseCard";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstStepsCard } from "./FirstStepsCard";
 import { HandedWorkCard } from "./HandedWorkCard";
+import { WorkLeftCard } from "./WorkLeftCard";
 import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
@@ -319,6 +320,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         <HandedWorkCard quiet={quiet === true} />
         <FirstStepsCard quiet={quiet === true} />
         <FirstDayCard quiet={quiet === true} />
+        <WorkLeftCard quiet={quiet === true} />
         <SeasonCard />
         <MiseCard />
         <NextThingCard />

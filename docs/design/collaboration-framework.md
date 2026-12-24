@@ -90,7 +90,8 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 - `mini.shared.onInfo` gives `{ available, comments, unread, resolved }` for an app that wants a count beside its own button; `mini.shared.discuss()` opens the discussion. Both are optional.
 - `mini.shared.openItem({ app, key, context? })` opens an item in the app it belongs to, for an app that lists other apps' items. That app gets the key in `onOpen` and nothing else; the caller needs `shell.views`.
 - `mini.shared.did("added 3 tasks")` puts a change in the team's "What changed" list (below). One line, where the app has just saved something the person did by hand to the item on show. The words go on from their name; without any it reads "changed it".
-- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole.
+- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole. An app that also has its own place to talk about the whole item shows it with `discussion: false`: one item never has two places to talk.
+- Notes tells a person named in a comment on a note's text through an open channel with a plain title, `comments on the note “Launch plan”`, never through the note's discussion ([note-text-comments](note-text-comments.md)). Its link's key is `<note id>#t.<comment id>`: a key may lead to a place inside the item, and the app that made it is the one that reads it.
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
 
@@ -176,6 +177,13 @@ Unread rows are in two groups. **Waiting on you** holds what is given to the rea
 **What came of a hand-over** is worded as that, not as a mention: "Ben has", "Ben gave back" and "Ben finished", then the title, with what Ben wrote under it (`outcomeOf` in `state/inboxAnswerLogic.ts`, `outcomeNote` in `@mini/briefs/handover`). One that came back waits on the reader again. "Ben has" asks for nothing: it is in the list, and neither read out nor part of the catch-up (`quiet`).
 
 **What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays: a question is still a question when the task is done. A snoozed task that settled meanwhile does not come back.
+
+### Waiting on others
+
+The other side of "Waiting on you" is at the end of the inbox, folded: "Waiting on others · 5, 1 past its date" (`frame/InboxGiven.tsx`, `state/inboxGiven.ts`, words in `state/inboxGivenLogic.ts`). It lists the open tasks the reader gave a teammate (`GET /orgs/{o}/tasks/given`), with where each stands: not answered, taken, or who wrote last. The ones past their date come first, then the ones that have waited longest.
+
+- **Ask** opens the same box as Reply with "How is this going?" in it, to send as it is or write over. It is a comment on the task that mentions whoever has it now. After asking, the row offers it again a day later, and never while the teammate says that the task is finished or ready for a look.
+- **It only answers when it is looked at.** The list is read while the inbox is open. It never rings, is not counted on the bell, and is left out with an older Portal.
 
 ### One catch-up on coming back
 
@@ -281,7 +289,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
-- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook and Builder call `did`; for other apps only Mini's own three show.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes and Creative call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 

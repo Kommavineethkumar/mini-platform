@@ -8,7 +8,7 @@ import type { CollabScope } from "@mini/types";
 import type { CoreOp } from "@mini/types/coreRoom";
 import { HostError, api } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
-import { mayTake } from "./firstDay";
+import { isTold, mayTake } from "./firstDay";
 import { peopleOf } from "./firstDayStore";
 import { NotKept, whyNotKept, type Kept } from "./firstStepsStore";
 import { goneWith, overId, overValue, parseOver, stayedWords, type HandedTalk, type Over, type Piece, type Stayed, type Who } from "./handWork";
@@ -32,12 +32,11 @@ const orgMember = (scope: CollabScope, id: string) => api.portal<{ member?: { na
 export interface Work { board: OnBoard; /** Null when they could not be read: the rest can still be handed over. */ talks: DiscussionEntry[] | null; ask: AskList | null; /** Who can take it: people here who may change things. */ people: Who[]; /** People whose work is here and who are not. The name is empty when nobody here knows it any more. */ gone: (Who & { n: number })[] }
 /** The most people who left that are looked up by name. */
 const GONE_MAX = 8;
-export async function readWork(scope: CollabScope): Promise<Work> {
-  const me = scope.self?.id ?? "";
-  const [raw, ask, here, all] = await Promise.all([
-    api.portal<unknown>(account(scope), "GET", `${placePath(scope)}/board`), readAsk(scope), peopleOf(scope, me), askable(scope), loadIndex(scope),
-  ]);
-  const board = parseBoard(raw), known = new Set([me, ...here.map((m) => m.userId), ...all.people.map((m) => m.userId)]);
+const readBoard = async (scope: CollabScope): Promise<OnBoard> => parseBoard(await api.portal<unknown>(account(scope), "GET", `${placePath(scope)}/board`));
+
+/** Who has open work here and is not in the place any more. Nobody when not everybody here could be read. */
+async function leftWith(scope: CollabScope, board: OnBoard, ask: AskList | null, here: readonly Member[], all: { people: Member[]; whole: boolean }): Promise<(Who & { n: number })[]> {
+  const known = new Set([scope.self?.id ?? "", ...here.map((m) => m.userId), ...all.people.map((m) => m.userId)]);
   const left = all.whole ? goneWith({ board, topics: ask?.topics ?? [] }, known).slice(0, GONE_MAX) : [];
   const gone = await Promise.all(left.map(async (g): Promise<(Who & { n: number })[]> => {
     const topic = ask?.topics.find((t) => t.who.id === g.id)?.who.name;
@@ -51,9 +50,24 @@ export async function readWork(scope: CollabScope): Promise<Work> {
       return [];
     }
   }));
+  return gone.flat();
+}
+/** The same for Home, which has nothing else of this read, and only when this person is one of those who are told. */
+export async function readLeft(scope: CollabScope): Promise<(Who & { n: number })[]> {
+  const me = scope.self?.id ?? "", [board, ask, here, all] = await Promise.all([readBoard(scope), readAsk(scope), peopleOf(scope, me), askable(scope)]);
+  const gone = await leftWith(scope, board, ask, here, all);
+  if (!gone.length) return [];
+  const it = (await api.portal<Record<string, { leadUserId?: unknown; createdBy?: unknown } | undefined>>(account(scope), "GET", placePath(scope)))[scope.kind], str = (v: unknown) => (typeof v === "string" ? v : null);
+  return isTold(here, me, { lead: str(it?.leadUserId), createdBy: str(it?.createdBy) }) ? gone : [];
+}
+
+export async function readWork(scope: CollabScope): Promise<Work> {
+  const me = scope.self?.id ?? "";
+  const [board, ask, here, all] = await Promise.all([readBoard(scope), readAsk(scope), peopleOf(scope, me), askable(scope), loadIndex(scope)]);
+  const gone = await leftWith(scope, board, ask, here, all);
   const index = indexOf(scope), can = (m: Member) => m.userId !== me && mayTake(m) && !!m.name.trim();
   return {
-    board, ask, talks: index?.status === "ready" ? [...index.entries.values()] : null, gone: gone.flat(),
+    board, ask, talks: index?.status === "ready" ? [...index.entries.values()] : null, gone,
     people: here.filter(can).map((m) => ({ id: m.userId, name: m.name })).sort((a, b) => a.name.localeCompare(b.name)),
   };
 }

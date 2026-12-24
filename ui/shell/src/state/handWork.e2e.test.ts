@@ -18,7 +18,7 @@ vi.mock("../api/client", async (orig) => {
 });
 
 import { countOf, countWords, workOf } from "./handWork";
-import { canTakeBack, handWork, readWork, undoHand } from "./handWorkDo";
+import { canTakeBack, handWork, readLeft, readWork, undoHand } from "./handWorkDo";
 import { gotOver, handed, lookHanded, resetHandForTests } from "./handWorkStore";
 import { activeTeamScope } from "./itemDiscussions";
 import { handItem, newClientId } from "./itemThread";
@@ -103,10 +103,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one hands everything over, the other fi
     work = await readWork(scope);
     expect(work.gone).toEqual([{ id: cal.id, name: "Cal", n: 3 }]);
     expect(work.people.map((p) => p.name)).toEqual(["Ben"]);
+    expect(await readLeft(scope)).toEqual(work.gone);
     const left = await handWork(scope, work.gone[0], who(ben, "Ben"), mine(work, cal.id), "");
     expect(left).toMatchObject({ stayed: [], tasks: [{ id: demo }, { id: venue }] });
     expect(canTakeBack(scope, left)).toBe(false);
-    expect((await readWork(scope)).gone).toEqual([]);
+    expect([(await readWork(scope)).gone, await readLeft(scope)]).toEqual([[], []]);
     scope = await be(ben);
     await lookHanded();
     expect(handed.value?.overs).toMatchObject([{ of: "Cal", by: { name: "Asha" }, words: "", topics: [{ title: "Access" }] }]);

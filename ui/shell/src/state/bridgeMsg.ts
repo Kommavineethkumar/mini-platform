@@ -22,7 +22,7 @@ import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, typ
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { PLACE_ROOM } from "@mini/types/places";
-import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
+import { SHARED_ASKS, parseDid, parseShownItem, parseSharedKey, type SharedAsk, type ShownItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
@@ -58,7 +58,7 @@ export type AppMessage =
   /** The sidebar row this view shows now, or null (state/viewRows.ts). */
   | { type: "sidebar.shows"; id: string | null }
   /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
-  | { type: "shared.show"; item: SharedItem | null }
+  | { type: "shared.show"; item: ShownItem | null }
   | { type: "shared.did"; words?: string }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk }
@@ -364,7 +364,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
 
   switch (d.type) {
     case "shared.show": {
-      const item = d.item === null ? null : parseSharedItem(d.item);
+      const item = d.item === null ? null : parseShownItem(d.item);
       return item || d.item === null ? { type: "shared.show", item } : null;
     }
     case "pages.into": {

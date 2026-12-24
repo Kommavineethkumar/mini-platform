@@ -371,7 +371,9 @@ export type LabId =
   | "repeatrun"
   | "printnote"
   | "teamnote"
-  | "foldercheckpoint" | "comparesourcesprintnote";
+  | "notecomments"
+  | "notereads"
+  | "foldercheckpoint";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -510,7 +512,7 @@ export const LABS: readonly Lab[] = [
     id: "paper",
     name: "Lend or copy a pane",
     sentence: "Lend, give or copy a pane to someone, see what crossed, and end a lend at any time.",
-    where: "A pane's View options: \"Pass this pane\" (under More… when the menu is long)",
+    where: "A pane's View options: \"Lend or copy this pane\" (under More… when the menu is long)",
     switch: { kind: "core", key: "labs.paper" },
     place: "panes",
   },
@@ -546,7 +548,7 @@ export const LABS: readonly Lab[] = [
     id: "baranswers",
     name: "Recent answers in the bar",
     sentence: "Keep eligible answers under the app's commands for half an hour, in memory only, so you can copy them or ask again. Browser commands still show their immediate result but aren't saved here.",
-    where: "The bar over a focused pane (needs \"The bar knows the pane\")",
+    where: "The bar over a focused pane (needs \"App commands first in the command bar\")",
     switch: { kind: "core", key: "labs.baranswers" },
     place: "commands",
     alsoNeeds: "bar",
@@ -578,7 +580,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "seams",
     name: "Remember what moved between panes",
-    sentence: "When you move something from one pane to another, Mini remembers the seam between them for the session.",
+    sentence: "When you move something from one pane to another, Mini remembers the link between them for the session.",
     where: "Between panes",
     switch: { kind: "core", key: "labs.seams" },
     place: "panes",
@@ -621,7 +623,7 @@ export const LABS: readonly Lab[] = [
     id: "tidesnooze",
     name: "Requests wait for an answer",
     sentence: "A request that needs your OK can't be swiped or closed away: you answer it or snooze it for 10 minutes, and it says how long it has waited. Snoozing never answers it.",
-    where: "Request notices (needs \"Tide\")",
+    where: "Request notices (needs \"Notices that wait while you read\")",
     switch: { kind: "core", key: "labs.tidesnooze" },
     place: "notices",
     alsoNeeds: "tide",
@@ -653,15 +655,15 @@ export const LABS: readonly Lab[] = [
   {
     id: "cairn",
     name: "A note when you leave a pane",
-    sentence: "When you leave a pane, Mini drafts a two line stone of where you were and what you were about to do. It stays on this computer, and reopening it puts you back.",
-    where: "Command bar: \"Stones\", and Settings › Hand-off",
+    sentence: "When you leave a pane, Mini drafts a two line note of where you were and what you were about to do. It stays on this computer, and reopening it puts you back.",
+    where: "Command bar: \"Pane notes\", and Settings › Hand-off",
     switch: { kind: "core", key: "labs.cairn" },
     place: "history",
   },
   {
     id: "journal",
     name: "A diary of your day",
-    sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts dissolve at midnight unless you keep them.",
+    sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts are deleted at midnight unless you keep them.",
     where: "Sidebar menu: Journal layout",
     switch: { kind: "core", key: "labs.journal" },
     place: "sidebar",
@@ -670,7 +672,7 @@ export const LABS: readonly Lab[] = [
     id: "receipt",
     name: "What Mini keeps on this device",
     sentence: "A plain receipt of what Mini keeps on this device today, each line with how many, where, for how long and a Forget button.",
-    where: "Settings › Privacy and data, and the command bar: \"Show today's data receipt\"",
+    where: "Settings › Privacy and data, and the command bar: \"See what Mini keeps on this device\"",
     switch: { kind: "core", key: "labs.receipt" },
     place: "privacy",
     defaultOn: true,
@@ -710,7 +712,7 @@ export const LABS: readonly Lab[] = [
     id: "mise",
     name: "Get panes ready for a meeting",
     sentence: "Before a meeting on your Schedule, or at an hour you usually open a room, an empty pane offers the desk for it with the reason. Set it up arranges panes in one step and one undo puts them back; nothing is sent or run.",
-    where: "An empty pane, and the command bar: \"Set the desk for\"",
+    where: "An empty pane, and the command bar: \"Get panes ready for\"",
     switch: { kind: "core", key: "labs.mise" },
     place: "history",
   },
@@ -726,7 +728,7 @@ export const LABS: readonly Lab[] = [
     id: "tape",
     name: "Rewind the desk",
     sentence: "Mini keeps a film of your desk on this device for 30 days: which panes stood where and each page's address, never what was in them. Rewind the desk and put it back like it was.",
-    where: "Command bar: \"Rewind the desk\", and the time ribbon at the sidebar foot",
+    where: "Command bar: \"Rewind the desk\", and the desk history at the foot of the sidebar",
     switch: { kind: "core", key: "labs.tape" },
     place: "history",
   },
@@ -1254,7 +1256,7 @@ export const LABS: readonly Lab[] = [
     id: "rim",
     name: "Light on busy panes",
     sentence: "Orange means the pane is working, blue that it waits on you, green that it listens, each with its own small mark. The light goes out while you are Presenting, sharing or away, and keeps still with reduced motion.",
-    where: "Pane headers, or the top bar when one view fills the window; the command bar: \"Ambient rim\"",
+    where: "Pane headers, or the top bar when one view fills the window; the command bar: \"Light on busy panes\"",
     switch: { kind: "core", key: "labs.rim" },
     place: "panes",
   },
@@ -1507,7 +1509,7 @@ export const LABS: readonly Lab[] = [
     id: "cables",
     name: "Connect two panes",
     sentence: "Drag a line from one pane to another. What you select, or Schedule's next event, then goes to Notes as a new line or to the Agent as a draft it never sends. Only you can connect panes, and nothing leaves this device.",
-    where: "The plug buttons in a pane's header when two or more panes are open; the cable's count opens its list",
+    where: "The dots and rings in a pane's header when two or more panes are open; the number on the line opens its list",
     switch: { kind: "core", key: "labs.cables" },
     place: "panes",
   },
@@ -1563,8 +1565,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "river",
     name: "The day at a glance",
-    sentence: "Events are stones in the river, and free time says how long it is. Drop a Team board task into free time to plan it, with an Undo. That block stays on this device, and in a shared schedule only you see what it is.",
-    where: "Schedule, the River view",
+    sentence: "Schedule draws the day as one line of events, and free time between them says how long it is. Drop a Team board task into free time to plan it, with an Undo. That block stays on this device, and in a shared schedule only you see what it is.",
+    where: "Schedule, the At a glance view",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
   },
   {
@@ -2040,6 +2042,20 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
   },
   {
+    id: "notecomments",
+    name: "Comments on the text",
+    sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. A teammate you name is told in their inbox. A comment stays with its words as the text changes, and is kept when they are removed.",
+    where: "Open note of a team: choose words and press \"Comment\", or More, \"Comments on the text\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteComments" },
+  },
+  {
+    id: "notereads",
+    name: "Ask people to read this",
+    sentence: "Ask teammates to read a team's shared note, by a day if you like. They get one message in their inbox, a small mark in the Notes list and one quiet line over the note, where they press \"I've read it\". Everyone on the note sees who has read it. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded.",
+    where: "Open note of a team: More, \"Ask people to read this…\"; then \"3 of 5 have read it\" under the note",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteReads" },
+  },
+  {
     id: "filepreviews",
     name: "See files, not just names",
     sentence: "Pictures show as pictures in the preview, Markdown is laid out as a page with its raw text one press away, and a folder that holds pictures can show them as a grid. Nothing in your files changes.",
@@ -2415,12 +2431,12 @@ export const LABS: readonly Lab[] = [
   // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
   // whose size follows how often it is opened and how long it has your focus on this device, fading after two unused weeks and
   // wilting after six, each with a sentence saying why (state/grow.ts, growStore.ts, pages/library/Garden.tsx). A wilted app offers
-  // "Remove it?", which only opens its own Uninstall and confirmation. Nothing is removed, disabled or hidden on its own, and usage
+  // "Uninstall it?", which only opens its own Uninstall and confirmation. Nothing is removed, disabled or hidden on its own, and usage
   // stays on this device (the hub's org-wide admin view is not built).
   {
     id: "grow",
     name: "Apps sized by use",
-    sentence: "Tiles grow with how often and how long you use an app, and fade when you stop. After six weeks one may ask \"Remove it?\", but only you can remove it. What Mini notes about your use stays on this device and is never sent.",
+    sentence: "Tiles grow with how often and how long you use an app, and fade when you stop. After six weeks one may ask \"Uninstall it?\", but only you can uninstall it. What Mini notes about your use stays on this device and is never sent.",
     where: "Library › Installed (Garden), and the sidebar's app buttons",
     switch: { kind: "core", key: "labs.grow" },
     place: "library",
@@ -2545,8 +2561,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "fork",
     name: "Open an earlier moment as a room",
-    sentence: "Rewind the desk gets \"Fork from here\". Pages reopen at their address and documents as they are saved now, private panes stay empty, and nothing the Agent did is run again. The new room is yours to keep or close.",
-    where: "Command bar: \"Rewind the desk\", then \"Fork from here\"; the fork in the Rooms sidebar",
+    sentence: "Rewind the desk gets \"Open as a new room\". Pages reopen at their address and documents as they are saved now, private panes stay empty, and nothing the Agent did is run again. The new room is yours to keep or close.",
+    where: "Command bar: \"Rewind the desk\", then \"Open as a new room\"; the copy in the Rooms sidebar",
     switch: { kind: "core", key: "labs.fork" },
     place: "history",
     alsoNeeds: "tape",
@@ -2622,7 +2638,7 @@ export const LABS: readonly Lab[] = [
     id: "chromeond",
     name: "Hide the top bar while you work",
     sentence: "Choose 8 seconds, 20 seconds or a minute for each pane; every pane starts at Never. The bar comes back when you move to the top edge, press F6 or something there needs you. Screen readers always get the whole bar.",
-    where: "A pane's View options › Band steps aside (under More… when the menu is long); the command bar: \"Band steps aside in this pane\"",
+    where: "A pane's View options › Hide the top bar (under More… when the menu is long); the command bar: \"Hide the top bar in this pane\"",
     switch: { kind: "core", key: "labs.chromeond" },
     place: "panes",
   },
@@ -2636,7 +2652,7 @@ export const LABS: readonly Lab[] = [
     id: "remotehand",
     name: "Use your phone as a trackpad",
     sentence: "Drag to point and tap to click, inside Mini only and not while it is locked. It can press Don't allow, but never Allow, Approve or anything that sends, pays, deletes or signs. Unpairing the phone stops it at once.",
-    where: "Remote on your paired phone: the Hand tab; on your computer, the blue cursor labelled with your phone",
+    where: "Remote on your paired phone: the Trackpad tab; on your computer, the blue cursor labelled with your phone",
     switch: { kind: "core", key: "labs.remotehand" },
     place: REMOTE_APP,
   },
@@ -2651,7 +2667,7 @@ export const LABS: readonly Lab[] = [
     id: "circleit",
     name: "Pen strokes as commands",
     sentence: "Circle a paragraph, strike it through or draw an arrow to another pane. Mini asks first, like \"Cut this paragraph?\", and acts when you press Do it, with Undo. Asking the Agent only fills its message box, unsent.",
-    where: "Notes, the Editor and the seams between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\", \"Undo the last pen command\"",
+    where: "Notes, the Editor and the lines between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\", \"Undo the last pen command\"",
     switch: { kind: "core", key: "labs.circleit" },
     place: "dev.mini.notes",
     alsoNeeds: "cables",
@@ -2691,7 +2707,7 @@ export const LABS: readonly Lab[] = [
     id: "commons",
     name: "Panes standing around you",
     get sentence() { return `Press ${formatShortcut("Mod+Shift+H")} and turn with the arrow keys or a drag. Commands act on the card you face, which is live. The same key puts every pane back. The layout is kept for each room on this device.`; },
-    get where() { return `Command bar: "Stand in the Commons", or ${formatShortcut("Mod+Shift+H")}`; },
+    get where() { return `Command bar: "Panes standing around you", or ${formatShortcut("Mod+Shift+H")}`; },
     switch: { kind: "core", key: "labs.commons" },
     place: "panes",
   },
@@ -2703,7 +2719,7 @@ export const LABS: readonly Lab[] = [
     id: "pointertail",
     name: "Running work beside the pointer",
     sentence: "It shows an Agent run, a download, a timer or voice, and rests at the edge of the pane when you stop moving. Press and hold it, or press Shift+Esc, to stop or steer a run. It approves nothing itself.",
-    where: "Everywhere in the window; the command bar: \"Unfurl the pointer tail\"",
+    where: "Everywhere in the window; the command bar: \"Show running work beside the pointer\"",
     switch: { kind: "core", key: "labs.pointertail" },
     place: "look",
   },
@@ -3346,7 +3362,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sitecards",
     name: "Live cards for websites",
-    sentence: "A card can show unread mail, a pull request's checks or a price. Right-click the tab and choose Live card to make your own. It reads only a tab that is awake, never a private one, and what it reads stays on this device.",
+    sentence: "A card can show unread mail, a pull request's checks or a price. To make your own, choose Make a live card from parts of this page… in the Browser's More menu. It reads only a tab that is awake, never a private one, and what it reads stays on this device.",
     where: "Sidebar: website tabs and pinned icons",
     switch: { kind: "core", key: "labs.sitecards" },
     place: "sidebar",

@@ -1025,7 +1025,7 @@
     {
       "id": "next",
       "title": "Up next",
-      "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With the River lab on it shows the next two islands of today. Titles only you can see stay hidden while Mini is locked.",
+      "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With \"The day at a glance\" on it shows the next two events of today. Titles only you can see stay hidden while Mini is locked.",
       "action": "schedule.widget.next.v1",
       "sizes": [
         "s",
@@ -1171,7 +1171,7 @@
     {
       "key": "labsRiver",
       "type": "boolean",
-      "title": "Labs: The day as a river",
+      "title": "Labs: The day at a glance",
       "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told (if you share when you are busy, others see only that you are). Off by default; also in Settings › Labs.",
       "default": false
     },
