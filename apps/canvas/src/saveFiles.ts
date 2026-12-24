@@ -10,7 +10,7 @@
 import { copyOf, type BoardCopy } from "./copies";
 import type { ExportScope } from "./exportScope";
 import { scopeIds } from "./exportScope";
-import { slidesIn } from "./exportSlides";
+import { slidesIn } from "./slides";
 import { attached, descendants, isConnector, isOpaque, type Doc, type ShapeId } from "./model";
 import { cut } from "./handoff";
 import type { Layout } from "./spatial";
