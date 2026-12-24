@@ -90,8 +90,8 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
         <div ref={box}>
           <Form board={board} draft={form.draft} place={all} busy={busy} me={scope.self?.id ?? ""} onChange={(draft) => { setForm({ ...form, draft }); setError(undefined); if (startOf(draft) !== startOf(form.draft)) setToo(false); }} />
           <p class="rules-says">{inWords}</p>
-          {/* Heard once a name is typed, not again for each of its letters. */}
-          <SaidWhenSettled text={inWords} />
+          {/* Heard once a name is typed, not again for each of its letters. The box below comes a moment later, so it is told as well. */}
+          <SaidWhenSettled text={made && here.length ? `${inWords} Below, you can have it done once for ${alreadyWords(made, here.length)}.` : inWords} />
           {made && !read.off && form.was?.on !== false && <Already scope={scope} rule={made} was={form.was} board={board} place={all} runs={read.runs} busy={busy} found={here} on={too} onFound={setFound} onChange={setToo} />}
           {form.was && <Button class="rules-out" size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void act(() => dropRule(scope, form.was as Rule), "Rule taken out. What it did stays", FIRST)}>Take this rule out</Button>}
         </div>

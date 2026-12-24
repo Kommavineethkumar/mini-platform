@@ -488,6 +488,8 @@ describe("what is so already", () => {
   it("is named, and left alone unless they ask for it", async () => {
     fill([late("t1", "Launch page"), late("t2", "Price list")]); await start();
     expect(tick()?.textContent).toBe("Do this once for the 2 tasks that are late already“Launch page” and “Price list”. Without this, the rule leaves them as they are.");
+    // The box comes a moment after the last choice, so it is told aloud as well.
+    await vi.waitFor(() => expect(must(dialog()).querySelector(".sr-only[role=status]")?.textContent).toMatch(/\. Below, you can have it done once for the 2 tasks that are late already\.$/), 3000);
     await click(button("Save rule")); await flush(30);
     expect(kept()).toHaveLength(1); expect(portal.rooms.ruleruns ?? {}).toEqual({});
   });
