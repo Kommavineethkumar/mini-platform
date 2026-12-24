@@ -19,6 +19,7 @@ import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
 import { searchTeam, type TeamFound } from "./teamSearch";
+import { callOffMeeting, moveMeeting, type CalledOff, type Moved } from "./teamMeetingChange";
 import { answerMeeting, teamMeetings, type Answered, type Meetings } from "./teamMeetings";
 import { invite, teamTimes, type Invited, type TimesFound } from "./teamTimes";
 import { noteForAway, type Noted } from "./teamCover";
@@ -83,7 +84,7 @@ export type Actions = {
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
-  "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number }; output: { changed: boolean; seq?: number; note?: string } };
+  "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number; was?: string }; output: { changed: boolean; seq?: number; note?: string } };
   "platform.team.discussion.undecide.v1": { input: ItemInput & { text: string; seq: number }; output: { changed: boolean; note?: string } };
   "platform.team.questions.v1": { input: { show?: string; limit?: number }; output: TeamQuestions };
   "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean }; output: { asked: true; seq: number; note?: string } };
@@ -109,6 +110,8 @@ export type Actions = {
   "platform.team.meeting.invite.v1": { input: { to: string[]; title: string; start: string; minutes: number; note?: string; anyway?: boolean }; output: Invited };
   "platform.team.meetings.v1": { input: { show?: "all" | "asks"; person?: string; days?: number; limit?: number }; output: Meetings };
   "platform.team.meeting.answer.v1": { input: { event: string; title: string; start: string; answer: string; note?: string }; output: Answered };
+  "platform.team.meeting.move.v1": { input: { event: string; title: string; to: string[]; was: string; start: string; minutes: number; anyway?: boolean }; output: Moved };
+  "platform.team.meeting.cancel.v1": { input: { event: string; title: string; to: string[]; start: string; onlyThisTime?: boolean }; output: CalledOff };
   "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 
@@ -429,5 +432,7 @@ export default defineWorker<Actions>({
   "platform.team.meeting.invite.v1": (input, ctx) => invite(ctx, input),
   "platform.team.meetings.v1": (input, ctx) => teamMeetings(ctx, input),
   "platform.team.meeting.answer.v1": (input, ctx) => answerMeeting(ctx, input),
+  "platform.team.meeting.move.v1": (input, ctx) => moveMeeting(ctx, input),
+  "platform.team.meeting.cancel.v1": (input, ctx) => callOffMeeting(ctx, input),
   "platform.team.status.clear.v1": (_input, ctx) => clearStatus(ctx),
 });

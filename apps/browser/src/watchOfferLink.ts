@@ -1,6 +1,7 @@
 // Joins the offer to watch a page (watchOffer.ts) to the page watcher (watch/, docs/design/page-watch.md). "Tell me" is the whole setup:
 // the line already said what Mini will do. The page's own words for it ("sold out") are waited on until they go, which costs nothing and
-// needs no model; without such words any change is told. The first look is made at once, so a page that Mini can't check is said there
+// needs no model, and is told right away, since the moment is what was asked for; without such words any change goes in the summary
+// (docs/design/page-updates.md). The first look is made at once, so a page that Mini can't check is said there
 // and then and not watched for nothing.
 import { mini } from "./mini";
 import { offerWatches, sayWatch } from "./watchOffer";
@@ -19,7 +20,7 @@ interface Made { watch: Shown; created: boolean; alreadyTrue: boolean }
 
 const remove = (id: string): Promise<boolean> => mini.call("browser.watch.remove.v1", { id }).then(() => true, () => false);
 const create = (a: WatchAsk, ask: string): Promise<Made> =>
-  mini.call<Made>("browser.watch.create.v1", { url: a.url, tabId: a.tabId, title: Array.from(a.title.trim()).slice(0, TITLE_MAX).join(""), ask }, { timeoutMs: FIRST_LOOK_MS });
+  mini.call<Made>("browser.watch.create.v1", { url: a.url, tabId: a.tabId, title: Array.from(a.title.trim()).slice(0, TITLE_MAX).join(""), ask, ...(ask ? { tell: "notice" } : {}) }, { timeoutMs: FIRST_LOOK_MS });
 
 export async function watchPage(a: WatchAsk): Promise<void> {
   const slow = setTimeout(() => sayWatch("Mini is taking a first look at this page."), SLOW_MS);
