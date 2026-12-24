@@ -1,0 +1,13 @@
+/* The map: the workspaces, and the chosen one's details beside them. In a narrow pane the details go under the map: beside it their
+   290px left the cards a strip. */
+.map-fit { flex: 1; min-height: 0; display: flex; container-type: inline-size; }
+.map-split { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.map-side { flex: none; box-sizing: border-box; width: 290px; border-left: 1px solid var(--hair); }
+@container (max-width: 620px) {
+  .map-split { flex-direction: column; }
+  .map-side { width: 100%; max-height: 45%; border-left: 0; border-top: 1px solid var(--hair); }
+}
+/* A workspace's card is one button: it answers the pointer as a row does. */
+.map-card { background: var(--ground); }
+.map-card:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
+.map-card:active { background-image: linear-gradient(var(--press), var(--press)); }
