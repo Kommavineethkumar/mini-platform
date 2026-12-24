@@ -4,7 +4,7 @@
 import type { SidebarEntry } from "@mini/types";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef } from "preact/hooks";
-import { RUNNING_STALE_MS, recipeOfRow } from "../sidebar";
+import { RUNNING_STALE_MS, draftOfRow, recipeOfRow } from "../sidebar";
 
 /** The running rows that are too old to be a live run, as they should read now: no spinner, no "Running". Pure, tested. */
 export function settledRows(entries: readonly SidebarEntry[], now: number): SidebarEntry[] {
@@ -18,11 +18,14 @@ export function settledRows(entries: readonly SidebarEntry[], now: number): Side
 
 /**
  * Answer `sidebar.activate` for a recipe's row with `open(recipeId)`, and settle stale running rows once. Quiet where the
- * host has no sidebar. `open` may change between renders.
+ * host has no sidebar. `open` may change between renders; what it returns, if anything, is the answer (`{another}`). The
+ * main view answers its drafts' rows itself (drafts.ts); the sidebar panel hands them on with `openDraft`.
  */
-export function useSidebarRows(open: (recipeId: string) => void): void {
+export function useSidebarRows(open: (recipeId: string) => unknown, openDraft?: (key: string) => void): void {
   const opener = useRef(open);
   opener.current = open;
+  const draftOpener = useRef(openDraft);
+  draftOpener.current = openDraft;
   useEffect(() => {
     const sidebar = mini.sidebar;
     if (!sidebar) return;
@@ -31,8 +34,10 @@ export function useSidebarRows(open: (recipeId: string) => void): void {
     try {
       off = sidebar.on("activate", ({ id }) => {
         const recipeId = recipeOfRow(id);
-        if (!recipeId) return { opened: false };
-        opener.current(recipeId);
+        if (recipeId) return opener.current(recipeId) ?? { opened: true };
+        const draft = draftOfRow(id);
+        if (!draft || !draftOpener.current) return { opened: false };
+        draftOpener.current(draft);
         return { opened: true };
       });
     } catch { /* outside the shell */ }

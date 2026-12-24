@@ -5,6 +5,8 @@
 //!   offers a way to hide it: the person who wants it gone turns the setting off, which also lets Mini quit with its last window.
 //! * A click on the icon opens the main window (macOS and Windows: left click; the right click shows the menu; Linux: the
 //!   host's "activate", usually the left click, and its own menu gesture).
+//! * It says two things at a glance, both still pictures of the one mark (`crate::icon::tray_rgba_showing`): what Mini is doing
+//!   (its face: at work, paused) and that something needs the person (a dot in the corner).
 //! * The menu is [`crate::background::menu_model`] drawn as native items; the tooltip is the constant `Mini`.
 //! * Linux uses the pure-Rust `ksni` backend of `tray-icon` (a D-Bus StatusNotifierItem), so there is no libappindicator to load. It
 //!   needs a tray host on the session bus (KDE, XFCE, Cinnamon, MATE, Budgie, and GNOME with the AppIndicator extension):
@@ -12,7 +14,7 @@
 
 use crate::app::UserEvent;
 use crate::background::{menu_model, MenuEntry, TrayCommand, TOOLTIP};
-use crate::glance::TrayMark;
+use crate::glance::TrayLook;
 use mini_host::background::Snapshot;
 use mini_host::os::Os;
 use std::sync::Mutex;
@@ -24,7 +26,7 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 pub struct Tray {
     icon: TrayIcon,
     shown: Vec<MenuEntry>,
-    mark: TrayMark,
+    look: TrayLook,
 }
 
 impl Tray {
@@ -45,7 +47,7 @@ impl Tray {
             .with_menu_on_right_click(true)
             .build()
             .map_err(|e| format!("Mini could not put its icon in the {}: {e}", area_name()))?;
-        Ok(Tray { icon: built, shown: entries, mark: TrayMark::None })
+        Ok(Tray { icon: built, shown: entries, look: TrayLook::default() })
     }
 
     /// Where the icon is on screen (physical), when the system says: Linux trays never do.
@@ -63,19 +65,19 @@ impl Tray {
         }
     }
 
-    /// Draw or clear the mark that says requests are waiting (crate::glance). The tooltip stays the constant.
-    pub fn set_mark(&mut self, mark: TrayMark) {
-        if mark == self.mark {
+    /// Draw what the icon has to say: Mini's face and the mark that requests are waiting (crate::glance). The tooltip stays the constant.
+    pub fn set_look(&mut self, look: TrayLook) {
+        if look == self.look {
             return;
         }
-        let (rgba, side, _) = crate::icon::tray_rgba_marked(mark);
+        let (rgba, side, _) = crate::icon::tray_rgba_showing(look);
         match Icon::from_rgba(rgba, side, side) {
             // The icon keeps the template flag it was built with.
             Ok(icon) => match self.icon.set_icon(Some(icon)) {
-                Ok(()) => self.mark = mark,
+                Ok(()) => self.look = look,
                 Err(e) => tracing::warn!("could not redraw the {} icon: {e}", area_name()),
             },
-            Err(e) => tracing::warn!("the marked tray icon image is invalid: {e}"),
+            Err(e) => tracing::warn!("the redrawn tray icon image is invalid: {e}"),
         }
     }
 
