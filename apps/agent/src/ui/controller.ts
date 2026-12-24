@@ -96,6 +96,8 @@ import { SetupActions } from "./controllerSetups";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import { prices, type PriceTable } from "../core/pricing";
 import { usageAdvice, usageQuestion, type UsageAdvice } from "../core/usage-advice";
+import { BOT_NAME_MAX } from "../core/bot-limits";
+import { botOffer, type BotMatch, type BotProposal } from "../core/bot-offer";
 import type { Setup } from "../core/setups";
 import { SkillEditActions } from "./controllerSkillEdit";
 import type { BackgroundActions } from "./controllerBackground";
@@ -1421,15 +1423,61 @@ export class Controller {
     if (!open()) return;
     let can = false;
     try { can = (await this.platform.canSaveSkills?.()) === true; } catch { can = false; }
-    if (!can || !open()) return;
+    const bot = await this.botFor(offer);
+    if ((!can && !bot) || !open()) return;
     this.skillOfferSeq++;
-    this.set({ skillOffer: { convId, hintId: offer.hintId, title: offer.title, count: offer.count, runIds: offer.runIds, phase: "offer" } });
+    this.set({ skillOffer: { convId, hintId: offer.hintId, title: offer.title, count: offer.count, runIds: offer.runIds, phase: "offer", ...(bot ? { bot } : {}), ...(can ? {} : { canSkill: false }) } });
+  }
+
+  /** The bot this repeated task could be, worked out from its runs with no model call (core/bot-offer.ts). */
+  private async botFor(offer: SkillOffer): Promise<BotProposal | BotMatch | undefined> {
+    try {
+      const runs = (await Promise.all(offer.runIds.map((id) => this.store.getRun(id).catch(() => undefined)))).filter((r): r is Run => !!r);
+      if (runs.length < offer.runIds.length) return undefined;
+      return botOffer({ runs, title: offer.title, bots: this.state.convs, actions: this.state.actions });
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** "Meet the bot": it introduces itself. Nothing is made. */
+  meetBot(): void {
+    const offer = this.state.skillOffer;
+    if (offer?.phase === "offer" && offer.bot?.kind === "new") this.set({ skillOffer: { ...offer, phase: "meet" } });
+  }
+
+  /** "Add this bot": the person admits it, under the name in the box. Its chat opens; its schedule waits there to be turned on. */
+  async admitBot(name: string): Promise<void> {
+    const offer = this.state.skillOffer;
+    if (offer?.phase !== "meet" || offer.bot?.kind !== "new") return;
+    const b = offer.bot, wanted = name.replace(/\s+/g, " ").trim();
+    if (!wanted || wanted.length > BOT_NAME_MAX) { this.set({ skillOffer: { ...offer, error: `Give it a name of up to ${BOT_NAME_MAX} characters.` } }); return; }
+    const { error: _error, ...clean } = offer;
+    this.set({ skillOffer: { ...clean, phase: "admitting" } });
+    try {
+      const greeting = b.greeting.replace(b.name, () => wanted);
+      await this.createBot(wanted, b.role, b.instructions, { mode: b.mode, scopes: b.scopes, identity: { greeting }, suggest: { when: b.when, prompt: b.prompt } });
+      await this.markHint(offer.hintId, "saved");
+      if (this.state.skillOffer?.hintId === offer.hintId) this.set({ skillOffer: undefined });
+    } catch (e) {
+      if (this.state.skillOffer?.hintId === offer.hintId) this.set({ skillOffer: { ...clean, phase: "meet", error: `Could not add this bot: ${errMessage(e)}` } });
+    }
+  }
+
+  /** One of their bots does this already: open its chat with the request in the box, not sent. */
+  async askBotInstead(): Promise<void> {
+    const offer = this.state.skillOffer;
+    if (offer?.phase !== "offer" || offer.bot?.kind !== "existing") return;
+    const { id, prompt } = offer.bot;
+    this.clearSkillOffer();
+    await this.open(id);
+    if (this.state.conv?.id === id) this.set({ prefill: { text: prompt, n: (this.state.prefill?.n ?? 0) + 1 } });
   }
 
   /** The card goes away: the next send, Not now, Cancel. A save that is going is not interrupted. */
   private clearSkillOffer(): void {
     const offer = this.state.skillOffer;
-    if (!offer || offer.phase === "saving") return;
+    if (!offer || offer.phase === "saving" || offer.phase === "admitting") return;
     this.skillOfferSeq++;
     this.skillOfferAbort?.abort();
     this.skillOfferAbort = undefined;
@@ -1439,7 +1487,7 @@ export class Controller {
   /** Not now: this kind of task is not offered again. No model call. */
   async dismissSkillOffer(): Promise<void> {
     const offer = this.state.skillOffer;
-    if (offer?.phase !== "offer") return;
+    if (offer?.phase !== "offer" && offer?.phase !== "meet") return;
     this.clearSkillOffer();
     await this.markHint(offer.hintId, "dismissed");
   }
@@ -1490,7 +1538,7 @@ export class Controller {
     if (!convId) { this.set({ error: "Open a chat first, then try again." }); return false; }
     const busy = () => {
       const phase = this.state.skillOffer?.phase;
-      return phase === "drafting" || phase === "preview" || phase === "saving";
+      return phase === "drafting" || phase === "preview" || phase === "saving" || phase === "admitting";
     };
     if (busy()) { this.set({ error: "Finish or close the skill that is open first." }); return false; }
     let can = false;

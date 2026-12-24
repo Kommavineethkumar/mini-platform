@@ -1225,7 +1225,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             if !native.accept_glance(model) {
                                 tracing::debug!("the shell published a glance model that was refused");
                             }
-                            bgrt.set_mark(native.glance_mark());
+                            bgrt.set_glance(native.glance_mark(), native.glance_working());
                             if desktop_services {
                                 menu.update_badge(|| native.glance_badge());
                             }

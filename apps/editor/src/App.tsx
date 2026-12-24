@@ -16,6 +16,8 @@ import { fileIcon } from "./fileIcon";
 import { explain, fsx, indexFiles, isNoWorkspace, isNotText, isTemporaryFolderRead, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
+import { useLabSwitch } from "./labSwitch";
+import { LazyParts } from "./parts/LazyParts";
 import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
 import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
@@ -25,6 +27,8 @@ import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { type RecentFile, RecentStore } from "./recent";
 import { copyText } from "./clipboard";
+import { ChangeCount, ChangesCard } from "./changes/ChangesCard";
+import { useChanges } from "./changes/useChanges";
 import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
@@ -46,13 +50,21 @@ import { BarDryRunView, useBarDryRun, type KeptSource } from "./BarDryRun";
 import { dryTabMark } from "./barPreview";
 import { useBarFill } from "./barFill";
 import { readKept, sweepKept, undoKey } from "./undo";
+import { useGridMode } from "./grid/link";
+import { LazyGrid } from "./grid/LazyGrid";
+import { GridStatus } from "./grid/GridStatus";
+import { isGridPath, keepLineEndings } from "./grid/eol";
+import { labSwitchOn } from "./labSwitch";
 import { fileMarks, marksTeller, type MarksTeller } from "./placeMarks";
+import { useBeside } from "./beside/useBeside";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
 const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
 const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
+/** Write beside the preview (Labs, ./beside): loads the first time Both shows. */
+const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) => m.BesidePane));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
 const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; stain?: readonly StainMark[] }>(() => import("./markdown").then((m) => function Markdown({ text, onLink, stain }) {
   const link = useRef(onLink);
@@ -116,6 +128,8 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
 type Pos = { line?: number; column?: number };
 type Mode = "edit" | "preview" | "diff";
+/** What the file's place shows: a mode, or the grid of a .csv or .tsv in place of Edit (Labs, grid/link.ts). */
+type Shown = Mode | "table";
 class ReviewLeft extends Error {}
 type CheckpointDiff = { path: string } & ({ loading: true } | { error: string } | { none: true } | { rows: DiffRow[]; note?: string; label: string });
 
@@ -153,6 +167,9 @@ export function App() {
   const premended = usePremended();
   const [quick, setQuick] = useState(false);
   const [find, setFind] = useState<string | null>(null);
+  /** Go to a part of the file (Labs): the file whose list is open (parts/PartsList.tsx). */
+  const partsLab = useLabSwitch("labsParts"), partsOn = useRef(partsLab); partsOn.current = partsLab;
+  const [parts, setParts] = useState<string | null>(null);
   const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean; error?: string }>({ files: [], truncated: false, loading: false });
   const [newFile, setNewFile] = useState<{ name: string; dir: string } | null>(null);
   const newFileJob = useRef<symbol | null>(null);
@@ -226,12 +243,21 @@ export function App() {
   const tabStrip = useRef<HTMLDivElement>(null);
   useListMotion(tabStrip, tabs.map((t) => t.path));
   const rootRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  /** Both (Labs, ./beside): the text as in Edit, so `mode` stays "edit", with the laid-out page next to it. */
+  const beside = useBeside(bodyRef);
   const view = useRef<EditorView | null>(null);
   const states = useRef(new Map<string, EditorState>());
   const saved = useRef(new Map<string, Text>());
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
   const activeRef = useRef<string | null>(null);
-  const modeRef = useRef<Mode>("edit"); modeRef.current = mode;
+  const modeRef = useRef<Shown>("edit"); modeRef.current = mode; // "table" once it is known below that the grid shows
+  /** Tables as a grid (Labs): the grid edits the same document, so what is being typed in it goes in before the document is read. */
+  const grid = useGridMode();
+  const gridLink = grid.link;
+  /** See what you changed (Labs, ./changes): the text each open file started from, and the marks where it differs now. */
+  const textShows = useRef(false);
+  const changes = useChanges(view, activeRef, active, textShows);
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
   const fileRefs = useRef(new FileRefs());
   /** Living seams (labs): what landed here from another pane and what was lifted out of here, followed through this pane's edits (seams.ts). */
@@ -331,6 +357,8 @@ export function App() {
       saver.schedule(ws, p, () => draftSource(ws, p));
       if (autosaveOn()) autosaver.touch(p);
       cursor.total(v.state.doc.lines);
+      gridLink.changed();
+      beside.edited();
     },
     onSelection: (v: EditorView) => {
       const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
@@ -343,6 +371,7 @@ export function App() {
       }
       const s = m.empty || !activeRef.current ? null : selectionOf(v.state, activeRef.current);
       setSel((old) => (s ? (old && old.from === s.startLine && old.to === s.endLine ? old : { from: s.startLine, to: s.endLine }) : (old === null ? old : null)));
+      gridLink.changed();
     },
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
@@ -361,7 +390,7 @@ export function App() {
     return st;
   };
 
-  const stash = () => { const p = activeRef.current; if (p && view.current && states.current.has(p)) states.current.set(p, view.current.state); };
+  const stash = () => { gridLink.commit(); const p = activeRef.current; if (p && view.current && states.current.has(p)) states.current.set(p, view.current.state); };
 
   // "Wrap long lines" changed in the Editor's settings: every open buffer follows at once, the one on screen in place.
   useEffect(() => mini.on("settings", (next) => {
@@ -397,7 +426,7 @@ export function App() {
     if (!mounted.current) return;
     if (!late) picks.current++;
     stash();
-    activeRef.current = path; setActive(path); setSel(null);
+    activeRef.current = path; setActive(path); setSel(null); setParts(null);
     const st = path ? states.current.get(path) : undefined, core = loadedEditorCore();
     if (!path || !st || !core) return;
     const shown = view.current;
@@ -418,7 +447,7 @@ export function App() {
         // A jump to a line always lands in the editor; when another mode was showing, wait until the editor is laid out again.
         if (modeRef.current === "edit") jump(); else { setMode("edit"); requestAnimationFrame(jump); }
       }
-      requestAnimationFrame(() => { if (modeRef.current === "edit") v.focus(); });
+      requestAnimationFrame(() => { if (modeRef.current === "edit") v.focus(); else if (modeRef.current === "table") gridLink.focus(true); });
     }
   }, []);
 
@@ -540,7 +569,7 @@ export function App() {
     const s = newState(core, restore ? restore.text : text, lang, path);
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
     const dirty = !s.doc.eq(disk);
-    states.current.set(path, s); saved.current.set(path, disk);
+    states.current.set(path, s); saved.current.set(path, disk); changes.begin(path, disk);
     return { path, name, lang, dirty, mtime: st.mtime, kind: "text", ...(dirty && restore ? { restored: restore.at, external: !!changed } : {}) };
   }, [store]);
 
@@ -707,6 +736,7 @@ export function App() {
    */
   const save = useCallback(async (closeAfter = false, autoPath?: string) => {
     const auto = autoPath !== undefined;
+    if (!auto) gridLink.commit();
     const p = auto ? autoPath : activeRef.current, v = view.current;
     const t = tabsRef.current.find((x) => x.path === p);
     // What is saved: the text in front as the view holds it, or for an autosave the file's own buffer, in front or not.
@@ -747,7 +777,8 @@ export function App() {
         if (seq !== contextSeq.current || !currentTab()) return false;
         if (currentTab()?.external || disk.replace(/\r\n?/g, "\n") !== base.toString()) return keepDraft();
         wrote = true;
-        await fsx.write(p, doc.toString());
+        // Tables as a grid (Labs): a table keeps the line endings it had on disk, which the document does not hold.
+        await fsx.write(p, labSwitchOn("labsGrid") && isGridPath(t.name) ? keepLineEndings(disk, doc.toString()) : doc.toString());
         if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
         saved.current.set(p, doc);
         const st = await fsx.stat(p).catch(() => null);
@@ -792,9 +823,9 @@ export function App() {
     const list = tabsRef.current; const i = list.findIndex((t) => t.path === path);
     if (i < 0) return;
     const next = list.filter((t) => t.path !== path);
-    states.current.delete(path); saved.current.delete(path);
+    states.current.delete(path); saved.current.delete(path); changes.end(path);
     saver.discard(wsRef.current, path); // closed without saving: the edits were given up
-    autosaver.cancel(path); autoFailed.current.delete(path);
+    autosaver.cancel(path); autoFailed.current.delete(path); grid.forget(path);
     if (activeRef.current === path) { activeRef.current = null; stash(); }
     setTabs(next); tabsRef.current = next;
     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
@@ -842,6 +873,7 @@ export function App() {
       const tr = base.update({ changes: { from: 0, to: base.doc.length, insert: text }, annotations: core.Transaction.addToHistory.of(false) });
       saved.current.set(path, tr.state.doc);
       if (isActive) view.current!.dispatch(tr); else states.current.set(path, tr.state);
+      changes.begin(path, tr.state.doc); // what came from the disk is the new starting point
       saver.discard(wsRef.current, path);
       patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
       setRev((r) => r + 1);
@@ -887,7 +919,7 @@ export function App() {
   };
 
   const openQuick = useCallback(async (retry = false) => {
-    setFind(null); setQuick(true);
+    setFind(null); setParts(null); setQuick(true);
     // A folder taken back on the map is not read: the list says so (accessTaken.ts), and the next open after it is put back reads it.
     if (folderTaken() || (retry ? indexed.current !== "failed" : indexed.current)) return;
     indexed.current = true;
@@ -971,7 +1003,7 @@ export function App() {
       if (current && tabsRef.current.some((t) => t.path === draftPath)) {
         const clean = current.doc.eq(state.doc);
         store.created(wsRef.current, path);
-        states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc);
+        states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc); changes.begin(path, state.doc);
         seamFollow.current.rename(draftPath, path);
         tabsRef.current = tabsRef.current.map((t) => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t);
         setTabs(tabsRef.current);
@@ -1097,14 +1129,22 @@ export function App() {
       v.dispatch({ effects: [core.rewindGhostEffect.of(d.marks), core.EditorView.scrollIntoView(at, { y: "center" })] });
       setGhost({ reviewId: r.id, path: r.path, drawn: true, note: ghostDrawnText(d) });
     };
-    if (modeRef.current === "edit") draw(); else { setMode("edit"); requestAnimationFrame(draw); }
+    if (modeRef.current === "edit") draw(); else { grid.pick(r.path, false); setMode("edit"); requestAnimationFrame(draw); }
   };
 
   // ------------------------------------------------------------------ find in files
+  /** Go to a part of the file (Labs): only over the file's own text, so not in Preview or Diff. */
+  const openParts = (): boolean => {
+    const path = activeRef.current;
+    if (!partsOn.current || !path || !view.current || modeRef.current === "preview" || modeRef.current === "diff" || !tabsRef.current.some((t) => t.path === path && t.kind === "text")) return false;
+    setQuick(false); setFind(null); setAskMenu(null); setMoreMenu(null); setParts(path);
+    return true;
+  };
+
   const openFind = () => {
     const v = view.current, m = v?.state.selection.main;
     const picked = v && m && !m.empty && activeRef.current && modeRef.current === "edit" ? v.state.sliceDoc(m.from, m.to) : "";
-    setQuick(false);
+    setQuick(false); setParts(null);
     setFind(picked && picked.length <= 100 && !picked.includes("\n") ? picked : lastQuery.current);
   };
 
@@ -1481,8 +1521,8 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows });
-  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows };
+  const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows });
+  act.current = { openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -1693,7 +1733,7 @@ export function App() {
     let hiddenAt: number | null = null;
     const offVis = mini.on("visibility", (v) => {
       hidden = !v;
-      if (!v) { hiddenAt = Date.now(); saver.flush(); openTabs.flush(); return; }
+      if (!v) { hiddenAt = Date.now(); gridLink.commit(); saver.flush(); openTabs.flush(); return; }
       void act.current.sendRows(true).catch(() => {}); // with two Editor panes, the sidebar lists the files of the one looked at last
       const parked = hiddenAt === null ? Infinity : Date.now() - hiddenAt;
       hiddenAt = null;
@@ -1701,10 +1741,11 @@ export function App() {
       if (parked >= RELIST_AFTER_PARKED_MS) reloadTree(false);
     });
     const onFocus = () => { if (!hidden) void checkExternal(); };
-    const onHide = () => { saver.flush(); openTabs.flush(); };
+    const onHide = () => { gridLink.commit(); saver.flush(); openTabs.flush(); };
     // A parked frame can be the only copy of an unsaved edit. Acknowledge only after
     // the host has stored the exact document revisions we saw when asked.
     const offCheckpoint = mini.handle("view.checkpoint.v1", async () => {
+      gridLink.commit();
       const ws = wsRef.current, seq = contextSeq.current;
       const dirty = () => tabsRef.current.filter((t) => t.draft || t.dirty || isEdited(t.path));
       const before = dirty().map((t) => ({ path: t.path, doc: stateOf(t.path)?.doc, draft: t.draft }));
@@ -1720,6 +1761,7 @@ export function App() {
     window.addEventListener("focus", onFocus);
     window.addEventListener("pagehide", onHide);
     const offCtx = mini.on("context", (ctx) => {
+      gridLink.commit(); grid.clear();
       saver.flush(); // drafts of the workspace being left, under its own key
       autosaver.clear(); autoFailed.current.clear(); // a wait started in the workspace being left must not save in the next
       openTabs.flush(); // its open tabs too, still addressed to it (expectedWorkspace) before wsRef moves on
@@ -1732,11 +1774,11 @@ export function App() {
       if (nextWs !== wsRef.current) { setTaken([]); setHeld(null); }
       wsRef.current = nextWs;
       askSeq.current++;
-      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
-      setFind(null); setQuick(false); setAskMenu(null); setMoreMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
+      setFind(null); setQuick(false); setParts(null); setAskMenu(null); setMoreMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
@@ -1773,6 +1815,7 @@ export function App() {
       if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
       else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
       else if (!e.shiftKey && k === "g" && view.current && modeRef.current === "edit") { e.preventDefault(); view.current.focus(); loadedEditorCore()?.gotoLine(view.current); }
+      else if (e.shiftKey && k === "o") { if (act.current.openParts()) e.preventDefault(); }
       else if (e.shiftKey && k === "f") { e.preventDefault(); act.current.openFind(); }
       else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
@@ -1862,8 +1905,11 @@ export function App() {
   const tab = tabs.find((t) => t.path === active);
   const isText = !!tab && tab.kind === "text";
   const isMd = isText && isMarkdownPath(tab.name);
-  const shown: Mode = !isText || (tab.unavailable && mode === "diff") ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
+  const plain: Mode = !isText || (tab.unavailable && mode === "diff") ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
+  const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain;
+  if (shown === "table") modeRef.current = "table";
   const showEditor = isText && shown === "edit";
+  const both = showEditor && isMd && beside.offered && beside.chosen;
   const pinnedNow = !!tab && pins.has(tab.path);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.
   useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
@@ -1896,13 +1942,14 @@ export function App() {
   }, [tab?.path, tab?.name, tab?.dirty]);
   useEffect(() => { const v = view.current; if (v) requestAnimationFrame(() => v.requestMeasure()); }, [showTree, compact, active, shown]);
 
-  // The editor is hidden in the other modes, so the buffer cannot change while they show: read it when they open.
-  const bufferText = useMemo(() => (isText && shown !== "edit" ? stateOf(tab.path)?.doc.toString() ?? "" : ""), [shown, active, rev, isText]);
+  // The editor is hidden in Preview and Diff, so the buffer cannot change while they show: read it when they open. The grid
+  // is the one other view that changes it, and it reads the document itself (grid/Grid.tsx).
+  const bufferText = useMemo(() => (isText && shown !== "edit" && shown !== "table" ? stateOf(tab.path)?.doc.toString() ?? "" : ""), [shown, active, rev, isText]);
   // Stain (labs, round seventy-nine): the values the Agent wrote into files through the Editor from web pages, as the shell
   // said (stainMarks.ts). Marks only show. The code view's one line is read when the file opens, loads or saves, not per key.
   const [stainMarks, setStainMarks] = useState(stainLab.marks);
   useEffect(() => stainLab.subscribe(setStainMarks), []);
-  const stainHere = useMemo(() => (showEditor && tab && stainMarks.length ? stainLineOf(stateOf(tab.path)?.doc.toString() ?? "", stainMarks) : undefined), [showEditor, active, rev, stainMarks]);
+  const stainHere = useMemo(() => ((showEditor || shown === "table") && tab && stainMarks.length ? stainLineOf(stateOf(tab.path)?.doc.toString() ?? "", stainMarks) : undefined), [showEditor || shown === "table", active, rev, stainMarks]);
   useEffect(() => { if (isMd) void LazyMarkdown.preload().catch(() => {}); }, [isMd]);
   const unsaved = useMemo(() => (shown === "diff" && tab ? collapse(diffLines(saved.current.get(tab.path)?.toString() ?? "", bufferText)) : []), [shown, bufferText, active]);
 
@@ -1938,6 +1985,7 @@ export function App() {
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const dirtyTab = tab?.dirty;
+  textShows.current = showEditor;
   const closingTab = tabs.find((t) => t.path === confirmClose?.path), closingName = closingTab?.name ?? "file";
   // The title already has the name; two files can share one, so the line under it says which folder.
   const closingDir = closingTab && !closingTab.draft ? dirname(closingTab.path) : "";
@@ -1952,8 +2000,18 @@ export function App() {
   // on disk brought in, with a card or routing number masked (`diskShown`); the draft and the other lines are as written.
   const diskShownText = useMemo(() => (diskReview ? diskShown(diskReview.disk, diskReview.own) : ""), [diskReview]);
   const stats = diffStats(diffRows);
-  const modes: { value: Mode; label: string }[] = [{ value: "edit", label: "Edit" }, ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
+  const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(tab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
   if (!tab?.unavailable) modes.push({ value: "diff", label: "Diff" });
+  const pickMode = (next: Shown | "both") => {
+    gridLink.commit();
+    if (tab && grid.offers(tab) && (next === "edit" || next === "table")) {
+      grid.pick(tab.path, next === "table");
+      // Edit opens at the cell the grid was on.
+      if (next === "edit") requestAnimationFrame(() => { const v = view.current, core = loadedEditorCore(); if (v && core) v.dispatch({ effects: core.EditorView.scrollIntoView(v.state.selection.main.head, { y: "center" }) }); });
+    }
+    if (isMd && beside.offered && (next === "both" || next === "edit")) beside.choose(next === "both");
+    setMode(next === "table" || next === "both" ? "edit" : next);
+  };
   // Hosted, the shell already shows the Editor's icon and name, so the path bar keeps only the file path and actions.
   const shell = inShell();
   // What it can touch: one calm banner for a folder taken back (or the line for storage alone), with one next step.
@@ -2019,6 +2077,8 @@ export function App() {
     </Banner>,
   );
   if (tab?.sourceUrl) notices.push(<Banner key="source" class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>);
+  const noTable = grid.reason(tab);
+  if (noTable && showEditor) notices.push(<Banner key="table" class="ed-ext" layout="bleed" role="note" icon="info">{noTable}</Banner>);
   // Stain (labs): one calm line, last of all, and not while a review is open over the file.
   if (stainHere && !review) notices.push(
     <p key="stain" class="ed-stain-here" role="note" title={isMd ? "The Agent wrote these here from web pages. Switch to Preview to see each one." : "The Agent wrote these here from web pages."}>{stainHere}</p>,
@@ -2051,7 +2111,7 @@ export function App() {
           {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}><bdi>{crumbs.slice(0, -1).map((c, i) => <Fragment key={i}><span class="dir">{c}</span><span class="sep"> › </span></Fragment>)}<b>{crumbs[crumbs.length - 1]}</b></bdi></span></>}
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable ? "Save a copy" : "Save"}</Button>}
-          {isText && modes.length > 1 && <Segmented label="View" items={modes} value={shown} onChange={setMode} />}
+          {isText && modes.length > 1 && <Segmented label="View" items={modes} value={both ? "both" : shown} onChange={pickMode} />}
           {showEditor && <IconButton icon="agent" label="Ask Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 330), y: r.bottom + 6 })); }} />}
           <IconButton icon="search" label="Quick open" shortcut="Mod+P" onClick={() => void openQuick()} />
@@ -2099,8 +2159,9 @@ export function App() {
           setReview(null);
         }} /></div>}
 
-        <div class="body" data-mini-region="editor-area" data-mini-region-label="Editor area">
+        <div ref={bodyRef} class={both ? "body beside" : "body"} style={both ? { "--beside-part": beside.part } : undefined} data-mini-region="editor-area" data-mini-region-label="Editor area">
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
+          {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} />}
           {tab && tab.kind !== "text" && <div class="center"><Empty icon="file" title={tab.name} sub={tab.note} /></div>}
           {!tab && (
             <div class="center"><div class="welcome">
@@ -2139,6 +2200,9 @@ export function App() {
             </div>
           )}
 
+          {tab && shown === "table" && <LazyGrid key={`${wsRef.current}:${tab.path}`} path={tab.path} name={tab.name} link={gridLink} onRefuse={(why) => grid.refuse(tab.path, why)}
+            view={() => (activeRef.current === tab.path ? view.current : null)} />}
+
           {tab && shown === "diff" && (
             <div class="ed-pane">
               <div class="pane-bar">
@@ -2164,7 +2228,8 @@ export function App() {
             </div>
           )}
 
-          {showEditor && sel && !quick && find === null && (
+          {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => setParts(null)} />}
+          {showEditor && sel && !quick && !parts && find === null && (
             <Toolbar roving={false} surface role="toolbar" label="Ask Agent about the selection" class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
               <Icon name="agent" size={13} /><span class="what">{sel.from === sel.to ? `Line ${sel.from}` : `Lines ${sel.from}–${sel.to}`}</span>
               {ASK_KINDS.map((k) => <ToolbarButton key={k.kind} size="sm" kind="ghost" title={k.hint} onClick={() => void ask(k.kind)}>{k.label}</ToolbarButton>)}
@@ -2172,17 +2237,18 @@ export function App() {
           )}
 
           {dryRun && <BarDryRunView run={dryRun} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
-          {find !== null && <LazyFindInFiles initial={find} run={runSearch} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {find !== null && <LazyFindInFiles initial={find} run={runSearch} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
         <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title="UTF-8">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title="UTF-8">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span><ChangeCount changes={changes} /></> : shown === "table" ? <GridStatus link={gridLink} /> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
       </div>
 
+      {showEditor && <ChangesCard changes={changes} />}
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask Agent" onClose={() => setAskMenu(null)}>
           <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
@@ -2194,7 +2260,13 @@ export function App() {
         <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
+          {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
+          {showEditor && changes.on && changes.count.now() > 0 && <>
+            <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
+            <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
+            <MenuItem onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>
+          </>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
           {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const p = tab.path; void copyText(p).then((ok) => { if (ok) mini.ui.toast("Copied the file's path"); else mini.ui.toastError("Could not copy the path. Your browser did not allow it."); }); }}>Copy path</MenuItem>}
           {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const n = tab.name; void copyText(n).then((ok) => { if (ok) mini.ui.toast("Copied the file's name"); else mini.ui.toastError("Could not copy the name. Your browser did not allow it."); }); }}>Copy file name</MenuItem>}

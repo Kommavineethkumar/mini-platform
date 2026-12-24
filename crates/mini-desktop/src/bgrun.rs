@@ -231,8 +231,9 @@ pub(crate) struct BgRuntime {
     facts: SharedFacts,
     snap: Snapshot,
     tray: Option<Tray>,
-    /// What the icon should carry; kept here so an icon made later starts with it.
+    /// What the main shell's glance model says for the icon; kept here so an icon made later starts with it.
     mark: crate::glance::TrayMark,
+    working: bool,
     /// macOS: is the Dock icon shown now?
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     dock_shown: bool,
@@ -249,7 +250,7 @@ pub(crate) struct BgRuntime {
 
 impl BgRuntime {
     pub fn new(proxy: EventLoopProxy<UserEvent>, bg: Background, facts: SharedFacts, snap: Snapshot) -> Self {
-        BgRuntime { proxy, bg, facts, snap, tray: None, mark: Default::default(), dock_shown: true, shown: watch::channel(true).0, own_apps: None, serving_standalone: false, quit_asked: false }
+        BgRuntime { proxy, bg, facts, snap, tray: None, mark: Default::default(), working: false, dock_shown: true, shown: watch::channel(true).0, own_apps: None, serving_standalone: false, quit_asked: false }
     }
 
     /// Count Fledge's satellites through the host's own record of their beats.
@@ -304,11 +305,18 @@ impl BgRuntime {
         self.shown.send_if_modified(|v| std::mem::replace(v, now) != now);
     }
 
-    /// The main shell's glance model changed what is waiting: redraw the icon's mark.
-    pub fn set_mark(&mut self, mark: crate::glance::TrayMark) {
-        self.mark = mark;
+    /// The main shell's glance model changed what is waiting or whether something is at work: redraw the icon.
+    pub fn set_glance(&mut self, mark: crate::glance::TrayMark, working: bool) {
+        (self.mark, self.working) = (mark, working);
+        self.draw_look();
+    }
+
+    /// The icon as the glance model and the snapshot (is background work paused?) have it now.
+    fn draw_look(&mut self) {
+        let g = &self.snap.glance;
+        let look = crate::glance::TrayLook { face: crate::glance::tray_face(self.working, g.paused_until.is_some(), g.locked), mark: self.mark };
         if let Some(t) = self.tray.as_mut() {
-            t.set_mark(mark);
+            t.set_look(look);
         }
     }
 
@@ -347,8 +355,8 @@ impl BgRuntime {
         }
         if let Some(t) = self.tray.as_mut() {
             t.update(&self.snap);
-            t.set_mark(self.mark);
         }
+        self.draw_look();
     }
 
     fn set_tray_fact(&self, tray: Result<(), String>) {
