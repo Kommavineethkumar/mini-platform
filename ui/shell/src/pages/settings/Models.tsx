@@ -130,7 +130,7 @@ export function Models(props: PageProps) {
           Mini's own. Open by itself once an assistant is registered or one is being set up. */}
       <MoreOptions groups name="models-more" summary="More options · which assistant runs your chats, assistants on this computer, add an assistant" open={!!registrations.data?.length || !!preset}>
         <AgentHarness providers={providers.data} registrations={registrations.data} toast={props.toast}
-          onChanged={() => void registrations.reload()} onSetUp={setPreset} />
+          onChanged={() => void registrations.reload()} onSetUp={setPreset} onLibrary={() => props.navigate("library", { tab: "apps", sub: "" })} />
 
         <DetectedAgents openApp={props.openApp} toast={props.toast} onChanged={() => void registrations.reload()} />
 
