@@ -511,7 +511,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap">
-        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
           {railOpen.map((a) => <AppButton key={`open/${a.id}`} a={a} rail />)}
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>

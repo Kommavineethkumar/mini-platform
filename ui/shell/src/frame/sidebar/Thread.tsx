@@ -719,7 +719,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const earlierOpen = hasEarlier ? isOpen("thread:earlier", false) : false;
     const earlierLabel = m.earlier?.label ?? "Earlier today";
     const nStacks = m.earlier?.beads.length ?? 0;
-    const earlierCount = [nStacks ? `${nStacks} ${nStacks === 1 ? "stack" : "stacks"}` : "", closed.length ? `${closed.length} closed` : ""].filter(Boolean).join(", ");
+    const earlierCount = [nStacks ? `${nStacks} ${nStacks === 1 ? "group" : "groups"}` : "", closed.length ? `${closed.length} closed` : ""].filter(Boolean).join(", ");
     const empty = !m.beads.length && !hasEarlier && !m.loose.length;
     const tidyPiles = [...m.beads, ...(m.earlier?.beads ?? [])].map((b) => b.pile);
     return (
@@ -793,7 +793,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     <>
       {m.groups.map(group)}
       {tray(m.loose, m.looseActive, m.groups.map((g) => g.pile))}
-      {!m.groups.length && !m.loose.length && <div class="sb-empty">No stacks yet. Tabs your apps group together show up here.</div>}
+      {!m.groups.length && !m.loose.length && <div class="sb-empty">No groups yet. Tabs your apps group together show up here.</div>}
       {later(m.later)}
     </>
   );
