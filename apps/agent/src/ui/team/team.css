@@ -26,6 +26,21 @@
 .tc-cut { width: 100%; max-height: 8.5em; overflow: hidden; mask-image: linear-gradient(var(--ink) 60%, transparent); }
 .tc-choice.out .tc-words, .tc-choice.out .md { color: var(--muted); }
 
+/* Where it stands: the checklist as it was. The words say each state; the box repeats it. */
+.tc-stood { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.tc-stood h3 { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.tc-stands { display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; margin: 0; padding: 0; list-style: none; }
+.tc-stands li { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.tc-stands li > :last-child { min-width: 0; }
+.tc-stands small { display: block; color: var(--muted); font-size: var(--fs-meta); }
+.tc-stands li.stuck small { color: var(--warn-ink); }
+.tc-stands li.done { color: var(--muted); }
+.tc-box { box-sizing: border-box; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; margin-top: var(--sp-05); border: 1.5px solid var(--hair2); border-radius: var(--r-round); }
+.tc-stands li.done .tc-box { border-color: transparent; background: var(--ok-fill); background-clip: border-box; color: var(--on-accent); }
+.tc-stands li.now .tc-box { border-color: var(--agent); }
+.tc-stands li.stuck .tc-box { border-color: transparent; color: var(--warn-ink); }
+.tc-share > .tc-choice { border-top: 0; padding-bottom: 0; }
+
 /* The page: the list, and what is picked beside it. Each side scrolls by itself. */
 .tc-page { display: flex; flex: 1; flex-direction: column; gap: var(--sp-3); min-height: 0; padding: var(--sp-4) var(--sp-5) 0; }
 .tc-head { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); }

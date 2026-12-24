@@ -6,7 +6,7 @@ import { lockedNow, presenting } from "./audience";
 import { screenShared } from "./glanceSafeStore";
 import { activityState, receiveActivity, shellActivities } from "./islandActivities";
 import { ADD_MS, ADD_TIME, CANCEL, NEAR_MS, REMINDERS_APP, REMINDER_FIRE, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, timerName, type Timer } from "./reminderTimersModel";
-import { appById, eventTaps, paletteOpen, paletteSeed, toast } from "./store";
+import { appById, eventTaps, navigate, toast } from "./store";
 
 const known = signal<Timer[]>([]);
 /** Entries the person put away, each with the time it had then. */
@@ -57,7 +57,7 @@ export function wireReminderTimers(): void {
   wired = true;
   shellActivities.set(TIMER_OWNER, (op, action, id) => {
     const t = known.peek().find((x) => x.id === id);
-    if (op === "open") { paletteSeed.value = "today"; paletteOpen.value = true; return; }
+    if (op === "open") { navigate("reminders"); return; }
     if (!t) return;
     if (op === "dismiss") hidden.value = new Map([...hidden.peek(), [t.id, t.at]]);
     else if (action === ADD_TIME) void addTime(t);
