@@ -183,11 +183,11 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
 /** The words beside a checkbox or radio: an unbroken name (a file, an address) wraps instead of leaving its row. */
 const LABEL_WORDS: JSX.CSSProperties = { minWidth: 0, overflowWrap: "break-word" };
 
-export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void }) {
+export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef, size }: { checked: boolean; /** `sm`: words at the size of a small button, for a dense panel. */ size?: "sm"; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void }) {
   // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
   const [touched, setTouched] = useState(false);
   return (
-    <label class={`mini-check${touched ? " touched" : ""}${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
+    <label class={`mini-check${touched ? " touched" : ""}${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: size === "sm" ? "var(--fs-sm)" : "var(--fs-body)", position: "relative" }}>
       <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {checked && <Icon name="check" size={11} />}
@@ -377,6 +377,11 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
   }, [on]);
 }
 
+/** The width of a field that asks to fit what it holds. A date or time box says nothing about its own width in WebKit, so it is given here
+ *  (the same sums as controls.css); without it the box shrinks to a stub that shows no time. */
+const FIT_WIDTH: Record<string, string> = Object.fromEntries(([["date", 10], ["month", 10], ["week", 10], ["time", 9], ["datetime-local", 18]] as const)
+  .map(([type, ch]) => [type, `calc(var(--picker-room) + var(--sp-25) + ${ch}ch)`]));
+
 export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
   const id = useFieldId();
   const end = useRef<HTMLSpanElement>(null);
@@ -396,7 +401,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
             e.preventDefault();
             if (!e.repeat) props.onEnter();
           }}
-          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
         {props.trailing && <span ref={end} style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
@@ -635,7 +640,7 @@ export function Section({ title, sub, right, children, gap = 10 }: { title: Comp
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         {/* In a narrow pane the line under the title drops below it, instead of the two sharing the row a word at a time. */}
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 var(--sp-2)", overflowWrap: "break-word" }}>
-          <h3 style={{ margin: 0, minWidth: 0, fontSize: "var(--fs-title)", fontWeight: 650, lineHeight: 1.3 }}>{title}</h3>
+          <h3 style={{ margin: 0, minWidth: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", lineHeight: 1.3 }}>{title}</h3>
           {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)", minWidth: 0 }}>{sub}</span>}
         </div>
         {right}
@@ -668,7 +673,7 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
           <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
           {count !== undefined && <Badge>{typeof count === "number" || typeof count === "string" ? <RollingTally value={count} /> : count}</Badge>}
         </div>
-        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{sub}</div>}
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</div>}
       </div>
       {right}
     </div>
@@ -705,7 +710,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
     <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "var(--bw) solid var(--hair)", background: "var(--wash)", display: "flex", flexDirection: "column", paddingBottom: "var(--sp-2)", overflow: "auto" }}
       onKeyDown={roving ? onKeyDown : undefined}>
       {header}
-      {title && <div style={{ padding: "25px var(--sp-35) var(--sp-2)", fontWeight: 650, fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
+      {title && <div style={{ padding: "25px var(--sp-35) var(--sp-2)", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
       <div ref={list} class="mini-subnav-items" style={{ flex: 1 }}>
         {items.map((it) =>
           "group" in it ? (
