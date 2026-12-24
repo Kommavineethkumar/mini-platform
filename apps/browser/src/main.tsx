@@ -35,6 +35,7 @@ import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
+import { watchSiteCards } from "./siteCards";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { postShell } from "./shell";
@@ -46,6 +47,8 @@ import { watchKinPage } from "./kinPage";
 watchPremended(mini);
 // The same for Closed tabs in the sidebar (closedTabsLab.ts): until the shell says it is on, no closed tab is published.
 watchClosedTabs(mini);
+// And for Live cards for websites (siteCards.ts): until the shell says it is on, no page is read for a card.
+watchSiteCards(mini);
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
 watchGravity(mini);
 // Pins as places (placeMarks.ts): with Gravity on, tell the shell roughly how far down its page each kept spot is, for Places.
