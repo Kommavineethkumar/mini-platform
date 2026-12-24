@@ -1,0 +1,109 @@
+/* Fill in a PDF (fill/): the form's boxes and what is put on a page, over the pages; and the panel beside them. Tokens only: what is
+   sized in points of the page is set by the layer itself. */
+.fill-page { position: absolute; z-index: 4; pointer-events: none; /* style-ok: over the page's words, links and margin dots, under the toolbar */ }
+.fill-page[data-armed] { pointer-events: auto; cursor: crosshair; }
+.fill-page[data-armed="words"] { cursor: text; }
+.fill-clip { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+
+/* A box: a soft wash says "type here", a line under a needed one that is empty; what is typed stands on the page as it will in the copy. */
+.fill-box { position: absolute; box-sizing: border-box; pointer-events: auto; overflow: hidden; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--accent) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent); }
+.fill-box:hover { background: color-mix(in srgb, var(--accent) 17%, transparent); }
+.fill-box:not([data-empty]) { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.fill-box[data-needed] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn-ink) 60%, transparent), inset 0 -2px 0 var(--warn); /* style-ok: a foot line, as a needed box is marked on paper forms */ }
+.fill-box:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 0; background: color-mix(in srgb, var(--accent) 7%, var(--page-bg)); z-index: 1; /* style-ok: its ring over the box beside it */ }
+.fill-box[data-locked] { background: transparent; box-shadow: none; }
+.fill-box :is(input, textarea, select) { box-sizing: border-box; display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; outline: none; resize: none; appearance: none; font-kerning: none; font-variant-ligatures: none; letter-spacing: 0; filter: var(--canvas-filter); }
+.fill-box textarea { overflow-wrap: break-word; }
+.fill-box :is(input[type="checkbox"], input[type="radio"]) { position: absolute; inset: 0; cursor: pointer; }
+.fill-box[data-kind="radio"] { border-radius: var(--r-round); }
+.fill-box select { cursor: pointer; text-overflow: ellipsis; }
+.fill-box select option { color: CanvasText; background: Canvas; }
+.fill-box select[multiple] { overflow: auto; scrollbar-width: none; line-height: 1.2; }
+.fill-box select[multiple] option { min-height: 0; height: 1.2em; padding: 0 .2em; background: transparent; color: inherit; line-height: 1.2; }
+.fill-box select[multiple] option:checked { background: color-mix(in srgb, var(--accent) 34%, transparent); }
+.fill-box .fill-comb { max-width: none; }
+.fill-box :disabled { opacity: 1; cursor: default; }
+.fill-arrow { position: absolute; inset-block: 0; right: var(--sp-05); display: grid; place-items: center; color: var(--ink-soft); pointer-events: none; }
+.fill-mark { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; filter: var(--canvas-filter); }
+.fill-box .fill-mark { position: absolute; inset: 0; }
+.fill-sign { display: grid; place-items: center; background: transparent; box-shadow: none; border: 1px dashed var(--ink-soft); color: var(--ink-soft); line-height: 1.1; text-align: center; }
+.fill-sign span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+/* Words, ticks and crosses put on the page. */
+.fill-put { position: absolute; transform-origin: 0 0; pointer-events: auto; cursor: move; touch-action: none; color: #111; /* style-ok: ink on the page's own paper, as the copy has it */ -webkit-user-select: none; user-select: none; outline: none; }
+.fill-put::before { content: ""; position: absolute; inset: calc(var(--sp-1) * -1); border-radius: var(--r-xs); box-shadow: 0 0 0 1px transparent; }
+.fill-put:hover::before { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.fill-put[data-picked]::before { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: 0 0 0 1px var(--accent); }
+.fill-put:focus-visible::before { box-shadow: 0 0 0 2px var(--focus-ring); }
+.fill-put[data-editing] { cursor: text; }
+.fill-page[data-armed] .fill-put { pointer-events: none; }
+.fill-words { position: relative; display: block; min-width: 1ch; white-space: pre; font-kerning: none; font-variant-ligatures: none; filter: var(--canvas-filter); }
+.fill-words .fill-ghost { visibility: hidden; }
+.fill-words textarea { position: absolute; inset: 0; box-sizing: content-box; width: calc(100% + 1ch); height: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; font-kerning: none; white-space: pre; resize: none; outline: none; overflow: hidden; }
+.fill-words textarea::placeholder { color: var(--muted); opacity: 1; }
+.fill-grip { position: absolute; right: calc(var(--sp-1) * -1 - 4px); bottom: calc(var(--sp-1) * -1 - 4px); width: 9px; height: 9px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 1.5px var(--page-bg); cursor: nwse-resize; /* style-ok: a round handle with a ring of paper round it */ }
+.fill-grip::after { content: ""; position: absolute; inset: calc(var(--sp-2) * -1); }
+.fill-tools { position: absolute; z-index: 2; display: flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); pointer-events: auto; /* style-ok: over the boxes of its page */ }
+.fill-tools .tool { color: var(--ink); }
+.fill-tools .tool:hover:not(:disabled) { background: var(--hover); }
+
+/* The panel. */
+.fill-count { margin: 0; color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fill-top { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border-bottom: 1px solid var(--hair); }
+.fill-do { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.fill-put-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--fill2); }
+.fill-put-tools .btn { padding-inline: var(--sp-1); min-width: 0; }
+.fill-t { font-weight: var(--fw-semibold); }
+.fill-help { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.4; }
+.fill-now { padding: var(--sp-2) var(--sp-25); border-bottom: 1px solid var(--hair); }
+.fill-now p { margin: 0; }
+.fill-now-name { display: flex; align-items: baseline; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.fill-undo { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.fill-panel > .mini-banner { margin: var(--sp-2) var(--sp-25) 0; }
+.fill-panel .fill-page-name { margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.fill-panel .fill-row { flex-direction: row; align-items: baseline; gap: var(--sp-25); }
+.fill-row-name { flex: 1 1 55%; min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fill-row-value { flex: 0 1 auto; max-width: 45%; overflow: hidden; color: var(--muted); text-align: end; text-overflow: ellipsis; white-space: nowrap; }
+.fill-row[data-done] .fill-row-name { color: var(--muted); }
+.fill-row[data-done] .fill-row-value { color: var(--ink); font-weight: var(--fw-medium); }
+.fill-row .fact-tag { align-self: center; }
+.fill-homeless { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.fill-homeless b { font-weight: var(--fw-medium); }
+.fill-panel .fill-foot { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.fill-wait { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-25); font-size: var(--fs-sm); line-height: 1.5; }
+.fill-wait p { margin: 0; }
+
+/* Narrow: a bar along the bottom, and the pages end above it. */
+.fill-panel[data-folded] .fill-top { gap: var(--sp-15); padding-block: var(--sp-15); }
+.fill-panel[data-folded] .fill-do { flex-direction: row; align-items: center; }
+.fill-panel[data-folded] .fill-put-tools { flex: 1; }
+.fill-panel[data-folded] .fill-now { padding-block: var(--sp-15); }
+.fill-panel[data-folded] .fill-foot { padding-top: var(--sp-15); }
+.fill-head .fill-count { flex: none; }
+.fill-echo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  .reader:has(.fill-panel) .stage { margin-bottom: 132px; }
+  .reader:has(.fill-panel .fill-next) .stage { margin-bottom: 186px; }
+}
+.pages[data-tool="hand"] .fill-box :is(input[type="text"], textarea) { cursor: text; -webkit-user-select: text; user-select: text; }
+
+/* Before saving. */
+.fill-save { display: flex; flex-direction: column; gap: var(--sp-3); line-height: 1.5; }
+.fill-save p { margin: 0; }
+.fill-name { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.fill-choice { display: flex; flex-direction: column; gap: var(--sp-25); }
+.fill-notes { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; color: var(--ink2); font-size: var(--fs-sm); }
+.fill-notes:empty { display: none; }
+.fill-notes li { display: flex; gap: var(--sp-2); }
+.fill-notes li > svg { flex: none; margin-top: var(--icon-top-14); }
+.fill-notes li[data-warn] > svg { color: var(--warn-ink); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .fill-box { transition: background-color var(--dur-fast) var(--ease); }
+}
+@media (forced-colors: active) {
+  .fill-box { border: 1px solid CanvasText; }
+  .fill-box[data-needed] { border-width: 1px 1px 3px; }
+  .fill-put[data-picked]::before { outline: 1px solid Highlight; }
+}
+@media print { .fill-page, .fill-panel { display: none; } }

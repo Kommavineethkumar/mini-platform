@@ -51,6 +51,8 @@ export interface PageViewProps {
   slot?: string;
   /** Laid over the page's picture and text, under its links, while they show. */
   over?: (drawn: DrawnPage) => ComponentChildren;
+  /** Something laid over the page shows the form's boxes (fill/): their contents are left out of the picture. */
+  boxesApart?: boolean;
 }
 
 /** A page's links for one document generation; `page` is null when its annotations could not be read (no links). */
@@ -96,7 +98,7 @@ const isOf = (p: Picture | null, doc: PdfDocument, gen: number, page: number, ro
 const fitsShape = (p: Picture, box: PageBox): boolean =>
   box.w > 0 && box.h > 0 && Math.abs(box.w / box.h / p.aspect - 1) <= ASPECT_TOLERANCE;
 
-export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize, onLink, find, slot = "page", over }: PageViewProps) {
+export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize, onLink, find, slot = "page", over, boxesApart = false }: PageViewProps) {
   const n = box.page;
   const scale = box.scale;
   const pageRef = useRef<HTMLDivElement>(null);
@@ -250,7 +252,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           off.height = Math.floor(viewport.height * out);
           const offCtx = off.getContext("2d");
           if (!offCtx) throw new Error("no 2d canvas context");
-          task = page.render({ canvasContext: offCtx, viewport, ...(out !== 1 ? { transform: [out, 0, 0, out, 0, 0] } : {}) });
+          task = page.render({ canvasContext: offCtx, viewport, ...(out !== 1 ? { transform: [out, 0, 0, out, 0, 0] } : {}), ...(boxesApart ? { annotationMode: 2 as const } : {}) });
           await task.promise;
           if (cancelled) return;
           // In one synchronous turn, so no frame shows the visible canvas between being wiped by its sizing and refilled.
@@ -301,7 +303,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
       queue.cancel(key);
       stop();
     };
-  }, [live, doc, n, scale, rotation, gen, attempt, queue, slot]);
+  }, [live, doc, n, scale, rotation, gen, attempt, queue, slot, boxesApart]);
 
   // A page still waiting moves up or down the queue as the current page changes.
   useEffect(() => {

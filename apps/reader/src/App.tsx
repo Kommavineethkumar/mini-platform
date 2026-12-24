@@ -44,6 +44,7 @@ import { copyHtml } from "./view/copyText";
 import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
 import { useReaderLabs } from "./labs/useReaderLabs";
+import { useFill } from "./fill/useFill";
 import { useStudy } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
@@ -305,6 +306,7 @@ export function App() {
     if (session.state.status !== "ready" || layers.current.print) return;
     setPopover(""); closeProperties(); closeShortcuts();
     setNoticeEntry(current => current?.printGeneration !== undefined ? undefined : current);
+    if (fill.typed()) mini.ui.toast("This prints the PDF as it came. To print your answers, save a filled copy and print that.");
     layers.current.print = true; setPrintFor({ generation: session.state.generation, visit: ++printVisit.current });
   };
 
@@ -772,6 +774,12 @@ export function App() {
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice, closeFind: () => { if (layers.current.findOpen) closeFind(); },
     focusPage: () => scroller.current?.focus({ preventScroll: true }),
   }, s, { open: study.open || !!visibleReviewTools, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); } });
+  // Fill in a PDF (Labs: the Reader's `labsFillPdf`; fill/): a form's boxes open for typing on the pages, and words put on them.
+  const fill = useFill({
+    session, s, view, chosen: prefs.view, setView: (v) => change({ view: v }), presenting, narrow: width > 0 && width <= 760, pages: pagesHandle,
+    others: { open: study.open || !!visibleReviewTools || !!labs.panel, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); if (labs.panel) labs.close(); } },
+    label: (n) => pageLabels?.[n - 1] || String(n), observe: (n) => observePage(n), focusPage: () => scroller.current?.focus({ preventScroll: true }), say: (t) => say(t), tell: (t) => mini.ui.toast(t), problem: setNotice,
+  });
   // Opened at a passage another app quoted: its words are looked for and lit (useArrival.ts).
   arrivalRef.current = useArrival({ session, view: () => ui.current.view(), light: labs.go, tell: (t) => mini.ui.toast(t), say: (t) => say(t) });
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
@@ -849,7 +857,7 @@ export function App() {
       else setNoticeEntry({ text: explainReview(e), reviewRetry: { generation, activate: () => { if (current()) void openSharedReview(id); } } });
     }
   }
-  const overPage = (b: PageBox) => session.doc && <PageTables key={`tables-${b.page}`} api={labs} doc={session.doc} box={b} rotation={s.rotation} label={pageLabels?.[b.page - 1] || String(b.page)} />;
+  const overPage = (b: PageBox) => session.doc && (fill.layer ? fill.layer.over(b, s.rotation, pageLabels?.[b.page - 1] || String(b.page)) : <PageTables key={`tables-${b.page}`} api={labs} doc={session.doc} box={b} rotation={s.rotation} label={pageLabels?.[b.page - 1] || String(b.page)} />);
   const termIndex = labs.cards;
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
@@ -1394,7 +1402,7 @@ export function App() {
     escape: () => {
       const L = layers.current;
       if (L.presenting) leavePresenting();
-      else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { closeFind(); } else if (follow.on) follow.stop(); else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+      else if (L.popover) { L.popover = ""; setPopover(""); } else if (fill.escape()) { /* the tool or the picked thing is put away */ } else if (L.findOpen) { closeFind(); } else if (follow.on) follow.stop(); else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
       else if (labs.brief) labs.unlight();
     },
   };
@@ -1546,7 +1554,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={labs.on.tables && !presenting ? overPage : undefined} overDrawn={overDrawn} handle={setPagesHandle} />;
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={(labs.on.tables || fill.on) && !presenting ? overPage : undefined} boxesApart={fill.on && !presenting} overDrawn={overDrawn} handle={setPagesHandle} />;
     if (!presenting || !presented) return scrollerEl;
     const current = () => layers.current.presenting && presented.visit === presentVisit.current
       && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
@@ -1639,6 +1647,7 @@ export function App() {
             study.setOpen(true);
           }}><Icon name="bookmark" size={14} />{study.study.excerpts.length || team?.fresh ? "Study this PDF" : "Start studying this PDF"}{team?.fresh ? ` (${team.fresh} new)` : ""}</button>}
           {team?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); team.row?.run(); }}><Icon name="users" size={14} />{team.row.label}</button>}
+          {fill.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); fill.row?.run(); }}><Icon name="edit" size={14} />{fill.row.label}</button>}
           {labs.on.beside && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("beside"); }}><Icon name="split" size={14} />Keep this page beside</button>}
           {labs.on.compare && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("compare"); }}><Icon name="columns" size={14} />Compare with another version…</button>}
           {labs.on.facts && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("facts"); }}><Icon name="list" size={14} />Dates, amounts and duties</button>}
@@ -1731,6 +1740,7 @@ export function App() {
         <StudyPanel api={study} team={team?.panel ?? null} title={s.title || s.name} path={s.path} all={allExcerpts} share={shareExcerpts} onGoChapter={jumpTo} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
           onClose={() => { study.setOpen(false); scroller.current?.focus({ preventScroll: true }); }} />
       )}
+      {fill.ui}
       {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760}
         onLoadFailed={() => { labs.close(); setNotice("Couldn’t open this panel. Your PDF is still open."); }} />}
       {!presenting && labs.tables.shown && <TableDialog table={labs.tables.shown} name={s.name} label={pageLabels?.[labs.tables.shown.page - 1] || String(labs.tables.shown.page)} tell={(t) => mini.ui.toast(t)} onClose={labs.tables.close}
