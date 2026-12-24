@@ -8,8 +8,8 @@ const notes = [
   { id: "n_2", text: "Shop\n- [ ] milk", title: "Shop", pinned: false, createdAt: 1, updatedAt: 9 },
 ];
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]), search: vi.fn(async () => [] as any[]), create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(),
-  trash: vi.fn(async () => [] as any[]), revisions: vi.fn(async () => [] as any[]), restoreRevision: vi.fn(),
+  list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => [] as unknown[]), create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(),
+  trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
@@ -23,7 +23,7 @@ vi.mock("@mini/sdk", () => ({
 import { mini } from "@mini/sdk";
 import { App, isTyping } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => { vi.clearAllMocks(); apiMocks.list.mockResolvedValue(notes); apiMocks.trash.mockResolvedValue([]); });

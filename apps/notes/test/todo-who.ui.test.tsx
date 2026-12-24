@@ -23,6 +23,7 @@ import { markOf } from "../src/who/model";
 import { leave } from "./focus";
 import { Person, Team, tick } from "./note-people";
 import { noteScope } from "./shared-portal";
+import { showWords } from "./showWords";
 
 const PLAN = "Launch plan\n\n- [ ] Send the deck\n- [ ] Book the room @Asha\n- [ ] Order lunch @Asha\n- [x] Print badges @Asha";
 let team: Team;
@@ -168,6 +169,7 @@ describe("what is shown", () => {
     const kim = new Person(team, "Ben", "viewer");
     await kim.open();
     expect(yours(kim)?.textContent).toContain("1 to-do here is yours");
+    await showWords(kim.host);
     expect(kim.text.readOnly || kim.text.disabled).toBe(true);
     await type(kim, "Send the deck", " @");
     expect(rows()).toEqual([]);

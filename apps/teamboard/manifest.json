@@ -1471,7 +1471,7 @@
           },
           "mine": {
             "type": "array",
-            "description": "your own requests, the open ones first",
+            "description": "your own requests, the open ones first, then what the team turned down in the last 30 days",
             "items": {
               "type": "object",
               "properties": {
@@ -1494,6 +1494,21 @@
                 "at": {
                   "type": "number",
                   "description": "when it was asked, ms time"
+                },
+                "turnedDown": {
+                  "type": "object",
+                  "description": "there when the team did not take it on: the task is gone, and this says who said so and why",
+                  "properties": {
+                    "by": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "by"
+                  ]
                 }
               },
               "required": [
