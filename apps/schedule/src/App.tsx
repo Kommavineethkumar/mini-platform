@@ -57,6 +57,7 @@ import { peopleOn, slotLabel } from "./findTime";
 import { ShareFreeDialog } from "./ShareFreeDialog";
 import type { OnlyMeRead } from "./shareFree";
 import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDialog";
+import { WeekTextDialog } from "./WeekTextDialog";
 import { WeekWentDialog } from "./WeekWentDialog";
 import { nextSteps, stepsSaid } from "./nextSteps";
 import { NextStepsDialog } from "./NextStepsDialog";
@@ -437,6 +438,7 @@ export function App() {
   const [moving, setMoving] = useState<"import" | "export" | null>(null);
   /** "Share when you are free" (Labs): its panel is open. */
   const [sharing, setSharing] = useState(false);
+  const [copyingWeek, setCopyingWeek] = useState(false);
   /** Their own days away are open, at the list or at one of them. */
   const [teamAwayOpen, setTeamAwayOpen] = useState<{ change?: Away } | null>(null);
   /** What the team keeps free of meetings is open. */
@@ -567,6 +569,7 @@ export function App() {
       setOpen(null);
       setMoving(null);
       setSharing(false);
+      setCopyingWeek(false);
       setTeamAwayOpen(null);
       setMeetsOpen(null);
       setKeptOpen(false);
@@ -1328,7 +1331,7 @@ export function App() {
   }, []);
   const arrive = useRef<(() => void) | null>(null);
   arrive.current = null;
-  const waiting = !!(toLookOver || open || daysAway.open || moving || sharing || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen);
+  const waiting = !!(toLookOver || open || daysAway.open || moving || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen);
   useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
@@ -1397,7 +1400,7 @@ export function App() {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
-  onShortcut.current = open || moving || sharing || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
+  onShortcut.current = open || moving || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
     else if (s === "date") setDating(true);
@@ -2469,10 +2472,12 @@ export function App() {
     setSeen(at);
     if (seenKey) mini.cap("storage.kv", "set", { key: seenKey, value: { at } }).catch(() => { /* called new again next time */ });
   };
-  const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan;
+  /** "Copy a week's plan" (weekText.ts): the week on screen, or the one going on in a month that holds it. */
+  const copiesWeek = stored.length > 0;
+  const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || copiesWeek || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan;
   const fitRow = fitShown && !moreAt?.fitOnLine;
   const moreGroups = useMenuGroups("schedule-more");
-  const moreRows = offered.length + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
+  const moreRows = offered.length + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
     offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
@@ -2908,14 +2913,15 @@ export function App() {
             {offered.length > 0 && <MenuSep />}
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
           </>}
-          {(canExport || importTo !== null || canCreate) && <>
+          {(canExport || importTo !== null || canCreate || copiesWeek) && <>
             {(offered.length > 0 || portfolio.applies) && <MenuSep />}
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
             {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
+            {copiesWeek && <MenuItem icon="copy" onClick={() => moreRow(() => setCopyingWeek(true))}>Copy a week’s plan…</MenuItem>}
           </>}
           {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitRow || labs.workHours || restCan) && <>
-            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
+            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || copiesWeek) && <MenuSep />}
             {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
             {catchShown && <MenuItem icon="history" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
@@ -3180,6 +3186,11 @@ export function App() {
       {sharing && labs.shareFree && (
         <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} also={others.on ? others.shown : undefined} kept={kept.times} away={teamAway.all} offline={rs.status === "offline"} hours={hours ?? undefined} hoursWords={hoursWords}
           now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
+      )}
+      {copyingWeek && eventsRead && (
+        <WeekTextDialog first={startOfWeek(view === "month" && showsToday ? now : anchor, weekStart)} thisWeek={startOfWeek(now, weekStart)} now={now} hour12={hour12}
+          mine={(span) => mineIn(span).filter((o) => whoOf(o)?.mine?.answer !== "no")} onClose={() => setCopyingWeek(false)}
+          notes={onlyMeRead === "missing" ? ["Your Only me events could not be opened, so they are not listed."] : []} />
       )}
       {teamAwayOpen && teamAway.state === "ready" && (
         <TeamAwayDialog key={teamAwayOpen.change?.id ?? ""} away={teamAway} me={me} known={known} place={place} change={teamAwayOpen.change} now={now}
