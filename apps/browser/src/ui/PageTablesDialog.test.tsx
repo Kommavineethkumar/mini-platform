@@ -216,7 +216,7 @@ it("says to add Tables when it is not here, says when a table is too big, and of
   const { handedTable } = await import("../openInTables");
   const rows = Array.from({ length: 2000 }, () => ["\u20ac".repeat(600)]), big = { name: "Big", columns: ["a"], header: true, rows, numeric: [false], cut: { rows: true, cols: false, cells: false }, seen: 0 };
   expect(handedTable(big, big, { url: URL_A, title: "" }, 1)).toBeNull();
-  expect(handedTable({ ...big, rows: rows.slice(0, 9) }, { ...big, rows: rows.slice(0, 9) }, { url: URL_A, title: "" }, 1)?.source.part).toBe(true);
+  expect(handedTable(big, { ...big, rows: rows.slice(0, 9) }, { url: URL_A, title: "" }, 1)?.source?.part).toBe(true);
   await act(async () => { tablesTab.value = null; render(null, root); });
   tabs.value = { ...tabs.value, tabs: [{ id: "a", url: URL_A, private: true }] };
   await open();

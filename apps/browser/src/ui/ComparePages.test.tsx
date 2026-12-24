@@ -13,6 +13,7 @@ import { comparePick } from "../compareOpen";
 import { comparisons, edit, loadComparisons, makeComparison, readAgain, resetCompareForTests } from "../comparePages";
 import { addOwnRow, comparisonIn, compareUrl, setOwnCell, sheetOf } from "../core/compare";
 import { KV, type Tab } from "../core/types";
+import * as live from "../live";
 import { mini, ready as init } from "../mini";
 import { pages, visible } from "../pages";
 import { activeTab, dispatch, settings, tabs } from "../state";
@@ -162,6 +163,23 @@ describe("the table", () => {
     expect(String((write.mock.calls as unknown as string[][])[0]?.[0])).toContain("| Page | [a.example](https://a.example/item) |");
     await press(button("More")); await press(button("Copy for a spreadsheet"));
     expect(String((write.mock.calls as unknown as string[][])[1]?.[0])).toContain("\nPrice\t€1,199.00\t1.049,00 €\n");
+  });
+  it("opens a table in Tables with the addresses bare, and says what to do when Tables is not here", async () => {
+    show("q", "shop-nimbus");
+    await setTabs(tab("a"), tab("q", { url: "https://q.example/item?token=1" }));
+    await table("a", "q");
+    const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, handler: "x", status: "opened" });
+    await press(button("More")); await press(button("Open in Tables"));
+    const { intent, data } = must(send.mock.calls[0]?.[0]) as { intent: string; data: { columns: string[]; rows: string[][] } };
+    expect(intent).toBe("open.table");
+    expect(data.columns).toEqual(["", "Aero 14", "Nimbus Book 14"]);
+    expect(data.rows[0]).toEqual(["Page", "https://a.example/item", "https://q.example/item"]);
+    expect(data.rows).toContainEqual(["Price", "€1,199.00", "1.049,00 €"]);
+    expect(data).not.toHaveProperty("source");
+    send.mockResolvedValue({ ok: false, handler: null, status: "none" });
+    const toast = vi.spyOn(live, "quietToast").mockReturnValue(0);
+    await press(button("More")); await press(button("Open in Tables"));
+    expect(toast).toHaveBeenCalledWith("Add Tables from the Library to open this table in Mini.");
   });
   it("keeps a page that states nothing as a column, and says what to do next", async () => {
     show("n", "nothing"); show("m", "nothing");

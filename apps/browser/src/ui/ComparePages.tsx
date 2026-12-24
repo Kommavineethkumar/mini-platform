@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ComponentChildren, JSX } from "preact";
 import { Button, Checkbox, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, ago } from "@mini/kit";
 import {
-  MAX_OWN_ROWS, MAX_PAGES, MAX_ROW_NAME, MAX_NOTE, MIN_PAGES, NOT_STATED, addOwnRow, alikeTabs, asMarkdown, asTabbed, comparisonIn, comparisonTitle, compareUrl, hideRow, kindWord, moveRow, obviousPicks, setOwnCell, sheetOf, showRows, withoutPage,
+  MAX_OWN_ROWS, MAX_PAGES, MAX_ROW_NAME, MAX_NOTE, MIN_PAGES, NOT_STATED, addOwnRow, alikeTabs, asCells, asMarkdown, asTabbed, comparisonIn, comparisonTitle, compareUrl, hideRow, kindWord, moveRow, obviousPicks, setOwnCell, sheetOf, showRows, withoutPage,
   type Alike, type Cell, type ComparePage, type Comparison, type Row,
 } from "../core/compare";
 import type { Tab } from "../core/types";
@@ -16,6 +16,7 @@ import {
 } from "../comparePages";
 import { quietToast } from "../live";
 import { mini } from "../mini";
+import { bare, openInTables } from "../openInTables";
 import { navigate } from "../pages";
 import { tabs, uid } from "../state";
 import { copyAndToast, openToolTab } from "../tabActions";
@@ -160,6 +161,8 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
   const move = (key: string, to: number) => { void edit(c.id, (x) => moveRow(x, shown, key, to)).then(() => requestAnimationFrame(() => { const el = table.current?.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(key)}"] .cmp-more [data-stop]`); if (el && table.current) focusStop(table.current, el); })); };
   const fold = (k: string) => { const next = { ...open, [k]: !open[k] }; setOpen(next); try { localStorage.setItem(FOLDS, JSON.stringify(next)); } catch { /* it is only less remembered */ } };
 
+  const openTable = async () => { const failed = await openInTables({ name: title, cut: { rows: false, cols: false, cells: false } }, { header: true, ...asCells(c, bare) }); if (failed) quietToast(failed); };
+
   const cellBody = (r: Row, x: Cell, p: ComparePage): JSX.Element => {
     if (r.own) {
       const k = `${r.own.id}/${p.id}`, row = r.own;
@@ -241,6 +244,7 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
           {menu.kind === "all" && <>
             <MenuItem icon="refresh" onClick={run(() => void readAllAgain(c.id).catch(fail))}>Read the pages again</MenuItem>
             <MenuItem icon="copy" onClick={run(() => void copyAndToast(asTabbed(c), "Table copied", "Couldn't copy the table"))}>Copy for a spreadsheet</MenuItem>
+            {facts > 0 && <MenuItem icon="grid" onClick={run(() => void openTable())}>Open in Tables</MenuItem>}
             <MenuItem icon="copy" onClick={run(() => void copyAndToast(asMarkdown(c), "Table copied", "Couldn't copy the table"))}>Copy as Markdown</MenuItem>
             {sheet.hidden > 0 && <MenuItem icon="eye" onClick={run(() => change(showRows))}>Show {sheet.hidden} removed {sheet.hidden === 1 ? "row" : "rows"}</MenuItem>}
             <MenuSep />
