@@ -223,16 +223,18 @@ export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y:
   );
   if (choices) return <Popover x={x} y={y} width={240} onClose={onClose} label={label}>{back(opened.label, () => setOpened(null))}{choices.map(item)}</Popover>;
   if (showAll) {
-    const parts = [...new Set(menu.more.map((r) => r.part))];
+    const parts = [...new Set(menu.more.flatMap((r) => r.part ?? []))], rest = menu.more.filter((r) => !r.part);
     return (
       <Popover x={x} y={y} width={240} onClose={onClose} label={label}>
         {back(MORE, () => setShowAll(false))}
         {parts.map((part) => (
-          <div key={part} role={part && "group"} aria-label={part}>
-            {part ? <div class="sec" aria-hidden="true">{part}</div> : <MenuSep />}
+          <div key={part} role="group" aria-label={part}>
+            <div class="sec" aria-hidden="true">{part}</div>
             {menu.more.filter((r) => r.part === part).map(item)}
           </div>
         ))}
+        {rest.length > 0 && <MenuSep />}
+        {rest.map(item)}
       </Popover>
     );
   }
