@@ -25,9 +25,12 @@
 .cmp-none { display: block; padding: var(--sp-05) var(--sp-1); color: var(--muted); }
 .cmp-was { display: block; font-size: var(--fs-meta); color: var(--ink); }
 .cmp-was::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: var(--sp-1); border-radius: 50%; /* style-ok: a dot */ background: var(--accent); vertical-align: middle; }
-.cmp-row { display: flex; align-items: flex-start; gap: var(--sp-05); }
-.cmp-row > span { flex: 1; min-width: 0; padding: var(--sp-05) 0; color: var(--ink); overflow-wrap: anywhere; }
+.cmp-row { position: relative; display: flex; align-items: flex-start; gap: var(--sp-05); }
+.cmp-row > span:first-child { flex: 1; min-width: 0; padding: var(--sp-05) 0; color: var(--ink); overflow-wrap: anywhere; }
 .cmp-row .cmp-more { opacity: 0; }
+/* With a pointer the menu arrives over the end of the label, on the row's own ground, so a row's name has the whole column to itself
+   and is not broken in the middle of a word. */
+@media (hover: hover) { .cmp-row .cmp-more { position: absolute; top: 0; right: calc(-1 * var(--sp-1)); background: var(--ground); border-radius: var(--r-sm); } }
 .cmp-t tr:hover .cmp-more, .cmp-more:focus-within { opacity: 1; }
 @media (hover: none) { .cmp-row .cmp-more { opacity: 1; } }
 .cmp-t tr[data-drop] > * { border-top: var(--bw-strong) solid var(--a-drop-edge); }
