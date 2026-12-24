@@ -4,7 +4,7 @@
 import { CURRENCIES } from "./currencies";
 import { addDays, dayCount, isDay, MONTHS } from "./days";
 import { WHAT_MAX } from "./group";
-import { digitsOf, readAmount } from "./money";
+import { digitsOf, MAX_MINOR, readAmount, toDecimal } from "./money";
 import type { CostStart } from "./trip";
 
 export interface Sent { text: string; title: string }
@@ -75,11 +75,19 @@ const NEAR = 14;
 const NUMBER = /\d{1,3}(?: \d{3})+(?!\d)(?:[.,]\d{1,2}(?!\d))?|\d[\d.,'’]*\d|\d/g;
 /** What stands before a number that is no amount: part of a word, a range or a date, taken off, times, or the number of something. */
 const NOT_AFTER = /[\p{L}\d_#*@/+.,'’−-]$|(?:^|[ \d])[x×*@] $|\b(?:no|nr|ref|order|invoice|booking|pin|code|id|vat|tel|phone|mobile|ending|ending in)[.:]? ?#?$/iu;
+/** "₹2 lakh": the word after a number that says how many times it. "Cr" could be crore or credit, so with it nothing is sure. */
+const TIMES_WORDS = /^ ?(lakhs?|lacs?|crores?|cr|thousand|million|mn|billion|bn)(?!\p{L})/iu;
+const HOW_MANY: Record<string, number> = { lakh: 1e5, lac: 1e5, crore: 1e7, thousand: 1e3, million: 1e6, mn: 1e6, billion: 1e9, bn: 1e9 };
 const NOT_BEFORE = /^(?:\p{L}|\p{No}|['’]\p{L}|[-−/:]\d| ?%| ?[x×*] ?\d)/iu;
 /** The price of one of them, not what was paid. What something costs a month is. */
 const EACH = /^ ?(?:each|apiece|per(?! (?:month|year))|p\.?p|a (?:head|person|night|day)|\/ ?(?!mo|ye|yr)\p{L}+)(?!\p{L})/iu;
 const UNIT = /^ ?(?:people|persons?|guests?|nights?|days?|weeks?|months?|hours?|hrs?|min(?:ute)?s?|km|miles?|kg|g|ml|cl|l|ft|pcs|items?|tickets?|stars?|x|×)(?!\p{L})/iu;
 const TOTAL = /(?<!\p{L})(grand total|amount due|balance due|amount paid|(?<!sub[- ]|sous[- ])(?:total|totale|totaal|gesamt|gesamtbetrag|summe|suma|razem|celkem))(?!\p{L})(?! (?:savings?|saved|discount|tax|vat|gst|tip)\b)/iu;
+/** A line that counts what was bought: a bare number in it is no amount. */
+const COUNTS = /(?<!\p{L})(?:total (?:(?:no\.?|number) of )?(?:items?|qty|quantity|pcs|pieces|articles?|units?)|(?:items?|qty|quantity|pcs|pieces|articles?|units?) total)(?!\p{L})/iu;
+/** Money that came back: what was handed over is more than what it cost. */
+const CHANGE = /^\W*(?:change|cash back|rückgeld|wisselgeld|rendu|resto)(?!\p{L})/imu;
+const HANDED = /^amount paid/i;
 const STRONG = /^(?:grand|amount|balance)/i;
 const PARTIAL = /\b(?:excl|before|without|net)\b/i;
 
@@ -94,7 +102,7 @@ function amountsIn(lines: readonly string[], home: string, today: string): Found
     return its.has(home) ? home : USUAL[sign] ?? (its.size === 1 ? [...its][0] : null);
   };
   return lines.flatMap((l, line) => [...l.matchAll(NUMBER)].flatMap((m): Found[] => {
-    const [raw] = m, start = m.index, stop = start + raw.length, before = l.slice(Math.max(0, start - NEAR), start), after = l.slice(stop, stop + NEAR);
+    const [raw] = m, start = m.index, word = TIMES_WORDS.exec(l.slice(start + raw.length, start + raw.length + NEAR)), stop = start + raw.length + (word?.[0].length ?? 0), before = l.slice(Math.max(0, start - NEAR), start), after = l.slice(stop, stop + NEAR);
     // A sign between two numbers belongs to the one it touches.
     const b = BEFORE.exec(before), a = AFTER.exec(after), left = b && !(b[2] && /^\d/.test(b[0])) ? codeOf(b[1]) : undefined, right = a && !(a[1] && /^\d/.test(after.slice(a[0].length))) ? codeOf(a[2]) : undefined;
     const at = left === undefined ? start : start - (b?.[0].replace(/^[^\p{L}\p{Sc}]/u, "").length ?? 0), end = right === undefined ? stop : stop + (a?.[0].length ?? 0);
@@ -103,7 +111,12 @@ function amountsIn(lines: readonly string[], home: string, today: string): Found
     if (code === undefined && (/\p{Sc}$/u.test(before) || /^\p{Sc}/u.test(after))) code = null;
     const head = l.slice(Math.max(0, at - NEAR), at), tail = l.slice(end, end + NEAR), signed = code !== undefined;
     if (NOT_BEFORE.test(tail) || EACH.test(tail) || (signed ? /[-−\d]$/.test(head) || /(?:^|[ \d])[x×*@] ?$/i.test(head) : NOT_AFTER.test(head) || UNIT.test(tail))) return [];
-    const read = readAmount(raw, code ?? home), neat = /\d[.,' ’]\d{3}(?!\d)/.test(raw) || (digitsOf(code ?? home) > 0 && new RegExp(`[.,]\\d{${digitsOf(code ?? home)}}$`).test(raw));
+    const read = readAmount(raw, code ?? home);
+    if (word) {
+      const minor = "minor" in read ? read.minor * (HOW_MANY[(word[1] ?? "").toLowerCase().replace(/s$/, "")] ?? 0) : 0;
+      return minor > 0 && minor <= MAX_MINOR ? [{ line, at, end, raw: String(toDecimal(minor, code ?? home)), minor, neat: true, ...(code === undefined ? {} : { code }) }] : [];
+    }
+    const neat = /\d[.,' ’]\d{3}(?!\d)/.test(raw) || (digitsOf(code ?? home) > 0 && new RegExp(`[.,]\\d{${digitsOf(code ?? home)}}$`).test(raw));
     if (!("minor" in read)) return [];
     // A long number, one with a 0 in front and a year near this one are no amounts on their own.
     if (!signed && !neat && (/^0|^\d{8}/.test(raw) || Math.abs(Number(raw) - thisYear) <= 1)) return [];
@@ -121,7 +134,7 @@ function oneOf(all: readonly Found[]): Found | null | undefined {
 
 /** What the lines that say "total" come to: the number after the word, before it, or on the next line. */
 function totalOf(lines: readonly string[], found: readonly Found[]): Found | null | undefined {
-  const said = lines.flatMap((l, line) => { const m = PARTIAL.test(l) ? null : TOTAL.exec(l); return m ? [{ line, at: m.index, strong: STRONG.test(m[0]) }] : []; });
+  const back = lines.some((l) => CHANGE.test(l)), said = lines.flatMap((l, line) => { const m = PARTIAL.test(l) ? null : TOTAL.exec(l); return m && !(HANDED.test(m[0]) && back) ? [{ line, at: m.index, strong: STRONG.test(m[0]) }] : []; });
   const its = said.flatMap(({ line, at, strong }) => {
     const here = found.filter((f) => f.line === line), after = here.filter((f) => f.at > at);
     const one = oneOf(after.length ? after : here.length ? here : found.filter((f) => f.line === line + 1));
@@ -158,7 +171,7 @@ export function fromText({ text, title }: Sent, home: string, today: string): Co
   const { text: rest, date } = takeDays(plain(text.slice(0, TEXT_MAX)).replace(/\bhttps?:\/\/\S+|\bwww\.\S+|[^\s@]{1,64}@[^\s@.]+\.[^\s@]+/gi, gap), today);
   // The number of a list's item, and a phone number: a plus in front, or a long row of short numbers.
   const lines = rest.replace(/^\d{1,2}[.)] /gm, gap).replace(/(?<![\p{L}\d.,])(?:\+|00)\d[\d ().-]{6,}\d/gu, gap).replace(/(?<![\p{L}\p{Sc}\d.,])\(?\d{2,5}\)?(?:[ -]\d{2,5})+(?![\d.,])/gu, (s) => (s.replace(/\D/g, "").length >= 9 ? gap(s) : s)).split("\n");
-  const found = amountsIn(lines, home, today), total = totalOf(lines, found), one = total === undefined ? oneOf(found) : total;
+  const found = amountsIn(lines, home, today).filter((f) => f.code !== undefined || f.neat || !COUNTS.test(lines[f.line] ?? "")), total = totalOf(lines, found), one = total === undefined ? oneOf(found) : total;
   // A sign that could be several currencies says that this is not simply the group's.
   const sum = one && one.code !== null ? one : null;
   const named = lines.map((l, i) => (one && one.line === i ? l.slice(0, one.at) + gap(l.slice(one.at, one.end)) + l.slice(one.end) : l)).map((l) => (total ? l.replace(TOTAL, gap) : l));

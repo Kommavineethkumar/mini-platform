@@ -13,12 +13,17 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   whether their own records go along.
 - Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Nobody's private records are
   sent, moved or deleted by someone else's choice.
-- **Manage**: use only my own records again, or, for the person who shared and for admins, stop sharing for everyone.
+- **Manage**: suggest a change to the app, use only my own records again, or, for the person who shared and for admins, stop
+  sharing for everyone. **Suggest a change to this app…** opens Builder with a box for it ([where it goes](builder-team-apps.md)), or
+  the app itself for whoever makes it. The page only asks Mini to open Builder; which app it came from is Mini's word.
   Stopping can keep a copy for oneself: where a
   record is there twice, the newer one stays. An owner or admin can also delete the shared records, then or later from Share.
 - Once shared records are open, the line also says who else has the app open ("Asha has it open too."), and, when teammates
   changed something since the person was last here, **3 new changes**. That opens a list of up to eight, newest first: "Asha added
-  Acme", "Ben changed Print the flyers", with the time. A press on one opens that record in the app. **Got it** clears the list.
+  Acme", "Ben changed Print the flyers", with the time, and under a change what is different now ("Status: Done, Due date: 4 Jan
+  2027", two fields at most). A press on one opens that record in the app. **Got it** clears the list.
+- When someone removed a record, the list says so ("Ben removed Acme") with **Put it back** beside it. That brings it back for
+  everyone, as it was, and the others read who did. A guest or viewer sees what was removed and has no button.
 
 The line is not shown in a personal workspace, or to someone who may neither share nor see anything shared.
 
@@ -60,6 +65,11 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   when the person has seen the records; what is on screen for three seconds counts as seen. The list grows until **Got it**, or
   until they come back after more than half an hour away: then it starts from what they had seen when they left. One's own
   changes are never in it, and joining does not make every old record new.
+- What a changed record was, and what a removed one held, the room does not say. Each device knows how it last had a record: from
+  what is open, or, for what happened while the app was closed, from its own copy before the Portal's answer replaces it. That is
+  kept beside the rest (`team/v1/<key>/<scope>/was`: the newest 100, 512 KB together) until it is read, and goes when sharing
+  stops. `room.removedBy(id)` says who removed a record. A record is put back only while it is gone, so it never goes over one
+  that someone else brought back first.
 - Who has the app open is the room's presence, sent for one table only. Someone whose app is hidden or closed is gone from it.
 
 ## The Agent, other apps and scheduled work
@@ -95,7 +105,8 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 
 ## Limits
 
-- The list of new changes does not name a record someone removed, nor which field changed. It is kept per device.
+- The list of new changes is kept per device. A record that was never on this device, or was removed before the person last read
+  the list, cannot be put back from here.
 - A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 20,000 records.
   Sharing with more than 2,000 in one table is refused before anything is sent.
 - Every record is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.

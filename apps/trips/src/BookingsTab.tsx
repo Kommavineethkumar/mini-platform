@@ -126,7 +126,7 @@ export function BookingsTab({ data, desk, costs, show: asked, onShown }: { data:
         <MenuItem icon="check" onClick={() => { setMenu(null); edit(at, true); }}>I booked it…</MenuItem>
       </>)}
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
-      {costs && !at.open && <MenuItem icon="users" onClick={() => { setMenu(null); costs.add(at); }}>Add its cost…</MenuItem>}
+      {costs && !at.open && <MenuItem icon="plus" onClick={() => { setMenu(null); costs.add(at); }}>Add its cost…</MenuItem>}
       {(!isMine(at) || (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : "It is for me too"}</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(at); }}>Delete</MenuItem>
     </Popover>}

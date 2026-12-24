@@ -38,7 +38,7 @@ describe("reel stops", () => {
 
   it("keeps the stop's kinds, and nothing narrows Everywhere", () => {
     const stops = reelStops([A("browser.tabs.list.v1"), A("files.search.v1")]);
-    expect([...(reelKinds(stops, "tabs") ?? [])]).toEqual(["tab", "bookmark", "history"]);
+    expect([...(reelKinds(stops, "tabs") ?? [])]).toEqual(["tab", "bookmark", "teampage", "history"]);
     expect([...(reelKinds(stops, "files") ?? [])]).toEqual(["file", "recent", "document"]);
     expect(reelKinds(stops, "everywhere")).toBeUndefined();
   });
