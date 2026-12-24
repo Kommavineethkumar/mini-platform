@@ -56,7 +56,7 @@ describe("ZIP files", () => {
     })]);
     expect(says(l)).toEqual([
       "takeout-1.zip: Google Keep notes, 2 notes -> notes", "takeout-1.zip: Google Tasks, 1 task -> board", "takeout-1.zip: Google Calendar, 2 calendars -> schedule/trips",
-      "takeout-1.zip: Google Contacts, 2 people -> people", "takeout-1.zip: Chrome bookmarks, 1 bookmark -> browser", "takeout-1.zip: Other files -> files",
+      "takeout-1.zip: Google Contacts, 2 people -> people/contacts", "takeout-1.zip: Chrome bookmarks, 1 bookmark -> browser", "takeout-1.zip: Other files -> files",
     ]);
     // Each app gets its own part, unpacked, and nothing else.
     expect(await given(l.things[1])).toEqual(["Takeout/Tasks/Tasks.json"]);

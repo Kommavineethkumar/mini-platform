@@ -71,7 +71,7 @@ describe("island.setMode handshake", () => {
 
   it("rejects an unknown mode before sending, and outside the shell", async () => {
     const s = fakeShell();
-    await expect(makeIsland(s.env).setMode("full" as any)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(makeIsland(s.env).setMode("full" as never)).rejects.toMatchObject({ code: "invalid_input" });
     expect(s.sent).toEqual([]);
     await expect(makeIsland({ parent: null, isTop: true, listen: () => () => {} }).setMode("bar")).rejects.toMatchObject({ code: "not_in_mini" });
   });

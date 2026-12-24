@@ -286,6 +286,15 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     finally { if (alive.current) setTelling(false); }
   };
 
+  const watching = host.watchers(chat).some((p) => p.id === host.me?.id), [asked, setAsked] = useState(false);
+  const watch = async (on: boolean) => {
+    setError("");
+    setAsked(true);
+    try { await host.watch(chat, on); }
+    catch (e) { if (alive.current) setError(shareWords(e)); }
+    finally { if (alive.current) setAsked(false); }
+  };
+
   const top = host.top.get(chat.id);
   const keeping = useRef(false);
   const keep = async () => {
@@ -358,6 +367,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     {!mine && doing && <p class="tc-note" role="status"><Icon name={doing.is === "working" ? "agent" : doing.is === "waiting" ? "clock" : "check"} size={14} /><span>{doing.is === "working" ? `${chat.by.name}'s agent is working on this chat now. You see what it adds once ${chat.by.name} updates this copy.`
       : doing.is === "waiting" ? `This chat waits for an answer from ${chat.by.name}.` : `${chat.by.name}'s agent finished more work on this chat ${when(doing.at, now)}. This copy is from before that.`}</span></p>}
     {may && mine && here && <SettingRow first title="Show when your agent is working" sub="Teammates see that it is working, waiting for you or finished, and none of its words." control={<Toggle on={here.tells} label="Show when your agent is working" disabled={telling || !host.tellLive} onChange={(on) => void tell(on)} />} />}
+    {may && !mine && <SettingRow first title="Tell me when this is updated" sub={`In your inbox, also while your Agent is closed. People in ${host.team} can see that you follow it.`} control={<Toggle on={watching} label="Tell me when this is updated" disabled={asked || !host.watchLive} onChange={(on) => void watch(on)} />} />}
     {after.length > 0 && <section class="tc-stood" aria-label="Continued by">
       <h3>Continued by</h3>
       <ul class="tc-tips">{after.map(({ chat: next, at }) => <li key={next.id} class="tc-tip">
