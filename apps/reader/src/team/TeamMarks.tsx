@@ -114,7 +114,7 @@ export function TeamMarks(p: {
         </div>
       )}
       {asking?.kind === "share" && <ShareDialog st={st} title={s.title || s.name} onClose={close} onDone={() => { close(); p.say(`Shared with ${st.where}.`); }} />}
-      {asking?.kind === "stop" && <StopDialog st={st} share={asking.share} onClose={close} onDone={(now) => { close(); p.tell(now ? `No longer shared with ${st.where}.` : `Not connected right now. ${st.where} can see your highlights until the connection is back, then they go away.`); }} />}
+      {asking?.kind === "stop" && <StopDialog st={st} share={asking.share} onClose={close} onDone={(now) => { close(); p.tell(now ? `No longer shared with ${st.where}.` : `You are offline. ${st.where} can see your highlights until you are back online, then they go away.`); }} />}
       {asking?.kind === "list" && (
         <Dialog title="Documents you share highlights in" sub={`Everyone in ${st.where} who has the same file sees your highlights in it.`} width={460} onClose={close}
           footer={<Button kind="ghost" onClick={close}>Close</Button>}>
@@ -225,7 +225,7 @@ function TeamBar({ st, keeps, canShare, ask }: { st: TeamState; keeps: boolean; 
       )}
       {st.fresh.length > 0 && <p class="team-line">{freshWords(st.fresh)}. <LinkButton size="inline" onClick={showNext}>Show next</LinkButton></p>}
       {line && <p class="team-line">{line}</p>}
-      {st.offline && <p role="status" class="team-line">Not connected right now. {team.mine ? "Changes are shared once the connection is back." : "Teammates' new highlights show once the connection is back."}</p>}
+      {st.offline && <p role="status" class="team-line">You are offline. {team.mine ? "Changes are shared when you are back online." : "Teammates' new highlights show when you are back online."}</p>}
       {st.left > 0 && <p role="status" class="team-line">{st.left === 1 ? "1 highlight is" : `${st.left} highlights are`} not shared. {FULL(where)}</p>}
       {st.failed && !st.offline && <p role="status" class="team-line">Couldn't share your last change. <LinkButton size="inline" onClick={st.retry}>Try again</LinkButton></p>}
       {st.others.length > 0 && st.canWrite && <p class="team-line"><LinkButton size="inline" onClick={() => ask({ kind: "list" })}>{st.others.length === 1 ? "1 other document" : `${st.others.length} other documents`} you share highlights in…</LinkButton></p>}

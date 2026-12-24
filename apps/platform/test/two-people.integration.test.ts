@@ -648,6 +648,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent adds a goal its person said ye
     expect(output.goals).toEqual([{ goal: done.output.goal, title: "Open the beta", due: "2099-01-15", done: 1, total: 2, left: [{ title: "Call the printer", due: "2099-01-02", link: expect.stringMatching(/^mini:/) }], via: "Claude" }]);
     expect(output.untrusted).toMatchObject({ source: "your team" });
 
+    // Ben's agent links the third task after his yes, and the goal counts it for Asha.
+    const more = await allowed(ben, "platform.team.goal.link.v1", { goal: done.output.goal, title: "Open the beta", work: ["Something else"] });
+    expect(more).toMatchObject({ card: { title: "Link work to a goal: 'Open the beta'", preview: { text: expect.stringMatching(/The work for it: Something else/) } }, done: { status: "ok", output: { linked: 1, done: 1, total: 3 } } });
+    expect((await asha.asAgent("Claude", "platform.team.goals.v1")).output.goals[0]).toMatchObject({ done: 1, total: 3, via: "Claude" });
+
     // Twice is once, and somebody who only looks adds nothing.
     expect(await allowed(ben, "platform.team.goal.add.v1", { title: "Open the beta" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/a goal here already/) } });
     expect((await t.of("Vic").asAgent("Claude", "platform.team.goals.v1")).output.goals).toHaveLength(1);

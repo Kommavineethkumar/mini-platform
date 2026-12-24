@@ -6,9 +6,9 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import type { Recipe } from "../src/core";
+import type { Recipe, Routine } from "../src/core";
 import { offerOf } from "../src/suggestions";
-import { dayWords } from "../src/teamCover";
+import { type Cover, dayWords } from "../src/teamCover";
 import { type TeamRecipes, openTeamRecipes, teamKey } from "../src/teamRecipes";
 import { api } from "../src/ui/api";
 import { App } from "../src/ui/App";
@@ -1132,6 +1132,88 @@ it("while all routines are paused here nobody can say yes, and one who covers re
   await press("Close", sheet());
   await routinesTab();
   expect(words(root.querySelector("section[aria-label='What the team sees']"))).toContain(`You cover for Sam with “Weekly summary” until ${until}. It does not run while all your routines are paused.`);
+});
+
+it("a cover turned off, deleted or failing here is told as its yes said, and once more on it can be said again", async () => {
+  await samAsksCover();
+  const saved = vi.spyOn(api, "saveRoutine").mockImplementation(async (r) => { data.routines = [{ ...r, history: [] }]; return {} as never; });
+  await kimHasCopy();
+  await tab();
+  await card("Weekly summary");
+  await press("Say yes…", sheet());
+  expect(words(sheet())).toContain("Until the cover ends, the team sees that it is on, that its last run did not go as it should, that it is paused, or that it stopped and when.");
+  await press("Say yes and turn it on", sheet());
+  const row = () => (data.routines as (Routine & { history: unknown[] })[])[0]!;
+  const now = async (over: object | null) => { data.routines = over ? [{ ...row(), ...over }] : []; await act(() => { data.paint(); }); await settle(); };
+  await act(async () => { const c = sam?.covers()[0]; if (c) await sam?.skipsOwn(c); });
+  await settle();
+  const before = net.log.length, kept = row();
+  await now({});
+  expect(net.log).toHaveLength(before); // nothing new, nothing sent
+  await now({ history: [{ id: "r", status: "error", at: Date.now(), summary: "PRIVATE", steps: [], error: "PRIVATE" }] });
+  expect(sam?.covers()[0]).toMatchObject({ who: { by: "Kim" }, word: { trouble: "fails" } });
+  await now({ history: [], enabled: false, updatedAt: Date.now() });
+  expect(sam?.covers()[0]).toMatchObject({ stopped: { by: "Kim" }, skips: true });
+  expect(toasts.at(-1)?.[0]).toBe("Sam sees that your cover stopped");
+  expect(JSON.stringify(net.log.slice(before))).not.toMatch(/PRIVATE|inputs|label|rt_/);
+  // On again: the team is only told by a press.
+  await now({ enabled: true, updatedAt: Date.now() });
+  expect(sam?.covers()[0]).not.toHaveProperty("who");
+  await routinesTab();
+  await press("Cover again: Weekly summary", root);
+  expect(sam?.covers()[0]).toMatchObject({ who: { by: "Kim" }, word: { tells: true } });
+  // Deleted, by whoever: what Recipes still keeps of it says when. A portal that says no is not asked over and over.
+  await kv.set(`kept-routine:${kept.id}`, { routine: kept, history: [], keptAt: Date.now(), deletedBy: "agent" });
+  net.refuse = true;
+  await now(null);
+  expect(sam?.covers()[0]).toHaveProperty("who");
+  net.refuse = false;
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+  await now(null);
+  expect(sam?.covers()[0]).toMatchObject({ stopped: { by: "Kim" } });
+  expect(saved).toHaveBeenCalledTimes(1);
+});
+
+it("the one covered for reads that the cover stopped, failed or went quiet, and runs it again by one press", async () => {
+  await samShares(WEEK());
+  const copy = await kimHasCopy(), until = dayWords(dayIn(7).day);
+  await routinesAre([weekly(copy, { schedule: DAILY })]);
+  await card("Weekly summary");
+  await press("Tell the team I run this…", sheet());
+  await press("Tell the team", dialog());
+  await press("Ask for cover…", sheet());
+  await press("Ask for cover", dialog());
+  const skip = vi.spyOn(api, "skipRuns").mockImplementation(async (id, to) => { data.routines = (data.routines as { id: string }[]).map((r) => (r.id === id ? { ...r, skipUntil: to } : r)); });
+  const sams = async (go: (c: Cover) => Promise<unknown> | undefined) => { await act(async () => { const c = sam?.covers()[0]; if (c) await go(c); }); await settle(); };
+  await sams((c) => sam?.coverFor(c));
+  await press(`Skip mine until ${until}`, sheet());
+  await press("Close", sheet());
+  await tab();
+  const risk = () => words(root.querySelector(".rc-card")).includes("Check your cover");
+  expect(risk()).toBe(false);
+  await sams((c) => sam?.tellCover(c, { on: true, trouble: "fails" }));
+  expect(risk()).toBe(true);
+  await routinesTab();
+  const told = () => words(root.querySelector("section[aria-label='What the team sees']"));
+  expect(told()).toContain(`Sam covers for you with “Weekly summary” until ${until}. The last run did not go as it should.`);
+  // Sam left, or Sam's Mini is off: nobody can tell, and it does not say more than that.
+  await sams((c) => sam?.tellCover(c, { on: true }));
+  expect(told()).toBe("");
+  const real = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(real + 4 * 86_400_000);
+  await act(() => { data.paint(); });
+  await settle();
+  expect(told()).toMatch(/No word of it has come since .+, so nobody can tell whether it still runs\./);
+  expect(button("Run mine again: Weekly summary", root)).toBeDefined();
+  clock.mockRestore();
+  await sams((c) => sam?.tellCover(c, { on: false, at: Date.now() }));
+  expect(told()).toMatch(/Sam’s cover (stopped|had stopped by) .+\. Your own runs of “Weekly summary” are skipped until .+, so nobody runs it now\. The team still sees that you ask for cover\./);
+  await tab();
+  await card("Weekly summary");
+  expect(whoRuns()).toContain("Sam’s cover");
+  await press("Run mine again", sheet());
+  expect(skip).toHaveBeenLastCalledWith("rt1", undefined);
+  expect(sam?.covers()).toEqual([]);
 });
 
 it("another workspace while cover is looked over closes it, with no yes and nothing on", async () => {
