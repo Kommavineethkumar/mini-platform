@@ -124,8 +124,8 @@ describe("a big job shows its plan and changes nothing", () => {
   it("is still held when Mini closed meanwhile and the run goes on later", async () => {
     const p = platform([[list(5), next], [change("a"), next]]);
     const script = p.complete.bind(p), disk = new MemoryKv();
-    p.complete = async function* (req, signal) {
-      if (p.requests.length < 2) { yield* script(req, signal); return; }
+    p.complete = async function* (req: CompleteRequest) {
+      if (p.requests.length < 2) { yield* script(req); return; }
       disk.data = structuredClone(p.store.data); // Mini closes here
       throw new Error("Connection lost");
     };
