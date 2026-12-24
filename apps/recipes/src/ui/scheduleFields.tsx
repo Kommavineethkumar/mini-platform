@@ -35,7 +35,7 @@ export function useActiveSheet(onClose: () => void) {
 export function useScheduleFields(
   given: ScheduleForm,
   saved: { schedule: ScheduleForm; tzOffsetMinutes?: number } | undefined,
-  defaults: { every: number; at: string },
+  defaults: { every: number; at: string; days?: number[] },
 ) {
   // A routine that only waits for an event has no times yet: turned to a schedule, it starts as a new one does.
   const none = given.kind === "event";
@@ -45,7 +45,7 @@ export function useScheduleFields(
   const [every, setEvery] = useState(String(sug.every ?? defaults.every));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
   const [at, setAt] = useState(sug.at ?? defaults.at);
-  const [days, setDays] = useState<number[]>(sug.days ?? [1, 2, 3, 4, 5]);
+  const [days, setDays] = useState<number[]>(sug.days ?? defaults.days ?? [1, 2, 3, 4, 5]);
   const [cron, setCron] = useState(sug.cron ?? "0 9 * * 1-5");
 
   // A new routine reads its times in the device's IANA zone; one made before zones keeps its fixed offset.
