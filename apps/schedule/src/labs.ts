@@ -43,6 +43,8 @@ export interface Labs {
   afterwards: boolean;
   /** "While a meeting is on" (during.ts). */
   during: boolean;
+  /** "Your next steps" (nextSteps.ts). */
+  nextSteps: boolean;
 }
 
 export const NO_LABS: Labs = labsOf({});
@@ -54,6 +56,6 @@ export function labsOf(settings: unknown): Labs {
     findTime: s.labsFindTime === true, holdFocus: s.labsHoldFocus === true, secondClock: s.labsSecondClock === true,
     typeEvent: s.labsTypeEvent === true, dayLoad: s.labsDayLoad === true, endEarly: s.labsEndEarly === true,
     shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true, noteTodos: s.labsNoteTodos === true, fitTasks: s.labsFitTasks === true,
-    repeatWeek: s.labsRepeatWeek === true, appDates: s.labsAppDates === true, dateTime: s.labsAppDates === true && s.labsDateTime === true, dateDone: s.labsAppDates === true && s.labsDateDone === true, weekWent: s.labsWeekWent === true, bring: s.labsBring === true, getReady: s.labsGetReady === true, earlier: s.labsEarlier === true, afterwards: s.labsAfterwards === true, during: s.labsDuring === true,
+    repeatWeek: s.labsRepeatWeek === true, appDates: s.labsAppDates === true, dateTime: s.labsAppDates === true && s.labsDateTime === true, dateDone: s.labsAppDates === true && s.labsDateDone === true, weekWent: s.labsWeekWent === true, bring: s.labsBring === true, getReady: s.labsGetReady === true, earlier: s.labsEarlier === true, afterwards: s.labsAfterwards === true, during: s.labsDuring === true, nextSteps: s.labsNextSteps === true,
   };
 }
