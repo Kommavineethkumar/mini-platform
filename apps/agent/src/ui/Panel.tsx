@@ -23,6 +23,7 @@ const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.Diagnos
 const LazyBotStudioModal = lazyModule(() => import("./BotStudio").then((m) => m.BotStudioModal));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
+const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
 import { inShell } from "./common";
 import { useFollowLatest } from "./panel/follow";
 import { runEnded } from "./panel/Results";
@@ -276,6 +277,7 @@ export function Panel({ c }: { c: Controller }) {
       {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
       {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
+      {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
       {s.modelCheck && <LazyModelCheck c={c} s={s} />}
       {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
       {s.studioOpen && <LazyBotStudioModal c={c} s={s} />}

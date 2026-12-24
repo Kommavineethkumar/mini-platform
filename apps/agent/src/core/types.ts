@@ -1491,6 +1491,8 @@ type MaybePromise<T> = Promise<T> | T;
 export interface AgentHooks {
   callbackTimeoutMs?: number;
   inheritedProjectInstructions?: ProjectContextInfo;
+  /** A line for the person at the start of the run, such as a project's commands waiting for their yes (hook-config.ts). */
+  notice?: string;
   onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
   beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string; hookId?: string } | void>;
   afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
@@ -2174,6 +2176,8 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 export interface InvokeExtra {
   stain?: TrustStain;
   idempotencyKey?: string;
+  /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
+  mustAsk?: true;
 }
 
 export interface RunOptions {
