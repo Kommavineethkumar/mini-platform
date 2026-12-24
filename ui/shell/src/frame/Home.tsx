@@ -24,7 +24,6 @@ import type { SbEntry } from "../state/sidebarModel";
 import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/resumeModel";
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
 import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
-import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeSection } from "./HomeSection";
 import { MiseCard } from "./MiseCard";
@@ -45,18 +44,18 @@ function openHere(column: number, appId: string, viewId?: string, params?: unkno
 
 // ------------------------------------------------------------------ the question
 
-/** Asks the Agent what was typed, in this pane; an Agent already on screen takes it where it is. */
+/**
+ * Asks the Agent what was typed, in this pane; an Agent already on screen takes it where it is. The words go with the open, as
+ * the command bar's do, and `openView` hands them to a view that is already running: sending them again would ask twice.
+ */
 function askHere(column: number, text: string): boolean {
   const agent = agentApp.peek();
   if (!agent) return false;
-  const params = { prompt: text, source: "palette" }; // the command bar's own hand-off: sent, not left as a draft
-  const live = framesOf(agent.id).filter((f) => f.ready);
   const shown = columns(layout.peek()).some((c) => c.appId === agent.id);
-  const id = openView({ appId: agent.id, params, ...(shown ? { placement: "beside" as const } : { slot: "pane" as const, placement: "replace" as const, column }) });
-  if (id === null) return false;
-  // A view that was already running reads its params only at the start, so it is handed the text too.
-  for (const f of live) post(f, { type: "command", name: "palette.ask", args: { text } });
-  return true;
+  return openView({
+    appId: agent.id, params: { prompt: text, source: "palette" },
+    ...(shown ? { placement: "beside" as const } : { slot: "pane" as const, placement: "replace" as const, column }),
+  }) !== null;
 }
 
 /** A plain letter, number or mark: not a chord, Space (it scrolls), or a key something else has used. */

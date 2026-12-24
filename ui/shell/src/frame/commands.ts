@@ -55,7 +55,7 @@ import { LAYOUT_MODES, surfaceAppFor, type LayoutMode } from "../state/layoutMod
 import { questionDecision, requestFromApp, type QuestionAnswerMsg } from "../state/bridgeMsg";
 import { api, explain } from "../api/client";
 import { refusalWords } from "../state/refusalWords";
-import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
+import { handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
 import { canOpenAsApp, openAsApp } from "../state/fledge";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
@@ -622,7 +622,6 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     const ag = agentApp.value;
     if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return; }
     openView({ appId: ag.id, params: { prompt: payload.text, source: "palette" }, placement: "beside" });
-    for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text: payload.text } });
     return;
   }
   if (kind === "action" && typeof payload.actionId === "string") {

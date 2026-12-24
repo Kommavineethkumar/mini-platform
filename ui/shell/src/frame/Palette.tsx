@@ -13,7 +13,7 @@ import { loadUsage, usageInfo } from "../state/usage";
 import { activeChordHints, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, formatChord, platformKeys } from "../state/shortcutsModel";
 import { api } from "../api/client";
-import { framesOf, post } from "./bridge";
+import { framesOf } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
@@ -272,9 +272,7 @@ export function askAgent(text: string) {
   const ag = agentApp.value;
   if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return false; }
   const params = { prompt: text, source: "palette" };
-  openView({ appId: ag.id, params, placement: "beside" });
-  // A running agent view only reads params at start, so also hand the text to it live.
-  for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
+  openView({ appId: ag.id, params, placement: "beside" }); // a running Agent gets the words from `openView` too: sending them again asks twice
   return true;
 }
 
