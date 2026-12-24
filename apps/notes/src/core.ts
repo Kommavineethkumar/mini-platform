@@ -529,6 +529,28 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
 }
 
+const countIn = (low: string, terms: readonly string[]): number => terms.reduce((n, t) => n + (low.includes(t) ? 1 : 0), 0);
+
+/**
+ * The excerpt of a found note. It shows the first word it meets; when several were typed, the line that has more of them says better
+ * why the note was found ("invoice luis": the to-do that says both). `terms` are in lower case.
+ */
+export function excerptFor(text: string, terms: string[]): string {
+  const first = snippetFor(text, terms);
+  if (terms.length < 2) return first;
+  let most = countIn(first.toLowerCase(), terms), best = "";
+  if (most === terms.length) return first;
+  for (let at = titleSpan(text)?.end ?? 0; at < text.length && most < terms.length; ) {
+    let end = text.indexOf("\n", at);
+    if (end < 0) end = text.length;
+    const line = text.slice(at, end), n = countIn(line.toLowerCase(), terms);
+    // What it shows of a long line may hold no more words than the first excerpt did.
+    if (n > most) { const shown = snippetFor(`T\n${line}`, terms), has = countIn(shown.toLowerCase(), terms); if (has > most) { most = has; best = shown; } }
+    at = end + 1;
+  }
+  return best || first;
+}
+
 /** How often `term` is in `body`, counted up to five: more says nothing more about a note. */
 function countOf(body: string, term: string): number {
   let count = 0;
@@ -591,7 +613,7 @@ export function searchNotes(notes: readonly Note[], query: string, limit = 50): 
   return top.map(({ n }) => searchHit(n, ws));
 }
 
-const searchHit = (n: Note, terms: string[]): SearchHit => ({ ...view(n), snippet: snippetFor(n.text, terms) });
+const searchHit = (n: Note, terms: string[]): SearchHit => ({ ...view(n), snippet: excerptFor(n.text, terms) });
 
 /** A match's rank and text length, kept while the library streams past. */
 export interface SearchPick { key: string; score: number; updatedAt: number; chars: number }
