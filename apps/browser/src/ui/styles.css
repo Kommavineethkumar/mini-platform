@@ -343,6 +343,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 /* Empty pages: two even lines rather than one long line and a last word alone. */
 .int .mini-empty .es { text-wrap: balance; }
 /* Clear browsing data: one card, with its groups further apart than the choices in them. */
+/* A page's own buttons beside its heading: in a narrow pane they drop under it together, never one alone. */
+.head-acts { display: flex; align-items: center; gap: var(--sp-15); }
 .clear-data { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
 .clear-data-title { margin: 0 0 calc(-1 * var(--sp-2)); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .clear-data-group { width: 100%; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
@@ -362,7 +364,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
   .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--hover), var(--hover)), var(--pop); }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) { position: relative; }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) .row-acts { position: absolute; right: var(--sp-1); }
-  :is(.hist-rows, .bm-layout) .hist-row:not(.renaming) .row-acts { padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
+  :is(.hist-rows, .bm-layout) .hist-row:not(.renaming) .row-acts { inset-block: 0; border-radius: var(--c-row-r, 7px); padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
   /* The words under them fade out before the first button instead of being cut mid-letter. */
   :is(:is(.hist-rows, .bm-layout) .hist-row:not(.renaming), .dl-row) .row-acts::before { content: ""; position: absolute; right: 100%; inset-block: 0; width: var(--sp-6); background: inherit; -webkit-mask-image: linear-gradient(to right, transparent, #000); mask-image: linear-gradient(to right, transparent, #000); /* style-ok: a mask's ink, never drawn */ }
   .bm-folder:not(.renaming):is(:hover, :focus-within) .row { padding-right: 60px; /* style-ok: the width of its two buttons */ }
@@ -535,7 +537,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .qtile.starter { position: relative; padding: 0; }
 
 /* Start page: one centred column, a faint mark, the field as the hero, one row to pick up, and empty space. */
-.int-start { max-width: 640px; margin: 0 auto; padding: 0 var(--sp-5); min-height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
+/* The page itself stays as wide as the pane, so its scroll bar stands at the pane's edge and the wheel works beside the column. */
+.int-start { padding: 0 max(var(--sp-5), calc(50% - 320px + var(--sp-5))); min-height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
 .start { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding-top: clamp(40px, 20vh, 168px); padding-bottom: var(--sp-8); }
 .start-rise { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-5); animation: start-rise var(--dur-base, 240ms) var(--ease) both; }
 @keyframes start-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -1047,7 +1050,7 @@ p.err { color: var(--danger-ink); }
 :is(.dl-search, .lff-input)::placeholder { color: var(--faint); opacity: 1; }
 .dl-search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .dl-chips { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.dl-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: 24px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.dl-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: 24px; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .dl-chip:hover { background: var(--hover); color: var(--ink); }
 .dl-chip[aria-pressed="true"] { background: var(--fill2); color: var(--ink); font-weight: var(--fw-medium); }
 .dl-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

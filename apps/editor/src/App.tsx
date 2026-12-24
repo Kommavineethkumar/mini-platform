@@ -31,6 +31,7 @@ import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { useFileShown } from "./motion";
 import { type RecentFile, RecentStore } from "./recent";
+import { type LeftAt, LeftStore } from "./leftAt";
 import { WelcomeFiles } from "./WelcomeFiles";
 import type { FindMemory } from "./findMemory";
 import { pathWithLine, useNeighbours } from "./handOff";
@@ -39,6 +40,7 @@ import { ChangeCount, ChangesCard } from "./changes/ChangesCard";
 import { useChanges } from "./changes/useChanges";
 import { useGitChanges } from "./gitchanges/useGitChanges";
 import { type ChangedFile, lineNow, nextFile } from "./gitchanges/model";
+import { TextMarkButtons } from "./TextMarkButtons";
 import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
@@ -172,7 +174,8 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
 }
 
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
-type Pos = { line?: number; column?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
+/** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
+type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
 /** What the file's place shows: a mode, or the grid of a .csv or .tsv in place of Edit (Labs, grid/link.ts). */
 type Shown = Mode | "table";
@@ -387,6 +390,8 @@ export function App() {
   const openTabs = useMemo(() => new SessionStore(mini.kv, browserStorage()), []);
   /** The files the person opens, per workspace, for the "Recent files" widget (recent.ts). Best effort: never fails an open. */
   const recentFiles = useMemo(() => new RecentStore(mini.kv), []);
+  /** Where each file was left (leftAt.ts), and until when a file just shown is still being scrolled to its place. */
+  const left = useMemo(() => new LeftStore(mini.kv), []), settling = useRef(0);
   /** The newest few recent files, for the welcome screen while no tab is open; tagged with the workspace they were read for. */
   const [recentShown, setRecentShown] = useState<{ ws: string; files: RecentFile[] } | null>(null);
   const [restored, setRestored] = useState(0);
@@ -448,6 +453,7 @@ export function App() {
     onSelection: (v: EditorView) => {
       const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
       cursor.total(v.state.doc.lines);
+      moved();
       const changed = cursor.set(l.number, m.head - l.from + 1);
       // A very large selection is only measured, not read word by word, so the status bar never slows typing.
       cursor.select(m.empty ? null : m.to - m.from > SELECTION_COUNT_MAX ? { words: 0, chars: m.to - m.from } : countSelection(v.state.sliceDoc(m.from, m.to)));
@@ -461,6 +467,7 @@ export function App() {
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
     onFormat: () => { formatDocument(); },
+    marks: () => isMarkdownPath(activeRef.current ?? ""),
     onNoComment: () => { const t = tabsRef.current.find((x) => x.path === activeRef.current); mini.ui.toast(`${t ? kindLabel(t.name, t.lang) : "This kind of file"} has no comments`); },
     onTurned: (_v: EditorView, to: Indent) => { if (activeRef.current) indents.now()?.choose(activeRef.current, to); },
     onFilled: (v: EditorView) => { const t = tabsRef.current.find((x) => x.path === activeRef.current); if (t) indents.now()?.again(t.path, v.state.doc.toString(), t.lang); },
@@ -498,6 +505,24 @@ export function App() {
     colour(core, lang, path);
   };
 
+  /** Note where the file in front is: its cursor, and the first line on screen unless something else is in the text's place. */
+  const keepPlace = () => {
+    const path = activeRef.current, v = view.current;
+    if (!path || !v || !states.current.has(path)) return;
+    const { head } = v.state.selection.main, line = v.state.doc.lineAt(head), box = v.scrollDOM;
+    const top = box.clientHeight > 0 && Date.now() > settling.current ? v.state.doc.lineAt(v.lineBlockAtHeight(box.getBoundingClientRect().top - v.documentTop).from).number : undefined;
+    left.keep(wsRef.current, path, { line: line.number, column: head - line.from + 1, top }, !takenRef.current.includes(STORAGE_CAP));
+  };
+  const placeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** The cursor or the scroll moved: noted once it rests, so a window that goes away without a word loses little. */
+  const moved = () => { clearTimeout(placeTimer.current); placeTimer.current = setTimeout(() => { if (mounted.current) keepPlace(); }, 400); };
+  /** A buffer just made, with its cursor where the file was left. */
+  const cursorAt = (st: EditorState, at: LeftAt | undefined): EditorState => {
+    if (!at) return st;
+    const line = st.doc.line(Math.min(at.line, st.doc.lines));
+    return st.update({ selection: { anchor: Math.min(line.to, line.from + at.column - 1) } }).state;
+  };
+
   const stash = () => { gridLink.commit(); const p = activeRef.current; if (p && view.current && states.current.has(p)) states.current.set(p, view.current.state); };
 
   // "Wrap long lines" changed in the Editor's settings: every open buffer follows at once, the one on screen in place.
@@ -527,13 +552,14 @@ export function App() {
     el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
   }, [active, tabs.length]);
   useScrollEdges(tabStrip, tabs.length, "x");
-  useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); stash(); view.current?.destroy(); view.current = null; }, []);
+  useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); clearTimeout(placeTimer.current); keepPlace(); void left.flush(); stash(); view.current?.destroy(); view.current = null; }, []);
 
   /** Review and commit (Labs, ./commit): asking for a file puts the Changes view away. Set where the feature is, below. */
   const leaveChanges = useRef<() => void>(() => {});
   /** `late`: the result of something begun earlier (a restore, an open that was overtaken) rather than what was asked for just now, so it does not count as a newer wish. */
   const activate = useCallback((path: string | null, at?: Pos, late = false) => {
     if (!mounted.current) return;
+    keepPlace();
     if (!late) { picks.current++; leaveChanges.current(); trail.leaving(path, at); }
     if (view.current) loadedEditorCore()?.putCardsAway(view.current);
     stash();
@@ -542,9 +568,16 @@ export function App() {
     if (!path || !st || !core) return;
     const shown = view.current;
     if (shown) shown.setState(st);
-    else if (host.current) view.current = new core.EditorView({ parent: host.current, state: st });
+    else if (host.current) {
+      view.current = new core.EditorView({ parent: host.current, state: st });
+      view.current.scrollDOM.addEventListener("scroll", moved, { passive: true });
+    }
     const v = view.current;
     if (v) {
+      settling.current = Date.now() + 150;
+      // The lines that were on screen when it was left; a file not opened before starts at its top.
+      const top = v.state.doc.line(Math.min(left.of(path)?.top ?? 1, v.state.doc.lines));
+      v.dispatch({ effects: core.EditorView.scrollIntoView(top.from, { y: "start", yMargin: top.number === 1 ? 24 : 0 }) });
       cbs.current.onSelection(v);
       if (at?.line) {
         const line = at.line, column = at.column;
@@ -552,7 +585,8 @@ export function App() {
           if (activeRef.current !== path) return;
           const ln = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines));
           const head = Math.min(ln.to, ln.from + Math.max(0, (column ?? 1) - 1));
-          trail.quietly(() => v.dispatch({ selection: core.EditorSelection.cursor(head), effects: core.EditorView.scrollIntoView(head, { y: "center" }) }));
+          const first = at.top ? v.state.doc.line(Math.min(at.top, v.state.doc.lines)).from : null;
+          trail.quietly(() => v.dispatch({ selection: core.EditorSelection.cursor(head), effects: first === null ? core.EditorView.scrollIntoView(head, { y: "center" }) : core.EditorView.scrollIntoView(first, { y: "start", yMargin: 0 }) }));
           v.focus();
         };
         // A jump to a line always lands in the editor; when another mode was showing, wait until the editor is laid out again.
@@ -631,6 +665,7 @@ export function App() {
     const checkContext = () => { if (!live(seq)) throw new Error("Workspace changed while opening the file."); };
     const name = basename(path);
     let lang = langOf(name);
+    const places = left.ready(wsRef.current);
     // The editor chunk travels while the file is looked at and read. Whether it arrived only matters once there is text to show,
     // so a failure is left for that await below (and a folder, a binary or an oversized file never asks about it).
     const coreLoad = loadEditorCore();
@@ -680,7 +715,10 @@ export function App() {
     const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime) || (restore.base !== undefined && restore.base !== baseRevision(text)));
     if (draft && !restore) store.clear(ws, path);
     lang = langOf(name, text);
-    const s = newState(core, restore ? restore.text : text, lang, path);
+    await places;
+    checkContext();
+    if (tabsRef.current.some((t) => t.path === path)) return null;
+    const s = cursorAt(newState(core, restore ? restore.text : text, lang, path), left.of(path));
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
     const dirty = !s.doc.eq(disk);
     states.current.set(path, s); saved.current.set(path, disk); noteEnding(path, text); changes.begin(path, disk);
@@ -749,6 +787,8 @@ export function App() {
     const pick = picks.current;
     const canActivate = () => !activeRef.current || picks.current === pick;
     // A file that cannot be read is skipped; an editor that cannot be loaded is not a reason to forget the file.
+    /** The front file's cursor as the tabs remember it, with the lines that were on screen when they were kept for that same line. */
+    const frontAt = (path: string, s: Pos): Pos => { const kept = left.of(path); return { line: s.line, column: s.column, top: kept?.line === s.line ? kept?.top : undefined }; };
     const skip = (e: unknown): null => { if (e instanceof EditorCoreError) throw e; return null; };
     try {
       const s = await openTabs.load(wsRef.current, mini.settings?.["general.reopenWindowsAndTabs"] !== false); // host kv: async, may fail (then nothing is restored)
@@ -767,7 +807,7 @@ export function App() {
           loadedByPath.set(wantActive, activeTab);
           tabsRef.current = [...tabsRef.current, activeTab];
           setTabs(tabsRef.current);
-          if (canActivate()) activate(wantActive, { line: s.line, column: s.column }, true);
+          if (canActivate()) activate(wantActive, frontAt(wantActive, s), true);
           revealInTree(wantActive);
         }
       }
@@ -798,7 +838,7 @@ export function App() {
 
       if (!live(seq) || !canActivate()) return;
       if (wantActive && tabsRef.current.some((t) => t.path === wantActive) && activeRef.current !== wantActive) {
-        activate(wantActive, { line: s.line, column: s.column }, true);
+        activate(wantActive, frontAt(wantActive, s), true);
       } else if (!activeRef.current && tabsRef.current.length) {
         activate(tabsRef.current[0]!.path, undefined, true);
       }
@@ -982,6 +1022,7 @@ export function App() {
   const doClose = useCallback((path: string): ClosedFile | undefined => {
     const list = tabsRef.current; const i = list.findIndex((t) => t.path === path), t = list[i];
     if (!t) return undefined;
+    if (activeRef.current === path) keepPlace();
     const st = stateOf(path), base = saved.current.get(path), head = st?.doc.lineAt(st.selection.main.head);
     const file = closed.current.add({
       path, name: t.name, lang: t.lang, index: i, sourceUrl: t.sourceUrl,
@@ -1244,6 +1285,7 @@ export function App() {
     setDirs((all) => Object.fromEntries(Object.entries(all).filter(([dir]) => movedPath(dir, from, to) === null)));
     refreshTree();
     void recentFiles.moved(ws, from, to);
+    left.moved(from, to);
     void followMove({ workspace: ws, from, to }).then(() => act.current.refreshPlaces()).catch(() => {});
   };
 
@@ -2100,7 +2142,7 @@ export function App() {
     let hiddenAt: number | null = null;
     const offVis = mini.on("visibility", (v) => {
       hidden = !v;
-      if (!v) { hiddenAt = Date.now(); gridLink.commit(); saver.flush(); openTabs.flush(); return; }
+      if (!v) { hiddenAt = Date.now(); onHide(); return; }
       void act.current.sendRows(true).catch(() => {}); // with two Editor panes, the sidebar lists the files of the one looked at last
       const parked = hiddenAt === null ? Infinity : Date.now() - hiddenAt;
       hiddenAt = null;
@@ -2108,7 +2150,7 @@ export function App() {
       if (parked >= RELIST_AFTER_PARKED_MS) reloadTree(false);
     });
     const onFocus = () => { if (!hidden) void checkExternal(); };
-    const onHide = () => { gridLink.commit(); saver.flush(); openTabs.flush(); };
+    const onHide = () => { gridLink.commit(); saver.flush(); openTabs.flush(); keepPlace(); void left.flush(); };
     // A parked frame can be the only copy of an unsaved edit. Acknowledge only after
     // the host has stored the exact document revisions we saw when asked.
     const offCheckpoint = mini.handle("view.checkpoint.v1", async () => {
@@ -2131,6 +2173,7 @@ export function App() {
       gridLink.commit(); grid.clear();
       saver.flush(); // drafts of the workspace being left, under its own key
       autosaver.clear(); autoFailed.current.clear(); // a wait started in the workspace being left must not save in the next
+      keepPlace(); void left.flush();
       openTabs.flush(); // its open tabs too, still addressed to it (expectedWorkspace) before wsRef moves on
       restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
       restoreOwed.current = false; owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
@@ -2645,7 +2688,8 @@ export function App() {
           {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
           {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
           {showEditor && sel && !lines.open && !quick && !parts && find === null && !names.panel && (
-            <Toolbar roving={false} surface role="toolbar" label="Ask Agent about the selection" class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
+            <Toolbar roving={false} surface role="toolbar" label={tab && isMarkdownPath(tab.path) ? "Selection" : "Ask Agent about the selection"} class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
+              {tab && isMarkdownPath(tab.path) && <TextMarkButtons view={view} />}
               <Icon name="agent" size={13} /><span class="what">{sel.from === sel.to ? `Line ${sel.from}` : `Lines ${sel.from}–${sel.to}`}</span>
               {names.on && sel.from === sel.to && <NameActions names={names} follow={cursor} />}
               {ASK_KINDS.map((k) => <ToolbarButton key={k.kind} size="sm" kind="ghost" title={k.hint} onClick={() => void ask(k.kind)}>{k.label}</ToolbarButton>)}

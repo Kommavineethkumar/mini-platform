@@ -5,14 +5,21 @@ export const VOICE_APP = "dev.mini.voice";
 
 /**
  * `words {id?}`: everything that was said, not the first part a presenter is sent. `ask {text}`: send these words like spoken ones.
+ * `chats`: the Agent chat each recent request went to, by row. `more {id}`: listen, and go on in that request's chat.
  * `forget {id, at}`: take a request out of Recent and out of what is kept; `putBack` undoes the last one.
  */
-export const OWN_CALLS = ["words", "ask", "forget", "putBack"] as const;
+export const OWN_CALLS = ["words", "ask", "chats", "more", "forget", "putBack"] as const;
 export type OwnCall = (typeof OWN_CALLS)[number];
 export const isOwnCall = (name: string): name is OwnCall => (OWN_CALLS as readonly string[]).includes(name);
 
 /** What `ask` answers. `busy`: Voice is listening, on a call or still working on something. */
 export interface AskResult { sent: boolean; reason?: "busy" | "empty" }
+
+/** What the person reads when Ask more did not start, or "" when it is listening. */
+export function moreProblem(r: AskResult | undefined): string {
+  if (!r) return "Voice did not answer. Try again.";
+  return r.sent ? "" : r.reason === "busy" ? "Voice is in the middle of something. Ask more when it has finished." : "That chat is not known any more. Open Agent to find it.";
+}
 
 /** The most a link call carries is 4096 characters as JSON (`LINK_LIMITS.callArgsChars`); this leaves room for its wrapping. */
 const ASK_JSON_MAX = 4000;

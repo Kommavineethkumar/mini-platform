@@ -70,9 +70,10 @@ const FILTER_FROM = 8;
 
 /**
  * `groupBy`: rows grouped by a change made by talking, each group under a header with its value and its count. `bars`: number
- * columns drawn as small bars in their cells. `shownRows` is told which rows are in it now, in order, for "Copy as a table".
+ * columns drawn as small bars in their cells. `shownRows` is told which rows are in it now, in order, for "Copy as a table". `max`: a glance at
+ * the first rows, without the search.
  */
-export function TableView({ columns, rows: every, groupBy, groups, bars, onInspect, shownRows }: Spec<"table"> & { onInspect: Inspect; shownRows?: { current?: Spec<"table">["rows"] } }) {
+export function TableView({ columns, rows: every, groupBy, groups, bars, onInspect, shownRows, max }: Spec<"table"> & { onInspect: Inspect; max?: number; shownRows?: { current?: Spec<"table">["rows"] } }) {
   const [query, setQuery] = useState("");
   const rows = useMemo(() => rowsWith(every, query), [every, query]);
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
@@ -90,9 +91,9 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
     if (shownRows) shownRows.current = sorted;
     return () => { if (shownRows) shownRows.current = undefined; };
   }, [shownRows, sorted]);
-  const roving = useRoving(Math.min(limit, rows.length), "tbody tr.mo-item");
+  const roving = useRoving(Math.min(max ?? limit, rows.length), "tbody tr.mo-item");
   const cycle = (col: number) => setSort(sort?.col !== col ? { col, dir: 1 } : sort.dir === 1 ? { col, dir: -1 } : null);
-  const shown = sorted.slice(0, limit);
+  const shown = sorted.slice(0, max ?? limit);
   // A column of numbers reads down its right edge, its name above it.
   const nums = useMemo(() => columns.map((_, i) => { const cells = every.slice(0, 50).map((r) => r.cells[i] ?? "").filter(Boolean); return cells.length > 0 && cells.every((c) => /^-?[\d.,]*\d$/.test(c)); }), [columns, every]);
   const line = (row: Spec<"table">["rows"][number], i: number) => (
@@ -103,7 +104,7 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
   let at = 0;
   return (
     <>
-      {every.length >= FILTER_FROM && (
+      {max === undefined && every.length >= FILTER_FROM && (
         <div class="mo-find">
           <Field placeholder="Search rows" icon="search" value={query} onInput={setQuery} />
           <span class="mo-find-n" role="status">{!query.trim() ? `${every.length} rows` : rows.length ? `${rows.length} of ${every.length} rows` : "No matches"}</span>
@@ -133,7 +134,7 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
           })}
         </table>
       </div>
-      {more(rows.length)}
+      {max === undefined && more(rows.length)}
     </>
   );
 }
