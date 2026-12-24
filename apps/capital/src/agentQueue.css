@@ -11,7 +11,7 @@
 }
 .aq-chips button[aria-pressed="true"],
 .aq-chips button[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
-.aq-n { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; }
+.aq-n { font-variant-numeric: tabular-nums; }
 .aq-empty { margin: var(--sp-3) 0; }
 
 /* Search sits above the chips; age reads as a quiet tail on the status line. */

@@ -9,9 +9,10 @@ import type { HostModel } from "../src/core/app/model";
 import { briefSystemPrompt, type PromptMessage } from "../src/core/app/prompt";
 import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
+import { THREAD_WIDTH } from "../src/core/chatWidth";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
-import { App, type Host, THREAD_WIDTH } from "../src/ui/App";
+import { App, type Host } from "../src/ui/App";
 import { asksForDrawing } from "./drawings";
 
 const page = (label: string) => `<!doctype html>

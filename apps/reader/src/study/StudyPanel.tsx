@@ -1,11 +1,18 @@
 // Study (Labs): the panel beside the pages. The PDF's chapters, and under each the cards excerpted from it in reading order,
 // hung under one another as the person likes; each card keeps its passage, the person's own words and the way back to the
-// page. "Map it in Canvas" opens the same tree beside the PDF as a mind map. The rules are in model.ts, the storage in useStudy.
+// page. "Map it in Canvas" opens the same tree beside the PDF as a mind map; More sends it to Notes or the Agent, or copies it.
+// Once a second PDF has excerpts, "All PDFs" lists every one of them (AllExcerpts.tsx). The rules are in model.ts, the storage
+// in useStudy.
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, RollingNumber, useListMotion } from "@mini/kit";
+import { Button, Icon, Kbd, MenuItem, RollingNumber, Segmented, useListMotion } from "@mini/kit";
 import { HUES, STUDY_LIMITS, depthOf, mapOrder, moveUnder, removeExcerpt, restoreExcerpt, setHue, setNote, siblingAbove, type Excerpt, type Hue, type MapCard } from "./model";
 import type { StudyApi } from "./useStudy";
+import type { AllApi } from "./useAllStudies";
+import type { ShareApi } from "./useShare";
+import { AllExcerpts, AllFoot } from "./AllExcerpts";
+import { MoreMenu } from "./MoreMenu";
+import { excerptWords, mapDoc, shareDoc } from "./share";
 import { useKeepFocus } from "../keepFocus";
 
 const HUE_NAME: Record<Hue, string> = { amber: "Amber", green: "Green", blue: "Blue", violet: "Violet", rose: "Rose" };
@@ -14,8 +21,11 @@ const NOTE_SAVE_MS = 500;
 /** How long "Removed · Undo" stays. */
 const UNDO_MS = 8000;
 
-export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: {
-  api: StudyApi; title: string; onClose(): void; onGoChapter(page: number): void;
+export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter, review = null }: {
+  api: StudyApi; title: string; path: string; onClose(): void; onGoChapter(page: number): void;
+  /** Every PDF's excerpts, offered once a second PDF has some. */
+  all: AllApi;
+  share: ShareApi;
   /** Recall (Labs): how many excerpts are due, and the start of a review. Null while the lab is off. */
   review?: { due: number; start(): void } | null;
 }) {
@@ -85,12 +95,14 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
         <StudyCard e={e} focused={api.focus === e.id} fresh={api.fresh === e.id} canHang={!!siblingAbove(api.study, api.map, e.id)}
           onFocus={() => api.setFocus(e.id)} onGo={() => api.go(e.id)} onNote={(t) => api.change((s) => setNote(s, e.id, t))}
           onHue={(h) => api.change((s) => setHue(s, e.id, h))} onHang={() => hangUnder(e.id)} onBack={() => backOut(e)} onRemove={() => remove(e)}
-          onStep={(by) => step(e.id, by)} />
+          onStep={(by) => step(e.id, by)} onCopy={() => share.copyOne(title, e)} onNotes={() => share.toNotes([shareDoc({ title, path }, [{ ...e, parent: null }])])} />
         {c.children.length > 0 && <ul class="study-kids">{c.children.map(card)}</ul>}
       </li>
     );
   };
 
+  const everywhere = all.scope === "all", inAll = all.found.reduce((n, d) => n + d.excerpts.length, 0);
+  const thisPdf = () => [mapDoc({ title, path }, api.map)];
   return (
     <aside ref={panelRef} class="side study" aria-label="Study" data-mini-region="study" data-mini-region-label="Study panel"
       onKeyDown={(e) => {
@@ -101,11 +113,16 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
       }}>
       <div class="side-head">
         <h2 class="study-title">Study</h2>
-        <span class="study-count" aria-live="polite">{count ? <><RollingNumber value={count} />{count === 1 ? " excerpt" : " excerpts"}</> : ""}</span>
+        <span class="study-count" aria-live="polite">{everywhere ? (all.query.trim() ? "" : `${excerptWords(inAll)} in ${all.found.length} PDFs`) : count ? <><RollingNumber value={count} />{count === 1 ? " excerpt" : " excerpts"}</> : ""}</span>
         <button type="button" class="tool plain" aria-label="Close study" title="Close study (Esc)" onClick={onClose}><Icon name="x" size={14} /></button>
       </div>
+      {all.offered && (
+        <div class="study-scope">
+          <Segmented kind="choice" label="Whose excerpts to show" value={all.scope} onChange={all.setScope} items={[{ value: "this", label: "This PDF" }, { value: "all", label: "All PDFs" }]} />
+        </div>
+      )}
       <div class="side-body study-body" ref={listRef}>
-        {!api.keeps ? (
+        {everywhere ? <AllExcerpts all={all} /> : !api.keeps ? (
           <p class="study-empty">Study keeps excerpts of PDFs in your workspace. Save this PDF there to study it.</p>
         ) : !count ? (
           <div class="study-empty">
@@ -125,13 +142,14 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
           </ul>
         )}
       </div>
-      {gone && (
+      {everywhere && <AllFoot all={all} share={share} />}
+      {gone && !everywhere && (
         <output class="study-undo mini-settle-sm">
           <span>Card removed</span>
           <button type="button" class="study-undo-btn" onClick={undo}>Undo</button>
         </output>
       )}
-      {api.keeps && count > 0 && (
+      {!everywhere && api.keeps && count > 0 && (
         <div class="study-foot">
           {review && (
             <Button size="sm" icon="refresh" kind={review.due ? "primary" : undefined} onClick={review.start}
@@ -140,6 +158,11 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
             </Button>
           )}
           <Button size="sm" icon="map" onClick={api.mapInCanvas} title="Open Canvas beside the PDF with this study as a mind map">Map it in Canvas</Button>
+          <MoreMenu label="More for these excerpts" up>{(close) => <>
+            <MenuItem icon="note" onClick={() => { close(); share.toNotes(thisPdf()); }}>Send to Notes</MenuItem>
+            <MenuItem icon="agent" onClick={() => { close(); share.ask(thisPdf()); }}>Ask the Agent about these</MenuItem>
+            <MenuItem icon="copy" onClick={() => { close(); share.copy(thisPdf()); }}>Copy excerpts</MenuItem>
+          </>}</MoreMenu>
           {count >= STUDY_LIMITS.excerpts * 0.9 && <span class="study-room">{STUDY_LIMITS.excerpts - count} left</span>}
         </div>
       )}
@@ -149,7 +172,7 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
 
 function StudyCard(p: {
   e: Excerpt; focused: boolean; fresh: boolean; canHang: boolean;
-  onFocus(): void; onGo(): void; onNote(text: string): void; onHue(h: Hue): void; onHang(): void; onBack(): void; onRemove(): void; onStep(by: number): void;
+  onFocus(): void; onGo(): void; onNote(text: string): void; onHue(h: Hue): void; onHang(): void; onBack(): void; onRemove(): void; onStep(by: number): void; onCopy(): void; onNotes(): void;
 }) {
   const { e } = p;
   const [note, setNoteText] = useState(e.note);
@@ -209,6 +232,10 @@ function StudyCard(p: {
             onClick={(ev) => { ev.stopPropagation(); p.onBack(); }}><Icon name="left" size={12} /></button>}
           <button type="button" class="tool plain" aria-label="Remove excerpt" title="Remove excerpt (Delete)"
             onClick={(ev) => { ev.stopPropagation(); p.onRemove(); }}><Icon name="trash" size={12} /></button>
+          <MoreMenu label="More for this excerpt">{(close) => <>
+            <MenuItem icon="copy" onClick={() => { close(); p.onCopy(); }}>Copy with source</MenuItem>
+            <MenuItem icon="note" onClick={() => { close(); p.onNotes(); }}>Send to Notes</MenuItem>
+          </>}</MoreMenu>
         </span>
       </div>
     </article>

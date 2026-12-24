@@ -79,6 +79,11 @@ export class Store {
     return this.kv !== null && !this.durable ? this.lastError : null;
   }
 
+  /** Whether something the person made is only in this window, because writing it failed. */
+  get unsaved(): boolean {
+    return this.persistenceError !== null && (this.dirty.size > 0 || this.pendingProjects.size > 0);
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -154,6 +159,23 @@ export class Store {
       if (key === CURRENT) continue;
       await this.writeKey(key, this.memory.get(key));
     }
+  }
+
+  /** Writes everything whose write failed before: the drafts, then the list, then which one Builder opens on. */
+  private async writeWaiting(): Promise<void> {
+    await this.flushDirtyPayloads();
+    await this.commitProjects();
+    const current = this.memory.get(CURRENT);
+    if (this.dirty.has(CURRENT) && typeof current === "string" && !this.dirty.has(current)) await this.writeKey(CURRENT, current);
+  }
+
+  /** Try again after storage failed: writes what is waiting, and reads the list when that was what failed. */
+  retry(): Promise<void> {
+    return this.enqueue(async () => {
+      await this.writeWaiting();
+      if (this.readFailed) await this.readRaw(PROJECTS);
+      this.notify();
+    });
   }
 
   private async readProjects(): Promise<ProjectInfo[]> {
@@ -370,12 +392,7 @@ export class Store {
       }
     }
     if (draftOk && projectOk) {
-      await this.flushDirtyPayloads();
-      await this.commitProjects();
-      const current = this.memory.get(CURRENT);
-      if (this.dirty.has(CURRENT) && typeof current === "string" && !this.dirty.has(current)) {
-        await this.writeKey(CURRENT, current);
-      }
+      await this.writeWaiting();
     }
     this.notify();
     return fresh;
