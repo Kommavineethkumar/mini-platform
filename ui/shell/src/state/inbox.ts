@@ -169,6 +169,12 @@ export function wireInbox(): void {
         clearTimeout(readTimer);
         readTimer = setTimeout(() => { void refreshInbox(); }, 400);
       }
+    } else if (ev.type === "inbox.read") {
+      // A conversation was read in an app, and its rows with it.
+      if (inboxTeam.peek()?.account === ev.account) {
+        clearTimeout(readTimer);
+        readTimer = setTimeout(() => { void refreshInbox(); }, 400);
+      }
     } else if (ev.type === "portal.collab.presence") {
       book.value = applyPresence(book.peek(), ev as unknown as PresenceEvent, Date.now());
     }

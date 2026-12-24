@@ -197,6 +197,16 @@ Added 2026-12-24. For something that matters, but not now (`ui/shell/src/state/i
 - **Said once.** At its time one notice, "Launch plan is back", in the window in front. Someone who was away gets it with the catch-up. Not during a focus block.
 - **Where it is kept.** The core setting `inbox.snoozes`, at most 100, on this computer, with the notification but not its text: by the time it is due it may be older than the 100 the Portal answers with. One the Portal no longer has because the person cannot see it does not come back.
 
+### What reaches the inbox without an @
+
+Added 2026-12-24. Someone who is answered, or written to directly, should not have to be named to hear of it.
+
+- **A reply** tells the person whose message it answers: "Dana replied to you in Launch plan". A reply that also names them is one row, and answering yourself tells nobody.
+- **A direct message** tells the other person: "Dana sent you a message". A direct conversation has one row, its latest message, so ten lines in a row are one thing to look at.
+- **Only what a person writes** counts. A bot has to name someone. The person has to be a member who can see the conversation, and nobody is added to one by being answered.
+- **Reading is reading.** Reading a conversation anywhere (Portal's Messages, a discussion beside its item) reads its inbox rows up to that message, on the Portal, so on every computer. The host says so with `inbox.read` and the bell counts again.
+- The row is a `message` with `why: "reply" | "direct"`; an older Mini shows it as a mention.
+
 ### Team shelf
 
 Added 2026-12-24. The few items a workspace or project is working from, on one short list that everyone there sees (`ui/shell/src/state/teamShelf.ts`, `teamShelfLogic.ts`, `frame/TeamShelf.tsx`). It holds the items apps name with `mini.shared.show`; no app takes part. A person's own pins stay their own, and the Dashboard's Team links stay the place for web addresses and app pages.
@@ -285,6 +295,7 @@ Added 2026-12-24. Platform tools (`apps/platform/src/team.ts`) gives an agent th
 - **Teammates' words are content.** An answer with titles, notes or messages carries `untrusted: { source, notice }`, so the Agent wraps and scans it like a web page.
 - **What teammates will see is asked about, as it will be.** `platform.team.discussion.reply.v1`, `platform.team.discussion.resolve.v1`, `platform.team.item.handover.v1`, `platform.team.item.done.v1`, `platform.team.shelf.keep.v1` and `platform.team.shelf.remove.v1` (`teamWrite.ts`) are `external`, so every mode asks. The card names the item, the person it goes to and the words, so the action takes the item's title and refuses one that is not the title the team knows; a mention is written `@Name` and listed, never as an address the card would not show; a name two people share is answered with their addresses, never guessed.
 - **An agent can close what it was handed.** `platform.team.item.done.v1` ends a hand-over to or from the person (never one between two others), and `platform.team.discussion.resolve.v1` resolves the discussion, which then reads "Resolved by Sara via Claude". A note goes in the discussion first, so whoever handed it over reads what was done. They are two actions because the card names an action, and not what its fields say. A hand-over made while the agent was asking is another one, and stays.
+- **"This" is what is on screen.** `platform.team.items.v1` with `show: "on_screen"` lists the shared items the person's own window shows, whether or not the team has anything on them yet, with the one they were in last marked `front`: an Agent chat beside a board leaves the board "this". It is how "hand this to Ben" or "put this on the shelf" finds an item that nobody shared before. The window tells the host (`portal.api` `openItems`, HOST_API.md), a locked window tells nothing, and the choice about what teammates see of it does not matter here: it goes to the person's own agents only.
 - **The agent's name is on it.** The host stamps `via` on the messages. Entries in `items` (`with.via`) and `shelf` (`via`) carry the agent's name as the action's worker writes it: "Asha via Claude" on the shelf, "from Asha via Claude" on a hand-over. Like `by`, it says whom to ask and proves nothing.
 
 ## Membership

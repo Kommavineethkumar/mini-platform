@@ -263,10 +263,16 @@ export function perDay(settings: Record<string, unknown> | undefined): number {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(NEW_PER_DAY_MAX, Math.round(v)) : NEW_PER_DAY;
 }
 
+/** How many new cards a day it takes to have begun `cards` of them by the end of the day `by`, from `day` on. */
+export const paceFor = (cards: number, by: number, day: number): number => (by < day ? 0 : Math.min(NEW_PER_DAY_MAX, Math.ceil(cards / (by - day + 1))));
+const begunOn = (deck: Deck, day: number): number => (deck.begun.day === day ? deck.begun.count : 0);
+/** How many new cards a day this deck shows: the person's number, or more when they want to have begun them all by a day. */
+const newADay = (deck: Deck, now: At, limit: number): number => (deck.team?.by === undefined ? limit : Math.max(limit, paceFor(deck.fresh + begunOn(deck, now.day), deck.team.by, now.day)));
+
 /** How many new cards this deck may still show today. */
 export function newLeft(deck: Deck, now: At, limit: number): number {
   const begun = deck.begun.day === now.day ? deck.begun : { count: 0, extra: 0 };
-  return Math.min(deck.fresh, Math.max(0, limit + begun.extra - begun.count));
+  return Math.min(deck.fresh, Math.max(0, newADay(deck, now, limit) + begun.extra - begun.count));
 }
 /** A new card was answered for the first time (1), or that answer was taken back (-1). */
 export function begin(deck: Deck, now: At, by: 1 | -1): void {
@@ -276,7 +282,7 @@ export function begin(deck: Deck, now: At, by: 1 | -1): void {
 /** Allow MORE_NEW more new cards today. */
 export function learnMore(deck: Deck, now: At, limit: number): void {
   if (deck.begun.day !== now.day) deck.begun = { day: now.day, count: 0, extra: 0 };
-  deck.begun.extra = Math.max(0, MORE_NEW + deck.begun.count - limit);
+  deck.begun.extra = Math.max(0, MORE_NEW + deck.begun.count - newADay(deck, now, limit));
 }
 
 /** Cards of this deck to review now, new ones within today's limit included. */
@@ -296,7 +302,7 @@ export function nextUp(decks: readonly Deck[], now: At, limit: number): Next | n
   const on = (day: number, n: number) => { if (day < first) { first = day; count = 0; } if (day === first) count += n; };
   for (const d of decks) {
     for (const day in d.days) if (+day > now.day && +day <= first) on(+day, d.days[day] ?? 0);
-    const fresh = Math.min(limit, d.fresh - newLeft(d, now, limit));
+    const left = d.fresh - newLeft(d, now, limit), fresh = Math.min(left, d.team?.by === undefined ? limit : Math.max(limit, paceFor(left, d.team.by, now.day + 1)));
     if (fresh > 0) on(now.day + 1, fresh);
   }
   return count ? { count, when: onDay(first, now.day) } : null;
@@ -319,11 +325,12 @@ export interface DeckRow {
   /** What comes after the ready ones, in words, or null. */
   next: string | null;
   /** The workspace or project it is shared with, `where` in words. `edits` goes up with every change that is for everyone. */
-  team?: { place: string; id: string; where: string; edits: number; /** How many cards others added and changed since the person last looked. */ news?: { added: number; changed: number } };
+  team?: { place: string; id: string; where: string; edits: number; /** How many cards others added and changed since the person last looked. */ news?: { added: number; changed: number };
+    /** Cards the person has not begun, and how many they began today. `by`: the day by which they want to have begun them all. */ fresh: number; begun: number; by?: number };
 }
 export function deckRow(deck: Deck, now: At, limit: number): DeckRow {
   const { added = [], changed = [] } = deck.team?.news ?? {}, news = added.length + changed.length > 0 && { added: added.length, changed: changed.length };
-  const team = deck.team && { place: deck.team.place, id: deck.team.id, where: deck.team.where, edits: deck.team.edits, ...(news ? { news } : {}) };
+  const team = deck.team && { place: deck.team.place, id: deck.team.id, where: deck.team.where, edits: deck.team.edits, ...(news ? { news } : {}), fresh: deck.fresh, begun: begunOn(deck, now.day), ...(deck.team.by === undefined ? {} : { by: deck.team.by }) };
   return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)), ...(team ? { team } : {}) };
 }
 export const byName = (a: { name: string }, b: { name: string }): number => { const x = plain(a.name), y = plain(b.name); return x < y ? -1 : x > y ? 1 : 0; };
