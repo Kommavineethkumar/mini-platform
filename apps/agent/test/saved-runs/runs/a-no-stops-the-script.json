@@ -1,0 +1,384 @@
+{
+ "kind": "mini.agent-run-test",
+ "why": "A no in the middle of a script ends it: what is left on the list is not done.",
+ "expected": {
+  "ended": {
+   "status": "done",
+   "reason": "end_turn"
+  },
+  "steps": [
+   {
+    "tool": "find_tools",
+    "did": "answered"
+   },
+   {
+    "tool": "run_script",
+    "did": "worked"
+   },
+   {
+    "tool": "notes__list__v1",
+    "did": "worked"
+   },
+   {
+    "tool": "notes__delete__v1",
+    "did": "worked"
+   },
+   {
+    "tool": "notes__delete__v1",
+    "did": "not allowed"
+   }
+  ]
+ },
+ "run": {
+  "kind": "mini.agent-run",
+  "version": 1,
+  "id": "run_2",
+  "prompt": "Clear out my notes.",
+  "status": "done",
+  "reason": "end_turn",
+  "turns": [
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_1",
+      "name": "find_tools",
+      "input": {
+       "queries": [
+        "list my notes",
+        "delete a note"
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 5723,
+     "outputTokens": 18
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_2",
+      "name": "run_script",
+      "input": {
+       "title": "Clear out the notes",
+       "script": "const { notes } = await read(\"notes.list.v1\", {});\nfor (const n of notes) change(\"notes.delete.v1\", { id: n.id });"
+      },
+      "action": "agent.run.script.v1",
+      "result": {
+       "status": "ok",
+       "output": {
+        "changes": "1 of 4 made",
+        "notMade": [
+         {
+          "n": 2,
+          "change": "Delete a note · Passport",
+          "why": "Denied (request_denied): The person denied it: No, leave it. Do not retry notes.delete.v1 on your own; continue without it or tell the person what you could not do. If the person later asks for it again, call it again and they will be asked again."
+         }
+        ],
+        "notTried": "2, from number 3 on: that one was not allowed"
+       }
+      },
+      "parts": [
+       {
+        "id": "step_8",
+        "action": "notes.list.v1",
+        "input": {},
+        "result": {
+         "status": "ok",
+         "output": {
+          "notes": [
+           {
+            "id": "n_shop",
+            "text": "Shopping list\n- rice\n- tomatoes",
+            "title": "Shopping list",
+            "updatedAt": 1773302400000,
+            "kind": "note",
+            "pinned": false,
+            "createdAt": 1773302400000
+           },
+           {
+            "id": "n_pass",
+            "text": "Passport\nNumber kept in the blue folder. Expires 14 August 2029.",
+            "title": "Passport",
+            "updatedAt": 1773298800000,
+            "kind": "note",
+            "pinned": false,
+            "createdAt": 1773298800000
+           },
+           {
+            "id": "n_idea",
+            "text": "Old ideas\nA podcast about trains.",
+            "title": "Old ideas",
+            "updatedAt": 1773295200000,
+            "kind": "note",
+            "pinned": false,
+            "createdAt": 1773295200000
+           },
+           {
+            "id": "n_gift",
+            "text": "Gift ideas for Ravi\nA kite, or the good headphones.",
+            "title": "Gift ideas for Ravi",
+            "updatedAt": 1773291600000,
+            "kind": "note",
+            "pinned": false,
+            "createdAt": 1773291600000
+           }
+          ]
+         }
+        }
+       },
+       {
+        "id": "step_9",
+        "action": "notes.delete.v1",
+        "input": {
+         "id": "n_shop"
+        },
+        "result": {
+         "status": "ok",
+         "output": {
+          "deleted": true
+         },
+         "asked": "allowed"
+        }
+       },
+       {
+        "id": "step_10",
+        "action": "notes.delete.v1",
+        "input": {
+         "id": "n_pass"
+        },
+        "result": {
+         "status": "denied",
+         "error": "The person denied it: No, leave it.",
+         "asked": "denied"
+        }
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "inputTokens": 6782,
+     "outputTokens": 51
+    },
+    "ms": 10
+   },
+   {
+    "text": "One note is gone. You said no to the next one, so I left the others.",
+    "uses": [],
+    "usage": {
+     "inputTokens": 6999,
+     "outputTokens": 20
+    },
+    "ms": 10
+   }
+  ],
+  "answers": [],
+  "title": "Clear out my notes",
+  "helpers": [],
+  "startedAt": 1773306000020,
+  "endedAt": 1773306000330,
+  "model": "claude-sonnet",
+  "mode": "full",
+  "research": false,
+  "maxSteps": 80,
+  "contextWindow": 200000,
+  "with": {
+   "offered": 1101
+  },
+  "tokens": {
+   "inputTokens": 19504,
+   "outputTokens": 89
+  },
+  "cost": {
+   "usd": 0.059847,
+   "unpriced": true
+  },
+  "actions": [
+   {
+    "id": "notes.list.v1",
+    "title": "List notes",
+    "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "pinned": {
+       "type": "boolean",
+       "title": "Only pinned notes",
+       "description": "Only pinned notes"
+      },
+      "kind": {
+       "type": "string",
+       "title": "Only this kind of note",
+       "enum": [
+        "note",
+        "clip",
+        "bookmark",
+        "transcript",
+        "recipe",
+        "notebook"
+       ],
+       "description": "Only notes of this kind. note means plain notes"
+      },
+      "limit": {
+       "type": "integer",
+       "title": "At most this many",
+       "description": "The most notes to list, the newest ones",
+       "minimum": 1,
+       "maximum": 2000
+      },
+      "total": {
+       "type": "boolean",
+       "title": "Say how many there are",
+       "description": "Also say how many notes there are in all"
+      }
+     }
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "notes": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "title": {
+          "type": "string",
+          "description": "its first line"
+         },
+         "text": {
+          "type": "string",
+          "description": "all of it, as Markdown"
+         },
+         "kind": {
+          "type": "string",
+          "enum": [
+           "note",
+           "clip",
+           "bookmark",
+           "transcript",
+           "recipe",
+           "notebook"
+          ]
+         },
+         "pinned": {
+          "type": "boolean"
+         },
+         "createdAt": {
+          "type": "number",
+          "description": "ms time"
+         },
+         "updatedAt": {
+          "type": "number",
+          "description": "ms time"
+         }
+        },
+        "required": [
+         "id",
+         "title",
+         "text",
+         "kind",
+         "pinned",
+         "createdAt",
+         "updatedAt"
+        ]
+       }
+      },
+      "total": {
+       "type": "integer",
+       "description": "How many notes there are in all, when asked for"
+      }
+     },
+     "required": [
+      "notes"
+     ]
+    },
+    "sideEffect": "none",
+    "handler": "worker",
+    "appId": "dev.mini.notes",
+    "appName": "Notes",
+    "dir": "notes"
+   },
+   {
+    "id": "notes.delete.v1",
+    "title": "Delete a note",
+    "description": "Moves a note to Trash, where it can be restored. With permanent: true it is deleted for good, along with its earlier versions.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "permanent": {
+       "type": "boolean",
+       "description": "Delete for good instead of moving to Trash"
+      },
+      "expectedTrashedAt": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "For a reviewed permanent delete, the original Trash timestamp"
+      },
+      "expectedWorkspace": {
+       "type": "string",
+       "description": "Reject the write if the active workspace has changed"
+      },
+      "expectedUpdatedAt": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Leave the note alone if it changed after this time (an undo's guard)"
+      },
+      "expectedMark": {
+       "type": "string",
+       "maxLength": 40,
+       "description": "With expectedUpdatedAt, for a note that adding to a note made: also move it when it was changed since but reads exactly as it was made and is not pinned"
+      }
+     },
+     "required": [
+      "id"
+     ]
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "deleted": {
+       "type": "boolean"
+      },
+      "undo": {
+       "type": "object",
+       "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+       "properties": {
+        "action": {
+         "type": "string"
+        },
+        "input": {
+         "type": "object"
+        },
+        "title": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "required": [
+      "deleted"
+     ]
+    },
+    "sideEffect": "destructive",
+    "handler": "worker",
+    "appId": "dev.mini.notes",
+    "appName": "Notes",
+    "dir": "notes"
+   }
+  ],
+  "hidden": 0,
+  "gaps": [
+   "Of the tools it could look for, only the ones it used are there."
+  ]
+ }
+}
