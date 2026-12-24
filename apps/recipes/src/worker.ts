@@ -30,7 +30,7 @@ import { isCutOff, keepCutOff, keepNotStarted } from "./cutOff";
 import { safeOutput, safeWords } from "./keepSafe";
 import { changeKv } from "./kvChange";
 import { EVENT_KEY, type SentEvent, eventStarts, isFresh, takeEvent, waitingEvent } from "./eventStart";
-import { DOWNLOAD_EVENT, FILE_EVENT, FINISHED, eventCooldown, fillFor, knownEvent, needsEvent, startsItself } from "./events";
+import { DOWNLOAD_EVENT, FILE_EVENT, FINISHED, MEETING_EVENT, eventCooldown, fillFor, knownEvent, needsEvent, startsItself } from "./events";
 import {
   BOT_TRIGGER,
   BUILTIN,
@@ -305,6 +305,11 @@ const waiting = whenHost<HostEntry>({
   routines: (ctx) => listRoutinesOnly(ctx), entries: (ctx) => hostEntries(ctx), pause: (ctx, r, reason) => pauseWithReason(ctx, r, reason),
   start: (ctx, id, event) => fireRoutine(ctx, id, { event, told: true }),
   missed: (ctx, id, facts) => noteMissed(ctx, id, "paused", facts),
+  held: async (ctx, r, due, say) => {
+    if (!holds(await pauseAll(ctx), Date.now(), due)) return false;
+    if (await say()) await keepHeld(ctx, r, { via: "manual", event: MEETING_EVENT });
+    return true;
+  },
 });
 
 /** Something that fits happened and did not start the routine, on purpose: one line in its history says so (whenAgain.ts `addMissed`). */
@@ -989,6 +994,10 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<{ routines: (Routine 
     if (h && !h.enabled && r.enabled && h.pausedReason === FLOOD_REASON && holds(pause, h.lastAt ?? Date.now(), h.lastAt ?? undefined)) {
       // The host counted the files that came during the pause. None of them started anything, so it goes on waiting for the next.
       const { history: _h3, ...plain } = r;
+      await hostSet(ctx, plain).catch(() => undefined);
+    } else if (h && !h.enabled && r.enabled && !h.pausedReason && r.when?.on === "file") {
+      // Nobody switched it off: watching its folder again did not go through (whenHost.ts `watchAgain`).
+      const { history: _h4, ...plain } = r;
       await hostSet(ctx, plain).catch(() => undefined);
     } else if (h && !h.enabled && r.enabled && h.pausedReason) {
       cur = { ...r, enabled: false, pausedReason: h.pausedReason };
@@ -2123,12 +2132,13 @@ export default withWholeText(defineWorker<RecipesActions>({
         }
         if (!routine.enabled && routine.pausedReason) await noteMissed(ctx, id, "paused", facts);
         const kept = routine.enabled && (await heldBack(ctx, routine, { asked: { event: FILE_EVENT } }));
-        if (kept) return kept;
+        if (kept) {
+          await waiting.watchAgain(ctx, routine).catch((e: unknown) => ctx.log("folder not watched again", errText(e)));
+          return kept;
+        }
         return fireForFiles(ctx, routine, facts);
       } else if (routine.when?.on === "meeting") {
-        // During a pause it only looks at the coming ones again, so that it knows them when the pause is over.
-        const quiet = isPaused(await pauseAll(ctx), Date.now());
-        return (await waiting.wake(ctx, routine, quiet || input.calendarRefresh === true)) ?? none("No event is about to start.");
+        return (await waiting.wake(ctx, routine, input.calendarRefresh === true)) ?? none("No event is about to start.");
       }
     }
     return fireRoutine(ctx, id, { manual: input?.manual === true, deferred: host && input?.deferred === true, ...(window !== undefined ? { window } : {}), by: callerOf(ctx), alone: input?.alone === true });
