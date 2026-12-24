@@ -3,6 +3,7 @@ import { mini } from "@mini/sdk";
 import { Button, Checkbox, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
+import { useKeepFocus } from "./keepFocus";
 import { matches, streak, timeAgo } from "./recent";
 import { useLabs } from "./labs";
 import { signedBy } from "./checkinBody";
@@ -252,6 +253,7 @@ export function App() {
       .catch(e => { if (active) { setSignReadError(explain(e)); setLoadingSigns(false); } });
     return () => { active = false; };
   }, [client, mode, selected, ctx.org, ctx.workspace, ctx.project, signReadAttempt]);
+  useKeepFocus(view, busy || loadingSigns);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
   const sharedProject = !personal(ctx) && !!ctx.project && !!ctx.org;
   const getScope = useCallback(async () => {
