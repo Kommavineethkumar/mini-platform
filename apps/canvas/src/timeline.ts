@@ -23,7 +23,7 @@ const LANE = 184, LANES = 3, LANE_GAP = 24;
 const UNITS: ReadonlySet<unknown> = new Set<TimelineUnit>(["day", "week", "month"]);
 /** The days a frame covers, read strictly: exactly `{ v, from, by, count }`. Anything else is read as none, and the frame stands as a plain one. */
 export function timelineOf(s: Shape | undefined): Timeline | undefined {
-  if (!s || s.kind !== "frame" || (s as BoxShape).timeline === undefined) return undefined;
+  if (s?.kind !== "frame" || (s as BoxShape).timeline === undefined) return undefined;
   const f = s as BoxShape, t = f.timeline as Timeline | null;
   if (!t || typeof t !== "object" || Array.isArray(t) || Object.keys(t).sort().join() !== "by,count,from,v") return undefined;
   if (t.v !== 1 || !UNITS.has(t.by) || !Number.isInteger(t.count) || t.count < 1 || t.count > COUNT_MAX || !(f.w > 0)) return undefined;
@@ -250,7 +250,11 @@ export function stretchOps(doc: Doc, tree: Tree, ops: readonly DocOp[]): DocOp[]
     if (op.op !== "update") continue;
     const w = (op.patch as Patch).w;
     if (w === undefined || "timeline" in op.patch || !timelineOf(doc.get(op.id))) continue;
-    for (const [id, patch] of stretched(doc, tree, op.id, w)) if (!ops.some((o) => o.id === id)) (out ??= [...ops]).push({ op: "update", id, patch });
+    for (const [id, patch] of stretched(doc, tree, op.id, w)) {
+      if (ops.some((o) => o.id === id)) continue;
+      out ??= [...ops];
+      out.push({ op: "update", id, patch });
+    }
   }
   return out ?? (ops as DocOp[]);
 }
@@ -343,7 +347,13 @@ function lowered(c: Connector, across: Partial<Connector> | null, down: number):
 
 // ------------------------------------------------------------------ words
 
-const fmt = (o: Intl.DateTimeFormatOptions): ((n: number) => string) => { let f: Intl.DateTimeFormat | undefined; return (n) => (f ??= new Intl.DateTimeFormat("en-US", { ...o, timeZone: "UTC" })).format(n * DAY); };
+const fmt = (o: Intl.DateTimeFormatOptions): ((n: number) => string) => {
+  let f: Intl.DateTimeFormat | undefined;
+  return (n) => {
+    f ??= new Intl.DateTimeFormat("en-US", { ...o, timeZone: "UTC" });
+    return f.format(n * DAY);
+  };
+};
 const oneDay = fmt({ weekday: "short", month: "short", day: "numeric" }), short = fmt({ month: "short", day: "numeric" }), month = fmt({ month: "long" }), dayOnly = fmt({ day: "numeric" });
 /** "Thu, Jan 14", "Jan 12 to 16", "Jan 28 to Feb 3", "January", "January to March", with the year when it is not this one. */
 export function daysSaid({ day, until }: Days, today: string): string {

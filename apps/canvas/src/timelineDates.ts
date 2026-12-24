@@ -39,7 +39,9 @@ export function timelineDates(doc: Doc, board: string | null, place: LinkPlace |
       const days = off.has(id) ? null : daysOf(doc, tree, id), title = days && upTo(firstLine(textOf(doc.get(id))), DATES_LIMITS.title), params = title ? linkParams([id], board, place) : null;
       if (!days || !title || !params) continue;
       // Schedule takes at most a year and a day in one piece; the first year of a longer one is still true.
-      const last = plusDays(days.day, DATES_LIMITS.spanDays - 1), until = days.until < last ? days.until : last;
+      const last = plusDays(days.day, DATES_LIMITS.spanDays - 1);
+      // biome-ignore lint/complexity/useMathMinMax: these are days in words ("2027-01-04"), not numbers
+      const until = days.until > last ? last : days.until;
       out.push({ id: board ? `${board}/${id}` : id, title, day: days.day, ...(until > days.day ? { until } : {}), detail: name, open: { view: "main", params } });
     }
   }
