@@ -23,7 +23,7 @@ form > .taken-note { grid-column: 1 / -1; margin: 0; }
 .open-value .mini-seg > button, .open-value .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
 .open-value .mini-seg > button { min-width: var(--hit-sm); }
 .other-days-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.other-days-foot > button { margin-top: var(--sp-2); }
+.other-days-foot:not(:empty) { margin-top: var(--sp-2); }
 /* In a narrow pane the three answers and the menu keep to one line. */
 @media (max-width: 520px) {
   .other-days .row-acts { gap: var(--sp-1); }
