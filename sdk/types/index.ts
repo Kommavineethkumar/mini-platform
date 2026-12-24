@@ -851,7 +851,11 @@ export interface ApprovalRequest {
 
 /** Who made a browsing-history visit (D7). A private tab is never recorded, so there is no `private` value. */
 export interface HistoryActor { kind: "person" | "agent"; run?: string; app?: string }
-export interface HostHistoryEntry { id: string; url: string; title: string; visitedAt: number; actor: HistoryActor }
+export interface HostHistoryEntry {
+  id: string; url: string; title: string; visitedAt: number; actor: HistoryActor;
+  /** The workspace the visit was made in, when the Browser said it (Labs: History by workspace). Answered to the shell and the Browser only, never to an agent. */
+  workspace?: string;
+}
 
 export interface ActivityEvent {
   id: string; at: number; actor: Actor; appId?: string; kind: string; action?: string; summary: string;

@@ -28,7 +28,7 @@
 import { ComponentChildren, Fragment, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Spinner, useFieldId } from "../components";
-import type { IconName } from "../icons";
+import type { IconName, IconOf } from "../icons";
 import { STATE_ICON, STATE_ROLE, type StateAction, type StateKind } from "../statePanel";
 import "./emptyState.css";
 
@@ -43,14 +43,14 @@ export interface EmptyAction extends StateAction {
 }
 
 
-export interface EmptyPanelProps {
+export interface EmptyPanelProps<N extends string = string> {
   title: ComponentChildren;
   /** One or two lines: what is missing, or what to do. */
   body?: ComponentChildren;
   kind?: StateKind;
   size?: EmptySize;
   /** The icon in the tile. Defaults by kind; null draws none. Ignored when `art` is given or while loading. */
-  icon?: IconName | string | null;
+  icon?: IconOf<N> | null;
   /** A picture instead of the icon tile (an illustration, an app icon). Decorative: hidden from screen readers. */
   art?: ComponentChildren;
   /** The main action (primary button). Not shown while loading. */
@@ -76,7 +76,7 @@ export interface EmptyPanelProps {
 
 const firstAction = (box: HTMLElement | null) => box?.querySelector<HTMLButtonElement>(".mini-empty-panel-actions button:not(:disabled)");
 
-export function EmptyPanel(p: EmptyPanelProps) {
+export function EmptyPanel<N extends string>(p: EmptyPanelProps<N>) {
   const kind = p.kind ?? "empty";
   const size = p.size ?? "full";
   const loading = kind === "loading";
@@ -123,7 +123,7 @@ export function EmptyPanel(p: EmptyPanelProps) {
     ? <span class="mini-empty-panel-art" data-spinner="" aria-hidden="true"><Spinner color="var(--muted)" /></span>
     : p.art !== undefined
       ? <span class="mini-empty-panel-art" data-picture="" aria-hidden="true">{p.art}</span>
-      : icon && <span class="mini-empty-panel-art" data-icon="" aria-hidden="true"><Icon name={icon} /></span>;
+      : icon && <span class="mini-empty-panel-art" data-icon="" aria-hidden="true"><Icon name={icon as string} /></span>;
 
   const { class: extraClass, ...attrs } = (p.attrs ?? {}) as Record<string, unknown>;
   // A pane-sized empty state given role="region" is named by its title unless the caller named it.

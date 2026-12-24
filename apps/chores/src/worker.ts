@@ -12,7 +12,7 @@ import { choreDates } from "./forSchedule";
 import { remind } from "./remind";
 import { entryProblem, ROOM, type SharedValue, waitingFor } from "./shared";
 import { readCopies, readHere } from "./teamCopy";
-import { type TeamChores, type TeamCopy, teamList } from "./teamGlance";
+import { type TeamChores, type TeamCopy, teamDates, teamList } from "./teamGlance";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -257,7 +257,9 @@ export default defineWorker<Actions>({
   async "chores.dates.list.v1"(input, ctx) {
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
     const range = parseDatesInput(input), day = today();
-    return { icon: "check", dates: datesInRange(choreDates((await readAll(ctx)).map((c) => rowOf(c, day)), day), range) };
+    // What the shared chores say must not keep the person's own from showing.
+    const [own, team] = await Promise.all([readAll(ctx), readHere<SharedValue>(ctx, ROOM, entryProblem, day).catch(() => null)]);
+    return { icon: "check", dates: datesInRange([...choreDates(own.map((c) => rowOf(c, day)), day), ...(team && team !== "none" ? teamDates(team, day) : [])], range) };
   },
 
   async "chores.remind.v1"(_input, ctx) {

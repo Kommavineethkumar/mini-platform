@@ -14,6 +14,7 @@ import type { AppMessage } from "./bridgeMsg";
 import { wireTalkPoint } from "./talkPointLive";
 import { wireSayIt } from "./sayItStore";
 import { wireReminderTimers } from "./reminderTimers";
+import { wireStopwatch } from "./stopwatch";
 import { wireHanded } from "./handed";
 import { wireTheyFinished } from "./theyFinished";
 import { wireWithYou } from "./withYou";
@@ -94,6 +95,7 @@ export function wireIsland() {
   watchIslandSwitch();
   wireTalkPoint(broker); // Talk and point (Labs): follows Voice's session to know when it listens
   wireReminderTimers(); // A reminder that is close counts down in the band
+  wireStopwatch(); // The stopwatch counts up in it
   wireHanded(); // What a teammate handed over waits in the band
   wireTheyFinished(); // What the person handed over is done
   wireWithYou(); // Who follows this person, with one press to go on alone

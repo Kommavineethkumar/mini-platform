@@ -80,6 +80,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDetails === "boolean") s.labsDetails = raw.labsDetails;
   if (typeof raw.labsPageLinks === "boolean") s.labsPageLinks = raw.labsPageLinks;
   if (typeof raw.labsSameTab === "boolean") s.labsSameTab = raw.labsSameTab;
+  if (typeof raw.labsWorkspaceHistory === "boolean") s.labsWorkspaceHistory = raw.labsWorkspaceHistory;
   return s;
 }
 
@@ -552,7 +553,7 @@ async function mirrorToHost(visits: PendingVisit[], titles: PendingTitle[]) {
       const said = latestTitle.size ? latestTitle.get(historyScope(v) + v.url) ?? v.title : v.title;
       // History shows the host's row for this visit, so a page with no title yet keeps its last good name there too.
       const title = ownTitle(said, v.url) || lastTitle(history.peek(), v.url, v) || said;
-      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }));
+      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }, settings.peek().labsWorkspaceHistory ? workspace : undefined));
       if (workspace !== mini.context?.workspace) return;
       if (r?.recorded && r.entry) posted.push(fromHost(r.entry));
     } catch { return; /* no host, locked, or an older host: the Browser's own list still has it */ }
@@ -732,6 +733,47 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
       hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < since);
       return { ok: !!trail, removed, host: typeof r?.host === "number" ? r.host : null, ...(trail?.size ? { trail } : {}) };
     } catch { return { ok: false, removed, host: null }; }
+  });
+}
+
+/**
+ * Labs, History by workspace: delete this workspace's visits, all of them or those from `since` on. The host does it, for its own rows
+ * and this workspace's list together, so nothing goes when it can't; a Mini that does not know how refuses and deletes nothing.
+ * `left`: visits in that time that Mini noted no workspace for are still kept.
+ */
+export function clearWorkspaceHistory(since?: number): Promise<RangeClear & { left: boolean }> {
+  const workspace = historyWorkspace(), from = since ?? Number.NEGATIVE_INFINITY;
+  const keep = (v: PendingVisit) => v.at < from;
+  unsavedVisits = unsavedVisits.filter(keep);
+  pendingVisits = pendingVisits.filter(keep);
+  if (since === undefined) pendingTitles = [];
+  return enqueueHistory(async () => {
+    requireHistoryWorkspace(workspace);
+    if (!workspace) return { ok: false, removed: [], host: null, left: false };
+    const removed = readHistory(await mini.kv.get<unknown>(KV.history, workspace)).filter((h) => h.visitedAt >= from);
+    requireHistoryWorkspace(workspace);
+    let reply: { host?: unknown; left?: unknown };
+    try {
+      const q = new URLSearchParams({ workspace, ...(since === undefined ? {} : { since: String(Math.floor(since)) }) });
+      reply = await mini.request<{ host?: unknown; left?: unknown }>("DELETE", `/api/v1/history?${q}`);
+    } catch { return { ok: false, removed: [], host: null, left: false }; }
+    requireHistoryWorkspace(workspace);
+    // The host rewrote the list. What it had to leave (the Browser was being updated just then) goes here.
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
+    requireHistoryWorkspace(workspace);
+    const next = cur.filter((h) => h.visitedAt < from);
+    if (next.length !== cur.length) await mini.kv.set(KV.history, next, workspace);
+    requireHistoryWorkspace(workspace);
+    history.value = next;
+    const exact = (h: HistoryEntry) => `${h.visitedAt}\u0000${h.url}\u0000${h.by}\u0000${h.profile ?? ""}`;
+    const mine = new Set(removed.map(exact));
+    hostHistoryRead++;
+    hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < from || (h.workspace ? h.workspace !== workspace : !mine.has(exact(h))));
+    let trail: TrailTaken | undefined;
+    try { if (since === undefined) await forgetTrails(); else trail = await forgetTrailSince(since); }
+    catch { return { ok: false, removed, host: null, left: false }; }
+    await forgetProjectTabs((r) => r.closedAt >= from);
+    return { ok: true, removed, host: typeof reply?.host === "number" ? reply.host : null, left: typeof reply?.left === "number" && reply.left > 0, ...(trail?.size ? { trail } : {}) };
   });
 }
 

@@ -11,6 +11,7 @@ import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromSidebar, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { canChoose, choiceAsk } from "../../state/widgetOptions";
+import { homeTakesWidgets, homeWidgetsFull, keepWidget, takeWidgetOff, widgetOnHome } from "../../state/homeWidgetsStore";
 import { hasMenubarWidget, menubarChoices, menubarWidgetsFull, wireMenubarPrefs } from "../../state/menubarPrefs";
 import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
 import { galleryWidgets, prerequisite, targetsFor, widgetsOfApp, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
@@ -75,6 +76,7 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
   const [size, setSize] = useState<WidgetSize>(w.defaultSize);
   const [look, setLook] = useState<PreviewLook>("glass");
   const team = teamTarget.value;
+  const onHome = widgetOnHome({ app: w.appId, widget: w.widget });
   const targets = targetsFor(w, {
     teamLayout: !!team, canEditTeam: !!team?.canEdit, sidebarFull: sidebarFull.value,
     alreadyInSidebar: sidebarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
@@ -82,13 +84,14 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
     alreadyInTopbar: topbarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
     menubarFull: menubarWidgetsFull(menubarChoices.value),
     alreadyInMenubar: hasMenubarWidget(menubarChoices.value, { app: w.appId, widget: w.widget }),
+    home: homeTakesWidgets.value ? { already: !!onHome, full: homeWidgetsFull.value } : undefined,
   });
   const inTopbar = topbarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const inSidebar = sidebarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const does = inPlaceLine(w.preview);
   const pre = prerequisite(w);
   // "Already there" is said by the "In your sidebar" mark and by each place's own Remove in its menu, not as one more place.
-  const offered = targets.filter((t) => !(t.target === "sidebar" && inSidebar) && !(t.target === "topbar" && inTopbar));
+  const offered = targets.filter((t) => !(t.target === "sidebar" && inSidebar) && !(t.target === "topbar" && inTopbar) && !(t.target === "home" && onHome));
   const sizes = ORDER.filter((s) => w.sizes.includes(s));
   return (
     <article class="wg-card" aria-label={`${w.title}, ${w.appName}`} data-widget={w.key} data-rest-scope="" draggable={w.placements.includes("sidebar")}
@@ -116,7 +119,8 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
                   <MenuItem icon="plus" onClick={() => { close(); choiceAsk.value = { kind: "another", app: w.appId, widget: w.widget, size: size === "s" ? "s" : "m" }; }}>Add another…</MenuItem>)}
                 {inSidebar && <MenuItem icon="trash" onClick={() => { close(); removeFromSidebar(inSidebar.id); }}>Remove from sidebar</MenuItem>}
                 {inTopbar && <MenuItem icon="trash" onClick={() => { close(); removeFromTopbar(inTopbar.id); }}>Remove from top bar</MenuItem>}
-                {(inSidebar || inTopbar) && <MenuSep />}
+                {onHome && <MenuItem icon="trash" onClick={() => { close(); takeWidgetOff(onHome); }}>Take off Home</MenuItem>}
+                {(inSidebar || inTopbar || onHome) && <MenuSep />}
                 {sizes.length > 1 && sizes.map((s) => <MenuItem key={s} icon={SIZE_ICON[s]} check={size === s} onClick={() => { close(); setSize(s); }}>{WG_SIZE_LABEL[s]}</MenuItem>)}
                 {sizes.length > 1 && <MenuSep />}
                 <MenuItem icon="eye" check={look === "flat"} onClick={() => { close(); setLook(look === "flat" ? "glass" : "flat"); }}>Preview without glass</MenuItem>
@@ -181,7 +185,9 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, leve
   const place = async (w: GalleryWidget, t: Target, size: WidgetSize) => {
     setBusy(true);
     try {
-      toast(await placeWidget({ widget: w, target: t, size }));
+      // Home says it itself, with Undo.
+      if (t === "home") keepWidget({ app: w.appId, widget: w.widget }, w.title);
+      else toast(await placeWidget({ widget: w, target: t, size }));
       onPlaced?.();
     } catch (e) { toast(explain(e), undefined, "error"); } finally { setBusy(false); }
   };
