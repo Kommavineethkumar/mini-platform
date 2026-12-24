@@ -8,7 +8,7 @@ import type { CmdEntry } from "./cmdLog";
 import { took } from "./cmdStatus";
 import { isSecretLine } from "./history";
 import { PLACE, placeholders } from "./profiles";
-import { coverLines, startsInKey } from "./secretCover";
+import { coverLines, keyRow, startsInKey, type Range } from "./secretCover";
 
 export const COMMAND_MAX = 4000;
 /** Counted as it is stored (JSON), so an entry with its command, note and name stays under the room's 64 KB. */
@@ -66,13 +66,14 @@ export function lastThatFits(text: string, bytes = OUTPUT_BYTES, max = OUTPUT_LI
 // ---- secrets
 
 /** Each line with its values covered, and how many there were. A private key counts once, however many lines it has. */
-function coveredLines(lines: readonly string[]): { text: string; n: number }[] {
+export function coveredLines(lines: readonly string[], found: readonly (readonly Range[])[] = coverLines(lines, startsInKey(lines))): { text: string; n: number }[] {
   let whole = false;
-  return coverLines(lines, startsInKey(lines)).map((ranges, i) => {
-    const line = lines[i] ?? "", only = ranges.length === 1 ? ranges[0] : undefined;
+  return lines.map((line, i) => {
+    const ranges = found[i] ?? [], only = ranges.length === 1 ? ranges[0] : undefined;
     const all = !!only && only[1] - only[0] === line.trim().length;
-    const n = all && whole ? 0 : ranges.length;
-    whole = all;
+    // Values that each have a line of their own are not one key; an empty line in a key does not end it.
+    const n = all && whole && keyRow(line) ? 0 : ranges.length;
+    whole = all || (whole && !line.trim());
     let out = "", at = 0;
     for (const [a, b] of ranges) { out += line.slice(at, a) + COVERED; at = b; }
     return { text: out + line.slice(at), n };

@@ -5,15 +5,25 @@ import { quickOf, quickRow, type QuickRow } from "../../frame/palette/quickAdd";
 import { parseQuickAdd, type DateOrder } from "../../state/quickAdd";
 import { NEAR_MS, REMINDER_SET } from "../../state/reminderTimersModel";
 
-export interface Reminder { id: string; text: string; /** One-time, or the host's words for how it repeats. */ repeat: string | null; at: number | null }
+export interface Reminder { id: string; text: string; /** One-time, or the host's words for how it repeats. */ repeat: string | null; at: number | null; /** How it repeats, as setting it again takes it. Absent on one set before Mini kept it: that one can only be taken off. */ every?: string; daily?: string }
 export type Group = "Now" | "Today" | "Tomorrow" | "Later" | "Repeating";
+
+export const EVERY = /^([1-9]\d{0,3})([mhd])$/;
+const DAILY = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** What setting it again takes, or null when Mini does not know how it was set. The time of a daily one is in the person's own zone. */
+export function setInput(r: Reminder): Record<string, unknown> | null {
+  if (!r.repeat) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString() };
+  if (r.every) return { id: r.id, text: r.text, every: r.every };
+  return r.daily ? { id: r.id, text: r.text, daily: r.daily, tzOffsetMinutes: -new Date().getTimezoneOffset() } : null;
+}
 
 /** An answer of `platform.reminder.list.v1`, soonest first. */
 export function readReminders(out: unknown): Reminder[] {
   const list = (out as { reminders?: unknown } | null | undefined)?.reminders;
   if (!Array.isArray(list)) return [];
   return list.flatMap((r: Record<string, unknown> | null) => (r && typeof r.id === "string" && r.id && typeof r.text === "string"
-    ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null }] : []))
+    ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
+      ...(typeof r.every === "string" && EVERY.test(r.every) ? { every: r.every } : {}), ...(typeof r.daily === "string" && DAILY.test(r.daily) ? { daily: r.daily } : {}) }] : []))
     .sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY) || a.text.localeCompare(b.text));
 }
 

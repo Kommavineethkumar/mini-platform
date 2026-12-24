@@ -14,7 +14,7 @@ import { parseShelfEntry, shelfOrder, type ShelfEntry } from "@mini/types/teamSh
 import { bounded, coded } from "./core";
 
 /** Where the agent works: a team's workspace, or a project in it, and who it works for there. */
-export interface Place { account: string; org: string; kind: "workspace" | "project"; id: string; name: string; me: Actor }
+export interface Place { account: string; org: string; kind: "workspace" | "project"; id: string; /** The workspace it is, or is in. */ workspace: string; name: string; me: Actor }
 
 export interface Untrusted { source: string; notice: string }
 /** Goes on every answer that holds a teammate's words. The Agent wraps and scans such an answer; other agents read the notice. */
@@ -25,8 +25,8 @@ export const TEAM_WORDS: Untrusted = {
 
 export interface TeamItem {
   app: string; key: string; title: string;
-  shelf?: { keptBy: string; at: string; note?: string };
-  discussion?: { messages: number; lastBy: string; lastAt: string; resolved: boolean; resolvedBy?: string; with?: { to: string; from: string; at: string; me: boolean } };
+  shelf?: { keptBy: string; via?: string; at: string; note?: string };
+  discussion?: { messages: number; lastBy: string; lastAt: string; resolved: boolean; resolvedBy?: string; with?: { to: string; from: string; via?: string; at: string; me: boolean } };
 }
 export interface TeamItems { place: { kind: Place["kind"]; name: string }; items: TeamItem[]; total: number; untrusted: Untrusted }
 
@@ -63,7 +63,7 @@ export async function placeOf(ctx: Pick<WorkerCtx, "cap" | "context">): Promise<
   const w = answer.orgs?.find((o) => o.id === org)?.workspaces?.find((x) => x.id === wsId);
   const at = project ? w?.projects?.find((p) => p.id === project) : w;
   const named = (v: unknown, or: string) => (typeof v === "string" && v.trim() ? v.trim() : or);
-  return { account, org, kind: project ? "project" : "workspace", id: project ?? wsId, name: named(at?.name, project ? "This project" : "This workspace"), me: { id: answer.user.id, name: named(answer.user.name, "A teammate") } };
+  return { account, org, kind: project ? "project" : "workspace", id: project ?? wsId, workspace: wsId, name: named(at?.name, project ? "This project" : "This workspace"), me: { id: answer.user.id, name: named(answer.user.name, "A teammate") } };
 }
 
 export const orgPath = (at: Place, rest: string): string => `orgs/${enc(at.org)}/${rest}`;
@@ -87,12 +87,12 @@ export function teamItems(shelf: readonly ShelfEntry[], talks: readonly Discussi
   const talk = (e: DiscussionEntry) => {
     row(e).discussion = {
       messages: e.count, lastBy: who(e.last), lastAt: iso(e.lastAt), resolved: !!e.resolved, ...(e.resolved ? { resolvedBy: who(e.resolved.by) } : {}),
-      ...(e.with ? { with: { to: who(e.with.to), from: who(e.with.by), at: iso(e.with.at), me: e.with.to.id === me } } : {}),
+      ...(e.with ? { with: { to: who(e.with.to), from: who(e.with.by), ...(e.with.via ? { via: e.with.via } : {}), at: iso(e.with.at), me: e.with.to.id === me } } : {}),
     };
   };
   withMe.forEach(talk);
   if (show === "with_me") return [...rows.values()];
-  if (show !== "discussions") for (const e of shelfOrder(shelf)) row(e).shelf = { keptBy: who(e.by), at: iso(e.at), ...(e.note ? { note: e.note } : {}) };
+  if (show !== "discussions") for (const e of shelfOrder(shelf)) row(e).shelf = { keptBy: who(e.by), ...(e.via ? { via: e.via } : {}), at: iso(e.at), ...(e.note ? { note: e.note } : {}) };
   if (show === "shelf") {
     // With me but not on the shelf: not what was asked for.
     for (const e of talks) if (rows.has(e.id)) talk(e);
@@ -145,7 +145,7 @@ export const entryFor = async (ctx: WorkerCtx, at: Place, item: Asked): Promise<
 };
 
 /** What a message says, with each mention as a name. */
-const words = (body: string, names: Names): string => segments(body).map((s) => ("mention" in s ? `@${addressLabel(s.mention, names).name}` : s.text)).join("");
+export const words = (body: string, names: Names): string => segments(body).map((s) => ("mention" in s ? `@${addressLabel(s.mention, names).name}` : s.text)).join("");
 
 export function shownMessage(m: Message, names: Names, me: Address | null): TeamMessage {
   return {

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -78,6 +78,192 @@
         },
         "required": [
           "recipes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.find.v1",
+      "title": "Find a ready-made recipe",
+      "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Reads and changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "want": {
+            "type": "string",
+            "description": "What should be done, in a few words"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "The most recipes to give. 3 when left out"
+          }
+        },
+        "required": [
+          "want"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "recipes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "match": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "some"
+                  ]
+                },
+                "runsAsIs": {
+                  "type": "boolean",
+                  "description": "Nothing to fill in, nothing that asks first and no AI"
+                },
+                "usesAgent": {
+                  "type": "boolean"
+                },
+                "inputs": {
+                  "type": "array",
+                  "description": "What it asks for: name, label, type, required, options and default"
+                },
+                "suggested": {
+                  "type": "object",
+                  "description": "A schedule that suits it, as recipes.offer.v1 takes it, and in words"
+                },
+                "events": {
+                  "type": "array",
+                  "description": "What it could start on: triggerOnEvent, when (in words) and the eventInputs it can fill from what happened"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "recipes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.offer.v1",
+      "title": "Offer a recipe, filled in",
+      "description": "Checks a recipe with the inputs and the time or event you give, and answers with what it will do and the way to open it filled in. In the Agent's chat the person gets a card with a button; they press Save or Run in Recipes themselves. Give one of every or daily (with days or weekdays), or triggerOnEvent, for a routine; none of them for a recipe to run once. An input that does not fit is left for the person, with why. Saves nothing and runs nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "recipeId": {
+            "type": "string",
+            "description": "The id from recipes.find.v1"
+          },
+          "inputs": {
+            "type": "object",
+            "description": "Input values by name. A folder is a path inside the workspace, a note is its id. Leave out what you do not know"
+          },
+          "label": {
+            "type": "string",
+            "description": "A name for the routine. The recipe's title when left out"
+          },
+          "every": {
+            "description": "Minutes as a number, or text like 15m, 2h, 1d",
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "daily": {
+            "type": "string",
+            "description": "Time of day like 08:30"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "Days of the week, 0 = Sunday, with daily"
+          },
+          "weekdays": {
+            "type": "boolean"
+          },
+          "cron": {
+            "type": "string",
+            "description": "Five fields, only for a time the others can't say"
+          },
+          "triggerOnEvent": {
+            "type": "string",
+            "description": "Start when this happens, one of the recipe's events from recipes.find.v1"
+          },
+          "eventInputs": {
+            "type": "object",
+            "description": "Inputs to fill from what happened, by input name. What fits is filled when left out",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "recipeId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "recipeId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "does": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          },
+          "filled": {
+            "type": "array"
+          },
+          "toFill": {
+            "type": "array"
+          },
+          "leftOut": {
+            "type": "array",
+            "description": "What did not fit, and why"
+          },
+          "open": {
+            "type": "object",
+            "description": "The view that opens it filled in: app, view and params"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipeId",
+          "title",
+          "does",
+          "filled",
+          "toFill",
+          "open",
+          "text"
         ]
       },
       "sideEffect": "none",
@@ -1316,6 +1502,35 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.run.stop.v1",
+      "title": "Stop a run",
+      "description": "Stops a recipe or routine run that is going: the steps after the one running now do not run. Only for the person, from Recipes or Notes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "stopping": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stopping"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.note.runs.v1",
       "title": "A recipe note's runs",
       "description": "The last runs of a recipe note, newest first, as Recipes kept them, and the note's schedule if it has one (never the note's text). Only for the person, from Notes or Recipes.",
@@ -1772,6 +1987,13 @@
       "type": "boolean",
       "title": "Labs: Ideas from what you repeat",
       "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageWatch",
+      "type": "boolean",
+      "title": "Labs: Check a web page by itself",
+      "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
