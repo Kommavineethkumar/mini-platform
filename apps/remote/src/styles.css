@@ -461,13 +461,13 @@ textarea { resize: vertical; min-height: 64px; }
 }
 
 /* Needs you: All / Approvals / Questions chips, shown only when both kinds wait. */
-.req-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.req-filter { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0 0 var(--sp-25); }
 
 /* Progress percent beside a live activity card's title. */
 .actv-pct { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Activity progress moves smoothly between updates instead of jumping. */
-.actv .bar:not(.indet) > span { transition: width .3s ease-out; }
+.actv .bar:not(.indet) > span { transition: width var(--dur-slow) ease-out; }
 @media (prefers-reduced-motion: reduce) { .actv .bar:not(.indet) > span { transition: none; } }
 
 /* An activity its app stopped updating keeps readable words; the "Out of date" badge says so, and the bar goes grey. */

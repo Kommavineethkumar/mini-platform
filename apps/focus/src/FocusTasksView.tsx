@@ -2,7 +2,7 @@
 import { mini } from "@mini/sdk";
 import { Icon, LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { actionIds, dueWords, FIRST_TASKS, LINK_KEY, linkTo, MORE_TASKS, offeredTasks, parseLink, placeOf, samePlace, TASKS_ACTION, type OfferedTask, type TaskLink, type TaskPlace } from "./focusTasks";
+import { actionIds, dueWords, FIRST_TASKS, LINK_KEY, linkTo, MORE_TASKS, offeredTasks, parseLink, placeOf, samePlace, personalPlace, TASKS_ACTION, type OfferedTask, type TaskLink, type TaskPlace } from "./focusTasks";
 import { changeKey, readKey } from "./store";
 
 const here = (): TaskPlace | undefined => placeOf(mini.context);
@@ -30,8 +30,9 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; onPick
     const ids = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null);
     if (!current()) return;
     if (!ids?.has(TASKS_ACTION)) { setRead({ kind: "none" }); return; }
+    const personal = personalPlace(place);
     try {
-      const tasks = offeredTasks(await mini.call<unknown>(TASKS_ACTION, { assignee: "me", limit: 500 }), Date.now());
+      const tasks = offeredTasks(await mini.call<unknown>(TASKS_ACTION, { ...(personal ? {} : { assignee: "me" }), limit: 500 }), Date.now(), personal);
       if (current()) setRead(tasks ? { kind: "tasks", tasks, place } : { kind: "failed" });
     } catch { if (current()) setRead({ kind: "failed" }); }
   };
@@ -50,7 +51,7 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; onPick
 
   if (read.kind === "none") return null;
   if (read.kind === "failed") return <p class="lab-line">Your Team board tasks could not be read. <LinkButton size="inline" onClick={() => void load()}>Try again</LinkButton></p>;
-  if (read.tasks.length === 0) return <p class="lab-line">No open tasks are assigned to you on the Team board.</p>;
+  if (read.tasks.length === 0) return <p class="lab-line">{personalPlace(read.place) ? "No open tasks on your board." : "No open tasks are assigned to you on the Team board."}</p>;
   const now = Date.now(), rest = read.tasks.length - shown;
   const showMore = () => { focusAt.current = shown; setShown(shown + MORE_TASKS); };
   return <section class="lab-tasks" aria-labelledby="focus-tasks-h">

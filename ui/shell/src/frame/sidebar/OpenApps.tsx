@@ -17,6 +17,7 @@ import { appById, winH } from "../../state/store";
 import { useAppButton } from "./appButton";
 import { sidebarCreate } from "./commands";
 import { EarlierFold, SectionHead, onListKey, useOpen } from "./rows";
+import { scrollToShow } from "./useFrontReveal";
 
 /** The section's key in the folded set, and its "More" row's. */
 export const OPEN_SECTION = "openapps";
@@ -108,10 +109,25 @@ export function OpenAppRows({ itemsOf, max }: { itemsOf?: (appId: string) => App
 /** The rows above a list, for the layouts that sort items their own way. Nothing at all while there is nowhere to switch to. */
 export function OpenAppsAbove() {
   useEffect(() => { wireOpenApps(); }, []);
+  return canSwitch.value ? <AboveRows /> : null;
+}
+
+function AboveRows() {
   const open = useOpen(OPEN_SECTION);
-  if (!canSwitch.value) return null;
+  const box = useRef<HTMLElement>(null);
+  const front = openRows.value.find((r) => r.front)?.appId;
+  // The box gives up height to the list and the widgets (openApps.css), so it says how many rows it draws and, once it scrolls, keeps
+  // the app in front in sight.
+  useLayoutEffect(() => { box.current?.style.setProperty("--rows", String(box.current.querySelectorAll(".sb-item").length)); });
+  useScrollEdges(box, openRows.value.length);
+  useLayoutEffect(() => {
+    const el = box.current, row = el?.querySelector(".sb-openapp[data-front]");
+    if (!el || !row) return;
+    const r = row.getBoundingClientRect(), b = el.getBoundingClientRect();
+    el.scrollTop += scrollToShow({ top: r.top, bottom: r.bottom }, { top: b.top, bottom: b.bottom });
+  }, [front, open, winH.value]);
   return (
-    <nav class="sb-openapps" aria-label="Open apps" data-mini-region="shell.sidebar.openapps" data-mini-region-label="Open apps" onKeyDown={onListKey}>
+    <nav ref={box} class="sb-openapps mini-scroll-fade" aria-label="Open apps" data-mini-region="shell.sidebar.openapps" data-mini-region-label="Open apps" onKeyDown={onListKey}>
       <SectionHead id={OPEN_SECTION} title="Open apps" count={open ? undefined : openRows.value.length} />
       {open && <OpenAppRows max={winH.value < SHORT ? 3 : ABOVE} />}
     </nav>

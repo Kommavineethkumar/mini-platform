@@ -7,12 +7,12 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
+import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed, useCollabRoom } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, isEmptyValue, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskDeletionReview, TaskPatch } from "./portal";
-import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
+import { AssigneeMark, BlockedPill, MentionText, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
@@ -23,7 +23,8 @@ import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
 import { TaskProposals } from "./TaskProposals";
 import { proposalPending } from "./proposalPending";
-import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
+import { addLabel, labelChoices } from "./labelPick";
+import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 import type { PersonalHeld } from "./personal";
 
@@ -526,6 +527,19 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     closeSheet.current = close;
     return () => { if (closeSheet.current === close) closeSheet.current = null; };
   });
+  // Ctrl or Cmd and Enter saves from any field of the sheet. Not while a dialog above it has the keyboard.
+  const saveOff = !canEdit || !dirty || invalid || saving || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion);
+  const saveKey = useRef(() => {});
+  saveKey.current = () => { if (!saveOff && !discard && !deletionHere && !held && !showProposals) void save(); };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !modPressed(e) || e.altKey || e.shiftKey || e.repeat || e.isComposing || e.defaultPrevented) return;
+      e.preventDefault();
+      saveKey.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const openBlocker = (id: string) => requestLeave(() => {
     if (!sheet.open || !onOpenTask) return;
     sheet.open = false;
@@ -720,6 +734,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   // a required field or a cleared required field opens it, so nothing that needs the person is ever folded away.
   const moreDetailsOpen = !!task.milestoneId || !!milestoneId || !!task.risk || !!risk || task.labels.length > 0 || !!labels.trim()
     || cleared.length > 0 || shownFields.some((d) => d.required || !isEmptyValue(task.fields?.[d.id]) || !isEmptyValue(values[d.id]));
+  // Today, Tomorrow and Clear go once they are pressed: the keyboard stays with the date they changed.
+  const toDate = (e: MouseEvent) => { if (e.currentTarget instanceof Element) e.currentTarget.closest(".due-row")?.querySelector("input")?.focus(); };
+  const labelPicks = useMemo(() => labelChoices(data.tasks, labels), [data.tasks, labels]);
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, boardDoneColumn(data.board));
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
@@ -770,11 +787,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}
-      <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
+      <Sheet label={`Task: ${task.title}`} width={480} onClose={close}
         title={<span class="sheet-title-box" data-title={title}>
           {/* A long title wraps and stays readable; it is still one line of text, so Enter and pasted line breaks add none. */}
           <textarea class="sheet-title" aria-label="Task title" rows={1} value={title} readOnly={!canEdit || saving} maxLength={200}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) e.preventDefault(); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !modPressed(e)) e.preventDefault(); }}
             onInput={(e) => editDraft(() => setTitle(oneLine(e.currentTarget.value)))}
             onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", oneLine(e.currentTarget.value))} />
         </span>}
@@ -790,7 +807,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               {run}
               {moreButton}
               <Button disabled={saving} onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-              <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
+              <Button kind="primary" onClick={() => void save()} disabled={saveOff} title={`Save (${modKey()}+Enter)`}>
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
           ) : (
@@ -830,7 +847,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               people={data.people} defaultReviewer={data.board.reviewWorkflow?.reviewerId} manage={data.can.levels?.project === true}
               controls={api.reviewCoverage} readTask={api.readTaskReview} receiptStore={coverageReceipt} writable={canEdit && !dirty && !saving} />
           )}
-          <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} confirmedColumns={confirmedBlockerColumns} {...(onOpenTask ? { onOpenTask: openBlocker } : {})} />
+          <DependencyPicker task={task} doneColumn={boardDoneColumn(data.board)} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} confirmedColumns={confirmedBlockerColumns} {...(onOpenTask ? { onOpenTask: openBlocker } : {})} />
           <div class="kv">
             <label for="ts-col">Status</label>
             <select id="ts-col" class="inp" value={!personal && !canEdit ? task.column : column} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setColumn(e.currentTarget.value))}>
@@ -883,7 +900,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <span class="k">Due</span>
             <div class="due-row">
               <DateField ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
-              {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={() => editDraft(() => setDue(""))}>Clear</button>}
+              {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={(e) => { editDraft(() => setDue("")); toDate(e); }}>Clear</button>}
+              {!due && canEdit && ["Today", "Tomorrow"].map((word, n) =>
+                <button key={word} type="button" class="btn ghost sm" aria-label={`Due ${word.toLowerCase()}`} disabled={saving} onClick={(e) => { editDraft(() => setDue(addDays(today, n))); toDate(e); }}>{word}</button>)}
             </div>
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
@@ -908,9 +927,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               </select>
               {risk === "high" && !personal && task.risk !== "high" && <span class="hint">Save first. A high risk task needs an approval before an agent runs it.</span>}
             </div>
-            <label for="ts-labels">Labels</label>
+            <label class="fld" for="ts-labels">Labels</label>
+            <div class="fld-c">
             <input id="ts-labels" class="inp" value={labels} disabled={!canEdit || saving} placeholder="Docs, Bug" onInput={(e) => editDraft(() => setLabels(e.currentTarget.value))}
               onCompositionStart={() => startTaskComposition("labels")} onCompositionEnd={e => finishTaskComposition("labels", e.currentTarget.value)} />
+            {canEdit && labelPicks.length > 0 && <ul class="lbl-pick" aria-label="Labels used on this board">
+              {labelPicks.map((l) => <li key={l}><button type="button" class="lbl-add" aria-label={`Add label ${l}`} disabled={saving || composingTaskText.current.has("labels")}
+                onClick={() => { editDraft(() => setLabels(addLabel(currentLabels.current, l))); document.getElementById("ts-labels")?.focus(); }}><Icon name="plus" size={10} /><span class="ell">{l}</span></button></li>)}
+            </ul>}
+            </div>
             {shownFields.map((d) => {
               const id = `ts-f-${d.id}`;
               const bad = cleared.some((x) => x.id === d.id);
@@ -967,7 +992,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                 <div class="cm-main">
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {savedParentAuthors.get(c.thread.parentId) || "a comment"}</small>}
-                  <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
+                  <div class="cm-body"><MentionText text={c.body} people={data.people} /></div>
                   {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button type="button" class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button type="button" class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>

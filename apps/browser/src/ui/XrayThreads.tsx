@@ -47,7 +47,7 @@ export function XrayThreads({ rows, page, cut, paused, cutting, watch }: { rows:
     <div class="xray-threads" style={{ paddingTop: "var(--sp-1)" }}>
       <div style={{ fontSize: "var(--fs-sm)" }}>{threadsLine(t)}{paused && t.cut ? " Cuts are paused." : ""}</div>
       <div style={{ display: "grid", gridTemplateColumns: `minmax(0, 72px) ${THREAD_SPAN}px minmax(0, 1fr)`, alignItems: "center", marginTop: "var(--sp-1)" }}>
-        <div class="xray-threads-page" title={page ? `This page, on ${page}` : "This page"} style={{ ...nameStyle, fontSize: "var(--fs-meta)", fontWeight: "var(--fw-semibold)", padding: "var(--sp-05) var(--sp-1)", border: "1px solid var(--hair2)", borderRadius: "var(--r-sm)", background: "var(--surface)" }}>{page || "This page"}</div>
+        <div class="xray-threads-page" title={page ? `This page, on ${page}` : "This page"} style={{ ...nameStyle, fontSize: "var(--fs-meta)", fontWeight: "var(--fw-semibold)", padding: "var(--sp-05) var(--sp-1)", border: "1px solid var(--hair2)", borderRadius: "var(--r-sm)", background: "var(--raised)" }}>{page || "This page"}</div>
         <svg class="xray-threads-lines" aria-hidden="true" width={THREAD_SPAN} height={height} viewBox={`0 0 ${THREAD_SPAN} ${height}`} style={{ display: "block", overflow: "visible" }}>
           {t.threads.map((th, i) => {
             const fresh = th.state !== "cut" && watchMarkOf(watch?.delta ?? null, watch?.seen ?? {}, th.sites)?.kind === "new";

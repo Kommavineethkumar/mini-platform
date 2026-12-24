@@ -106,7 +106,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
             <div class="lbl">Colour</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
               {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
-              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 1.5px var(--danger)" : undefined }} />
+              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
               {color && editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => edit({ color: "" })}>Clear</Button>}
             </div>
             {colorBad && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Use a hex colour such as #1f4fd1.</div>}

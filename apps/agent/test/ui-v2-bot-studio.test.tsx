@@ -229,7 +229,7 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await show(c);
     const p = panel("triggers");
     const how = p.querySelector<HTMLElement>('[role="tablist"][aria-label="How often"]')!;
-    expect([...how.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Every N", "Daily", "Weekdays", "Custom days"]);
+    expect([...how.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Repeating", "Daily", "Weekdays", "Custom days"]);
     expect(p.querySelector(".bs-preview-card")!.textContent).toContain("Weekdays at 09:00");
     await act(() => { btn("Custom days", how)!.click(); });
     expect(p.querySelector(".bs-preview-card")!.textContent).toContain("Mon, Wed and Fri at 09:00");
@@ -245,7 +245,7 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     expect(invoked.find((x) => x.action === "recipes.routine.create.v1")!.input).toMatchObject({ conversationId: id, label: "Scout", prompt: "Triage the board", daily: "08:30", weekdays: true, mode: "ask" });
     expect(p.textContent).toContain("Schedule created: Weekdays at 08:30.");
     // an interval, and a draft that is not a schedule
-    await act(() => { btn("Every N", how)!.click(); });
+    await act(() => { btn("Repeating", how)!.click(); });
     expect(p.querySelector(".bs-preview-card")!.textContent).toContain("Every 30 minutes");
     await type(byLabel<HTMLInputElement>("Every")!, "0");
     expect(btn("Create schedule")!.disabled).toBe(true);

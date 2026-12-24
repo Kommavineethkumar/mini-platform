@@ -334,7 +334,7 @@ describe("Tasks count read evidence", () => {
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(root.textContent).toContain(saved.title));
     const row = rowWith(saved.title);
-    const trace = need(btn("Trace", row), "existing Trace control");
+    const trace = need(btn("See steps", row), "existing Trace control");
     expect(root.textContent).toContain("Nothing is running");
     expect(usage()?.textContent).toContain("Last 7 days");
     expect(usage()?.textContent).toContain("1 run · 10 tokens");
@@ -344,7 +344,7 @@ describe("Tasks count read evidence", () => {
     expect(head()).toContain("Current task totals unavailable");
     expectNoCurrentTotals();
     expect(rowWith(saved.title)).toBe(row);
-    expect(btn("Trace", row)).toBe(trace);
+    expect(btn("See steps", row)).toBe(trace);
     expect(usage()?.querySelector("h2")?.textContent).toBe("Last loaded 7-day usage");
     expect(usage()?.textContent).toContain("1 run · 10 tokens");
     expect(root.textContent).toContain("Showing the last loaded list.");
@@ -719,7 +719,7 @@ describe("AGT-11 · open a task's run in a pane", () => {
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(root.textContent).toContain("Tidy Downloads"));
     const row = rowWith("Tidy Downloads");
-    await click(btn("Trace", row));
+    await click(btn("See steps", row));
     expect(views.at(-1)).toEqual({ view: "run", params: { runId: "r_done" }, slot: "pane", undoName: "Tidy Downloads" });
   });
 });

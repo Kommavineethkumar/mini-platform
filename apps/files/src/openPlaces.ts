@@ -51,7 +51,7 @@ const sidebarApi = () => { try { return mini.sidebar; } catch { return undefined
 const workspaceNow = () => mini.context?.workspace;
 
 /** Keep this view's row in step with `item` and answer presses, closes and the plus. Quiet where there is no sidebar. */
-export function useOpenPlaces(item: OpenItem | null | undefined, acts: PlaceActs): { shown(): string | null } {
+export function useOpenPlaces(item: OpenItem | null | undefined, acts: PlaceActs): { shown(): string | null; keep(next: Place): void } {
   const latest = useRef(acts);
   latest.current = acts;
   const items = useRef<OpenItems>();
@@ -87,5 +87,9 @@ export function useOpenPlaces(item: OpenItem | null | undefined, acts: PlaceActs
     // Going from place to place in one view is the same row under a new name, as in a browser tab.
     items.current?.show(item, { instead: true });
   }, [item?.key, item?.title, item?.subtitle, reading, workspace]);
-  return { shown: () => items.current?.shown() ?? null };
+  return {
+    shown: () => items.current?.shown() ?? null,
+    // Something else (the Agent, another app, a link) opens `next` in this view: what it showed stays in the list, to go back to.
+    keep: (next) => { if (items.current?.shown() !== (next.kind === "file" ? next.path : `${next.path}/`)) items.current?.show(null); },
+  };
 }

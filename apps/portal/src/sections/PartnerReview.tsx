@@ -13,6 +13,7 @@ import { mini, toPortalError, type PortalError } from "../host";
 import { bare } from "../util";
 import type { SnapshotMeta } from "../types";
 import { STATE_LABEL, contentView, deliveryLabel, findReference, openErrorText, partnerReplies, type OpenedShare, type PartnerReply, type SharePreview, type ShareRecord } from "../partnerShare";
+import { Rows } from "../moves";
 
 type BodyView = (p: { view: SnapshotView }) => ComponentChildren;
 
@@ -272,7 +273,7 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
           <Section title="Sharing record" sub="Everything this organisation shared with partners that you can see, with every open counted.">
             {d.shares.length === 0
               ? <EmptyState icon="link" title="Nothing shared with partners" sub="Open a project snapshot under Shared snapshots and choose Share with a partner." />
-              : <ul class="portal-list" aria-label="Partner shares">{d.shares.map((r) => <RecordRow key={r.id} r={r} busy={busy} onRevoke={() => revoke(r, d.cannotRecall)} />)}</ul>}
+              : <Rows keys={d.shares.map((r) => r.id)} class="portal-list" aria-label="Partner shares">{d.shares.map((r) => <RecordRow key={r.id} r={r} busy={busy} onRevoke={() => revoke(r, d.cannotRecall)} />)}</Rows>}
             {d.shares.some((r) => r.state === "live") && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>A share has no end date: it opens until it is revoked, its snapshot is deleted or partner review is turned off.</div>}
           </Section>
           <Note icon="warn"><b>What cannot be recalled.</b> {d.cannotRecall}</Note>

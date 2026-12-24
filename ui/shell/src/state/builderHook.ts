@@ -100,11 +100,11 @@ function applyBuilderTheme(pack: unknown, source: MessageEventSource | null): vo
   const reply = (r: { ok: boolean; name?: string; error?: string }) => { try { (source as Window | null)?.postMessage({ type: "mini.builder.theme.result", ...r }, "*"); } catch { /* frame gone */ } };
   let size = Infinity;
   try { size = JSON.stringify(pack)?.length ?? Infinity; } catch { /* not plain data */ }
-  if (size > THEME_MAX) return reply({ ok: false, error: "This theme is too big for Mini to use." });
+  if (size > THEME_MAX) { reply({ ok: false, error: "This theme is too big for Mini to use." }); return; }
   const before = themePackPref.value;
   const r = addUserPack(pack);
-  if (!r.ok) return reply({ ok: false, error: themeSentence(r.errors) });
-  if (!setThemePack(r.pack.id)) return reply({ ok: false, error: "Mini could not use this theme." });
+  if (!r.ok) { reply({ ok: false, error: themeSentence(r.errors) }); return; }
+  if (!setThemePack(r.pack.id)) { reply({ ok: false, error: "Mini could not use this theme." }); return; }
   toast(`Builder switched Mini to \u201c${r.pack.name}\u201d`, { action: "Undo", undo: true, onAction: () => { setThemePack(before !== null && before !== r.pack.id ? before : null); } });
   reply({ ok: true, name: r.pack.name });
 }

@@ -62,7 +62,7 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
         canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
         const pen = canvas.getContext("2d");
         if (!pen) return done(null);
-        // A see-through picture would turn black as a JPEG.
+        // style-ok: the paper under a picture. A see-through picture would turn black as a JPEG.
         pen.fillStyle = "#fff";
         pen.fillRect(0, 0, canvas.width, canvas.height);
         pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
@@ -151,7 +151,7 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
 export const FILES_PLAN_TEXT = `A file field keeps a picture or a document with its record (a receipt, a photo of the item, a signed form): the person picks or drops it, the app shows a picture small and larger on a click, and anything else as its name with a Save button. Up to 2 MB each, large photos are made smaller by themselves; it stays on the computer of who added it, so in a shared app teammates see only its name.`;
 
 /** How the builder writes them (records.ts `RECORDS_BUILD_TEXT`). */
-export const FILES_BUILD_TEXT = `- Pictures and documents: a field of type "file". From <input type="file" accept="image/*,application/pdf"> or a drop: const kept = await mini.keepFile(input.files[0]), in try/catch (its message is for the person), then claims.add({ ..., receipt: kept }). The field reads as null or { id, name, type, size }. To show or save it: const src = await mini.fileUrl(claim.receipt), in try/catch, for img.src when type starts with "image/", or for a link with download = claim.receipt.name. Set it to null to take the file away. Never put file contents in another field, in localStorage or in an example, and never require one: records also come from Mini's Agent and from imports, without files. Do not read every picture to draw a list of many; read each when its row shows or opens.`;
+export const FILES_BUILD_TEXT = `- Pictures and documents: a "file" field, null or { id, name, type, size }. const kept = await mini.keepFile(input.files[0]) from a file input or a drop, in try/catch (its message is for the person), then claims.add({ ..., receipt: kept }). const src = await mini.fileUrl(claim.receipt), in try/catch, is for img.src when type starts with "image/", else for a link with download = receipt.name. null takes it away. Never require one or put its content anywhere else.`;
 
 /** `mini.keepFile` or `mini.fileUrl` in a script. */
 export const FILE_USE = /(?<![\w$.])mini\s*\.\s*(?:keepFile|fileUrl)(?![\w$])/;

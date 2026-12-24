@@ -32,7 +32,7 @@ export function Inspector({
           [
             ["persona", "Persona"],
             ["triggers", "Triggers"],
-            ["tools", "Tools / skills, separated by commas"],
+            ["tools", "Tools and skills, separated by commas"],
             ["handoffs", "Handoffs"],
           ] as const
         ).map(([key, title]) => (
@@ -62,10 +62,10 @@ export function Inspector({
           <Select
             label="Alignment"
             value={current.align}
-            options={(["left", "center", "right"] as const).map((a) => ({ value: a, label: a }))}
+            options={(["left", "center", "right"] as const).map((a) => ({ value: a, label: `${a.charAt(0).toUpperCase()}${a.slice(1)}` }))}
             onChange={(align) => update({ align })}
           />
-          <h4>Connect action / data</h4>
+          <h4>Action and data</h4>
           <Select
             label="When this block runs"
             value={current.action ?? ""}

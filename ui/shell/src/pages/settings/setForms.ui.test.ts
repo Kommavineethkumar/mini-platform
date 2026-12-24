@@ -90,8 +90,8 @@ describe("Your packs (SET-11)", () => {
 });
 
 describe("Typed fields in an app's settings (SET-34)", () => {
-  const json = { key: "templates", type: "json", title: "Templates" } as unknown as SettingDef;
-  const num = { key: "autosave", type: "number", title: "Autosave seconds", min: 2, max: 60 } as unknown as SettingDef;
+  const json: SettingDef = { key: "templates", type: "json", title: "Templates" };
+  const num: SettingDef = { key: "autosave", type: "number", title: "Autosave seconds", min: 2, max: 60 };
 
   it("with the lab on, a JSON setting is a JSON box that says what is wrong as you type", () => {
     act(() => render(h(SettingField, { def: json, value: '{"weekly":true,}', typed: true, onChange: () => {} }), root));
@@ -108,6 +108,8 @@ describe("Typed fields in an app's settings (SET-34)", () => {
     expect(root.textContent).not.toContain("2 to 60");
     act(() => render(h(SettingField, { def: json, value: "{}", onChange: () => {} }), root));
     expect(root.querySelector("textarea")).toBeNull();
+    expect(root.querySelector("input")).toBeNull();
+    expect(root.querySelector('[data-testid="json-lab-off"]')?.textContent).toContain("Settings › Labs");
   });
 });
 
@@ -278,13 +280,17 @@ describe("Typed Fields focused synthetic form", () => {
     expect(forbidden).not.toHaveBeenCalled();
   });
 
-  it("keeps the ordinary text fields when the Lab is off without writing", async () => {
+  it("keeps the ordinary number field when the Lab is off, and names the JSON setting without a field that could save text over it", async () => {
     await mount(false);
-    expect(jsonRow().querySelector("input")).not.toBeNull();
-    expect(jsonRow().querySelector("textarea")).toBeNull();
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    expect(jsonRow().textContent).toContain("Templates");
+    expect(jsonRow().querySelector("input, textarea")).toBeNull();
     expect(numRow().textContent).not.toContain("2 to 60");
     expect(number().type).toBe("text");
     expect(mockedSave).not.toHaveBeenCalled();
+    input(number(), "20");
+    await pressSave();
+    expect(mockedSave).toHaveBeenCalledExactlyOnceWith(id, { autosave: 20 });
     expect(forbidden).not.toHaveBeenCalled();
   });
 });

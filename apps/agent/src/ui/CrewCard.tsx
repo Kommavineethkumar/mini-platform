@@ -88,7 +88,7 @@ function CrewMember({ child, stepId, index, c, lead, table, masked }: { child: F
         <div class="crew-mdetail">
           <div>{child.task}</div>
           {view && rootId && <LinkButton label={`View sub-agent ${index + 1} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
-          {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${index + 1}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
+          {child.subRunId && c && <LinkButton label={`See steps of sub-agent ${index + 1}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
         </div>
       )}
     </li>
