@@ -2,8 +2,9 @@
 // Two counts of columns are in play: `Source` counts them as the file does, a sheet as the person sees them (columns with
 // nothing in them are left out).
 
-import type { Column, FileSheet } from "../types";
-import { type Habits, type How, keyOf, sameHow, settle, Tally } from "./column";
+import type { Column, FileSheet, RowRun, SheetChanges } from "../types";
+import { EMPTY_TALLY, type Habits, type How, keyOf, sameHow, settle, Tally } from "./column";
+import { rowsIn, without } from "./runs";
 import type { Work } from "./work";
 
 /** A typed cell as the file will hold it, so it reads now as it will read when the file is opened again. */
@@ -21,6 +22,8 @@ export interface Source {
   formula(row: number, col: number): string | null;
   hasFormula(col: number): boolean;
   made(row: number, col: number, text: string, t: Tally): Made;
+  /** A table that is only being made: its columns stay when there is nothing in them, and say so when they have no name. */
+  readonly fresh?: boolean;
 }
 
 /** A typed cell of a file that keeps only text. */
@@ -47,7 +50,8 @@ class Keys {
 }
 
 interface Part { col: number; column: Column; tally: Tally; keys: Keys; runs: boolean }
-const nameOf = (source: Source, col: number, shown: number): string => source.heading(col).replace(/\s+/g, " ").trim() || `Column ${shown + 1}`;
+const oneLine = (name: string): string => name.replace(/\s+/g, " ").trim();
+const nameOf = (source: Source, col: number, shown: number): string => oneLine(source.heading(col)) || `Column ${shown + 1}`;
 
 export class OpenSheet implements FileSheet {
   readonly columns: readonly Column[];
@@ -85,7 +89,7 @@ export async function openSheet(source: Source, name: string, work: Work, dayFir
       source.tally(r, c, t, 1);
       if ((r & 511) === 511 && work.due()) await work.rest((c + r / source.rows) / source.width);
     }
-    if (!t.filled && !source.hasFormula(c) && !source.heading(c).trim()) continue;
+    if (!t.filled && !source.fresh && !source.hasFormula(c) && !source.heading(c).trim()) continue;
     kept.push(c); tallies.push(t);
   }
   // One column that can only be read one way settles the others of its file.
@@ -100,43 +104,73 @@ export async function openSheet(source: Source, name: string, work: Work, dayFir
       runs = await goesUp(source, col, made.how, work);
       if (runs) made = settle(title, tally, habits, true);
     }
+    if (source.fresh && !oneLine(source.heading(col))) made.column = { ...made.column, unnamed: true };
     parts.push({ col, column: made.column, tally, keys: new Keys(source, col, made.how), runs });
   }
   return new OpenSheet(source, name, parts, habits, notes, whole);
 }
 
-/** What was typed, over the sheet it was typed on. */
+/** What the person changed: cells by "row:col", and the rows and columns there are now (types.ts, SheetChanges). */
+export interface Changed { cells: ReadonlyMap<string, string>; rows?: SheetChanges["rows"]; columns?: SheetChanges["columns"] }
+
+/** The counts of the columns without the rows that were taken out, kept as long as those rows are the same. */
+const counted = new WeakMap<readonly RowRun[], Map<number, Tally>>();
+function tallyOf(base: OpenSheet, part: Part, rows: readonly RowRun[] | undefined): Tally {
+  if (!rows) return part.tally;
+  let known = counted.get(rows);
+  if (!known) { known = new Map(); counted.set(rows, known); }
+  let t = known.get(part.col);
+  if (!t) {
+    t = part.tally.copy();
+    for (const [first, count] of without(rows, base.rows)) for (let r = first; r < first + count; r++) base.source.tally(r, part.col, t, -1);
+    known.set(part.col, t);
+  }
+  return t;
+}
+
+/** What the person changed, over the sheet as it was opened. Inside, rows and columns go by the numbers they keep. */
 class TypedSheet implements FileSheet {
   readonly columns: readonly Column[];
   readonly rows: number;
   private readonly parts: readonly (Part & { typed?: Map<number, Made> })[];
-  constructor(readonly base: OpenSheet, readonly cells: ReadonlyMap<string, string>) {
-    const typed = new Map<number, Map<number, string>>();
+  /** The row of the file, or the new one, behind each row shown. Null: they are the same. */
+  private readonly order: Int32Array | null;
+  constructor(readonly base: OpenSheet, readonly changed: Changed) {
+    const typed = new Map<number, Map<number, string>>(), { source } = base;
+    this.order = changed.rows ? rowsIn(changed.rows) : null;
+    const there = this.order ? new Set<number>() : null;
+    if (there && this.order) for (const r of this.order) if (r >= base.rows) there.add(r);
+    const gone = changed.rows ? without(changed.rows, base.rows) : [];
+    const stands = (row: number): boolean => !there || (row >= base.rows ? there.has(row) : !gone.some(([first, count]) => row >= first && row < first + count));
     let rows = base.rows;
-    for (const [at, text] of cells) {
+    for (const [at, text] of changed.cells) {
       const cut = at.indexOf(":"), row = Number(at.slice(0, cut)), col = Number(at.slice(cut + 1));
-      if (cut < 1 || !Number.isInteger(row) || row < 0 || !base.parts[col]) continue;
-      if (row >= rows) rows = row + 1;
+      if (cut < 1 || !Number.isInteger(row) || row < 0 || !Number.isInteger(col) || col < 0 || !stands(row)) continue;
+      if (row >= rows && (changed.columns || base.parts[col])) rows = row + 1;
       let column = typed.get(col);
       if (!column) { column = new Map(); typed.set(col, column); }
       // A line break is one character in a file, however the text came to be typed or pasted.
       column.set(row, text.includes("\r") ? text.replace(/\r\n?/g, "\n") : text);
     }
-    this.rows = rows;
-    this.parts = base.parts.map((part, c) => {
-      const texts = typed.get(c);
-      if (!texts) return part;
-      const tally = part.tally.copy(), made = new Map<number, Made>();
-      for (const [row, text] of texts) {
+    this.rows = this.order ? this.order.length : rows;
+    const names: readonly { col: number; name?: string }[] = changed.columns ?? base.parts.map((_, col) => ({ col }));
+    this.parts = names.map(({ col: c, name: called }, shown) => {
+      const had = base.parts[c], given = called === undefined ? undefined : oneLine(called);
+      // A new column stands right of everything the file has.
+      const part: Part = had ?? { col: source.width + c - base.parts.length, column: { name: "", kind: "text", adds: false, look: { prefix: "", suffix: "", decimals: 0, percent: false } }, tally: EMPTY_TALLY, keys: new Keys(source, source.width, settle("", EMPTY_TALLY, base.habits, false).how), runs: false };
+      const texts = typed.get(c), name = given === undefined ? part.column.name : given || `Column ${shown + 1}`, unnamed = given === undefined ? !!part.column.unnamed : !given && !!source.fresh;
+      if (had && !texts && !changed.rows && name === had.column.name && unnamed === !!had.column.unnamed) return had;
+      const tally = tallyOf(base, part, had ? changed.rows : undefined).copy(), made = new Map<number, Made>();
+      for (const [row, text] of texts ?? []) {
         // What a formula worked out stays, and so does a cell typed as it already reads (its hidden decimals are not lost).
-        if (row < base.rows && (base.formula(row, c) !== null || base.text(row, c) === text)) continue;
-        const m = base.source.made(row, part.col, text, part.tally);
-        if (row < base.rows) base.source.tally(row, part.col, tally, -1);
+        if (had && row < base.rows && (base.formula(row, c) !== null || base.text(row, c) === text)) continue;
+        const m = source.made(row, part.col, text, part.tally);
+        if (had && row < base.rows) source.tally(row, part.col, tally, -1);
         m.tally(tally, 1);
         made.set(row, m);
       }
-      const { column, how } = settle(part.column.name, tally, base.habits, part.runs);
-      return { ...part, column, tally, typed: made, keys: sameHow(how, part.keys.how) ? part.keys : new Keys(base.source, part.col, how) };
+      const { column, how } = settle(name, tally, base.habits, part.runs);
+      return { ...part, column: unnamed ? { ...column, unnamed: true } : column, tally, typed: made, keys: sameHow(how, part.keys.how) ? part.keys : new Keys(source, part.col, how) };
     });
     this.columns = this.parts.map((p) => p.column);
   }
@@ -144,13 +178,17 @@ class TypedSheet implements FileSheet {
   get formulas(): boolean { return this.base.formulas; }
   get notes(): readonly string[] { return this.base.notes; }
   get whole(): boolean { return this.base.whole; }
-  text(row: number, col: number): string { return this.parts[col]?.typed?.get(row)?.text ?? this.base.text(row, col); }
-  key(row: number, col: number): number | null {
-    const p = this.parts[col], m = p?.typed?.get(row);
-    if (m) return m.key(p.keys.how);
-    return p && row >= 0 && row < this.base.rows ? p.keys.at(row) : null;
+  private at(row: number): number { return this.order ? this.order[row] ?? -1 : row; }
+  text(row: number, col: number): string {
+    const p = this.parts[col], r = this.at(row);
+    return p ? p.typed?.get(r)?.text ?? (r >= 0 && r < this.base.rows ? this.base.source.text(r, p.col) : "") : "";
   }
-  formula(row: number, col: number): string | null { return this.base.formula(row, col); }
+  key(row: number, col: number): number | null {
+    const p = this.parts[col], r = this.at(row), m = p?.typed?.get(r);
+    if (m) return m.key(p.keys.how);
+    return p && r >= 0 && r < this.base.rows ? p.keys.at(r) : null;
+  }
+  formula(row: number, col: number): string | null { const p = this.parts[col], r = this.at(row); return p && r >= 0 && r < this.base.rows ? this.base.source.formula(r, p.col) : null; }
 }
 
 /** A sheet from elsewhere (a test's, say), taken as text. */
@@ -172,6 +210,14 @@ function adopt(sheet: FileSheet): OpenSheet {
 /** The sheet as it reads with these cells typed over it: "row:col" to text, and rows from `sheet.rows` on are new ones. */
 export function withCells(sheet: FileSheet, cells: ReadonlyMap<string, string>): FileSheet {
   if (!cells.size) return sheet;
-  if (sheet instanceof TypedSheet) return new TypedSheet(sheet.base, new Map([...sheet.cells, ...cells]));
-  return new TypedSheet(sheet instanceof OpenSheet ? sheet : adopt(sheet), cells);
+  if (sheet instanceof TypedSheet && !sheet.changed.rows && !sheet.changed.columns) return new TypedSheet(sheet.base, { cells: new Map([...sheet.changed.cells, ...cells]) });
+  return new TypedSheet(sheet instanceof OpenSheet ? sheet : adopt(sheet), { cells });
 }
+
+/** A sheet as it was opened, with all that was changed: cells, and which rows and columns there are. */
+export function withChanges(sheet: FileSheet, changed: Changed): FileSheet {
+  if (!changed.rows && !changed.columns) return withCells(sheet, changed.cells);
+  return new TypedSheet(sheet instanceof OpenSheet ? sheet : adopt(sheet), changed);
+}
+/** The cells of a change as `withChanges` takes them. */
+export const cellsOf = (change: SheetChanges): Map<string, string> => new Map(change.cells.map((c) => [`${c.row}:${c.col}`, c.text]));
