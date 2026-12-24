@@ -5,7 +5,7 @@ import { effect } from "@preact/signals";
 import type { Tab } from "./core/types";
 import type { Conditions } from "./core/backgroundLimits";
 import { mini } from "./mini";
-import { answersScripts, audible, cover, evalIn, loadUnseen, pages, restoreScrollOnLoad, scrollOf, visible } from "./pages";
+import { answersScripts, audible, cover, evalIn, formIsClean, loadUnseen, pages, restoreScrollOnLoad, scrollOf, visible } from "./pages";
 import { putStartUpdates } from "./startUpdates";
 import { activeTab, tabs } from "./state";
 import { activate, openTab } from "./tabActions";
@@ -78,6 +78,8 @@ async function refresh(w: SignedWatch, tab: Tab): Promise<void> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   const computer = ((await mini.cap("host.webview", "conditions", {}).catch(() => null)) as Conditions | null) ?? {};
   if (computer.paused || computer.power === "saving") return;
+  // Something is typed in it, or it does not say: asked again at the next round.
+  if (!(await formIsClean(tab.id))) return;
   // Taken before it is done, so that of two views only one does it.
   const mine = await changeSigned((list) => {
     const was = list.find((x) => x.id === w.id);
@@ -86,7 +88,7 @@ async function refresh(w: SignedWatch, tab: Tab): Promise<void> {
   if (!mine) return;
   const at = await scrollOf(tab.id).catch(() => undefined);
   if (at) restoreScrollOnLoad(tab.id, at);
-  // It looks at the page's forms first and leaves a page alone that has something typed in it (pages.ts).
+  // It looks at the page's forms once more, right before it goes (pages.ts).
   if ((await loadUnseen(tab.id, tab.url, true, REFRESH_WAIT_MS)) !== "loaded") return;
   await wait(SETTLE_MS);
   const t = open(tab.id), latest = signedWatches.peek().find((x) => x.id === w.id);
@@ -105,7 +107,10 @@ async function tell(): Promise<void> {
     const due = list.filter((w) => w.news && !w.news.toldAt);
     return due.length ? { list: list.map((w) => (w.news && !w.news.toldAt ? { ...w, news: { ...w.news, toldAt: now } } : w)), result: due } : null;
   });
-  for (const w of said ?? []) await mini.cap("notify", "toast", { text: signedNotice(w), action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params: { url: w.url } }, deliver: true }).catch(() => {});
+  const notice = (text: string, params: Record<string, unknown>) => mini.cap("notify", "toast", { text, action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params }, deliver: true }).catch(() => {});
+  // After quiet hours there can be many at once.
+  if (said && said.length > 2) await notice(`Something is new on ${said.length} pages you watch with your sign-in.`, {});
+  else for (const w of said ?? []) await notice(signedNotice(w), { url: w.url });
 }
 
 /** Marks of a page that may no longer be read, or that was not read for a month, go. */
@@ -128,10 +133,11 @@ export async function round(): Promise<void> {
       const never = await neverKept().catch(() => null);
       if (never) for (const { id } of signedWatches.peek()) {
         const w = signedWatches.peek().find((x) => x.id === id);
-        if (w?.status !== "on") continue;
+        if (!w) continue;
         try {
           const no = notSigned({ url: w.url }, { never, blocked: blockedByOrg });
           await forget(w, now, !!no);
+          if (w.status !== "on") continue;
           const tab = no ? undefined : tabOf(w);
           if (!tab) continue;
           await look(w, tab);
@@ -158,8 +164,8 @@ export function startReading(): () => void {
   const stops = [
     effect(() => { void visible.value; void cover.value; const id = activeTab.value?.id; if (id === undefined || frontSince(id) === undefined) front = null; }),
     effect(() => {
-      const list = signedWatches.value, ps = pages.value, front = activeTab.value?.id;
-      const now = list.filter((w) => w.status === "on").map((w) => `${w.id}.${w.rev}:${tabs.value.tabs.filter((t) => shows(w, t)).map((t) => `${t.id}.${ps[t.id]?.loadCompletion ?? 0}.${ps[t.id]?.loading ? 1 : 0}.${t.id === front && visible.value ? 1 : 0}`).join()}`).join(" ");
+      const list = signedWatches.value, ps = pages.value, active = activeTab.value?.id;
+      const now = list.filter((w) => w.status === "on").map((w) => `${w.id}.${w.rev}:${tabs.value.tabs.filter((t) => shows(w, t)).map((t) => `${t.id}.${ps[t.id]?.loadCompletion ?? 0}.${ps[t.id]?.loading ? 1 : 0}.${t.id === active && visible.value ? 1 : 0}`).join()}`).join(" ");
       if (now === was) return;
       was = now;
       clearTimeout(soon);

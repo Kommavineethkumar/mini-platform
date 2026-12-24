@@ -2,8 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>(), calls: { c: string; op: string; a: any }[] = [], listeners = new Map<string, Set<(v: any) => void>>();
-const box = vi.hoisted(() => ({ page: null as any, asked: [] as string[], conditions: {} as any, blocked: false, led: null as string | null }));
-const emit = (event: string, v: unknown) => { for (const f of [...(listeners.get(event) ?? [])]) f(v); };
+const box = vi.hoisted(() => ({ page: null as any, asked: [] as string[], conditions: {} as any, blocked: false, typed: false }));
 const cap = vi.fn(async (c: string, op: string, a: any = {}) => {
   calls.push({ c, op, a });
   if (c === "host.webview") return box.conditions;
@@ -30,7 +29,7 @@ vi.mock("./mini", () => ({
 const loadUnseen = vi.hoisted(() => vi.fn());
 vi.mock("./pages", async () => {
   const { signal } = await import("@preact/signals");
-  return { pages: signal({}), visible: signal(true), cover: signal(false), audible: signal(new Set()), answersScripts: () => true, evalIn: async (id: string) => { box.asked.push(id); return structuredClone(box.page); }, loadUnseen, scrollOf: async () => ({ x: 0, y: 40 }), restoreScrollOnLoad: vi.fn() };
+  return { formIsClean: async () => !box.typed, pages: signal({}), visible: signal(true), cover: signal(false), audible: signal(new Set()), answersScripts: () => true, evalIn: async (id: string) => { box.asked.push(id); return structuredClone(box.page); }, loadUnseen, scrollOf: async () => ({ x: 0, y: 40 }), restoreScrollOnLoad: vi.fn() };
 });
 vi.mock("./tabActions", () => ({ activate: vi.fn(), openTab: vi.fn() }));
 vi.mock("./orgPolicy", () => ({ blockFor: () => (box.blocked ? { domain: "shop.example" } : null) }));
@@ -53,7 +52,7 @@ const one = () => W.signedWatches.value[0]!;
 
 beforeEach(() => {
   now = 1_800_000_000_000; vi.useFakeTimers({ now });
-  store.clear(); calls.length = 0; box.asked.length = 0; box.conditions = {}; box.blocked = false; loadUnseen.mockReset(); loadUnseen.mockResolvedValue("loaded");
+  store.clear(); calls.length = 0; box.asked.length = 0; box.conditions = {}; box.blocked = false; box.typed = false; loadUnseen.mockReset(); loadUnseen.mockResolvedValue("loaded");
   W.signedWatches.value = []; (P.visible as any).value = true; says(text("Packed"));
   show([tab("t"), OTHER], "t");
 });
@@ -149,6 +148,10 @@ describe("refreshing the tab", () => {
     later(HOUR); await round(); await round(); expect(loadUnseen).toHaveBeenCalledTimes(1);
     expect(loadUnseen).toHaveBeenCalledWith("t", URL_, true, 30_000);
     show([tab("t")], "t"); later(2 * HOUR); await round(); expect(loadUnseen).toHaveBeenCalledTimes(1);
+  });
+  it("leaves a page alone that has something typed in it, and asks again a minute later", async () => {
+    await setUp(); later(HOUR); box.typed = true; await round(); expect(loadUnseen).not.toHaveBeenCalled(); expect(one().refreshedAt).toBeUndefined();
+    box.typed = false; await round(); expect(loadUnseen).toHaveBeenCalledTimes(1);
   });
   it("ends a day after the person last looked", async () => { await setUp(); later(25 * HOUR); await round(); expect(loadUnseen).not.toHaveBeenCalled(); });
   it("waits while background work is paused, the battery is saved, or the tab plays something", async () => {
