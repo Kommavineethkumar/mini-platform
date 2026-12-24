@@ -1,4 +1,5 @@
 // A small stand-in for Mini, shared by the Labs tests: the app's storage, its settings and a portal project.
+import { askAgain } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { vi } from "vitest";
@@ -54,6 +55,7 @@ export const reset = async () => {
   root.remove();
   Object.assign(state, { context: LOCAL, settings: {}, me: "me1", people: undefined, updates: [], tasks: [], store: new Map(), listeners: new Map() });
   request.mockClear(); cap.mockClear();
+  askAgain(fake); // the next test opens the app anew: what this one asked just now does not answer it
 };
 export const saveLocal = (list: Update[]) => { state.store.set(key(LOCAL, "updates"), list); };
 export const button = (name: string) => [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
