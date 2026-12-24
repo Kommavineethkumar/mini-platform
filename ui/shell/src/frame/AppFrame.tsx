@@ -50,6 +50,7 @@ import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
 import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { onRenewTokens } from "../state/frameTokens";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -253,6 +254,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const [retried, setAttempt] = useState(0);
   const attempt = retried + (appReloads.value[app.id] ?? 0);
   useEffect(() => { wireAppReloads(); }, []);
+  // An app that could not start because the host was away starts by itself once the host is back.
+  useEffect(() => {
+    if (phase !== "error") return;
+    let away = connection.peek() !== "online";
+    return effect(() => {
+      if (connection.value !== "online") away = true;
+      else if (away) setAttempt((n) => n + 1);
+    });
+  }, [phase]);
   // Molt (labs.molt): a version that changed under this pane without a molt (updated elsewhere) opens out of the veil.
   useEffect(() => { notePaneVersion(item.id, app.id, `${app.version}~${app.sha256 ?? ""}`); }, []);
   // The app's page threw after it loaded (`app.error`, sent by the SDK runtime). While it still shows something it gets a quiet
@@ -370,6 +380,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         } catch { if (!gone) scheduleRenew(Date.now() + 5 * 60_000 + 3600_000); }
       }, renewIn(expiresAt, Date.now()));
     };
+    const stopRenew = onRenewTokens(async () => {
+      if (!reg.ctx.ready) return; // one still starting asks with the window's new token when it tries again
+      const r = await issueToken(reg.ctx.context);
+      if (gone) return;
+      renewedToken = r.token;
+      post(reg.ctx, { type: "token", token: r.token });
+      clearTimeout(renewTimer);
+      scheduleRenew(r.expiresAt);
+    });
     const tokenR = issueToken(context).then((issued) => {
       if (!gone) {
         reg.ctx.context = issued.context ?? context;
@@ -1077,7 +1096,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       unregisterInstant?.();
-      gone = true; clearTimeout(renewTimer);
+      gone = true; clearTimeout(renewTimer); stopRenew();
       timer.finish(false); // an open still unfinished here never got ready: leave it on the record (a no-op after ready)
       clearTimeout(loadTimer); iframe.removeEventListener("load", onLoad);
       if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
