@@ -19,6 +19,7 @@ import { lazyModule } from "./lazy";
 
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
+const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 import { inShell } from "./common";
 import { useFollowLatest } from "./panel/follow";
 import { runEnded } from "./panel/Results";
@@ -253,6 +254,7 @@ export function Panel({ c }: { c: Controller }) {
       <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : c.followUpDefault() === "queue" ? "Ask a follow-up (queued)" : "Message while it works (steer or queue)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
       {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
+      {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
       <AgentBarDryRun c={c} />
       {typeof c.togglePalette === "function" && <CommandPalette c={c} s={s} />}
     </div>
