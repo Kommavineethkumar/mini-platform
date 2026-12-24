@@ -19,7 +19,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   miniEl: r`function miniEl(tag, cls, text, attrs) {
   const e = tag === "svg" || cls === null ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
   if (cls) e.setAttribute("class", cls);
-  if (text !== undefined && text !== null) e.textContent = text;
+  if (text !== undefined && text !== null) e.textContent = String(text);
   for (const k in attrs) if (attrs[k] !== undefined && attrs[k] !== null && attrs[k] !== false) e.setAttribute(k, attrs[k]);
   return e;
 }`,
@@ -47,14 +47,14 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
 }`,
   miniWide: r`function miniWide(el, s) {
   if (s.seen || typeof ResizeObserver === "undefined") return;
-  s.seen = new ResizeObserver(() => { if (el.clientWidth && Math.abs(el.clientWidth - s.width) > 1) s.draw(); });
+  s.seen = new ResizeObserver(() => requestAnimationFrame(() => { if (el.clientWidth && Math.abs(el.clientWidth - s.width) > 1) s.draw(); }));
   s.seen.observe(el);
 }`,
 };
 
 export const BLOCKS: Readonly<Record<string, string>> = {
   fields: r`function fields(el, tableName, values) {
-  miniCss("fields", ".mk-yes{align-content:end}select.field{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{width:18px;height:18px;margin:0;accent-color:var(--accent)}.mk-file{display:flex;align-items:center;gap:8px;color:var(--text);font-size:14px;overflow-wrap:anywhere}");
+  miniCss("fields", "[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}select.field{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:\"\";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;color:var(--text);font-size:14px;overflow-wrap:anywhere}");
   const host = typeof mini === "undefined" ? null : mini, from = values || {}, all = [];
   const said = document.querySelector("script[data-mini-tables]"), spec = said ? JSON.parse(said.textContent) : {};
   const find = (n) => spec[Object.keys(spec).find((k) => k.toLowerCase() === String(n).trim().toLowerCase())];
@@ -135,6 +135,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     all.push(f);
     nodes.push(row);
   }
+  box.classList.toggle("mk-many", nodes.length > 5);
   miniKeep(el, () => box.replaceChildren(...nodes, foot));
   return {
     read: () => {
@@ -172,7 +173,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
 }`,
   board: r`function board(el, options) {
-  miniCss("board", ".mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}@media (min-width:761px){.lanes.mk-lanes{grid-auto-columns:minmax(200px,1fr);gap:12px}}.mk-said{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}");
+  miniCss("board", ".mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}@media (min-width:761px){.lanes.mk-lanes{grid-auto-columns:minmax(200px,1fr);gap:12px;scroll-snap-type:none}}.mk-said{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}");
   const first = !el.miniBoard, s = el.miniBoard = el.miniBoard || {}, records = options.records || [];
   const inLane = (x) => String(x[options.by] === null || x[options.by] === undefined ? "" : x[options.by]);
   const name = (x) => String((options.title ? options.title(x) : x.title || x.name) || "Untitled");
@@ -191,13 +192,13 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   el.classList.add("lanes", "mk-lanes");
   miniKeep(el, () => el.replaceChildren(...lanes.map((lane) => {
     const mine = records.filter((x) => inLane(x) === lane), title = lane || "Not set";
-    const part = miniEl("section", "lane", null, { "aria-label": title + ", " + mine.length, "data-lane": lane }), head = miniEl("header", "toolbar"), list = miniEl("ul", "list");
-    head.append(miniEl("h2", "grow", title), miniEl("span", "tag", mine.length));
+    const part = miniEl("section", "lane", null, { "aria-label": title + ", " + mine.length, "data-lane": lane }), head = miniEl("header", "mk-top"), list = miniEl("ul", "list");
+    head.append(miniEl("h2", "", title), miniEl("span", "tag", mine.length));
     for (const x of mine) {
       const id = String(x.id), li = miniEl("li", "tile mk-card", null, { "data-id": id, "data-move": s.can ? "" : null }), foot = miniEl("div", "mk-foot"), sub = options.sub ? options.sub(x) : "";
       const open = options.onOpen ? miniEl("button", "mk-open", name(x), { type: "button", "data-k": "o:" + id, "aria-keyshortcuts": s.can ? "[ ]" : null }) : miniEl("span", "mk-open", name(x));
       if (options.onOpen) open.addEventListener("click", () => options.onOpen(x.id));
-      foot.append(miniEl("span", "sub grow", sub === null || sub === undefined ? "" : sub));
+      foot.append(miniEl("span", "sub", sub === null || sub === undefined ? "" : sub));
       if (s.can) {
         const to = miniEl("select", "mk-move", null, { "aria-label": "Move " + name(x) + " to", "data-k": "m:" + id });
         to.append(miniEl("option", "", "Move", { value: "", selected: "", hidden: "" }));
@@ -372,7 +373,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   miniWide(el, s);
 }`,
   chart: r`function chart(el, options) {
-  miniCss("chart", ".mk-chart{position:relative;min-width:0}.mk-chart svg{display:block;width:100%;height:220px;overflow:visible;direction:ltr;border-radius:6px;touch-action:pan-y}.mk-chart text{fill:var(--muted);font-size:11px}.mk-grid{stroke:var(--border)}.mk-bar1{fill:var(--accent);transition:opacity 150ms}.mk-dim .mk-bar1:not(.mk-on){opacity:.45}.mk-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.mk-area{fill:var(--accent-soft)}.mk-dot{fill:var(--accent);stroke:var(--card);stroke-width:2}.mk-tip{position:absolute;top:0;left:0;z-index:5;display:grid;max-width:200px;padding:6px 10px;border-radius:8px;background:var(--text);color:var(--page);font-size:12px;line-height:1.4;pointer-events:none;overflow-wrap:anywhere}.mk-tip strong{font-size:14px;font-variant-numeric:tabular-nums}.mk-split{display:flex;gap:2px;height:20px;margin-bottom:12px;border-radius:6px;overflow:hidden}.mk-split i,.mk-key,.mk-track i{display:block;min-width:3px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}.mk-key{flex:none;width:12px;height:12px;border-radius:4px}.mk-parts{display:grid;gap:8px}.mk-parts li{display:flex;align-items:center;gap:8px}.mk-parts li>.sub{min-width:40px;text-align:end}.mk-parts .mk-name{flex:1;min-width:0;overflow-wrap:anywhere}.mk-rows{display:grid;gap:10px}.mk-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.mk-rows .mk-name{min-width:0;overflow-wrap:anywhere}.mk-track{grid-column:1/-1;height:10px}.mk-track i{height:100%;border-start-end-radius:4px;border-end-end-radius:4px;background:var(--accent)}@media (forced-colors:active){.mk-bar1,.mk-dot{fill:CanvasText}.mk-line{stroke:CanvasText}.mk-split i,.mk-key,.mk-track i{forced-color-adjust:none;border:1px solid CanvasText}}");
+  miniCss("chart", ".mk-chart{position:relative;min-width:0}.mk-chart svg{display:block;width:100%;height:220px;overflow:visible;direction:ltr;border-radius:6px;touch-action:pan-y}.mk-chart svg:focus-visible{outline:2px solid var(--accent);outline-offset:4px}.mk-chart text{fill:var(--muted);font-size:11px}.mk-grid{stroke:var(--border)}.mk-bar1{fill:var(--accent);transition:opacity 150ms}.mk-dim .mk-bar1:not(.mk-on){opacity:.45}.mk-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.mk-area{fill:var(--accent-soft)}.mk-dot{fill:var(--accent);stroke:var(--card);stroke-width:2}.mk-tip{position:absolute;top:0;left:0;z-index:5;display:grid;max-width:200px;padding:6px 10px;border-radius:8px;background:var(--text);color:var(--page);font-size:12px;line-height:1.4;pointer-events:none;overflow-wrap:anywhere}.mk-tip strong{font-size:14px;font-variant-numeric:tabular-nums}.mk-split{display:flex;gap:2px;height:20px;margin-bottom:12px;border-radius:6px;overflow:hidden}.mk-split i,.mk-key,.mk-track i{display:block;min-width:3px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}.mk-key{flex:none;width:12px;height:12px;border-radius:4px}.mk-parts{display:grid;gap:8px}.mk-parts li{display:flex;align-items:center;gap:8px}.mk-parts li>.sub{min-width:40px;text-align:end}.mk-parts .mk-name{flex:1;min-width:0;overflow-wrap:anywhere}.mk-rows{display:grid;gap:10px}.mk-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.mk-rows .mk-name{min-width:0;overflow-wrap:anywhere}.mk-track{grid-column:1/-1;height:10px;border-radius:4px;background:var(--accent-soft)}.mk-track i{height:100%;border-start-end-radius:4px;border-end-end-radius:4px;background:var(--accent)}@media (forced-colors:active){.mk-bar1,.mk-dot{fill:CanvasText}.mk-line{stroke:CanvasText}.mk-split i,.mk-key,.mk-track i{forced-color-adjust:none;border:1px solid CanvasText}}");
   const s = el.miniChart = el.miniChart || {}, name = options.label || "Chart", line = options.kind === "line";
   const plain = new Intl.NumberFormat(), text = (v) => Number.isNaN(v) ? "nothing" : String(options.format ? options.format(v) : plain.format(v));
   const rows = (options.rows || []).map((x) => ({ label: String(x.label), v: x.value === null || x.value === undefined || x.value === "" ? NaN : Number(x.value) }));
@@ -463,7 +464,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
         if (!Number.isNaN(v.v)) { dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(to)); svg.append(dot); }
       }
       const half = tip.offsetWidth / 2, high = tip.offsetHeight + 10, up = Math.min(y(to), y(0));
-      tip.style.transform = "translate(" + Math.max(0, Math.min(w - half * 2, x(i) - half)) + "px," + (up - high < -8 ? up + 12 : up - high) + "px)";
+      tip.style.transform = "translate(" + Math.max(0, Math.min(w - half * 2, x(i) - half)) + "px," + (up - high < -36 ? up + 12 : up - high) + "px)";
     };
     const near = (e) => { const b = svg.getBoundingClientRect(); point(Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - b.left) * w / (b.width || w) - left) / slot)))); };
     svg.addEventListener("pointermove", near);
