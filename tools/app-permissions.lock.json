@@ -164,7 +164,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.2.0",
+    "version": "0.3.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -200,7 +200,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.10.0",
+    "version": "1.11.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
