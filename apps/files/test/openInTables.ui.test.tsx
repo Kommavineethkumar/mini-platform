@@ -4,6 +4,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { previewOf } from "../src/core";
+import editor from "../../editor/manifest.json";
+import tables from "../../tables/manifest.json";
 
 const h = vi.hoisted(() => ({ send: vi.fn(), toast: vi.fn(), files: {} as Record<string, string> }));
 vi.mock("../src/api", () => ({ explain: (e: Error) => e.message, api: {
@@ -41,8 +43,20 @@ it("offers a CSV file to Tables in its More menu, and says where to get Tables w
   expect(button("Open in Tables")).toBeUndefined();
   await press("More for a.csv");
   await press("Open in Tables");
-  expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "${workspace}/a.csv", mime: "text/csv" } });
+  expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "${workspace}/a.csv", mime: "application/csv" } });
   await vi.waitFor(() => expect(h.toast).toHaveBeenCalledWith("Install Tables from the Library to open this file in Mini"));
+});
+
+// The host gives a file to every app whose types or extensions fit (crates/mini-host/src/intents.rs `accepts`); with two, Mini asks.
+it.each(["a.csv", "a.tsv"])("sends %s so that Tables fits and the Editor does not, so Mini asks nothing", async (name) => {
+  const takes = (app: { intents: { intent: string; types?: string[]; extensions?: string[] }[] }) => {
+    const of = app.intents.find((i) => i.intent === "open.file"), { mime } = (h.send.mock.calls[0]?.[0] as { data: { mime: string } }).data;
+    return !!of?.extensions?.includes(name.split(".")[1] ?? "") || !!of?.types?.some((t) => (t.endsWith("/*") ? mime.startsWith(t.slice(0, -1)) : t === mime));
+  };
+  h.send.mockResolvedValue({ ok: true, handler: "dev.mini.tables", status: "opened" });
+  await show(name, "x,y\n1,2\n");
+  await press(`More for ${name}`); await press("Open in Tables");
+  expect([tables, editor].map(takes)).toEqual([true, false]);
 });
 
 it("does not offer it for other files", async () => {
