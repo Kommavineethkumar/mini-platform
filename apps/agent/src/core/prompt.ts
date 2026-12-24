@@ -216,6 +216,16 @@ export function interactionPrompt(mode?: InteractionMode, activePlan?: PlanArtif
     ].join("\n");
   }
   if (activePlan?.steps.length && activePlan.status !== "completed" && activePlan.status !== "draft") {
+    if (activePlan.skill) {
+      // A skill's words are guidance from a file: they stay in its fenced text in the chat, and only numbers and states are said here.
+      const steps = activePlan.steps.slice(0, 30).map((st, i) => `${i + 1}. (${st.id}) [${st.status}]${st.stop ? " check with the person here" : ""}`);
+      return [
+        "You are following the steps of the skill the person started. Their text is in the skill in this chat; below are only their numbers and states.",
+        "Use plan_step_update with the step id to record in_progress, then done (or blocked) as you go, so the person sees where you are. If a step does not apply, say so and mark it done.",
+        "At a step marked \"check with the person here\", show what you have and ask them before you go on. Do not mark it done until they have answered.",
+        ...steps,
+      ].join("\n");
+    }
     const steps = activePlan.steps.slice(0, 30).map((st, i) => `${i + 1}. (${st.id}) [${st.status}] ${clipLine(st.text, 200)}${st.verification ? ` (verify: ${clipLine(st.verification, 120)})` : ""}`);
     return [
       `You are executing the approved plan "${clipLine(activePlan.title, 120)}". Work through its steps in order and verify each one.`,
