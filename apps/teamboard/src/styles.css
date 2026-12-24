@@ -148,15 +148,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .plan-words > svg { color: var(--muted); }
 /* A quiet button that starts the line has its words, not its padding, in line with the fields. */
 .kv > .plan-line > .btn:first-child { margin-left: calc(-1 * var(--sp-2)); }
-.plan-pop { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15); }
-.plan-pop .mini-seg { display: flex; }
-.plan-pop [role="radio"] { flex: 1; justify-content: center; text-align: center; }
-.plan-pop p { margin: 0; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
-.plan-times { display: flex; flex-direction: column; }
-.plan-times .mi { font-variant-numeric: tabular-nums; }
-.plan-times p:not(:first-child) { padding-top: var(--sp-15); }
-.plan-times p { padding-bottom: var(--sp-1); }
-.plan-wait { height: var(--menu-row); display: flex; align-items: center; padding: 0 var(--sp-2); }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }

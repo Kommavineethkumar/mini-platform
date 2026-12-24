@@ -2868,6 +2868,13 @@
       "title": "Labs: Ask people to read this",
       "description": "In a team's shared note, choose Ask people to read this… in More, pick teammates and, if you like, a day. Each gets one message in their inbox, sees a small mark in the Notes list and one line over the note, and presses I've read it. Everyone on the note can see who has read it and who has not. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded. They need this switch on too. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLiveWindow",
+      "type": "boolean",
+      "title": "Labs: Live windows",
+      "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
@@ -2878,6 +2885,11 @@
   "consumes": [
     {
       "id": "kept.items",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "work.glance.creative",
       "range": "^1.0.0",
       "optional": true
     }
