@@ -92,8 +92,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const groups = group(contexts.value, items, Date.now(), rowWords);
   const agents = agentInbox.value;
   const agentRows = agents.flatMap((g) => g.rows);
-  // With no team to show, an agent that wants something is the better thing to open on.
-  const [tab, setTab] = useState<InboxTab>(() => requestedInboxTab.peek() ?? (!inboxTeam.peek() && agentInbox.peek().length ? "agents" : "team"));
+  const [picked, setTab] = useState<InboxTab>(() => requestedInboxTab.peek() ?? "team");
+  // Without a team there is one list, so there are no tabs: what the agents have, and a quiet way to connect a team under it.
+  const tab: InboxTab = team ? picked : "agents";
   // "Agents" from the palette asks for the tab, also while the inbox is already open on Team.
   const asked = requestedInboxTab.value;
   useEffect(() => { if (asked) { setTab(asked); requestedInboxTab.value = null; } }, [asked]);
@@ -207,7 +208,8 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the rows inside; the dialog around it is the Popover's
     <div class="inbox" onKeyDownCapture={() => acted(true)} onPointerDownCapture={() => acted(false)} onKeyDown={onKeyDown} ref={list}>
       <header class="inbox-head">
-        <Tabs<InboxTab> label="Inbox" value={tab} onChange={setTab} items={[{ value: "team", label: "Team" }, { value: "agents", label: waiting ? `Agents · ${waiting}` : "Agents" }]} />
+        {team ? <Tabs<InboxTab> label="Inbox" value={tab} onChange={setTab} items={[{ value: "team", label: "Team" }, { value: "agents", label: waiting ? `Agents · ${waiting}` : "Agents" }]} />
+          : <h2 class="inbox-name">Inbox</h2>}
         {tab === "team" && team && <span class="muted inbox-org" title={team.orgName}>{team.orgName}</span>}
       </header>
       <div class="inbox-body mini-scroll-fade" ref={body}>
@@ -237,9 +239,6 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
               </ul>
             </section>
           ))
-        ) : !team ? (
-          <Empty icon="org" title="Not connected to a team" sub="Connect an account to see mentions, assignments and requests from your teammates here."
-            action={<Button kind="primary" onClick={connectToTeam}>Connect to a team</Button>} />
         ) : inboxLoading.value && !rows.length ? (
           <StatePanel kind="loading" title="Loading your inbox" rows={3} />
         ) : inboxError.value && !rows.length ? (
@@ -283,6 +282,12 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
               </section>
             ))}
           </>
+        )}
+        {!team && (
+          <div class="inbox-offer">
+            <span class="muted">Work with others? What they send you shows here too.</span>
+            <Button size="sm" onClick={connectToTeam}>Connect to a team</Button>
+          </div>
         )}
         {tab === "team" && team && <><GivenGroup /><SnoozedGroup back={() => rowEls()[0]?.focus()} /><MutedGroup back={() => rowEls()[0]?.focus()} /></>}
       </div>

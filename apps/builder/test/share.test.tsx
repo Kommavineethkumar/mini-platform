@@ -55,8 +55,23 @@ function first<T>(all: readonly T[]): T { const x = all[0]; if (x === undefined)
 describe("the Share button", () => {
   it("hands Mini the app with its id, version and name, and says nothing about who gets it", async () => {
     await mount();
+    named("Share")?.focus();
     await press("Share");
-    await until(() => shared.length === 1, "the package");
+    // The button keeps the keyboard while the app is checked, so it is there again when Mini's window closes. A second press waits.
+    expect(named("Share")?.textContent).toContain("Checking");
+    expect(named("Share")?.disabled).toBe(false);
+    await press("Share");
+    await until(() => shared.length > 0, "the package");
+    await settle();
+    expect(shared).toHaveLength(1);
+    expect(document.activeElement).toBe(named("Share"));
+    // WebKit forgets the button while Mini's window has the keyboard; it is given back once, and never taken from another control.
+    named("Share")?.blur();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(named("Share"));
+    named("Share")?.blur();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).not.toBe(named("Share"));
     const p = first(shared);
     expect(Object.keys(p).sort()).toEqual(["appId", "base64", "name", "records", "version"]);
     expect(p).toMatchObject({ version: "1.0.1", name: "Tally", records: false });
