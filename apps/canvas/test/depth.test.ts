@@ -69,6 +69,14 @@ describe("drawing depth", () => {
     }
   });
 
+  // Cast by the see-through fill itself, the note was painted twice and stood out twice as strong.
+  it("paints a note once without the depth too, so board history shows it as pale as the board does", () => {
+    const { g, calls } = recorder(), pal: Palette = { ...FIXED_PALETTE, hair: "rgba(0,0,0,.1)" };
+    draw(g, sceneOf(board()), VP, SIZE, pal);
+    const shade = calls.findIndex((c) => c.op === "=shadowColor");
+    expect(calls.slice(shade).find((c) => c.op === "=fillStyle")?.args[0]).toBe(pal.ground);
+  });
+
   it("lifts a shape in hand on a deeper, longer shadow than one at rest, even when it is not a sticky", () => {
     const rest = recorder(), held = recorder();
     draw(rest.g, sceneOf(board(), { depth: true }), VP, SIZE, SHADED);
