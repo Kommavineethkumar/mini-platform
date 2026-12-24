@@ -160,7 +160,8 @@ export interface AgentAlert {
   name: AgentAlertName;
   /** Session id and `since`: one alert per transition. */
   key: string;
-  data: { agent: string; session: string; what: string };
+  /** `session` is its name, as the alert says it; `sessionId` is where its Show button goes. */
+  data: { agent: string; session: string; what: string; sessionId: string };
   /** An older host has no proactive activities: the single line it can show. */
   fallback: { title: string; priority: "normal" | "high" };
 }
@@ -236,7 +237,7 @@ export function watchAgents(prev: AgentWatch, sessions: readonly WatchedSession[
     const due = a.status === "waiting" ? true : a.status === "failed" ? !!m : !!m && (a.since - turnFrom >= DONE_MIN_TURN_MS || !s.front);
     const alert = !!name && wanted && due && !s.viewed && !sent.includes(key);
     if (alert && name) {
-      alerts.push({ name, key, data: { agent: a.label, session: s.name.slice(0, 80), what: alertBody(a).slice(0, 120) }, fallback: { title: alertTitle(a), priority: a.status === "done" ? "normal" : "high" } });
+      alerts.push({ name, key, data: { agent: a.label, session: s.name.slice(0, 80), what: alertBody(a).slice(0, 120), sessionId: s.id }, fallback: { title: alertTitle(a), priority: a.status === "done" ? "normal" : "high" } });
       sent = [...sent, key].slice(-SENT_MAX);
     }
     memos[s.id] = { status: a.status, since: a.since, turnFrom, unseen: finished && !s.viewed, alerted: alert ? key : null };

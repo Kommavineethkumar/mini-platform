@@ -2324,7 +2324,7 @@ export function handleEvent(ev: MiniEvent) {
 }
 
 /** Read the core settings back (theme, look, sidebar tint and transparency, motion, accent and density) after they changed elsewhere. */
-async function syncCoreSettings() {
+export async function syncCoreSettings() {
   const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
   const cs = await api.coreSettings();
   const t = themeFromSettings(cs);

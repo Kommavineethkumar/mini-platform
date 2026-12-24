@@ -12,7 +12,7 @@ import { isRisky, riskSentence } from "./barRows";
 import { hitVerbs, openTitle, type HitDo, type HitVerb, type Picked } from "./hitActions";
 import { elsewhere, hitForPayload, readFor, runHit } from "./hitRun";
 
-const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
+const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "event"]);
 
 export interface HitMenuDeps {
   standalone: boolean;
@@ -95,6 +95,11 @@ export function hitMenu(d: HitMenuDeps) {
   };
   return {
     rows,
+    /** Join the call of an event, as its row's action does. */
+    join: (h: CrossHit): void => {
+      const v = hitVerbs(h, { actions: d.actions, installed: d.installed, now: Date.now() }).find((x) => x.id === "join");
+      if (v) act(h, v); else d.notice("There is no call to join now.");
+    },
     /** What Return does with it, when the launcher's own word would not say which place. */
     openTitle: (it: PaletteItem): string | null => { const h = hitOf(it); return h ? openTitle(h, d.installed) : null; },
     /** The row's action this press is the key of. */

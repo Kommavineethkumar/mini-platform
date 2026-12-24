@@ -86,6 +86,9 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
   return { v: 1, seq: tasks.length, createdAt: now, tasks: tasks.map((t) => ({ ...t, writtenBy: [OWNER_WRITER] })), comments: [] };
 }
 
+/** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
+export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && seedState("").tasks.some((s) => s.title === t.title);
+
 const validState = (v: unknown): v is PersonalState =>
   !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
 
@@ -323,6 +326,19 @@ export const MAX_PERSONAL_REPORT = 4000;
 export const personalHeldKey = (workspace: string, id: string): string => `personal:held:${bare(workspace) || "default"}:${id}`;
 
 /**
+ * As the portal does: a change sent with what the task was (`base`) is turned down when that part has changed since, so an agent
+ * or another window that got there first keeps what it did. A change without a base is made as before.
+ */
+function unlessChanged(cur: Task, p: TaskPatch): void {
+  const { base } = p;
+  if (!base) return;
+  for (const field of ["title", "notes", "column", "due", "assignee"] as const) {
+    if (p[field] === undefined || !(field in base) || base[field] === cur[field]) continue;
+    throw Object.assign(new Error("This task was changed since you read it. Nothing was saved."), { code: "conflict", detail: { reason: "field_conflict", field, current: cur[field] } });
+  }
+}
+
+/**
  * A `BoardApi` over `storage.kv`. Writes are serialized through one queue per api, so quick changes in a row never
  * overwrite each other; each one reads the latest board, changes it and saves it. `writer`: who writes through it, the owner
  * (`me`, the board view) or the app or agent whose action does (Team board's worker).
@@ -405,6 +421,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     }),
     updateTask: (id: string, p: TaskPatch) => change((s, now) => {
       const cur = find(s, id);
+      unlessChanged(cur, p);
       const column = columnOf(p.column);
       if (column) gateMove(s, cur, column, p.force);
       const milestoneId = milestoneRef(s, p.milestoneId);

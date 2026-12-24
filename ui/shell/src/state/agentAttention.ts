@@ -39,6 +39,14 @@ async function loadSound(): Promise<void> {
   try { finishedSound.value = readSetting<unknown>(await api.coreSettings() as Record<string, unknown>, FINISHED_SOUND_KEY, false) === true; } catch { /* offline: keep it */ }
 }
 
+/** Keep the choice (Settings, or its row in the launcher). Throws when it could not be saved; nothing changes then. */
+export async function setFinishedSound(on: boolean): Promise<void> {
+  await api.saveCoreSettings({ [FINISHED_SOUND_KEY]: on });
+  finishedSound.value = on;
+  // Turning it on plays the chime once, so the person hears what they chose.
+  if (on) playChime();
+}
+
 /** Agent runs that have ended, newest first, kept until they are opened or dismissed. */
 export const finishedRuns = signal<FinishedRun[]>([]);
 

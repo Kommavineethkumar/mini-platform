@@ -63,7 +63,12 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsExtHole === "boolean") s.labsExtHole = raw.labsExtHole;
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
   if (typeof raw.labsPractice === "boolean") s.labsPractice = raw.labsPractice;
+  if (typeof raw.labsMarkup === "boolean") s.labsMarkup = raw.labsMarkup;
   if (typeof raw.labsFrameRefused === "boolean") s.labsFrameRefused = raw.labsFrameRefused;
+  if (typeof raw.labsPlayer === "boolean") s.labsPlayer = raw.labsPlayer;
+  if (typeof raw.labsTranslate === "boolean") s.labsTranslate = raw.labsTranslate;
+  if (typeof raw.translateTo === "string") s.translateTo = raw.translateTo.trim().slice(0, 20);
+  if (typeof raw.labsComparePages === "boolean") s.labsComparePages = raw.labsComparePages;
   return s;
 }
 

@@ -31,9 +31,12 @@ import type { PageProps } from "../common/shell";
 import "../common/techDetails.css";
 import "./activity.css";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
+/** Rows that fill the list on a tall window, and how many older chunks are read to get there past folded look-ups. */
+const LIST_SCREENFUL = 25;
+const READ_ON_MAX = 5;
 
 /**
  * Round two hundred and ninety-two: a cell drawn again only when its event, or something else it reads (`deps`), changes. An event
@@ -157,9 +160,23 @@ export function ActivityPage(props: PageProps) {
   const names = useMemo(() => appNames(apps.data), [apps.data]);
   const tree = useContexts();
   const lineOf = (e: ActivityEvent) => eventLine(e, names, (id) => workspaceName(tree.data ?? undefined, id));
-  const rows = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
+  const matching = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
+  // Reads made in the person's own name are folded away until asked for. A search looks through them too.
+  const [lookUps, setLookUps] = useState(false);
+  const folding = !lookUps && !q.trim();
+  const rows = useMemo(() => (folding ? matching.filter((e) => !isLookUp(e)) : matching), [matching, folding]);
+  const folded = matching.length - rows.length;
+  // A chunk of the log can be look-ups alone, which adds no row to scroll to: read on until the list has a screenful, a few
+  // chunks at most for each press or filter.
+  const readOn = useRef(0);
+  useEffect(() => { readOn.current = 0; }, [folding, actor, app, range]);
+  useEffect(() => {
+    if (!folding || !folded || rows.length >= LIST_SCREENFUL || !hasMoreOlder || readOn.current >= READ_ON_MAX || loadingOlder.current) return;
+    readOn.current++;
+    void loadOlder();
+  }, [folding, folded, rows.length, hasMoreOlder, all]);
   const sum = useMemo(() => summarize(stats.data, all), [stats.data, all]);
-  const top = useMemo(() => mostActive(all, range), [all, range]);
+  const top = useMemo(() => mostActive(lookUps ? all : all.filter((e) => !isLookUp(e)), range), [all, range, lookUps]);
   const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
   const gridTitles = useMemo(() => heatTitles(stats.data?.days ?? []), [stats.data?.days]);
   const busy = useMemo(() => busiestWeekday(stats.data?.days ?? []), [stats.data?.days]);
@@ -190,7 +207,7 @@ export function ActivityPage(props: PageProps) {
   const resultDeps = [premended];
   // Round two hundred and ninety-two: a new search or filter shows its first rows at once and the rest ahead of scroll, as the first
   // open does, instead of drawing at once every row the table had grown to (clearing a search with 1,000 loaded drew about 900).
-  const filterKey = `${actor}\0${app}\0${range}\0${q}`;
+  const filterKey = `${actor}\0${app}\0${range}\0${q}\0${lookUps}`;
   // Another person, app or time picked settles the list into place; typing in the search and new events do not move it.
   const table = useRef<HTMLDivElement>(null);
   useSettleSm(table, `${actor}\0${app}\0${range}`);
@@ -255,6 +272,11 @@ export function ActivityPage(props: PageProps) {
 
         <SaidWhenSettled text={(q.trim() || actor !== "all" || app) && events.data ? (rows.length ? `${rows.length} ${rows.length === 1 ? "event matches" : "events match"}${hasMoreOlder ? " so far" : ""}` : "No events match") : ""} />
 
+        {(folded > 0 || lookUps) && !q.trim() && <div class="act-folded muted">
+          <span>{lookUps ? "Look-ups made for you are in the list." : `${plural(folded, "look-up")} made for you, such as a search asking each app, ${folded === 1 ? "is" : "are"} left out. They changed nothing.`}</span>
+          <Button size="sm" kind="ghost" onClick={() => setLookUps(!lookUps)}>{lookUps ? "Leave them out" : "Show them"}</Button>
+        </div>}
+
         {/* A failed refresh is said above the list, where it is seen, not below the last row. */}
         {events.error && events.data && (labPremended.value
           ? <div class="hint" role="status" data-stale="true">Mini could not refresh the activity log, so the newest events may be missing. Nothing was changed, since Mini was only reading. It tries again by itself.</div>
@@ -262,7 +284,7 @@ export function ActivityPage(props: PageProps) {
         {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
           : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> label="Events" rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder} resetKey={filterKey}
-              empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
+              empty={<Empty icon="chart" title={folded ? "Nothing but look-ups" : all.length ? "No events match" : "No activity yet"} sub={folded ? "Mini only read things in this time. Show the look-ups to see each one." : all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
                 { key: "who", title: "Who", width: 170, render: (e) => <Kept e={e} deps={whoDeps} draw={(e) => {

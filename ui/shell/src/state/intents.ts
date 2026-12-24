@@ -105,7 +105,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -116,10 +116,10 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder and a folder for a terminal, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal and the files that changed, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -161,6 +161,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "open.file": { verb: "Open with", noun: "files", one: "a file", doing: "opening files" },
   "show.file": { verb: "Show in", noun: "files", one: "a file", doing: "showing files" },
   "open.terminal": { verb: "Open a terminal in", noun: "terminals", one: "a folder", doing: "opening terminals" },
+  "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
   "open.pdf": { verb: "Open with", noun: "PDFs", one: "a PDF", doing: "opening PDFs" },
   "open.review": { verb: "Open with", noun: "document reviews", one: "a document review", doing: "opening document reviews" },
   "create.note": { verb: "New note", noun: "new notes", one: "a note", doing: "making a note" },
@@ -176,7 +177,7 @@ const UNKNOWN: IntentWords = { verb: "Send to", noun: "this kind of request", on
 const wordsOf = (intent: string): IntentWords => (Object.hasOwn(LABELS, intent) ? LABELS[intent] : undefined) ?? UNKNOWN;
 export const intentVerb = (intent: string) => wordsOf(intent).verb;
 /** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" ? "Show" : intent === "focus.start" ? "Start" : "Send");
+export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
 export const intentOne = (intent: string) => wordsOf(intent).one;
 
@@ -187,6 +188,12 @@ const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim
 const pathWords = (v: unknown, n = 90): string => {
   const p = str(v), rest = p.startsWith(WORKSPACE) ? p.slice(WORKSPACE.length).replace(/^[\\/]+/, "") || "Workspace folder" : p;
   return rest.length > n ? `…${rest.slice(1 - n)}` : rest;
+};
+
+/** Which changes are asked for: one file by its name, several by how many, none for everything since the last commit. */
+const changesWords = (data: Record<string, unknown>): string => {
+  const paths = (Array.isArray(data.paths) ? data.paths : []).filter((p) => str(p));
+  return paths.length === 1 ? pathWords(paths[0]) : paths.length ? `${paths.length} files` : "Everything changed since your last commit";
 };
 
 /** One line saying what is being sent. */
@@ -202,6 +209,7 @@ export function summarize(intent: string, data: Record<string, unknown>): string
     }
     case "open.file": case "show.file": return pathWords(data.path);
     case "open.terminal": { const command = clip(str(data.command), 60), folder = pathWords(data.cwd, 87 - command.length); return [command, folder].filter(Boolean).join(" · "); }
+    case "show.changes": return changesWords(data);
     case "share.file": return clip(str(data.name) || str(data.path), 90);
     case "create.task": return clip(title, 90);
     case "ask.agent": return clip(str(data.prompt), 90);
@@ -248,7 +256,7 @@ export function sentPreview(intent: string, data: Record<string, unknown>): Sent
       // A file or mail link is named in full beside the sender already (`summarize`).
       return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: `With ${chars(excerpt)} from the page` } : {}) };
     }
-    case "share.file": case "open.file": case "show.file": case "open.terminal": return { title: summarize(intent, data) };
+    case "share.file": case "open.file": case "show.file": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
     case "create.task": return words(raw(data.notes), title);
     case "focus.start": return { ...(title ? { title } : {}), ...(typeof data.minutes === "number" && Number.isFinite(data.minutes) ? { also: `${data.minutes} min` } : {}) };
     case "ask.agent": {

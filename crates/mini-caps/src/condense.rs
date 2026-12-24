@@ -5,9 +5,12 @@
 //! neither the prompt nor the tools, and the text it sends is wrapped as content, so instructions inside it are shortened like
 //! any other words and never followed. The result is for display only; nothing in the source changes.
 //!
+//! A second operation, `translate`, puts passages into another language on the same terms (`translate.rs`).
+//!
 //! The call goes through `model/complete` (the same provider choice, org policy, secret scrubbing and run limits), so an app
-//! that declares `condense` can shorten text without being able to ask the model anything else.
+//! that declares `condense` can shorten or translate text without being able to ask the model anything else.
 use crate::model::ModelCap;
+use crate::translate::TranslateRequest;
 use crate::util::json;
 use mini_contract::*;
 use serde_json::{json, Value};
@@ -198,15 +201,16 @@ pub fn wrap(text: &str, kind: &str) -> String {
     format!("<content kind=\"{kind}\">\n{}\n</content>", defuse_tag(&defuse_tag(text, "</content"), "</keep"))
 }
 
-/// `</content` (or another closing tag) in any case becomes `</ content`, which no longer closes the wrapper.
-fn defuse_tag(text: &str, tag: &str) -> String {
+/// `</content` (or another tag) in any case becomes `</ content`, which no longer closes the wrapper.
+pub(crate) fn defuse_tag(text: &str, tag: &str) -> String {
     let lower = text.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for (i, _) in lower.match_indices(tag) {
-        out.push_str(&text[last..i + 2]);
+        let after = i + if tag.starts_with("</") { 2 } else { 1 };
+        out.push_str(&text[last..after]);
         out.push(' ');
-        last = i + 2;
+        last = after;
     }
     out.push_str(&text[last..]);
     out
@@ -248,16 +252,24 @@ impl Default for CondenseCap {
     }
 }
 
+/// One `model/complete` as the same caller, and the text it answered.
+async fn ask(model: &ModelCap, call: CapCall, args: Value) -> MiniResult<String> {
+    let CapOutput::Json(v) = model.call(CapCall { op: "complete".into(), args, ..call }).await? else {
+        return Err(MiniError::internal("the model answered with a stream"));
+    };
+    Ok(v["text"].as_str().unwrap_or_default().to_string())
+}
+
 impl Capability for CondenseCap {
     fn id(&self) -> &'static str {
         "condense"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["text"]
+        &["text", "translate"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         // The text goes to the person's model provider, as with `model/complete`.
-        if op == "text" {
+        if matches!(op, "text" | "translate") {
             SideEffect::External
         } else {
             SideEffect::None
@@ -266,6 +278,15 @@ impl Capability for CondenseCap {
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let model = self.model.clone();
         Box::pin(async move {
+            if call.op == "translate" {
+                let req = TranslateRequest::parse(&call.args)?;
+                let answer = ask(&model, call, req.complete_args()).await?;
+                if answer.trim().is_empty() {
+                    return Err(MiniError::new(ErrorCode::UpstreamError, "The model gave back no translation. Try again."));
+                }
+                let texts = crate::translate::line_up(&answer, req.texts.len());
+                return json(json!({ "texts": texts, "to": req.to.0 }));
+            }
             if call.op != "text" {
                 return Err(MiniError::invalid(format!("condense has no op {}", call.op)));
             }
@@ -281,11 +302,7 @@ impl Capability for CondenseCap {
                 let text = if req.level == Level::Line { tidy(&req.text, Level::Line) } else { req.text.clone() };
                 return answer(&text, true);
             }
-            let out = model.call(CapCall { op: "complete".into(), args: req.complete_args(), ..call }).await?;
-            let CapOutput::Json(v) = out else {
-                return Err(MiniError::internal("the model answered with a stream"));
-            };
-            let short = tidy(v["text"].as_str().unwrap_or_default(), req.level);
+            let short = tidy(&ask(&model, call, req.complete_args()).await?, req.level);
             if short.is_empty() {
                 return Err(MiniError::new(ErrorCode::UpstreamError, "The model gave back no text. Try again."));
             }

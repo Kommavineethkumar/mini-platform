@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2765,6 +2765,32 @@
       "handler": "worker"
     },
     {
+      "id": "keepintouch.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them, without names, that a birthday or another date is today or tomorrow and, on Mondays if they want it, how many people to say hello to. Only Keep in touch itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you that a birthday or another date is near"
+      }
+    },
+    {
       "id": "keepintouch.widget.coming.v1",
       "title": "Keep in touch widget",
       "description": "What the Coming up widget shows. To read the dates, use keepintouch.coming.v1.",
@@ -2904,6 +2930,44 @@
     {
       "id": "storage.kv",
       "reason": "Keep the people you add, and what you note about them, on this device"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when there is a birthday or another date"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Add a time to talk to your Schedule when you ask for it",
+      "actions": [
+        "schedule.event.create.v1"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says when there is a birthday or another date today or tomorrow, without the name. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
+    },
+    {
+      "key": "remindHello",
+      "type": "boolean",
+      "title": "Also tell me on Mondays who I have not talked to in a while",
+      "description": "With the morning reminder on: says how many people are under Say hello.",
+      "default": false
     }
   ],
   "roles": [

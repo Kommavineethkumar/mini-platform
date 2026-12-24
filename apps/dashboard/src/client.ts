@@ -170,14 +170,23 @@ export function parseActivity(json: unknown): ActivityRow[] {
   const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.events) ? json.events : [];
   const out: ActivityRow[] = [];
   for (const r of list) {
-    if (!isObj(r) || typeof r.id !== "string" || PLUMBING_ACTIONS.has(r.action)) continue;
+    // What an app's worker wrote to its own log stands right after the action it belongs to, and says nothing a person did.
+    if (!isObj(r) || typeof r.id !== "string" || PLUMBING_ACTIONS.has(r.action) || r.kind === "worker.log") continue;
     const actor = isObj(r.actor) ? r.actor : {};
     out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user" });
   }
   return out;
 }
 
-/** Activity summaries often start with "<app id>: …"; show the part a person reads. */
-export function activityTitle(r: ActivityRow): string { return r.summary.replace(/^dev\.[\w.-]+:\s*/, ""); }
+/** Activity summaries often start with "<app id>: …" or, for the person's own, "You: …"; show the part a person reads. */
+export function activityTitle(r: ActivityRow): string {
+  const text = r.summary.replace(/^dev\.[\w.-]+:\s*/, "").replace(/^((?:Installed|Updated) .+) \(user\)$/, "$1");
+  return r.actorKind === "user" ? text.replace(/^You:\s*(?=\S)/, "") : text;
+}
+/** The line under it: who did it, and how it ended when the title does not already say it failed. */
+export function activityBy(r: ActivityRow): string {
+  const who = r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : r.appId?.replace(/^dev\.mini\./, "") ?? r.actorKind;
+  return r.result === "ok" || (r.result === "error" && /\bfailed$/i.test(r.summary)) ? who : `${who} · ${r.result === "error" ? "failed" : r.result}`;
+}
 
 export const asView = (app: string, view?: string, params?: unknown): OpenArgs => ({ app, view: view ?? "main", ...(params !== undefined ? { params } : {}) });

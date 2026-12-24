@@ -403,7 +403,7 @@ export function ShortcutsSheet() {
     <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
       footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>
       <Field ariaLabel="Find a binding" placeholder="Find a binding: a name or keys" icon="search" value={query} onInput={setQuery} autoFocus />
-      {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
+      {groups.length === 0 && <p class="muted" role="status" style={{ margin: 0 }}>No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,

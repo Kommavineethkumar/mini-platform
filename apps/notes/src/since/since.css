@@ -1,0 +1,17 @@
+/* Changed since you read it: a dot on the note's row, one line over its text, and the changed lines when asked for. */
+.notes .item .since-dot { flex: none; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--accent); }
+.notes .since-read { flex: none; min-width: 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.notes .since-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-35); color: var(--muted); }
+.notes .since-words { color: var(--ink2); min-width: 0; overflow-wrap: anywhere; }
+.notes .since-when { flex: 1; white-space: nowrap; }
+.notes .since-rows { display: flex; flex-direction: column; max-height: 16em; overflow: auto; padding: 0 var(--sp-35) var(--sp-2); color: var(--ink); line-height: 1.5; }
+.notes .since-rows:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .since-row { display: flex; gap: var(--sp-15); padding: 0 var(--sp-1); border-radius: var(--r-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes .since-row.same { color: var(--muted); }
+.notes .since-row.added { background: var(--ok-wash); }
+.notes .since-row.removed { color: var(--muted); }
+.notes .since-sign { flex: none; width: 1ch; color: var(--muted); }
+.notes .since-text { min-width: 0; }
+.notes .since-fold { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.notes.compact :is(.since-line, .since-rows) { padding-inline: var(--sp-4); }
+@media (forced-colors: active) { .notes .item .since-dot { background: CanvasText; } }

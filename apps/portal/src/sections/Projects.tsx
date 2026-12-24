@@ -2,11 +2,11 @@
 // Team board. Counts come from the server's project summaries (`GET /workspaces/{ws}/projects/summary`) when the portal
 // has them, otherwise from one `GET /orgs/{o}/tasks` and one pass over it (projects.ts). Cards or a roadmap.
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
+import { Button, Chip, ChipGroup, LinkButton, Pill, Segmented, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
 import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
-import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { EmptyState, LoadingRows, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useChoice } from "../choice";
 import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
@@ -41,8 +41,8 @@ const VIEWS: readonly View[] = ["cards", "roadmap"];
 
 export function Projects() {
   const s = useSession();
-  const { project, workspace, view } = s.nav.params;
-  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, workspace, view])} session={s} />;
+  const { project, workspace, view, at } = s.nav.params;
+  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, workspace, view, at])} session={s} />;
 }
 
 function ScopedProjects({ session: s }: { session: Session }) {
@@ -90,8 +90,8 @@ function ScopedProjects({ session: s }: { session: Session }) {
   // A chip that would show nothing, or "Yours" when everything here is yours, is not a choice.
   const chips = SCOPES.filter(({ value }) => value === "all" || value === scope || (counts[value] > 0 && !(value === "mine" && counts.mine === counts.all)));
   const manyWorkspaces = s.org.workspaces.length > 1;
-  // What the closed fold is set to, so an order picked last week is not a surprise.
-  const filterWords = [manyWorkspaces ? s.org.workspaces.find((w) => bare(w.id) === bare(ws))?.name ?? "Every workspace" : "", view === "cards" ? SORTS.find((o) => o.value === sort)?.label ?? "" : ""].filter(Boolean).join(" · ");
+  const ordered = view === "cards";
+  const filterSet = !!ws || (ordered && sort !== "attention");
   const sum = totals(all);
   const news = useProjectNews(all, tasks.data);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
@@ -135,12 +135,12 @@ function ScopedProjects({ session: s }: { session: Session }) {
       {chips.length > 1 && <ChipGroup label="Show">
         {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}
       </ChipGroup>}
-      {filterWords && <Fold id="projects-filters" title="Filters" sub={filterWords} autoOpen={!!ws}>
-        <div class="portal-toolbar">
-          {manyWorkspaces && <Select ariaLabel="Workspace" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
-          {view === "cards" && <Select<RowSort> ariaLabel="Sort projects" width={190} value={sort} options={SORTS} onChange={setSort} />}
-        </div>
-      </Fold>}
+      {/* The place and the order as one sentence. They start out plain, and only a changed one offers the way back. */}
+      {(manyWorkspaces || ordered) && (all.length > 1 || filterSet) && <fieldset class="portal-sentence" aria-label="Where and in what order">
+        {manyWorkspaces && <span>In <QuietSelect label="Workspace" value={ws} set={!!ws} words={(name, id) => `${id ? name : "every workspace"}${ordered ? "," : ""}`} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} /></span>}
+        {ordered && <QuietSelect label="Sort projects" value={sort} set={sort !== "attention"} words={(name) => (manyWorkspaces ? name.charAt(0).toLowerCase() + name.slice(1) : name)} options={SORTS} onChange={setSort} />}
+        {filterSet && <LinkButton tone="muted" onClick={() => { setWs(""); if (ordered) setSort("attention"); }}>Clear</LinkButton>}
+      </fieldset>}
       {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
       <Panel shows={view}>

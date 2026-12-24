@@ -26,6 +26,8 @@ export interface Cost {
   /** For a cost in another currency than the group's: which, and the rate the person typed. */
   other?: { currency: string; rate: string; flipped?: true };
   note?: string;
+  /** My share as it was written into Spending, in the group's currency (spending.ts). */
+  spent?: { amount: number; date: string; what: string };
 }
 /** Money one person gave another to settle, in the group's currency. */
 export interface Payment { id: string; date: string; at: number; from: string; to: string; amount: number; note?: string }
@@ -45,6 +47,8 @@ export interface Group {
   changed: number;
   /** Who paid the last cost: the next one starts with the same person. */
   last?: string;
+  /** My shares are written into Spending, for costs from this day on. */
+  spend?: string;
   /** Kept with every change, so a list of groups is read without their costs. */
   sums: Sums;
 }
@@ -79,7 +83,7 @@ export function readGroup(v: unknown): Group | null {
   const sums = isObj(v.sums) ? v.sums : {};
   return {
     id: text(v.id), name: text(v.name), currency: v.currency, people, months: [...new Set(list(v.months).filter(isMonth))].sort(),
-    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}),
+    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}),
     sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments) },
   };
 }
@@ -105,11 +109,12 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   const paid = readShares(v.paid, people), of = readShares(v.of, people);
   const split = SPLITS.find((s) => s === v.split);
   if (!paid || !of || !split || !text(v.what)) return null;
-  const o = v.other;
+  const o = v.other, s = v.spent;
   if (o !== undefined && !(isObj(o) && isCurrency(o.currency) && /^\d+(\.\d+)?$/.test(text(o.rate)) && /[1-9]/.test(text(o.rate)))) return null;
   return {
     ...base, what: text(v.what), paid, split, of,
     ...(isObj(o) ? { other: { currency: text(o.currency), rate: text(o.rate), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
+    ...(isObj(s) && isAmount(s.amount) && isDay(s.date) ? { spent: { amount: s.amount, date: s.date, what: text(s.what) } } : {}),
   };
 }
 

@@ -37,7 +37,7 @@ export function Notebook(p: SurfaceProps) {
   useEffect(() => {
     const unfollow = onStored?.((key) => book.changed(key));
     loaded.current = load();
-    const detach = openPages?.attach({ flush: () => book.flush(), closePage: (id) => { if (shown.current === id) setPick({ id: null, chosen: false }); } });
+    const detach = openPages?.attach("page", { flush: () => book.flush(), close: (id) => { if (shown.current === id) setPick({ id: null, chosen: false }); } });
     return () => { unfollow?.(); detach?.(); void book.flush(); };
   }, []);
   useNav("notebook", (r) => {
@@ -52,10 +52,10 @@ export function Notebook(p: SurfaceProps) {
   // The page's row in Mini's sidebar follows what is shown here, and goes when the page is deleted, here or in another view.
   useEffect(() => {
     if (!pages || !pick) return;
-    if (shown.current && !pages.some((x) => x.id === shown.current)) openPages?.forget(shown.current);
+    if (shown.current && !pages.some((x) => x.id === shown.current)) openPages?.forgetPage(shown.current);
     shown.current = page?.id;
     if (openPages) openPages.last = page?.id ?? pick.id;
-    openPages?.show(page ?? null, chosen);
+    openPages?.showPage(page ?? null, chosen);
   }, [pages, page, chosen, pick]);
 
   if (!pages || !pick) return <div class="sf sf-center"><Spinner /></div>;

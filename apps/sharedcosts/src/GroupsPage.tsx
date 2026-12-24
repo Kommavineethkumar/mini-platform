@@ -1,5 +1,6 @@
 // The first screen: the groups in use, each with its state in words, and the archived ones folded away.
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, ListRow } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, ListRow, useListMotion } from "@mini/kit";
+import { useRef } from "preact/hooks";
 import { minorOf, type GroupRow, type Lists } from "./shared";
 import { moneyIn } from "./viewMoney";
 import { capital, countWord, stateWords } from "./words";
@@ -12,12 +13,16 @@ function rowWords(g: GroupRow): string {
   return mine === 0 ? g.state : `${g.state}. ${capital(`you ${stateWords(mine, true, g.currency, moneyIn(g.currency))}`)}`;
 }
 
-const Rows = ({ groups, onOpen }: { groups: GroupRow[]; onOpen: (id: string) => void }) => (
+function Rows({ groups, onOpen }: { groups: GroupRow[]; onOpen: (id: string) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, groups.map((g) => g.id));
+  return (
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  <ul class="card-list" role="list">
-    {groups.map((g) => <li key={g.id} data-group={g.id}><ListRow wrap title={g.name} sub={rowWords(g)} trail={<Icon name="right" size={14} />} onClick={() => onOpen(g.id)} /></li>)}
+  <ul ref={list} class="card-list" role="list">
+    {groups.map((g) => <li key={g.id} data-group={g.id} data-flip-key={g.id}><ListRow wrap title={g.name} sub={rowWords(g)} trail={<Icon name="right" size={14} />} onClick={() => onOpen(g.id)} /></li>)}
   </ul>
-);
+  );
+}
 
 export function GroupsPage({ lists, onOpen, onAdd }: { lists: Lists; onOpen: (id: string) => void; onAdd: (name?: string) => void }) {
   const used = lists.groups.filter((g) => !g.archived), archived = lists.groups.filter((g) => g.archived);

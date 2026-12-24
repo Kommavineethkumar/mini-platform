@@ -117,7 +117,7 @@ function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wv
         {change && (
           <div class="xray-quick-done" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
             <div class="muted" role="status" style={{ fontSize: "var(--fs-meta)" }}>{changeNote(change)}</div>
-            {reloadState === "failed" && <div role="alert">Couldn’t confirm the page reloaded. You can try again.</div>}
+            {reloadState === "failed" && <div role="alert" style={{ fontSize: "var(--fs-sm)" }}>Couldn’t confirm the page reloaded. You can try again.</div>}
             <div><Button size="sm" kind="ghost" busy={reloadState === "pending"} onClick={() => void reload()}>{reloadState === "pending" ? "Reloading…" : "Reload"}</Button></div>
           </div>
         )}

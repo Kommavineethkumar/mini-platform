@@ -1,7 +1,7 @@
 /* Keep a second file in view (Labs, twofiles/): the kept file on the right, whatever shows on the left kept to its side. The
    widths and the divider are those of "Write beside the preview" (styles.css). */
 .ed .body.two > :is(.ed-pane:not(.two-page), .center) { right: auto; width: var(--beside-x); }
-.ed .two-bar { height: calc(var(--sp-8) + var(--sp-1)); padding: 0 var(--sp-15) 0 var(--sp-3); gap: var(--sp-15); box-sizing: border-box; background: var(--wash); }
+.ed .two-bar { min-height: calc(var(--sp-8) + var(--sp-1)); padding: 0 var(--sp-15) 0 var(--sp-3); gap: var(--sp-15); box-sizing: border-box; background: var(--wash); }
 .ed .two-bar > svg { flex: none; color: var(--muted); }
 .ed .two-name { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; white-space: nowrap; }
 .ed .two-name b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-medium); color: var(--ink); }
@@ -14,5 +14,5 @@
 .ed .two-text { flex: 1; min-height: 0; position: relative; }
 .ed .two-text .cm-editor { position: absolute; inset: 0; }
 .ed .two-empty { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--sp-4); }
-/* In half the width long lines scroll sideways, under their line numbers. */
-.ed .body.two .cm-editor .cm-gutters { background: var(--ed-surface, var(--ground)); }
+/* In half the width long lines scroll sideways, under their line numbers (--cover: solid under every look). */
+.ed .body.two .cm-editor .cm-gutters { background: var(--ed-surface, var(--cover)); }

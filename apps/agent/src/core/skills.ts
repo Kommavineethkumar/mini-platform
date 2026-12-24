@@ -147,12 +147,12 @@ export function skillAttachment(skill: SkillBody): ContextAttachment {
 export interface SlashSuggestion {
   name: string;
   description: string;
-  kind: "command" | "template" | "skill";
+  kind: "saved" | "command" | "template" | "skill";
   argumentHint?: string;
 }
 
 /**
- * The full `/` menu: the composer's commands, prompt templates (the person's first, then built-in ones) and skills whose
+ * The full `/` menu: the composer's commands, the prompts the person saved, templates (their own first, then built-in ones) and skills whose
  * name starts with what was typed. A name already taken by an earlier entry is not listed twice.
  */
 export function slashSuggestions(text: string, skills: SkillInfo[], templates: readonly PromptTemplate[] = [], limit = 12): SlashSuggestion[] {
@@ -160,8 +160,9 @@ export function slashSuggestions(text: string, skills: SkillInfo[], templates: r
   if (!m) return [];
   const p = m[1].toLowerCase();
   const all: SlashSuggestion[] = [
+    ...templates.filter((t) => t.saved).map((t) => ({ name: t.name, description: t.description, kind: "saved" as const })),
     ...UI_SLASH_COMMANDS.map((c) => ({ name: c.name, description: c.description, kind: "command" as const, ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}) })),
-    ...[...templates, ...BUILTIN_TEMPLATES].map((t) => ({ name: t.name, description: t.description, kind: "template" as const, ...(t.argumentHint ? { argumentHint: t.argumentHint } : {}) })),
+    ...[...templates.filter((t) => !t.saved), ...BUILTIN_TEMPLATES].map((t) => ({ name: t.name, description: t.description, kind: "template" as const, ...(t.argumentHint ? { argumentHint: t.argumentHint } : {}) })),
     ...usable(skills).map((s) => ({ name: s.name, description: s.description, kind: "skill" as const })),
   ];
   const seen = new Set<string>();

@@ -7,7 +7,9 @@ import { chatBoard, chatPast } from "../src/chatBoard";
 import { goneKey } from "../src/chatGone";
 import { historyRoomName } from "../src/useBoardHistory";
 import worker from "../src/worker";
-import { MAX_ROWS, READ_CAP, boardPrefixes, boardsWidget, describeBoard, summarizeBoard } from "../src/widgets";
+import { boardsKey, readBoards } from "../src/boards";
+import { linkOfParams } from "../src/links";
+import { MAX_ROWS, READ_CAP, boardPrefixes, boardsWidget, describeBoard, ownBoards, ownBoardsKey, summarizeBoard } from "../src/widgets";
 
 const entry = (kind: string, at: number) => ({ value: { kind, x: 0, y: 0, w: 1, h: 1, rot: 0, fill: "neutral", stroke: "none", parent: { id: "root", pos: "a" }, text: "secret plan" }, seq: 1, by: "me", at });
 const tomb = (at: number) => ({ tomb: true, seq: 2, by: "me", at });
@@ -108,7 +110,7 @@ describe("Canvas widget worker", () => {
     expect(widget.kind).toBe("list");
     expect(widget.items?.map(item => [item.title, item.subtitle])).toEqual([["Team canvas", "Shape count unavailable"]]);
     expect(widget.glance.text).toBe("Count unavailable");
-    expect(calls.filter(c => c === "storage.kv.get")).toHaveLength(READ_CAP);
+    expect(calls.filter(c => c === "storage.kv.get")).toHaveLength(READ_CAP + 1); // and the names of the person's own boards
     expect(checkWidgetData(widget)).toBeNull();
   });
 
@@ -118,8 +120,44 @@ describe("Canvas widget worker", () => {
     for (let i = 0; i < READ_CAP + 50; i++) big[`collab/v1/p/canvas/e/me:${i}`] = entry("rect", i);
     const { ctx, calls } = fakeKv(big);
     const w = await worker["canvas.widget.boards.v1"](undefined, ctx);
-    expect(calls.filter((c) => c === "storage.kv.get")).toHaveLength(READ_CAP);
+    expect(calls.filter((c) => c === "storage.kv.get")).toHaveLength(READ_CAP + 1);
     expect(w.items![0]!.subtitle).toBe(`${READ_CAP}+ shapes`);
+  });
+});
+
+describe("the person's own boards in the widget", () => {
+  const list = { v: 1, boards: [{ id: "canvas.copy.a1", title: "Kitchen plan", at: 50 }, { id: "canvas.copy.b2", title: "Empty one", at: 90 }, { id: "notes", title: "x", at: 1 }], gone: [{ id: "canvas.copy.c3", title: "Deleted", at: 95 }] };
+  const stored = {
+    [ownBoardsKey("local:ws_1")]: list,
+    "collab/v1/p/canvas/e/me:1": entry("frame", 1000), "collab/v1/p/canvas/e/me:2": entry("rect", 2000), "collab/v1/p/canvas/e/me:3": tomb(3000),
+    "collab/v1/p/canvas.copy.a1/e/me:7": entry("rect", 5000), "collab/v1/p/canvas.copy.a1/e/me:8": entry("rect", 4000),
+    "collab/v1/p/canvas.copy.c3/e/me:9": entry("rect", 9000),
+  };
+  it("lists them by name with the shared one, each opening at the shape changed last there", async () => {
+    const w = await worker["canvas.widget.boards.v1"](undefined, fakeKv(stored).ctx);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items?.map((i) => [i.title, i.subtitle, i.time, i.open.params])).toEqual([
+      ["Kitchen plan", "2 shapes", 5000, { go: "me:7", board: "canvas.copy.a1" }],
+      ["Personal canvas", "2 shapes · 1 frame", 3000, { go: "me:2" }],
+    ]);
+    expect([w.value, w.subtitle, w.glance.text]).toEqual([2, "boards", "4 shapes"]);
+    expect(w.items?.every((i) => i.private)).toBe(true);
+    // The Canvas reads these params as a link of its own.
+    for (const i of w.items ?? []) expect(linkOfParams(i.open.params)?.ids).toHaveLength(1);
+  });
+  it("reads the list as the Canvas keeps it, and shows the shared board when the list cannot be read", async () => {
+    expect(ownBoardsKey("a/b c")).toBe(boardsKey("a/b c"));
+    expect(ownBoards(list).map((b) => b.id).sort()).toEqual(readBoards(list).boards.map((b) => b.id).sort());
+    for (const v of [null, 3, {}, { v: 2, boards: [] }, { v: 1, boards: "x" }]) expect(ownBoards(v)).toEqual([]);
+    const { ctx } = fakeKv(stored);
+    const cap = ctx.cap.bind(ctx);
+    (ctx as { cap: unknown }).cap = async (c: string, op: string, a: { key?: string }) => { if (a.key?.startsWith("mini.canvas")) throw new Error("no"); return cap(c, op, a); };
+    expect((await worker["canvas.widget.boards.v1"](undefined, ctx)).items?.map((i) => i.title)).toEqual(["Personal canvas"]);
+  });
+  it("does not guess the place when two shared boards are listed", () => {
+    const w = boardsWidget([{ ...summarizeBoard("workspace", [entry("rect", 5)], 1, ["me:1"]) }, { ...summarizeBoard("project", [entry("rect", 6)], 1, ["me:2"]) }]);
+    expect(w.items?.map((i) => i.open.params)).toEqual([undefined, undefined]);
+    expect(boardsWidget([]).footer?.open).toEqual({ app: "dev.mini.canvas", view: "main" });
   });
 });
 

@@ -20,7 +20,7 @@ import type { Ctx } from "./core";
 import { apiFor, viewClient } from "./api";
 import { loadBots } from "./bots";
 import { ConversationMark, MailHistoryTime, Words, exactMailTime, when } from "./inboxParts";
-import { boardDesk } from "./inboxBots";
+import { boardAdd, boardDesk } from "./inboxBots";
 import { INBOX_LAB, boardLab } from "./labs";
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
@@ -464,7 +464,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const triage = useTriage({ on: brief, convs, recents, names, me, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace,
     onLost: () => mini.ui.toast("This device could not keep that. It lasts only until the Inbox closes.") });
   // Labs: a line of the open conversation made into a task or an event, when the reader presses for it.
-  const keep = useKeep(brief && !!openId, `${id.account}/${id.org}/${me}`, ctx.workspace, openId ?? "", (words) => mini.ui.toast(words));
+  const keep = useKeep(brief && !!openId, `${id.account}/${id.org}/${me}`, ctx.workspace, openId ?? "", (words) => mini.ui.toast(words), boardAdd(ctx));
   // Labs: lines given to a bot, as tasks on the board; the board keeps the work.
   const desk = useMemo(() => (brief ? boardDesk(ctx, id.self.id) : null), [brief, ctx.account, ctx.org, ctx.workspace, ctx.project, id.self.id]);
   const bots = useBots({ on: brief, desk, wroteAt: triage.wroteAt, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace, say: (words) => mini.ui.toast(words) });

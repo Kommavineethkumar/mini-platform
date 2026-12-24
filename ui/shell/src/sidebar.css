@@ -102,7 +102,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-ib { width: var(--icon-hit, 26px); height: var(--icon-hit, 26px); flex: none; border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--muted, var(--sb-label3)); padding: 0; }
 .sb-ib:hover { background: var(--sb-fill2); color: var(--sb-label); }
 
-.sb-top { padding: 0 var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); flex: none; }
+.sb-top { position: relative; padding: 0 var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); flex: none; }
 /* Calm (declutter §1.5): the search row is borderless and unfilled at rest; hover fills it, focus wears the kit ring. */
 .search-pill { min-height: max(36px, var(--row, 28px)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); background: transparent; border: 0; box-shadow: none; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .search-pill:hover { background: var(--sb-fill2); }
@@ -112,14 +112,17 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* favourites (Arc): pinned entries, then apps */
 /* Five to a line: four apps and "All apps" beside them, so the last tile never takes a line of its own from the list. */
 .sb-pins { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-1); padding-bottom: var(--sp-15); }
-/* Cap the launcher at one scrollable row when the list is for tabs. Pins stay keyboard reachable. */
-.sidebar:is(.l-browser, .l-thread:has(.th-list[data-lens="tabs"])) .sb-pins {
+/* The Browser layout caps the launcher at one scrollable row. Pins stay keyboard reachable. */
+.sidebar.l-browser .sb-pins {
   display: flex; overflow-x: auto; align-items: center; padding: var(--sp-1) var(--sp-05);
   scroll-snap-type: x proximity;
 }
-/* A universal descendant after :has() makes Chromium restyle the entire list on tab changes. */
-.sidebar:is(.l-browser, .l-thread:has(.th-list[data-lens="tabs"])) .sb-pins > :where(.sb-pin, .sb-pinw, .app-wrap) {
+.sidebar.l-browser .sb-pins > :where(.sb-pin, .sb-pinw, .app-wrap) {
   flex: 0 0 max(36px, var(--hit, 28px)); scroll-snap-align: start;
+}
+/* In Classic the tiles keep one place whichever app is in front. More than two lines of them scroll when the list is for tabs. */
+.sidebar.l-thread:has(.th-list[data-lens="tabs"]) .sb-pins:has(> :nth-child(11)) {
+  max-height: calc(2 * max(40px, var(--hit, 28px)) + var(--sp-1) + var(--sp-15)); overflow-y: auto;
 }
 .sb-pin { position: relative; min-height: max(40px, var(--hit, 28px)); border: 0; padding: 0; border-radius: var(--r-lg); background: transparent; display: grid; place-items: center; color: var(--sb-label); width: auto; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .sb-pin:hover { background: var(--sb-fill2); }
@@ -486,6 +489,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sidebar .sb-inbox-text small { font-size: var(--fs-meta); margin-top: 1px; }
 .sidebar .sb-inbox-later { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border-radius: var(--r-sm); display: grid; place-items: center; opacity: 0; }
 .sidebar .sb-inbox-row:hover .sb-inbox-later, .sidebar .sb-inbox-row:focus-within .sb-inbox-later { opacity: 1; }
+@media (hover: none) { .sidebar .sb-inbox-later { opacity: 1; } } /* a finger has no hover to bring it out */
 /* Done answers the pointer the way Snooze beside it does. */
 .sidebar .sb-inbox-done { border-radius: var(--r-sm); }
 .sidebar :is(.sb-inbox-done, .sb-inbox-later):hover { color: var(--sb-label); background: var(--sb-fill2); }
@@ -498,6 +502,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sidebar .sb-site[aria-pressed="true"] .sb-site-icon { background: var(--sb-sel); }
 .sidebar .sb-sites-heading { align-items: center; padding: var(--sp-2) var(--sp-25) var(--sp-15) var(--sp-4); font-size: var(--fs-body); }
 .sidebar .sb-sites-heading span { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+/* A long address is cut in the heading's own type; the count after it stays whole. The heading is the fold, so its arrow answers for it. */
+.sidebar .sb-sites-heading .sb-site-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; font-size: var(--fs-body); font-weight: inherit; }
+.sidebar .sb-sites-heading > span:last-child { flex: none; }
+.sidebar button.sb-sites-heading:hover .sb-disc { color: var(--sb-label); }
 
 /* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce Transparency; the :where() guard adds no specificity. */
 @media (prefers-reduced-transparency: reduce) {
@@ -537,6 +545,14 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sb-pin[data-drop="before"]::before { left: -2px; }
 .sb-pin[data-drop="after"]::after { right: -2px; }
 .sb-pins[data-drop="into"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); /* style-ok: the ring every drop target wears */ }
+/* With nothing pinned: the place a dragged tab can be pinned, over the bottom of the sidebar's top part (PinFirst.tsx). */
+.sb-pinfirst {
+  position: absolute; z-index: 2; inset: auto var(--sp-3) 0; height: min(100%, 46px); box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-lg); font-size: var(--fs-meta); color: var(--ink);
+  background: linear-gradient(var(--a-drop-rest), var(--a-drop-rest)), var(--sb-ring); border: 1.5px dashed var(--a-drop-edge); /* style-ok: the dashed edge of a place that can take the drag, as a pane's */
+}
+.sb-pinfirst > * { pointer-events: none; }
+.sb-pinfirst[data-drop="into"] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-ring); }
 /* A folder or tab a row would go into, and (Pair lab) the app icon a drag would split with. */
 .sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); }
 @keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }
@@ -592,6 +608,7 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sb-lay-go .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-lay .sb-lay-more { opacity: 0; margin-right: var(--sp-05); }
 .sb-lay:hover .sb-lay-more, .sb-lay:focus-within .sb-lay-more { opacity: 1; }
+@media (hover: none) { .sb-lay .sb-lay-more { opacity: 1; } }
 .sb-lay:hover .sb-meta, .sb-lay:focus-within .sb-meta { display: none; }
 .sidebar.rail .sb-lays-rail { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: var(--sp-05) 0; border-top: 1px solid var(--sb-sep); border-bottom: 1px solid var(--sb-sep); }
 .sidebar.rail .sb-lay-ic { color: var(--sb-label2); }

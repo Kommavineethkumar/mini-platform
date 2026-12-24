@@ -1,13 +1,14 @@
 // The home page: what the first empty pane shows. A greeting, a line to ask the Agent, what is going on now, where to pick
 // up, and the apps. Every row is something Mini already has (state/home.ts says which); a section with nothing in it is not
-// drawn, so a new person sees the greeting, the question and the apps and nothing that looks broken. The other empty panes
+// drawn (what teammates did, frame/HomeTeam.tsx, is one of them), so a new person sees the greeting, the question and the apps and nothing that looks broken. The other empty panes
 // of a split keep to "Open something here" and the apps (`EmptyPaneApps`).
 //
 // With "The desk at this hour" on (labs.deskhour), the page also carries the light of the hour, the sun or moon on its arc
 // and the day's list (frame/DeskHour.tsx). The proposals other labs make on the start page (Seasons, Mise en place, The next
 // thing) sit under the question, one card at most.
-import { AppIcon, Button, Icon, ago } from "@mini/kit";
+import { AppIcon, Button, Icon, ago, useKeepFocus } from "@mini/kit";
 import type { ApprovalRequest } from "@mini/types";
+import { sharedKeyOf } from "@mini/types/sharedItem";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
@@ -17,11 +18,12 @@ import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
 import { showHomeRequests } from "../state/homeShown";
+import { sameThing } from "../state/homeTeam";
 import { columns, CORE } from "../state/layout";
 import { openList } from "../state/openApps";
 import { pageIcon, resolvePage } from "../state/pages";
 import { waitText } from "../state/requestSnooze";
-import type { SbEntry } from "../state/sidebarModel";
+import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/resumeModel";
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
 import { askSentence } from "../state/askWords";
@@ -29,6 +31,7 @@ import { agentApp, appById, launchable, layout, openCore, openView, pendingReque
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeSection } from "./HomeSection";
+import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
@@ -270,11 +273,18 @@ export function Home({ column, note }: { column: number; /** A line about this p
     el?.addEventListener("keydown", onPageKey);
     return () => el?.removeEventListener("keydown", onPageKey);
   }, []);
+  // A row that goes while it has the keyboard (pressed and read, or a teammate left) hands it to the one next to it.
+  useKeepFocus(page);
   const t = now.value;
   // Titles stay off the page while Mini is locked or the person is presenting; the page itself stays.
   const quiet = lockedNow.value || audienceContext.value.presenting;
   const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t);
-  const recent = live ? recentRows(entries.value, closedViews(), live.covers, t, appName) : [];
+  const atWork = live ? entries.value.filter((e) => live.covers.has(keyOf(e))) : [];
+  const news = useTeamNews(!quiet, (thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) })), t, page);
+  // One thing, one row: what "With your team" shows is not in "Pick up" as well.
+  const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => news.things.some((thing) => thing.key === key || sameThing(thing, row));
+  const covers = live && news.things.length ? new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && withTeam(e)).map(keyOf)]) : live?.covers;
+  const recent = covers ? recentRows(entries.value, closedViews().filter((v) => !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
   const waits = live?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const user = frameUserName.value;
@@ -299,6 +309,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         <div class="home-main">
           <div class="home-side">
             {live && <RightNow rows={live.rows} onMenu={setMenu} />}
+            <WithTeam news={news} />
             {desk && <DeskToday column={column} />}
           </div>
           <Recent rows={recent} column={column} onMenu={setMenu} />

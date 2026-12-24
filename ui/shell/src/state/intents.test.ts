@@ -141,7 +141,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(linkChoices(d)).toEqual([]); // the Settings card is about links
   });
   it("opens at once with one app that shows it, and never an action", () => {
-    for (const intent of ["open.file", "show.file", "open.terminal"]) {
+    for (const intent of ["open.file", "show.file", "open.terminal", "show.changes"]) {
       expect(opensDirectly(intent, [h("a/view:main")])).toBe(true);
       expect(opensDirectly(intent, [h("a/view:main"), h("b/view:main")])).toBe(false);
       expect(opensDirectly(intent, [h("a/do.v1", { kind: "action" })])).toBe(false);
@@ -159,6 +159,10 @@ describe("files, folders and terminals from other apps", () => {
     expect(summarize("open.file", { path: `/w/${"deep/".repeat(40)}name.ts` })).toMatch(/^….{80,89}$/);
     expect(summarize("open.file", { path: `/w/${"deep/".repeat(40)}name.ts` })).toMatch(/name\.ts$/); // the name stays
     expect(summarize("open.terminal", { cwd: `${WORKSPACE}/web`, command: "npm test" })).toBe("npm test · web");
+    expect(summarize("show.changes", { paths: [`${WORKSPACE}/src/a.ts`] })).toBe("src/a.ts");
+    expect(summarize("show.changes", { paths: ["/w/a.ts", "/w/b.ts", 3] })).toBe("2 files");
+    expect(summarize("show.changes", {})).toBe("Everything changed since your last commit");
+    expect(noAppWords("show.changes", {})).toBe("No app here shows what changed in your files yet. Get one in the Library.");
     expect(noAppWords("open.file", { path: "/w/a.ts" })).toBe("No app here opens text and code files yet. Get one in the Library.");
     expect(noAppWords("show.file", {})).toBe("No app here shows files in their folder yet. Get one in the Library.");
     expect(noAppWords("open.terminal", {})).toBe("No app here opens a terminal yet. Get one in the Library.");
@@ -171,7 +175,7 @@ describe("an intent in words", () => {
   const handled = readdirSync(apps).map((d) => join(apps, d, "manifest.json")).filter(existsSync)
     .flatMap((f) => ((JSON.parse(readFileSync(f, "utf8")) as { intents?: { intent: string }[] | null }).intents ?? []).map((i) => i.intent));
   /** The standard ones of CONTRACT § 3.8, whether or not an app of Mini's takes them. */
-  const known = [...new Set([...handled, "share.text", "share.url", "share.file", "open.url", "open.file", "show.file", "open.terminal", "create.note", "create.task", "ask.agent"])];
+  const known = [...new Set([...handled, "share.text", "share.url", "share.file", "open.url", "open.file", "show.file", "open.terminal", "show.changes", "create.note", "create.task", "ask.agent"])];
 
   it("every intent Mini's own apps take has words of its own", () => {
     expect(handled).toContain("focus.start");
