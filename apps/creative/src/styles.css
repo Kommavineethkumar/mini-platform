@@ -20,6 +20,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .heading { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .creative-app .heading h1 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .heading .muted { font-size: var(--fs-sm); }
+/* A long title gives way to the buttons beside it, at any width, instead of taking a row of its own and sending More to a third one. */
+.creative-app.session > .bar > .heading { flex: 1 1 160px; }
+.creative-app.session > .bar > .grow { display: none; }
+/* The line under the title breaks between its parts, not inside "3 cards · 2 votes". */
+.creative-app .heading :is(.kind-item, .tally, .view-only) { white-space: nowrap; }
 /* The title, renamed in place by people who can write; a quiet word beside it only while a change saves or failed. */
 .creative-app .title-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .creative-app .title-line h1 { min-width: 0; }
@@ -27,6 +32,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    fits is never cut short. */
 .creative-app .title-button { max-width: calc(100% + 2 * var(--sp-05)); padding: 0 var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .title-button:hover { background: var(--sel); }
+/* Only to be read: a press opens a long title out over as many lines as it takes, and another cuts it short again. */
+.creative-app .title-button.title-read { cursor: pointer; }
+.creative-app .title-button.whole { white-space: normal; overflow-wrap: anywhere; }
 /* The h1 clips what overflows it, so the title's ring sits inside its edge. */
 .creative-app .title-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .title-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
@@ -557,9 +565,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
-  /* A long title gives way to the buttons beside it instead of taking a row of its own and sending More to a third one. */
-  .creative-app.session > .bar > .heading { flex: 1 1 160px; }
-  .creative-app.session > .bar > .grow { display: none; }
+  /* The field a title is changed in takes the width there is, with Save and Cancel under it. */
+  .creative-app.session > .bar .title-input { flex: 1 1 100%; min-width: 0; max-width: none; }
   /* The Add pill (Labs) rests at the top of the board, where the lane tabs are here: the board opens a band for it above them. */
   .creative-app .work:has(> .pour-dock) { padding-top: calc(var(--sp-3) + var(--hit) + var(--sp-1)); }
   /* The live bar keeps its own line for what is running, and Raise hand and React stay where the finger left them: a
