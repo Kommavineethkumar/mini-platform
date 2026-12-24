@@ -20,6 +20,7 @@ import { impactApi } from "./policyImpact";
 import { answersApi } from "./answerHere";
 import { savedRequiredTemplates } from "./templatepreview";
 import type { LinkData, LinkListing } from "./portfolioLinks";
+import type { FeedPage } from "./projectChanges";
 import type { ConnectedSource, LinkedReview, ReviewItemKind, ReviewSource } from "./externalReview";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
 import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
@@ -1682,6 +1683,14 @@ export const discussedItems = (targetAccount: string, o: string, scope: { kind: 
 /** The items a workspace or project keeps on its team shelf, from the shell too, and checked the same way. */
 export const shelvedItems = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
   mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/shelf`);
+
+/** What people did to the items of a workspace or project, from the shell too: projectChanges.ts checks each. */
+export const changedInScope = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
+  mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/activity`);
+
+/** One page of the organisation's feed of changes after `since`: only what the caller may see, and only what this Portal still holds. */
+export const changeFeed = (targetAccount: string, o: string, since: number, limit: number) =>
+  mini.portal.request<FeedPage>(targetAccount, "GET", `/orgs/${enc(o)}/events?since=${since}&limit=${limit}`);
 
 export const orgApps = async (o: string) => asList<AppWithSettings>(await req("GET", `/orgs/${enc(o)}/apps`), "apps");
 /** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */
