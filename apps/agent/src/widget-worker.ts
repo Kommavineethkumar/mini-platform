@@ -3,8 +3,7 @@
 // worker.ts has these too, for a host that does not know the field. Import nothing here that a widget does not need.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetAvatar } from "@mini/types";
-import { readBotRuntime } from "./core/bot-engine";
-import { clampBotIdentity } from "./core/bot-limits";
+import { botLookOf, readBotRuntime } from "./core/bot-engine";
 import { looksOf } from "./core/bot-looks";
 import { isWaiting, readBotUpdates } from "./core/bot-updates";
 import type { RemoteCommand } from "./core/control";
@@ -54,12 +53,10 @@ async function botAvatars(kv: KvStore, wantedIds?: ReadonlySet<string>, preloade
   const convs = preloaded ?? await store.listConversations();
   const faces = new Map<string, WidgetAvatar>();
   const legacyIds: string[] = [];
-  const toWidgetAvatar = (look: { seed?: string; hue?: number; glyph?: string } | undefined, id: string) =>
-    avatarOfLook(look ? { seed: look.seed || id, ...(look.hue !== undefined ? { hue: look.hue } : {}), ...(look.glyph ? { glyph: look.glyph } : {}) } : undefined, id);
   for (const s of convs) {
     if (!s.bot || (wantedIds && !wantedIds.has(s.id))) continue;
     if (s.botIdentity !== undefined) {
-      const face = toWidgetAvatar(clampBotIdentity(s.botIdentity)?.look, s.id);
+      const face = avatarOfLook(botLookOf(s), s.id);
       if (face) faces.set(s.id, face);
     } else {
       legacyIds.push(s.id);
@@ -74,7 +71,7 @@ async function botAvatars(kv: KvStore, wantedIds?: ReadonlySet<string>, preloade
     for (let i = 0; i < legacyIds.length; i++) {
       const c = rawList[i] as Conversation | undefined;
       if (!c?.bot) continue;
-      const face = toWidgetAvatar(clampBotIdentity(c.botIdentity)?.look, c.id);
+      const face = avatarOfLook(botLookOf(c), c.id);
       if (face) faces.set(c.id, face);
     }
   }

@@ -11,7 +11,7 @@ import { Chat } from "../src/ui/Chat";
 import { CheckpointPicker } from "../src/ui/Checkpoints";
 import { Rewind } from "../src/ui/RunReceipt";
 import { GoBackDialog } from "../src/ui/GoBack";
-import type { ReplayPreview } from "../src/ui/replayModel";
+import { undoable, type ReplayPreview } from "../src/ui/replayModel";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller, type RestoreFilesResult } from "../src/ui/controller";
 import { pickMore } from "./headerMore";
@@ -292,6 +292,8 @@ async function setup(opts: { settings?: Record<string, unknown>; conv?: Conversa
 
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
+/** Going back is over once its undo is offered: the window shuts, and the files are back, a moment before that. */
+const wentBack = (c: Controller) => settleUntil(() => !dialog() && !!undoable(c.state));
 const must = <T,>(x: T | null | undefined, what: string): T => { if (x == null) throw new Error(`missing: ${what}`); return x; };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const picker = () => root.querySelector<HTMLElement>('[aria-label="Go back in this chat"]');
@@ -502,7 +504,7 @@ describe("Go back: the list and its window", () => {
     expect(new Set(invoked)).toEqual(new Set(["editor.read.v1"]));
 
     await click(within(dialog(), "Go back"));
-    await settleUntil(() => files.get("q3.csv") === "q1" && !dialog());
+    await wentBack(c);
     expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["q1", "b1"]);
     expect(ids(c)).toEqual(["m1", "i1"]);
     expect(c.state.conv?.replayUndo).toMatchObject({ itemId: "m2", changed: ["budgets.md", "q3.csv"] });
@@ -534,7 +536,7 @@ describe("Go back: the list and its window", () => {
     expect(dialog()?.textContent).toContain("Changed again later, so it stays");
     expect(listed("Changed again later").map((li) => li.textContent)).toEqual(["q3.csvTick to replace the later version too"]);
     await click(within(dialog(), "Go back"));
-    await settleUntil(() => files.get("budgets.md") === "b1" && !dialog());
+    await wentBack(c);
     expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["my own edit", "b1"]);
     expect(await c.undoGoBack()).toMatchObject({ ok: true, files: { changed: ["budgets.md"] } });
     expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["my own edit", "b2"]);
@@ -548,19 +550,19 @@ describe("Go back: the list and its window", () => {
     await click(boxOf("Changed again later", "q3.csv"));
     expect(listed("Changed again later")[0]?.textContent).toContain("Undo brings it back");
     await click(within(dialog(), "Go back"));
-    await settleUntil(() => files.get("q3.csv") === "q1" && !dialog());
+    await wentBack(c);
     expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["q1", "b1"]);
     expect(await c.undoGoBack()).toMatchObject({ ok: true });
     expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["my own edit", "b2"]);
   });
 
   it("keeps an unticked file as it is now", async () => {
-    const { files } = await setup();
+    const { c, files } = await setup();
     await openPicker();
     await askFrom("Fix q3.csv");
     await click(boxOf("What changes", "q3.csv"));
     await click(within(dialog(), "Go back"));
-    await settleUntil(() => files.get("budgets.md") === "b1" && !dialog());
+    await wentBack(c);
     expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["q2", "b1"]);
   });
 
@@ -777,7 +779,7 @@ describe("Go back: Save this point", () => {
     expect(dialog()?.textContent).toContain("Go back to “q3 fixed”");
     expect(listed("What changes").map((li) => li.textContent)).toEqual(["budgets.mdGoes back to how it was"]);
     await click(within(dialog(), "Go back"));
-    await settleUntil(() => files.get("budgets.md") === "b1" && !dialog());
+    await wentBack(c);
     expect(files.get("q3.csv")).toBe("q2");
     expect(ids(c)).toEqual(["m1", "i1", "m2", "i2"]);
     // The point is still listed, and is now where the chat is.

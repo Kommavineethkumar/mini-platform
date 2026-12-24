@@ -1714,6 +1714,19 @@ export function botCircuitState(health: BotHealth | undefined): BotCircuitState 
   return (health?.consecutiveFailures ?? 0) > 0 ? "half_open" : "closed";
 }
 
+/** What to draw a bot's face from: its own look, with its id as the seed and the icon of its job where it chose none. */
+export function botLookOf(c: Pick<BotRuntimeSource, "id" | "title" | "botRole" | "botIdentity">, identity = clampBotIdentity(c.botIdentity)): NonNullable<BotRuntimeState["look"]> {
+  const own = identity?.look;
+  const icon = own?.icon ?? botIconFor({ seed: own?.seed, title: c.title, role: c.botRole, tagline: identity?.tagline });
+  return {
+    seed: own?.seed ?? c.id,
+    ...(own?.hue !== undefined ? { hue: own.hue } : {}),
+    ...(own?.glyph ? { glyph: own.glyph } : {}),
+    ...(icon ? { icon } : {}),
+    ...(own?.picture ? { picture: true as const, ...(own.drawn ? { drawn: true as const } : {}) } : {}),
+  };
+}
+
 /** A bot's fleet state from its stored record and its open dead letters. */
 export function botRuntimeOf(c: BotRuntimeSource, deadLetterCount = 0): BotRuntimeState {
   const triggers = Array.isArray(c.botTriggers) ? c.botTriggers : [];
@@ -1721,21 +1734,12 @@ export function botRuntimeOf(c: BotRuntimeSource, deadLetterCount = 0): BotRunti
   const circuitState = botCircuitState(c.botHealth);
   const identity = clampBotIdentity(c.botIdentity);
   const tagline = identity?.tagline;
-  const own = identity?.look;
-  const icon = own?.icon ?? botIconFor({ seed: own?.seed, title: c.title, role: c.botRole, tagline });
-  const look: NonNullable<BotRuntimeState["look"]> = {
-    seed: own?.seed ?? c.id,
-    ...(own?.hue !== undefined ? { hue: own.hue } : {}),
-    ...(own?.glyph ? { glyph: own.glyph } : {}),
-    ...(icon ? { icon } : {}),
-    ...(own?.picture ? { picture: true as const, ...(own.drawn ? { drawn: true as const } : {}) } : {}),
-  };
   return {
     id: c.id,
     title: c.title,
     role: c.botRole ?? "",
     ...(tagline ? { tagline } : {}),
-    look,
+    look: botLookOf(c, identity),
     mode: c.botMode ?? "read",
     enabled: !c.archived,
     paused: circuitState === "open" || (triggers.length > 0 && triggerCount === 0),
