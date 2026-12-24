@@ -106,6 +106,14 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 
 **The launcher to any app** ("Send to…" on a found note, task, event or chat; `ui/shell/src/frame/palette/sendTo.ts`): beside what `sendContent.ts` reads, `back`, what opens the row again in its own app (`wayBack`), so the app that gets it can say where it is from and open it again. With the lab `labs.wentto` on, the shell remembers on this device which app it went to (`state/wentTo.ts`): the two app ids, a hash of the ids, the kind of thing made and the plain ids that open it. Never a title, a text, an address or a file name; nothing for a send without `back`, while presenting or while locked. An app that asks (`mini.links.of`) hears only of what it sent itself. Tests: `ui/shell/src/state/wentTo.ui.test.ts`, `ui/shell/src/frame/wentToOpen.ui.test.ts`, `sdk/js/test/links.test.ts`.
 
+**Any app to an app in another project** ("Another project…" in the "Send to…" window; Labs `labs.sendplace`, off by default; `ui/shell/src/state/sendElsewhere.ts`, `ui/shell/src/frame/sendElsewhere.ts`, CONTRACT § 3.8 "To another project"): view params `{ intent, data, from }`, opened by the shell in the place the person chose:
+
+| Intent | What crosses | Stays behind | Test |
+|---|---|---|---|
+| `share.text` | `{ title?, text }` | `back`, `url`, sources and every id | `ui/shell/src/state/sendElsewhere.test.ts` (the exact keys), `ui/shell/src/frame/sendElsewhere.ui.test.ts` (each step, who is offered what, what the sender hears) |
+| `share.url` | `{ title?, url, excerpt? }`, `http` and `https` only | the same | the same |
+| `create.event` | `{ title, notes?, start?, end? }` | the same, `url` among them | the same |
+
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.
 
 ## Private state
@@ -1013,11 +1021,13 @@ there for a task of the board, to link to it or mark it done. Board does not put
 
 In a personal workspace every event is an Only me event, so `schedule.events.list.v1`, which any app and Chat may call, says only "A
 private event" there. `schedule.day.v1` gives the titles to four of Mini's own screens and to nobody else. The setting "Show my event
-titles in Focus, Capital, Check-ins and the Dashboard" (Schedule, on by default) turns them back into busy blocks.
+titles in Focus, Capital, Check-ins, People and the Dashboard" (Schedule, on by default) turns them back into busy blocks.
+`schedule.with.person.v1` gives a person's open page in People the Only me events that name that person, under the same setting.
 
 | Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
 |---|---|---|---|---|---|
 | `apps/schedule/src/day.ts` `mayReadDay`, `dayFor` (`schedule.day.v1`) | a call by one of the four apps | asked with `{ from?, to?, limit? }`, the list action's days and limits; the answer is `{ events: [{ title, start, end, day, kind, mine?, private?, busy? }], from, to, now, truncated, incomplete?, problem? }` | `dev.mini.focus`, `dev.mini.capital`, `dev.mini.dashboard`, `dev.mini.checkin`, by the actor the host states | notes, links, people, the host and ids of events. Refused before anything is read: every other app, an agent (also one working through one of the four), a guest, a command, and any call with a task. Setting off: no title of an Only me event. Mini locked: no events | `apps/schedule/test/day.test.ts` |
+| `apps/schedule/src/withPerson.ts` `mayAskWith`, `eventsWith` (`schedule.with.person.v1`) | the page of one person in People, while it is on screen | asked with `{ who, from, to }`: up to 6 full names and addresses of that person, at most 200 days; the answer is `{ events: [{ id, title, start, end, day, repeats?, host?, people?, private }], off?, incomplete?, problem? }`, only Only me events that name them | `dev.mini.people`, by the actor the host states | notes, links, and anything of an event that does not name them. Refused before anything is read: every other app, an agent (also through People), a guest, a command, and any call with a task. Setting off: no events | `apps/schedule/test/with-person.test.ts`, `apps/people/test/private-events.test.ts` |
 | `apps/dashboard/src/wrapUpState.ts` (`readDay` in `host.ts`) | "Wrap up the day" while it is open, at most every five minutes | asked with `{ from, to }`, both tomorrow; the first event's title and time, and how many more there are, in memory only | the Dashboard's own card, hidden while presenting | a tile, a pinned action and the widget builder are refused the action (`named` in `host.ts`) and do not list it: an assistant can choose a tile's action (`dashboard.widget.add.v1`), and what tiles show is handed to other apps (`dashboard.widgets.read.v1`) | `apps/dashboard/test/host-day.test.ts`, `wrapup.ui.test.tsx` |
 
 Focus and Check-ins are in the tables below. An app that reads the day must do it from its own view. A worker action that did would
