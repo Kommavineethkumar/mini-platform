@@ -21,7 +21,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Agent** (`ask.agent`): `prompt` (string); `attachments[]`, each `{ kind: "page", title, url, text }`. `text` is the page's visible text up to 4000 characters, or the person's selection. Nothing else: no profile, engine, cookie, history, tab id or webview id.
 
-**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`), `send`, `source`; `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
+**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, and `from`, where the words came from, read with `parseSource`), `send`, `source`; `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
 
 **Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
 
@@ -57,6 +57,13 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | `worker.ts` `browser.kept.list.v1` and `browser.kept.about.v1` (`kept.items` v1, rows built in `core/kept.ts`) | stored bookmarks: title (else the host), the host as the Bookmarks page shows it, folder name, date added, and the address in `open.params.url`; with Labs' Gathered highlights on, highlighted pages: title, the first highlight's text (list) or each highlight's text (about), how many. Never history, open tabs, a reader's note beside a highlight or where a page came from | any app or agent that calls the action (Notes' shelf and "Kept about this"); highlight rows only to the person and Notes (`dev.mini.notes`), never to an agent run, a guest agent or another app | the worker never reads private tabs (`KV.private`); a bookmark saved from a private tab is marked `private` (`ui/Main.tsx` `saveBookmark`, `core/bookmarks.ts`) and left out; a private tab never keeps a highlight (`highlights.ts`); only plain http(s) addresses without user info leave, re-checked for `open` | `worker.kept.test.ts`, `core/kept.test.ts` |
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
+
+## What the Agent sends out with a source
+
+| Exit (file) | What is sent | To whom | How a private tab is excluded | Test |
+|---|---|---|---|---|
+| `apps/agent/src/ui/notesFromChat.ts` `saveToNotesView` (Save to Notes on an answer or a report) | `{ capture: { title, text, textCut?, selection?, quoted?, app, prefer }, kinFrom }`: the answer, or the part selected, then `## Sources` with the title and address (no session fields) of each page read, the path and page of each PDF and the title of each note; at most 20 | Notes' `capture` view, saved only when the person presses Save there | `keptSources` sends no source from a run that used a private tab or ran Incognito; an attached tab has no address unless the Browser's tab list, which never names a private tab, names it | `apps/agent/test/sources.test.ts`, `answer-sources.test.tsx`, `note-mentions.test.tsx` |
+| `apps/agent/src/ui/AnswerSources.tsx` `openSource`, `Chat.tsx` `SentChip` | `sourceView(ref)`: the page's address, a PDF's path, page and quote, or a note's or chat's id | the Browser, the Reader, Notes or the Agent, on the person's press | the same `from`; nothing is built for a private tab | `apps/agent/test/answer-sources.test.tsx` |
 
 ## Canvas, Creative and Builder
 
