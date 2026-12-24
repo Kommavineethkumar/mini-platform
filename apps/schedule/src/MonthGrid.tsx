@@ -5,7 +5,8 @@ import type { Ref } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, gridStep, useListMotion, useSettle } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, rangeLabel, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
-import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
+import { folded } from "./appDates";
+import { overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
 import { CANT, askSaid, askWords, type Turnout } from "./replies";
@@ -88,7 +89,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
               const events = entries.filter((o) => o.value.start < next && o.value.end > day)
                 .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
               const on = overlaysOnDay(overlays, day);
-              const others = [...on.allDay, ...on.timed];
+              const others = [...folded(on.allDay), ...on.timed];
               const asked = marks.filter((m) => m.start < next && m.end > day).sort((a, b) => a.start - b.start);
               const total = events.length + asked.length + others.length;
               const eventCount = events.length === 1 ? "1 event" : `${events.length} events`;
@@ -120,8 +121,8 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                         const it = row.it;
                         return (
                           <li key={it.id} data-flip-key={flipKey(it.id)}>
-                            <button type="button" class={`month-ev ov ${it.source}`} data-event={it.id} tabIndex={tabIndex} title={`${it.title} · Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
-                              <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>
+                            <button type="button" class={`month-ev ov ${it.source}`} data-event={it.id} tabIndex={tabIndex} title={`${it.title} · Open in ${overlayApp(it)}`} onClick={() => onOpenItem(it)}>
+                              <Icon name={overlayIcon(it)} size={11} /><span class="t">{it.title}</span>
                             </button>
                           </li>
                         );

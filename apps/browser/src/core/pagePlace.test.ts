@@ -26,7 +26,7 @@ const items = (s: TabsState, id = "a", sel = "") => pagePlaceItems(tab(s, id), s
 describe("what the page's menu offers", () => {
   it("an unpinned page: Pin this place, naming the selected words when there are some", () => {
     expect(items(desk())).toEqual(["pin:Pin this place"]);
-    expect(items(desk(), "a", "Every line")).toEqual(["pin:Pin this place, with the selected words"]);
+    expect(items(desk(), "a", "Every line")).toEqual(["pin:Pin this place with the selection"]);
   });
   it("never a private tab, the agent's tab or a page that is not on the web", () => {
     const s = apply(emptyTabs(), open("p", "https://docs.example/", "P", { private: true }), open("g", "https://docs.example/", "G", { agent: true }), open("n", "about:blank", "New tab"));

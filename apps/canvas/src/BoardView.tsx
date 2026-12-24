@@ -48,6 +48,7 @@ import type { Tool } from "./tools";
 import { tidyTargets } from "./align";
 import { tidyScope } from "./lineup";
 import type { TidyAction } from "./Tidy";
+import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { ArrangeMenu, BoardMoreMenu, ShapePicker, useAnchored, ZoomMenu, type MoreRow } from "./boardMenus";
 import { ToolIcon } from "./toolIcons";
 import { hintText } from "./CommandMenu";
@@ -292,6 +293,8 @@ export interface BoardViewProps {
   askAgent?: () => void;
   /** What Export has in scope as one note, with its sources (boardWords.ts). */
   saveToNotes?: (scope: ExportScope) => void;
+  /** Add to a task… (addWork.ts): the selection, or the whole board, as linked work on a task of Board. */
+  addToTask?: (what: "selection" | "board") => void;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
   pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
   setToast: Dispatch<StateUpdater<string | null>>;
@@ -404,6 +407,25 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (more?.isConnected) more.focus({ preventScroll: true });
     else canvasRef.current?.focus({ preventScroll: true });
   };
+  // Opened from the keyboard, Layers takes it: the list is how a shape is reached without a pointer, and it sits past the board
+  // in the tab order. Asked once the menu that opened it has handed focus back; opened with the pointer, focus stays where it is.
+  const byKey = useRef(false);
+  useEffect(() => {
+    const win = canvasRef.current?.ownerDocument.defaultView;
+    const on = (e: Event) => { byKey.current = e.type === "keydown"; };
+    for (const type of ["keydown", "pointerdown"]) win?.addEventListener(type, on, true);
+    return () => { for (const type of ["keydown", "pointerdown"]) win?.removeEventListener(type, on, true); };
+  }, []);
+  useEffect(() => {
+    const doc = canvasRef.current?.ownerDocument;
+    if (!layersOpen || unavailable || !doc || !byKey.current) return;
+    const t = setTimeout(() => {
+      const at = doc.activeElement;
+      // Still on the button that opened it, or on the board (the command menu): not once something else has been gone on to.
+      if (doc.hasFocus() && (at === canvasRef.current || at === doc.body || at?.closest(".bar"))) layersRef.current?.querySelector<HTMLElement>('button[data-layer-id][tabindex="0"]')?.focus();
+    }, LAYERS_FOCUS_MS);
+    return () => clearTimeout(t);
+  }, [layersOpen, unavailable]);
   // After an export: "Saved as canvas-board.png" in the notice at the bottom, which leaves by itself. It takes no focus, and
   // its own status role is the one announcement (the shell's toast is not used for it). A problem goes to the warning toast.
   const [exported, setExported] = useState<{ text: string; at: number } | null>(null);
@@ -769,6 +791,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
   ] : [];
   if (selection.length) moreRest.unshift(...starting);
+  // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
+  if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
   moreRest.push(
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
@@ -824,6 +848,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     edit: (id) => (menuUp.inList && p.renameShape ? startRename(id) : p.dispatch({ type: "edit", id })),
     cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.inList ? undefined : menuUp.at),
     duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
+    ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
     selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), commandMenu: nav.openMenu,
@@ -1434,6 +1459,8 @@ function LayersList({
 
 /** How many rows Layers starts with, and how many more each time it is scrolled to its end. */
 const LAYERS_FIRST = 60;
+/** How long after Layers opens its list takes the keyboard: the menu that opened it gives focus back to its button first. */
+const LAYERS_FOCUS_MS = 60;
 const LAYERS_MOVING = `li[data-flip-key]:nth-child(-n + ${LAYERS_FIRST})`;
 
 /** Where the board's description for a screen reader is: the selected shape, or where every shape is listed. */

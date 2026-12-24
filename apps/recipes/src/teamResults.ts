@@ -88,6 +88,8 @@ export interface TeamResult extends NewResult {
 
 const ID = /^result~r_[a-z0-9]{1,40}~./;
 export const resultId = (id: string, person: string): string => `result~${id}~${person}`;
+/** Whose a result is, by its key. */
+export const sharerOf = (key: string): string => key.split("~").slice(2).join("~");
 export const isResultKey = (key: string): boolean => key.startsWith("result~r_");
 
 /** An entry checked and cleaned, or null for what is not one. */
@@ -104,7 +106,7 @@ export function readResult(v: unknown): ResultValue | null {
 /** The results a room holds, newest first. One under someone else's name is not theirs, whoever wrote it. */
 export function resultList(entries: readonly CollabEntry<unknown>[], me: string, now = Date.now()): TeamResult[] {
   return entries.flatMap((e): TeamResult[] => {
-    const r = ID.test(e.id) && e.id.split("~").slice(2).join("~") === e.by ? readResult(e.value) : null;
+    const r = ID.test(e.id) && sharerOf(e.id) === e.by ? readResult(e.value) : null;
     if (!r) return [];
     const { v: _v, kind: _k, ...rest } = r;
     return [{ ...rest, key: e.id, mine: e.by === me, at: e.pending ? now : e.at, ...(e.pending ? { waiting: true as const } : {}) }];

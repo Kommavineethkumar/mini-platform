@@ -1,5 +1,6 @@
 // A collection run from top to bottom: one line for each request as it goes, one sentence at the end, and the runs before it.
 import { Button, Icon } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { labelOf } from "../core/address";
 import { type CheckResult, gotLine, sayMs, sentence, statusWords } from "../core/checks";
 import { EMPTY_BOOK, type Fact, type Run, runOk, runPart, truth } from "../core/history";
@@ -9,11 +10,16 @@ import { sayTests } from "../core/widgets";
 import type { Collection, Req } from "../core/types";
 import { explain } from "../host";
 import type { Tests } from "../model";
-import { Mark, type Tone } from "./parts";
-
-const whenOf = (at: number): string => new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(at);
+import { Mark, type Tone, whenOf } from "./parts";
+import { RowsRun } from "./Rows";
+import { useWays } from "./Ways";
 
 export function RunView({ m, set, side }: { m: Tests; set: Collection; side: boolean }) {
+  const ways = useWays(m, set);
+  return <>{m.state.labs.rows && m.state.tables[set.id] ? <RowsRun m={m} set={set} ways={ways.bar} onTable={() => ways.open("rows")} /> : <OneRun m={m} set={set} side={side} ways={ways.bar} />}{ways.dialog}</>;
+}
+
+function OneRun({ m, set, side, ways }: { m: Tests; set: Collection; side: boolean; ways: ComponentChildren }) {
   const live = m.state.run?.set === set.id ? m.state.run : undefined, res = live?.result, going = !!live && !res, book = m.state.books[set.id] ?? EMPTY_BOOK, past = book.runs[book.runs.length - 1];
   const done = new Map((live?.done ?? []).map((o) => [o.id, o])), facts = new Map((!live ? past?.facts ?? [] : []).map((f) => [f.r, f])), names = set.requests.map((r) => ({ id: r.id, name: labelOf(r) }));
   const failed = live?.done.filter((o) => o.state !== "passed" && o.state !== "notrun").length ?? 0;
@@ -39,9 +45,10 @@ export function RunView({ m, set, side }: { m: Tests; set: Collection; side: boo
         </div>
         <div class="ts-run-do">
           {res && !res.stopped && <Button icon="copy" onClick={() => void copy()}>Copy report</Button>}
-          {going ? <Button icon="stop" onClick={() => m.stopRun()}>Stop</Button> : <Button kind="primary" icon="play" disabled={!set.requests.length} onClick={() => void m.runAll(set.id)}>{res || past ? "Run again" : "Run all"}</Button>}
+          {going ? <Button icon="stop" onClick={() => m.stopRun()}>Stop</Button> : <Button kind="primary" icon="play" disabled={!set.requests.length || m.busy()} onClick={() => void m.runAll(set.id)}>{res || past ? "Run again" : "Run all"}</Button>}
         </div>
       </header>
+      {!going && ways}
       {/* The line. While a run goes on it is in pieces; when everything holds they close up into one, and what failed falls out of it. */}
       <div class="ts-tape" data-over={over} aria-hidden="true"><span>{set.requests.map((r) => <i key={r.id} data-tone={toneOf(r)} />)}</span>{over && <Mark tone={over === "part" ? "skip" : over} size={22} />}</div>
       <div class="ts-run-cols" data-side={side && many ? "" : undefined}>
