@@ -38,6 +38,23 @@ Free cancellation until 12 May 2027`)).toEqual({ type: "stay", title: "Hotel Gio
   });
 });
 
+describe("days and times written as a stretch", () => {
+  it("reads both days when the month or the year is said once", () => {
+    const days = (text: string, near = {}) => { const { from, to, notes } = readBooking(`Hotel Roma\n${text}`, near); return [from, to, notes.length]; };
+    for (const near of [{}, { from: "2026-12-26", to: "2027-01-05" }]) {
+      for (const t of ["Dec 28 - 30, 2026", "Dec 28-30 2026", "December 28th to 30th, 2026", "28 - 30 Dec 2026", "Mon, Dec 28 to Wed, Dec 30, 2026", "28 Dec - 30 Dec 2026"]) expect(days(t, near), t).toEqual(["2026-12-28", "2026-12-30", 0]);
+      for (const t of ["Dec 28 – Jan 3, 2027", "28 Dec - 3 Jan 2027"]) expect(days(t, near), t).toEqual(["2026-12-28", "2027-01-03", 0]);
+    }
+    expect(days("Dec 28, 2026 - 30 guests")).toEqual(["2026-12-28", undefined, 0]);
+    expect(days("Dec 28 - 30 guests", { from: "2026-12-26", to: "2027-01-05" })).toEqual(["2026-12-28", undefined, 1]);
+  });
+  it("gives an “am” or “pm” at the end to both times", () => {
+    const times = (text: string) => { const { fromTime, toTime } = readBooking(`Tour\n28 Dec 2026 ${text}`); return [fromTime, toTime]; };
+    expect(["1:00 - 3:00 pm", "1:30 to 3pm", "9 - 11 am", "11:30 - 1 pm", "11 - 1 pm", "9:00-11:00", "Gate 4 - 11:30 am"].map(times))
+      .toEqual([["13:00", "15:00"], ["13:30", "15:00"], ["09:00", "11:00"], ["11:30", "13:00"], ["11:00", "13:00"], ["09:00", "11:00"], ["11:30", undefined]]);
+  });
+});
+
 describe("what is not sure", () => {
   it("leaves a day that can be read two ways empty, and says so", () => {
     const text = "Car rental. Pick-up: 05/06/2027 10:00";
