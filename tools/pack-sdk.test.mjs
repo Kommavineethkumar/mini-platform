@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { outsideFile, scaffold, sdkFiles } from "./create-app.mjs";
-import { INDEX_FILE, PACKAGES, fullSpecifiers, packSdk, packedManifest, shippedFiles } from "./pack-sdk.mjs";
+import { INDEX_FILE, PACKAGES, exportsOf, fullSpecifiers, packSdk, packedManifest, shippedFiles } from "./pack-sdk.mjs";
 
 const temp = (t) => { const d = mkdtempSync(join(tmpdir(), "mini-sdk-")); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
 
@@ -38,6 +38,13 @@ test("packing @mini/types writes JavaScript with its types, and the index the sc
   assert.deepEqual(index, { schema: 1, packages: { "@mini/types": "mini-types-0.1.0.tgz" } });
   assert.deepEqual(readdirSync(out).sort(), [INDEX_FILE, "mini-types-0.1.0.tgz"]);
   assert.ok(sdkFiles(out)["@mini/types"].startsWith("file:"));
+});
+
+test("every file of @mini/types is exported by its own name: Vite reads a \"./*.ts\" pattern loosely and loses pointParts", () => {
+  const exp = exportsOf("@mini/types", {});
+  assert.deepEqual(Object.keys(exp).filter((k) => k.includes("*")), []);
+  assert.deepEqual(exp["./pointParts"], { types: "./pointParts.d.ts", default: "./pointParts.js" });
+  assert.equal(exp["./kinds.ts"], "./kinds.js");
 });
 
 test("--sdk makes a project that needs no workspace, and says how to pack when there is nothing there", (t) => {

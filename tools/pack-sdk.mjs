@@ -90,10 +90,16 @@ export function packedManifest(source, versions, extra = {}) {
   return JSON.parse(JSON.stringify(out)); // drops the undefined ones
 }
 
-function exportsOf(name, source) {
+/** The `exports` of a packed package. */
+export function exportsOf(name, source) {
   if (name === "@mini/types") {
-    // Imported by file (`@mini/types/kinds`), by the Vite preset with the extension too.
-    return { ".": { types: "./index.d.ts", default: "./index.js" }, "./manifest.schema.json": "./manifest.schema.json", "./package.json": "./package.json", "./*.ts": "./*.js", "./*": { types: "./*.d.ts", default: "./*.js" } };
+    // Imported by file (`@mini/types/kinds`), by the Vite preset with the extension too. Every file by its own name, no patterns:
+    // Vite reads the dot of a "./*.ts" pattern as any letter, so `pointParts` would match it and not be found.
+    const files = shippedFiles(PACKAGES[0]).sources.filter((f) => f !== "index.ts").map((f) => f.replace(/\.tsx?$/, ""));
+    return {
+      ".": compiled("./index.ts"), "./manifest.schema.json": "./manifest.schema.json", "./package.json": "./package.json",
+      ...Object.fromEntries(files.flatMap((f) => [[`./${f}`, compiled(`./${f}.ts`)], [`./${f}.ts`, `./${f}.js`]])),
+    };
   }
   if (!source.exports) return { ".": compiled(`./${source.main}`), "./package.json": "./package.json" };
   const out = {};
