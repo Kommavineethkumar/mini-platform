@@ -3,10 +3,15 @@
 .pu-said { display: flex; align-items: center; gap: var(--sp-15); }
 .pu-said:empty { display: none; }
 .hist-row.pu-row { height: auto; min-height: 60px; padding-block: var(--sp-15); }
-.hist-row.pu-row .lnk { flex-direction: column; align-items: stretch; justify-content: center; gap: var(--sp-05); }
+.hist-row.pu-row .lnk { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: var(--sp-05); }
 .hist-row.pu-row .lnk .ho { max-width: 100%; }
 .pu-now, .pu-was { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pu-was { color: var(--muted); font-size: var(--fs-sm); }
 .pu-times { margin-top: var(--sp-3); }
 .pu-ctl { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
-@container page-updates (max-width: 420px) { .pu-now { white-space: normal; } }
+@container page-updates (max-width: 480px) {
+  .pu-now { white-space: normal; }
+  /* The words keep the row's width and the times go under them. */
+  .pu-times .mini-disc-body > div { flex-wrap: wrap; row-gap: var(--sp-2); }
+  .pu-times .mini-disc-body > div > :first-child { flex-basis: 100% !important; }
+}
