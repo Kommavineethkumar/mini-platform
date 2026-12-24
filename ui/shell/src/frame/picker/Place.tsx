@@ -15,7 +15,7 @@ import { api, explain } from "../../api/client";
 import { paletteSession } from "../../state/desktopBridge";
 import { protection, showsLock } from "../../state/lock";
 import { coerceInput, type Field, type FormValues } from "../../state/schema";
-import { scoreItem } from "../../state/rank";
+import { findIn } from "./findIn";
 import { FieldInput } from "../PaneField";
 import { lazyComponent } from "../lazy";
 import type { AnswerWays, Exchange } from "../palette/answerOpen";
@@ -396,10 +396,8 @@ const columns = (el: HTMLElement | null): number => {
 };
 
 export function filtered(l: LauncherListScreen, q: string): LauncherListScreen["sections"] {
-  return l.sections.map((s) => ({
-    ...s,
-    items: s.items.map((it) => ({ it, n: scoreItem({ id: it.id, kind: "view", title: it.title, sub: it.subtitle, keywords: [...(it.keywords ?? []), ...(it.tags ?? []).map((t) => t.text)] }, q) })).filter((x) => x.n > 0).sort((x, y) => y.n - x.n).map((x) => x.it),
-  })).filter((s) => s.items.length);
+  const found = findIn(l.sections.map((s) => s.items), q, (it) => ({ id: it.id, title: it.title, sub: it.subtitle, keywords: [...(it.keywords ?? []), ...(it.tags ?? []).map((t) => t.text)] }));
+  return l.sections.map((s, i) => ({ ...s, items: found[i] ?? [] })).filter((s) => s.items.length);
 }
 
 export function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {

@@ -752,7 +752,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       keepSelected();
       setCross({ ...r, q: query, source, place: only?.word });
     };
-    const t = setTimeout(() => { void searchFound(lines.phrase ?? query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, lines.phrase ? { meant: () => null } : wordsToFind(query, !!only || reelFocus || scopedOn, all, opened), searchRows()).then(accept); }, 180);
+    const t = setTimeout(() => { void searchFound(lines.phrase ?? query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, lines.phrase ? { meant: () => null } : wordsToFind(query, !!only || reelFocus || scopedOn, all, opened, actions, ws), searchRows()).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q, scope, actions, locked, ws, source, stops, only, rowsRead]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
@@ -1248,7 +1248,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(placeCityOffer(lead.place(listed), city), quick, q), q, set), glance.glance, glance.items);
   })()), alias ? 1 : 0), glance.items.length > 0, alias ? 1 : 0))), q, examples), alias ? 1 : 0), alias ? 1 : 0))), taking, alias ? 1 : 0), alias ? 1 : 0), [taking, listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, withApps, scope, tools.found, lead, people.place, lines, walk.place, reminders.place, needs.place, nextUp, examples, city]);
-  const groups = mention.on ? mention.place(ranks, here.items) : ranks;
+  const groups = mention.place(ranks, here.items);
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
@@ -1783,7 +1783,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const needsDeps: NeedsDeps = { actions, close, say: setSaid, menu: (m) => { if (!locked) setRowActions(m); }, form: (row) => changeQuick(row) };
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
-    if (mention.offering) return [{ id: "main", title: mainLabel(), icon: "plus", run: () => run(it) }];
+    if (mention.offering || mention.verb(it) === "add") return [{ id: "main", title: mainLabel(), icon: "plus", run: () => run(it) }];
     if (changeOf(it) || undoOfItem(it)) return [{ id: "main", title: mainLabel(), icon: "history", run: () => run(it) }];
     const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
     const found = locked ? [] : [...teamActions(it, { close, run: pressCommand }), ...hits.rows(foundOf(it))];

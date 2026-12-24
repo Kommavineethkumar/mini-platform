@@ -9,7 +9,7 @@ import { MORE_KINDS } from "./moreKinds";
 
 /** The most that can be held at once. */
 export const PICKS_MAX = 50;
-const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", ...MORE_KINDS]);
+const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history", "recent", "chat", "note", "file", "folder", "task", "recipe", "bot", ...MORE_KINDS]);
 
 /** The found thing a row stands for, or null for a row that is something else (a command, an app, a setting, one line of a file). */
 export function foundOf(it: PaletteItem | undefined): CrossHit | null {

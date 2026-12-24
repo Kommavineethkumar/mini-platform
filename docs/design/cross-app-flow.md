@@ -744,7 +744,8 @@ asks). From Keep in touch only the name, when you last talked and whether a numb
 circles and past talks are dropped. From People, your own contacts, only the name and whether a number or an email is kept are used
 (`people.launcher.names.v1`); a contact that is a teammate (by email) or someone from Keep in touch (by name) is one row with them. To
 tell who is a teammate, People is asked about the addresses of the teammates the words name, and answers only which of those is on whose
-card. These presses hand something on:
+card. Keep in touch is asked the same (`keepintouch.people.search.v1` with `emails`), and someone there with a teammate's name and address
+is one row with them. These presses hand something on:
 
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
@@ -823,9 +824,10 @@ when Mini locks.
 
 ## "@" in a question, from the launcher
 
-"Summarise @bud" in the launcher (⌘K) lists the person's own notes, files, tasks, events, tabs and chats of that name; a picked one stands
-in the question as "@Budget" and goes with it (`ui/shell/src/frame/palette/mention.ts`, `useMention.ts`). While a person types, only the
-search the launcher already has is asked, with the letters after "@". What a thing holds is read on the press that asks, by
+"Summarise @bud" in the launcher (⌘K) lists the person's own notes, files, tasks, events, tabs, bookmarks and chats of that name; a picked one
+stands in the question as "@Budget" and goes with it (`ui/shell/src/frame/palette/mention.ts`, `useMention.ts`). While a person types, only the
+search the launcher already has is asked, with the letters after "@". A question that names a thing without "@" ("summarise Budget for
+spring") gets a second row that adds it (`namedThing.ts`): the question goes as typed unless that row is pressed. What a thing holds is read on the press that asks, by
 `mentionRun.ts` `readMentions` through `gatherHit` (the table under "Send to…": the same read-only actions, limits, refusals and
 workspace check). When one of them cannot be read, nothing is sent and the launcher says why. At most five things. The rows and the
 side say what goes before Return.
