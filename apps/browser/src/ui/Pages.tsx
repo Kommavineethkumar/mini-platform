@@ -489,7 +489,7 @@ export function middleOpens(open: ((url: string) => void) | undefined, url: stri
   };
 }
 
-function StarterTile({ s, onOpen, onOpenBackground }: { s: (typeof STARTERS)[number]; onOpen(url: string): void; onOpenBackground?(url: string): void }) {
+function StarterTile({ s, onOpen, onOpenBackground, menu }: { s: (typeof STARTERS)[number]; onOpen(url: string): void; onOpenBackground?(url: string): void; menu: RowMenu }) {
   const saved = findBookmark(bookmarks.value, s.url);
   const workspace = mini.context?.workspace;
   type Change = { workspace: string | undefined; removeId?: string };
@@ -548,7 +548,7 @@ function StarterTile({ s, onOpen, onOpenBackground }: { s: (typeof STARTERS)[num
   return (
     <div>
       <div class="qtile start-tile starter">
-        <button type="button" class="starter-open" {...middleOpens(onOpenBackground, s.url)} onClick={(e) => { if (!previewClick(e, s.url)) onOpen(s.url); }} title={`${s.url} · Shift-click to preview`} aria-label={`Open ${s.title}`}>
+        <button type="button" class="starter-open" {...middleOpens(onOpenBackground, s.url)} {...menuOpens(menu, s.url)} onClick={(e) => { if (!previewClick(e, s.url)) onOpen(s.url); }} title={`${s.url} · Shift-click to preview`} aria-label={`Open ${s.title}`}>
           <SiteBadge url={s.url} title={s.title} initial={s.title[0]} /><span class="tx"><span class="n" dir="auto">{s.title}</span><span class="d">{s.sub}</span></span>
         </button>
         <button type="button" class={`starter-pin${saved && !check ? " on" : ""}`} aria-pressed={check ? undefined : !!saved}
@@ -608,8 +608,23 @@ function useRowMenu() {
   };
 }
 
+type RowMenu = ReturnType<typeof useRowMenu>;
+
+/** A tile's way to its menu: right-click, or the menu key (Shift+F10) on the focused tile, which has no More button of its own. */
+function menuOpens(menu: RowMenu, id: string) {
+  return {
+    "aria-keyshortcuts": "Shift+F10",
+    onContextMenu: (e: MouseEvent) => menu.atPointer(id, e),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
+      e.preventDefault();
+      if (!e.repeat) menu.below(id, e);
+    },
+  };
+}
+
 /** The menu of a page in one of Mini's own lists: the other places it can open and its address, then what that list adds. */
-function PageRowMenu({ menu, label, url, ways, children }: { menu: ReturnType<typeof useRowMenu>; label: string; url: string; ways: OpenWays; children?: ComponentChildren }) {
+function PageRowMenu({ menu, label, url, ways, children }: { menu: RowMenu; label: string; url: string; ways: OpenWays; children?: ComponentChildren }) {
   if (!menu.at) return null;
   const { background, beside } = ways;
   return (
@@ -645,11 +660,11 @@ export function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFo
 }
 
 /** A start page tile. With Look again on, a page holding changes not looked at yet wears "2 changes since Tue" in place of its host. */
-function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground, onOpenBeside }: { url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void }) {
+function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, menu }: { menu: RowMenu; url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void }) {
   const ch = onOpenAtChange ? tileChangeFor(url, viewer) : undefined;
   const ways = { background: onOpenBackground, beside: onOpenBeside };
   return (
-    <button type="button" class="qtile start-tile" {...middleOpens(onOpenBackground, url)} onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange, ways)} title={pageRowTitle(url, ch, Date.now(), ways, onOpenAtChange)}>
+    <button type="button" class="qtile start-tile" {...middleOpens(onOpenBackground, url)} {...menuOpens(menu, url)} onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange, ways)} title={pageRowTitle(url, ch, Date.now(), ways, onOpenAtChange)}>
       <SiteBadge url={url} title={title} />
       <span class="tx"><span class="n" dir="auto">{title || hostOf(url)}</span>{ch ? <Chip class="qtile-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip> : <span class="d">{placeOf(url, title)}</span>}</span>
     </button>
@@ -709,6 +724,9 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
   useSettle(tilesBox, picked, SETTLE_SM);
   const startBox = useRef<HTMLDivElement>(null);
   useRowMotion(startBox, [...(showStarters ? ["starters"] : []), ...(fresh ? ["import"] : [])], { selector: ":scope > [data-flip-key]" });
+  // A tile's own menu, as on History and Bookmarks. A suggested site keeps its own bookmark button, so its menu leaves that out.
+  const menu = useRowMenu();
+  const menuTile = menu.at ? [...tiles, ...(showStarters ? STARTERS : [])].find((t) => t.url === menu.at?.id) : undefined;
   // Look again: one local read per tile, afresh each time the page is shown, in another tab or profile, or the switch turns on.
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
   const tileUrls = tiles.map((t) => t.url);
@@ -721,6 +739,9 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
       <StartMark privateTab={privateTab} />
       <StartSearch onOpen={onOpen} privateTab={privateTab} draft={searchDraft} onDraftChange={onSearchDraftChange} />
       {privateTab && <PrivateNote />}
+      {menuTile && <PageRowMenu menu={menu} label="Page actions" url={menuTile.url} ways={{ background: onOpenBackground, beside: onOpenBeside }}>
+        {!showStarters && !findBookmark(bookmarks.value, menuTile.url) && <MenuItem icon="bookmark" onClick={menu.pick(() => bookmarkPage({ url: menuTile.url, title: menuTile.title, private: privateTab }))}>Add to bookmarks</MenuItem>}
+      </PageRowMenu>}
       {tiles.length > 0 && (
         <section class="start-picks" aria-label={pick === "recent" ? "Recently visited" : "Bookmarks"}>
           <div class="start-picks-head">
@@ -728,7 +749,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
             <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>
           </div>
           <div ref={tilesBox} class="start-tiles" role={both ? "tabpanel" : undefined}>
-            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} />)}
+            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} menu={menu} />)}
           </div>
         </section>
       )}
@@ -738,7 +759,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
             <span class="start-picks-title">Suggested</span>
             <button ref={hideSuggestions} type="button" class="start-link" onClick={e => toggleSuggestions(true, e)}>Hide suggestions</button>
           </div>
-          <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} onOpenBackground={onOpenBackground} />)}</div>
+          <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} onOpenBackground={onOpenBackground} menu={menu} />)}</div>
         </section>
       )}
       {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => onOpen("mini://readlater")} middle={(url) => middleOpens(onOpenBackground, url)}

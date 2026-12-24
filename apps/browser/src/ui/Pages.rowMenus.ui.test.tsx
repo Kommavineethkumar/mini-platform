@@ -1,4 +1,5 @@
-// The menu of a page in one of Mini's own lists: a History row's, by right-click and from its More button.
+// The menu of a page in one of Mini's own lists: a History row's, by right-click and from its More button, and a New Tab tile's, by
+// right-click and the menu key.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -24,7 +25,7 @@ beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { written.push(text); } } });
 });
-afterEach(() => { render(null, root); root.remove(); S.history.value = []; S.bookmarks.value = { folders: [], items: [] }; vi.clearAllMocks(); });
+afterEach(() => { render(null, root); root.remove(); S.history.value = []; S.bookmarks.value = { folders: [], items: [] }; P.startersHidden.value = null; P.startPick.value = null; vi.clearAllMocks(); });
 
 const must = <T,>(value: T | null | undefined, what: string): T => { if (value === null || value === undefined) throw new Error(`no ${what}`); return value; };
 const row = (title: string) => must([...root.querySelectorAll<HTMLButtonElement>(".hist-row .lnk")].find((el) => el.querySelector(".ti")?.textContent === title), title);
@@ -96,4 +97,57 @@ it("removes a page from History through its menu, and the keyboard stays in the 
   await pick("Remove from history");
   await vi.waitFor(() => expect([...root.querySelectorAll(".hist-row .ti")].map((el) => el.textContent)).toEqual(["Three", "One"]));
   await vi.waitFor(() => expect(document.activeElement?.closest(".hist-row")?.textContent).toContain("One"));
+});
+
+const start = async (props: Partial<Parameters<typeof P.StartPage>[0]> = {}) => {
+  await act(async () => { render(<P.StartPage onOpen={() => {}} privateTab={false} {...props} />, root); await new Promise((done) => setTimeout(done, 10)); });
+};
+const visited = () => { S.history.value = ["One", "Two"].map((title, i) => ({ url: `https://${title.toLowerCase()}.fixture.invalid/`, title, visitedAt: Date.now() + i, by: "you" as const })); };
+const tile = (title: string) => must([...root.querySelectorAll<HTMLButtonElement>("button.start-tile, .starter-open")].find((el) => el.querySelector(".n")?.textContent === title), title);
+
+it("right-click on a New Tab tile opens its menu, and leaves the tab alone", async () => {
+  visited();
+  const onOpen = vi.fn(), onOpenBackground = vi.fn(), onOpenBeside = vi.fn();
+  await start({ onOpen, onOpenBackground, onOpenBeside });
+  await rightClick(tile("One"));
+  expect(items().map((el) => el.textContent)).toEqual(["Open in new tab", "Open beside this tab", "Copy address", "Add to bookmarks"]);
+  await pick("Open in new tab");
+  expect(onOpenBackground).toHaveBeenCalledExactlyOnceWith("https://one.fixture.invalid/");
+  await rightClick(tile("Two"));
+  await pick("Open beside this tab");
+  expect(onOpenBeside).toHaveBeenCalledExactlyOnceWith("https://two.fixture.invalid/");
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
+it("the menu key opens the focused tile's menu, and the tile gets the keyboard back", async () => {
+  visited();
+  await start();
+  for (const init of [{ key: "F10", shiftKey: true }, { key: "ContextMenu" }]) {
+    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    await act(async () => { tile("Two").focus(); tile("Two").dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(true);
+    expect(items().map((el) => el.textContent)).toEqual(["Copy address", "Add to bookmarks"]);
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await vi.waitFor(() => expect(items()).toEqual([]));
+    expect(document.activeElement).toBe(tile("Two"));
+  }
+});
+
+it("bookmarks a page from its New Tab tile, and a bookmark's own tile does not offer it", async () => {
+  visited();
+  await start();
+  await rightClick(tile("One"));
+  await pick("Add to bookmarks");
+  expect(S.bookmarks.value.items.map((mark) => mark.url)).toEqual(["https://one.fixture.invalid/"]);
+  expect(S.bookmarks.value.items[0]?.private).toBeUndefined();
+  await rightClick(tile("One"));
+  expect(items().map((el) => el.textContent)).toEqual(["Copy address"]);
+});
+
+it("a suggested site has the same menu, without a second bookmark control", async () => {
+  await start({ onOpenBackground: vi.fn() });
+  await rightClick(tile("Wikipedia"));
+  expect(items().map((el) => el.textContent)).toEqual(["Open in new tab", "Copy address"]);
+  await pick("Copy address");
+  expect(written).toEqual(["https://en.wikipedia.org/"]);
 });
