@@ -7,7 +7,8 @@ import { reviveApp, undo } from "../src/core/app/history";
 import type { PromptMessage } from "../src/core/app/prompt";
 import { artIn } from "../src/core/draw/pictureArt";
 import { readIcon } from "../src/core/draw/iconArt";
-import { faceOf } from "../src/core/appIcon";
+import { faceOf, faceSvg } from "../src/core/appIcon";
+import { applyPlan, planFromPrompt } from "../src/core/scaffold";
 import { lookOf, movedTo, named } from "../src/core/naming";
 import { draftToManifest } from "../src/core/generate";
 import { installPackage } from "../src/core/package";
@@ -79,6 +80,18 @@ describe("a new app is drawn while it is written", () => {
     expect(draft.app?.header.drawn).toBeUndefined();
     expect(artIn(draft.app?.html ?? "")).toHaveLength(1);
     expect(draftToManifest(draft)).not.toHaveProperty("iconLayers");
+    // The icon in the package is the coloured tile with the app's symbol.
+    const tile = faceSvg({ ...faceOf(draft), glyph: "check" });
+    expect(tile).toContain('<rect x="5" y="5" width="54" height="54" rx="15" fill="url(#t)"/>');
+    expect([faceOf(draft).glyph, (await unzip(draft)).includes(tile)]).toEqual(["check", true]);
+  });
+  it("leaves the tile when each drawing is no good, and on an app made from a template with no model", async () => {
+    const poor = Array.from({ length: 5 }, () => "I cannot draw that.");
+    const { draft, committed } = await turn(studio({ write: [APP], icon: poor }));
+    expect([committed, faceOf(draft).drawn, faceOf(draft).glyph]).toEqual([true, undefined, "check"]);
+    const template = applyPlan(planFromPrompt("A focus timer that logs my sessions"), { publisherId: "", publisherName: "" });
+    expect(faceOf(template).drawn).toBeUndefined();
+    expect(faceSvg(faceOf(template))).toContain('fill="url(#t)"');
   });
   it("draws nothing for a small model, or when it is not asked to", async () => {
     const small = studio({ write: [APP] }), off = studio({ write: [APP] });

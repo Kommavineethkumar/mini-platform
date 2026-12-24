@@ -45,6 +45,7 @@ const LAYERS = [
 const ICON = `@@IDEA a plant in a pot\n@@HUE 150\n@@HUE2 14\n${LAYERS.map((l) => `@@${l.role}\n${l.shapes}`).join("\n")}`;
 const SCENE = '@@SCENE a pot on a shelf\n@@SHAPES\n<ellipse cx="120" cy="84" rx="92" ry="60" fill="soft"/><rect x="40" y="130" width="160" height="6" rx="3" fill="mid"/><path d="M92 92H148L140 130H100Z" fill="accent"/><rect x="86" y="82" width="68" height="14" rx="6" fill="deep"/><path d="M118 82Q110 48 78 42Q82 76 118 84Z" fill="mid"/><path d="M122 82Q126 40 164 34Q162 74 122 84Z" fill="light"/>';
 
+let noDrawing = false;
 const asked = { plan: 0, review: 0, icon: 0, picture: 0, build: 0 }, shown = { icon: 0, picture: 0 };
 const model = http.createServer((req, res) => {
   let body = "";
@@ -55,7 +56,7 @@ const model = http.createServer((req, res) => {
     const kind = /product planner/.test(first) ? "plan" : /careful reviewer/.test(first) ? "review" : /You draw app icons/.test(first) ? "icon" : /You draw the pictures/.test(first) ? "picture" : "build";
     asked[kind]++;
     if (kind in shown && /data:image\/png;base64,/.test(JSON.stringify(messages.at(-1)))) shown[kind]++;
-    const text = { plan: PLAN, review: "@@OK", icon: asked.icon > 1 ? "@@OK" : ICON, picture: asked.picture > 1 ? "@@OK" : SCENE, build: BUILD }[kind];
+    const text = { plan: PLAN, review: "@@OK", icon: noDrawing ? "I cannot draw." : asked.icon > 1 ? "@@OK" : ICON, picture: asked.picture > 1 ? "@@OK" : SCENE, build: BUILD }[kind];
     res.setHeader("content-type", stream ? "text/event-stream" : "application/json");
     const choice = (more) => JSON.stringify({ choices: [{ index: 0, ...more }] });
     res.end(stream ? `data: ${choice({ delta: { content: text } })}\n\ndata: ${choice({ delta: {}, finish_reason: "stop" })}\n\ndata: [DONE]\n\n` : choice({ message: { role: "assistant", content: text }, finish_reason: "stop" }));
@@ -80,7 +81,7 @@ try {
     const opened = await t.open("dev.mini.builder", { w: 1300, h: 760, shell: "Builder" });
     page = opened.page; b = opened.frame;
     const box = b.locator("textarea").first();
-    await box.fill("A list of my plants, with a plant in a pot for its icon.");
+    await box.fill("A list of my plants.");
     await box.press("Enter");
     const allow = b.getByRole("button", { name: "Allow", exact: true }), made = b.getByText("I made Pot Watch").first(); // the AI model, when it is not allowed yet
     await allow.or(made).first().waitFor({ timeout: 60000 });
@@ -102,6 +103,22 @@ try {
     assert.match(icon, /M33 42Q34 18 8 16Q7 40 33 46Z/); // the drawing, not a tile with a symbol
     assert.equal(app.manifest?.iconLayers?.length ?? 3, 3);
     await snap(page, "builder-drawing-added");
+  });
+
+  await check("when no icon comes out, the next app is made all the same and has a coloured tile with its symbol", async () => {
+    noDrawing = true;
+    const { page: again, frame } = await t.open("dev.mini.builder", { w: 1300, h: 760, shell: "Builder" });
+    const apps = frame.getByRole("button", { name: "Apps", exact: true }), box = frame.locator("textarea").first();
+    await apps.or(box).first().waitFor({ timeout: 30000 });
+    if (await apps.isVisible()) await apps.click();
+    await box.fill("Another list of plants."); await box.press("Enter");
+    await frame.getByText("I made Pot Watch").first().waitFor({ timeout: 60000 });
+    await frame.getByRole("button", { name: /^Publish/ }).first().click();
+    await frame.getByRole("button", { name: "Add to my Mini" }).click();
+    const other = await until(async () => (await api("GET", "/api/v1/apps")).find((a) => a.id !== id && (a.name === "Pot Watch" || a.manifest?.name === "Pot Watch")), "the second app");
+    const icon = await (await call("GET", `/api/v1/apps/${other.id}/icon`)).text();
+    assert.match(icon, /<rect x="5" y="5" width="54" height="54" rx="15" fill="url\(#t\)"/);
+    await snap(again, "builder-drawing-tile");
   });
 
   await check("Mini's worker shows the Agent a drawing, quickly, and refuses one that is not plain shapes", async () => {
