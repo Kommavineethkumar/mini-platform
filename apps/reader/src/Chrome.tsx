@@ -275,7 +275,7 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
           {!spreadsAllowed && <p class="hint">Needs a wider window</p>}
           {/* The popover stays open, so a page can be turned more than once. */}
           <div class="pop-row"><span>Rotate</span>
-            <span class="segs"><button type="button" aria-label="Rotate left" onClick={() => onRotate(-1)}><Icon name="rotate-left" size={16} /></button><button type="button" aria-label="Rotate right" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => onRotate(1)}><Icon name="rotate-right" size={16} /></button></span></div>
+            <span class="segs"><button type="button" aria-label="Rotate left" title="Rotate left" onClick={() => onRotate(-1)}><Icon name="rotate-left" size={16} /></button><button type="button" aria-label="Rotate right" title="Rotate right" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => onRotate(1)}><Icon name="rotate-right" size={16} /></button></span></div>
         </div>
       ) : (
         <div class="pop-sec col">
@@ -405,7 +405,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
           {/* Results is offered once there is a query, or while it is the open tab; its count only above nothing. */}
           {(p.query || tab === "results") && <button type="button" role="tab" aria-selected={tab === "results"} tabIndex={tab === "results" ? 0 : -1} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady && !p.incompleteSearch && p.totalHits > 0 ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>}
         </div>
-        <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
+        <button type="button" class="tool plain" aria-label="Close sidebar" title="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body" ref={body} role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
         {tab === "outline" && p.bookmarks}

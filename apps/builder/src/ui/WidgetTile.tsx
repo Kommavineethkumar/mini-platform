@@ -93,7 +93,7 @@ export function WidgetSimulator({ widgets, run }: { widgets: WidgetDef[]; run: (
         {widgets.length > 1 && <Segmented label="Widget" value={w.id} onChange={setId} items={widgets.map((x) => ({ value: x.id, label: x.title }))} />}
         <Segmented<TileSize> kind="choice" label="Tile size" value={size} onChange={setSize} items={[{ value: "s", label: "Small" }, { value: "m", label: "Medium" }, { value: "l", label: "Large" }]} />
         <Segmented<Source> kind="choice" label="Widget data" value={source} onChange={setSource} items={[{ value: "live", label: "Live" }, { value: "sample", label: "Sample" }]} />
-        {live && <IconButton icon="refresh" label="Refresh widget" size={13} onClick={refresh} />}
+        {live && <IconButton icon="refresh" label="Refresh widget" onClick={refresh} />}
       </div>
       <div class="dash" role="group" aria-label="Dashboard">
         {waiting ? <p class="muted">Running {w.action}…</p>

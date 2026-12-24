@@ -558,13 +558,13 @@ export function App() {
               else if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); }
             }}>
               <Field type="search" value={query} onInput={setQuery} placeholder="Search" ariaLabel="Search people" icon="search" onEnter={() => { const first = found[0]; if (wanted && first) { if (picks.on) picks.toggle(first.id); else openPerson(first.id); } }}
-                trailing={query ? <IconButton icon="x" size={13} label="Clear the search" onClick={() => { setQuery(""); search.current?.querySelector("input")?.focus(); }} /> : <span class="pp-search-key" aria-hidden="true"><Kbd>/</Kbd></span>} />
+                trailing={query ? <IconButton icon="x" size={14} label="Clear the search" onClick={() => { setQuery(""); search.current?.querySelector("input")?.focus(); }} /> : <span class="pp-search-key" aria-hidden="true"><Kbd>/</Kbd></span>} />
             </div>
             <Button kind={picks.on ? undefined : "primary"} onClick={() => open({ at: "add" })}>{hasTyped(adding) && place.at !== "add" ? "Go on adding" : "Add someone"}</Button>
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }} />
           </div>
           {failed && <div class="pp-note"><ErrorNote error={`${failed} This is how your contacts were a moment ago.`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
-          {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={13} label="Not now" onClick={() => setAsking(false)} /></div></div>}
+          {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={14} label="Not now" onClick={() => setAsking(false)} /></div></div>}
           {onlyNow && <OnlyChip only={onlyNow} company={onlyNow.kind === "company" ? companies.get(onlyNow.key)?.name : undefined} count={onlyCount} onEnd={endOnly} />}
           {!wanted && tags.length > 0 && (
             <div class="pp-filter"><ChipGroup label="Show one tag">
@@ -600,7 +600,7 @@ export function App() {
           <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
           {all.length > 1 && <MenuItem icon="check" onClick={() => { setMenu(null); if (picks.on) stopPicking(); else { picks.begin(); requestAnimationFrame(() => list.current?.focus()); } }}>{picks.on ? "Stop selecting" : "Select people"}</MenuItem>}
           <MenuSep />
-          {all.length > 1 && <MenuItem icon="list" sub={orderSaid(sorting)} onClick={() => setMenu({ ...menu, order: true })}>Order…</MenuItem>}
+          {all.length > 1 && <MenuItem icon="sliders" sub={orderSaid(sorting)} onClick={() => setMenu({ ...menu, order: true })}>Order…</MenuItem>}
           <MenuItem icon="edit" onClick={() => { setMenu(null); open({ at: "complete" }); }}>Find cards to complete…</MenuItem>
           <MenuSep />
           <MenuItem icon="history" onClick={() => { setMenu(null); setToasts([]); setChangesOpen(true); }}>Recent changes…</MenuItem>

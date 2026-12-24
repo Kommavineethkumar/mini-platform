@@ -7,6 +7,7 @@
 // read a private chat. When any of that cannot be checked, nothing is sent.
 import type { ActionInfo, Context, IntentBack, InvokeRequest, InvokeResponse } from "@mini/types";
 import { hitTarget, type CrossHit, type CrossKind } from "../../state/crossSearch";
+import { TEAM_PAGES, stillShared } from "../../state/teamPageHits";
 import { EVENTS_LIST } from "../../state/crossSources";
 import { dateWords } from "../../state/dateWords";
 import type { PaletteItem } from "../../state/rank";
@@ -22,7 +23,7 @@ export type SendSource =
 
 /** The read-only action each kind of row is read with. */
 const READS: Partial<Record<CrossKind, string>> = {
-  tab: "browser.tabs.list.v1", bookmark: "browser.kept.about.v1", history: "browser.history.search.v1",
+  tab: "browser.tabs.list.v1", bookmark: "browser.kept.about.v1", teampage: TEAM_PAGES, history: "browser.history.search.v1",
   note: "notes.get.v1", file: "files.read.v1", recent: "editor.read.v1", chat: "agent.conversations.read.v1", task: "teamboard.tasks.list.v1", event: EVENTS_LIST,
 };
 
@@ -166,6 +167,8 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
       const mine = h.id.slice(`bookmark:${h.appId}:`.length);
       return list(page?.items).some((x) => x.id === mine) ? pageData(h.url ?? "", h.title) : no("The Browser does not share that bookmark with other apps. It may be from a private tab.");
     }
+    // Read again: whoever shared it may have taken it back.
+    case "teampage": return stillShared(await ask(id, {}), h.url ?? "") ? pageData(h.url ?? "", h.title) : no(`“${titled(h.title)}” is no longer on the team’s list, so it was not sent.`);
     // Private tabs are never recorded in the history.
     case "history": return pageData(h.url ?? "", h.title);
     case "note": {

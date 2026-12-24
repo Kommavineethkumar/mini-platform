@@ -67,14 +67,14 @@ export function AnswerView({ m, req, outcome, onMade, side }: { m: Tests; req: R
     <section class="ts-sheet" aria-label="Answer">
       <header class="ts-verdict">
         <button type="button" class="ts-status" data-tone={tone} disabled={hasStatus} onClick={() => make(statusCheck(a.status))} title={hasStatus ? undefined : `Check that the status stays ${a.status}`}>
-          <span class="num">{a.status}</span> {statusWords(a.status)}{!hasStatus && <span class="ts-plus"><Icon name="plus" size={11} />Check</span>}
+          <span class="num">{a.status}</span> {statusWords(a.status)}{!hasStatus && <span class="ts-plus"><Icon name="plus" size={12} />Check</span>}
         </button>
-        <button type="button" class="ts-fact num" data-bad={badTime ? "" : undefined} disabled={hasTime} onClick={() => make(timeCheck(a.ms), true)} title={hasTime ? undefined : "Check that it keeps answering this fast"}>{sayMs(a.ms)}{!hasTime && <span class="ts-plus"><Icon name="plus" size={11} />Check</span>}</button>
+        <button type="button" class="ts-fact num" data-bad={badTime ? "" : undefined} disabled={hasTime} onClick={() => make(timeCheck(a.ms), true)} title={hasTime ? undefined : "Check that it keeps answering this fast"}>{sayMs(a.ms)}{!hasTime && <span class="ts-plus"><Icon name="plus" size={12} />Check</span>}</button>
         <span class="ts-fact num">{sayBytes(a.size)}</span>
         {a.redirects.length > 0 && <Redirects a={a} />}
         <span class="ts-gap" />
         <Segmented<Shown> label="Parts of the answer" items={tabs} value={now} onChange={setShown} />
-        {a.text ? <IconButton icon="copy" label="Copy the answer" size={15} onClick={() => void copy()} /> : null}
+        {a.text ? <IconButton icon="copy" label="Copy the answer" size={14} onClick={() => void copy()} /> : null}
         {(badStatus || badTime) && <p class="ts-check-got ts-verdict-got">{[badStatus, badTime].filter((x): x is CheckResult => !!x).map((x) => `E${gotLine(x).slice(1)}`).join(". ")}.</p>}
       </header>
       {side}
@@ -82,7 +82,7 @@ export function AnswerView({ m, req, outcome, onMade, side }: { m: Tests; req: R
         {now === "headers" ? (
           <ul class="ts-heads">{headers.map(([k, v]) => {
             const secret = secretName(k), bad = failed("header", k.toLowerCase());
-            return <li key={k}><button type="button" aria-label={`Check header ${k}`} onClick={() => setPick({ spot: here(), title: k, copy: secret ? undefined : v, offers: [...(secret ? [] : [{ label: "is exactly this", check: { id: newId("k"), on: "header" as const, op: "is" as const, name: k, value: v } }, { label: "contains…", check: { id: newId("k"), on: "header" as const, op: "contains" as const, name: k, value: v.split(";")[0]?.slice(0, 80) ?? "" } }]), { label: "is there", check: { id: newId("k"), on: "header" as const, op: "exists" as const, name: k, value: "" } }] })}><span class="k">{k}</span><span class="v">{v}</span></button>{bad && <span class="ts-head-bad"><Icon name="x" size={11} stroke={2.4} />Expected {bad.expected}</span>}</li>;
+            return <li key={k}><button type="button" aria-label={`Check header ${k}`} onClick={() => setPick({ spot: here(), title: k, copy: secret ? undefined : v, offers: [...(secret ? [] : [{ label: "is exactly this", check: { id: newId("k"), on: "header" as const, op: "is" as const, name: k, value: v } }, { label: "contains…", check: { id: newId("k"), on: "header" as const, op: "contains" as const, name: k, value: v.split(";")[0]?.slice(0, 80) ?? "" } }]), { label: "is there", check: { id: newId("k"), on: "header" as const, op: "exists" as const, name: k, value: "" } }] })}><span class="k">{k}</span><span class="v">{v}</span></button>{bad && <span class="ts-head-bad"><Icon name="x" size={12} />Expected {bad.expected}</span>}</li>;
           })}</ul>
         ) : look === "nothing" ? <p class="ts-hint">{a.status === 204 ? "Nothing came with it, which is what 204 means." : "The answer has no body."}</p>
           : look === "json" && now === "body" ? <JsonView text={a.text ?? ""} label="The answer" pickLabel="Check or keep" marks={marks} keep={place} onPick={(x) => { const p = pickedOf(x); setPick({ spot: here(), title: sayPlace(p.path), offers: offersFor(p.path, p.jsonPath, p.raw), json: p, copy: plainOf(p.raw) }); }} />
@@ -108,7 +108,7 @@ function Redirects({ a }: { a: Answer }) {
   const [at, setAt] = useState<Spot | null>(null), n = a.redirects.length;
   return (
     <>
-      <button type="button" class="ts-fact" aria-haspopup="dialog" aria-expanded={!!at} onClick={(e) => setAt(at ? null : spotOf(e.currentTarget, 340))}>{n} {n === 1 ? "redirect" : "redirects"}<Icon name="down" size={11} /></button>
+      <button type="button" class="ts-fact" aria-haspopup="dialog" aria-expanded={!!at} onClick={(e) => setAt(at ? null : spotOf(e.currentTarget, 340))}>{n} {n === 1 ? "redirect" : "redirects"}<Icon name="down" size={12} /></button>
       {at && <Popover role="dialog" x={at.x} y={at.y} up={at.up} width={340} label="Redirects" onClose={() => setAt(null)}><ol class="ts-hops">{a.redirects.map((r, i) => <li key={i}><span class="num">{r.status}</span><span>sent on to <b>{r.url}</b></span></li>)}</ol></Popover>}
     </>
   );
@@ -149,7 +149,7 @@ function KeepDialog({ m, req, pick, onClose }: { m: Tests; req: Req; pick: Picke
     m.say(`Write {{${n}}} in the next request to use it`);
   };
   return (
-    <Dialog title="Keep this value for the next requests" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={keep} disabled={!ok}>Keep value</Button></>}
+    <Dialog title="Keep this value for the next requests" width={420} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={keep} disabled={!ok}>Keep value</Button></>}
       sub={<>Every time this request is sent, what comes at <code>{sayPlace(pick.path)}</code> is kept{hide ? "" : <> (now <b>{plainOf(pick.raw).slice(0, 60)}</b>)</>}.</>}>
       <Field label="Name" value={name} mono onInput={setName} onEnter={keep} error={taken ? "This request already keeps something under that name." : undefined} hint={n && !taken ? <>Use it as <code>{`{{${n}}}`}</code> in an address, a header or a body.</> : undefined} />
     </Dialog>
