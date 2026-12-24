@@ -250,7 +250,7 @@ private tabs out before it builds anything.
 One moment every hand-off by intent passes through: the shell's chooser (`ui/shell/src/frame/IntentChooser.tsx`, pure half in
 `ui/shell/src/state/intents.ts`), proved by `tools/e2e/send-to.e2e.mjs`.
 
-- **An app that cannot take it yet is not offered** (`usable`): Remote takes a page or a text only while a phone is paired. A handler that depends on something adds a line to `NEEDS` and, if it is new, a fact to `ReadyFacts`.
+- **An app that needs a step first says which** (`offered`): with no phone paired, Remote stands last with "Pair a phone first", and picking it keeps what was sent and opens pairing. Where Remote cannot work at all (this Mini is open on another device, or the host will not say) it is not offered. A handler of this kind is one line in `NEEDS`.
 - **After an action** the notice says "Sent to Board." and offers Open when the receiver's manifest says which view shows what it made (`intents[].result`, CONTRACT § 3.8). The host answers that to the shell alone; the sending app is not told.
 - **The way back:** a sender may add `back: {view, params}`, ids only, so the receiver can say "From Notes" and go back there. The app is always the host-told `from` (CONTRACT § 3.8, `parseIntentBack`).
 
