@@ -1,5 +1,5 @@
 // Your page, checked as you save (Labs, `labsYourPage`), the Editor's half. While the switch is on, the Browser tells how the pages
-// from this computer that are open there are (`coding.site`): the errors of the one being built are marked on their lines, and each
+// from this computer that are open there are (`coding.page`): the errors of the one being built are marked on their lines, and each
 // save has that page looked at again. Nothing is stored and no file is changed from here.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Text } from "@codemirror/state";

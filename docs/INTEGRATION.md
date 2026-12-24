@@ -401,7 +401,7 @@ Terminal's bar shows as "Running at localhost:5173" already. Only this computer'
 `127.x.x.x`, `[::1]`), and an address with a sign-in, a query or a part after `#` is never told, since those can carry a key. When
 several sessions serve, the one in front is told of. No calls, and nobody checks that the server answers. No provider or `down`: no row.
 
-## `coding.site`: a frame link for the page being built
+## `coding.page`: a frame link for the page being built
 Status: v1.1, 2026-12 (1.1 added what a save changed), part of "Your page, checked as you save" (Labs). The shapes and parsers are `@mini/sdk/site`
 (`sdk/js/src/site.ts`). The Browser provides it, the Editor consumes it, `optional`, only while its switch `labsYourPage` is on; the
 Browser refuses any other consumer (`refused`). No page is read and nothing is loaded for it until the link is open.

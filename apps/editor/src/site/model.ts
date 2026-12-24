@@ -1,5 +1,5 @@
 // Your page, checked as you save (Labs, `labsYourPage`): what the Browser says of the pages from this computer that are open there
-// (`coding.site`), as places in the files of the workspace folder; which page is the one being built here; the words; and the
+// (`coding.page`), as places in the files of the workspace folder; which page is the one being built here; the words; and the
 // hand-off to the Agent. Plain data in and out.
 import type { Site, SiteError } from "@mini/sdk/site";
 import { MAX_ASK_CHARS } from "../ask";

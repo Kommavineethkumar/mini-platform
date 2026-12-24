@@ -1,4 +1,4 @@
-// The page side of `coding.site` (@mini/sdk/site): one classic script, run in a page on this computer through `host.webview` eval
+// The page side of `coding.page` (@mini/sdk/site): one classic script, run in a page on this computer through `host.webview` eval
 // while the Editor listens. The first run in a document starts noting which of its files the page asks its server for; every run
 // says how the page is now. What a person typed is never read, and the page's own things are not changed.
 //

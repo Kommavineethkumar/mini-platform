@@ -1,4 +1,4 @@
-// The Browser's side of `coding.site` (@mini/sdk/site): the pages from this computer that are open here, for the Editor of the person
+// The Browser's side of `coding.page` (@mini/sdk/site): the pages from this computer that are open here, for the Editor of the person
 // who is building them ("Your page, checked as you save", Labs `labsYourPage` of the Editor). No page is read and nothing is loaded
 // until the Editor opens the link, and all of it goes when it closes. Private tabs, agents' tabs and pages from anywhere else are
 // never in it.

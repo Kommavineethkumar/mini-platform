@@ -263,7 +263,6 @@
         },
         "required": ["state"]
       },
-      "preview": { "kind": "text", "template": "Changes “{was}” to “{now}” in the one file that has it" },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -304,7 +303,6 @@
         },
         "required": ["state"]
       },
-      "preview": { "kind": "text", "template": "Changes how {selector} looks in the one style sheet that has it" },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -333,7 +331,6 @@
         },
         "required": ["state"]
       },
-      "preview": { "kind": "text", "template": "Changes the classes of one part of a page in its code" },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -1198,6 +1195,11 @@
     },
     {
       "id": "coding.site",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.page",
       "range": "^1.0.0",
       "optional": true
     }

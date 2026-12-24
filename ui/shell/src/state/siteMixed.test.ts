@@ -1,4 +1,4 @@
-// `coding.site` through the real broker (docs/INTEGRATION.md rule 9, "Test the mix"), with the manifests the Browser and the Editor
+// `coding.page` through the real broker (docs/INTEGRATION.md rule 9, "Test the mix"), with the manifests the Browser and the Editor
 // really ship: the largest state arrives, only a declared consumer gets it, and without the Browser there is just no page.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -28,7 +28,7 @@ function world(apps: BrokerApp[]) {
 }
 const last = (f: { posted: Record<string, unknown>[] }, type: string) => f.posted.filter((m) => m.type === type).at(-1);
 
-describe("coding.site through the shell", () => {
+describe("coding.page through the shell", () => {
   it("the largest state still fits the link, and a save the Editor made reaches the Browser", async () => {
     const w = world([shipped("browser"), shipped("editor")]), asked: unknown[] = [];
     const browser = w.add("b", "dev.mini.browser", async (name, args) => {

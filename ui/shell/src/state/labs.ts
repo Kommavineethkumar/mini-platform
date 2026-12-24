@@ -3024,7 +3024,7 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: EDITOR_APP, key: "labsRunErrors" },
   },
   // The Editor's own setting: the pages from this computer that are open in the Browser tell their errors, which are marked on their
-  // lines, and each save has them looked at again (apps/editor src/site, apps/browser src/sites, link `coding.site`). No model.
+  // lines, and each save has them looked at again (apps/editor src/site, apps/browser src/sites, link `coding.page`). No model.
   {
     id: "yourpage",
     name: "Your page, checked as you save",

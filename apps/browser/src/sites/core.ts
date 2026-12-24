@@ -1,4 +1,4 @@
-// `coding.site` (@mini/sdk/site), the Browser's pure half: what a page on this computer and the engine's log said, as errors a person
+// `coding.page` (@mini/sdk/site), the Browser's pure half: what a page on this computer and the engine's log said, as errors a person
 // building the page can go to. A page can write anything into its own log, so words are cleaned, cut and covered where they look like
 // a secret, and a place is only a name to look for in the Editor's own workspace.
 import { maskedText } from "@mini/kit/src/secretCover";

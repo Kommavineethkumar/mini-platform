@@ -1,4 +1,4 @@
-// `coding.site` v1.1 (docs/INTEGRATION.md): the pages from this computer that are open in the Browser, as a person building one needs
+// `coding.page` v1.1 (docs/INTEGRATION.md): the pages from this computer that are open in the Browser, as a person building one needs
 // them: which errors a page has now, where in the files they come from, and what became of it after a save. A frame link relayed by
 // the shell: the Browser provides, the Editor consumes, and no page is read for it while no consumer is there.
 //
@@ -17,7 +17,7 @@
 // that part. While the page is in sight the provider marks the part on the page itself (`after.sight`).
 import { LINK_LIMITS } from "./link";
 
-export const SITE_LINK = "coding.site";
+export const SITE_LINK = "coding.page";
 export const SITE_VERSION = "1.1.0";
 export const SITE_RANGE = "^1.0.0";
 export const SITE_CHECK = "check";
