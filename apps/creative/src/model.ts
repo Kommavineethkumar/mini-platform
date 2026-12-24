@@ -6,6 +6,7 @@
 
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { breakoutPlaceProblem, breakoutProblem, joinProblem, type Breakout, type BreakoutJoin } from "./breakout";
+import { LOOK_ID, lookProblem, type SessionLook } from "./looks";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
 import { actionEntryProblem, actionProblem, type ActionItem } from "./actionItems";
@@ -233,7 +234,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -299,6 +300,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "park") return parkProblem(x);
   // Agree together (Labs; agree.ts): the card on the table, who agrees, and what was decided.
   if (x.t === "call" || x.t === "agree" || x.t === "sealed") return agreeProblem(x);
+  // Session looks (Labs; looks.ts): which look, who picked it and when.
+  if (x.t === "look") return lookProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -408,6 +411,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // The card on the table, each agreement and each decided card live at their own places.
   const agreePlace = agreePlaceProblem(id, value as { t?: unknown });
   if (agreePlace !== null) return agreePlace;
+  // A session look lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "look") !== (id === LOOK_ID)) return id === LOOK_ID ? "This place holds the session's look." : "The session's look has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
