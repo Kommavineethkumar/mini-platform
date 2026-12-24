@@ -213,3 +213,46 @@ fn an_empty_database_file_of_a_first_start_is_used() {
     let s = Store::open(&path).unwrap();
     s.kv_set(NS, "n1", &json!(1)).unwrap();
 }
+
+#[test]
+fn damaged_pages_are_found_and_a_copy_is_kept_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mini.db");
+    {
+        let s = Store::open(&path).unwrap();
+        for n in 0..200 {
+            s.kv_set(NS, &format!("n{n:03}"), &json!("x".repeat(3000))).unwrap();
+        }
+        s.checkpoint().unwrap();
+        assert_eq!(s.keep_if_damaged().unwrap(), None);
+    }
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.len() / 2 / 4096 * 4096;
+    bytes[at..at + 8192].fill(0xa5);
+    std::fs::write(&path, &bytes).unwrap();
+    let s = Store::open(&path).unwrap();
+    let (copy, new) = s.keep_if_damaged().unwrap().expect("it is damaged");
+    assert!(new);
+    assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+    assert_eq!(s.keep_if_damaged().unwrap(), Some((copy, false)), "one copy is enough");
+    s.kv_set(NS, "later", &json!(1)).unwrap();
+}
+
+/// The connection's own limit on pages stands for a full disk: SQLite answers both the same way.
+#[test]
+fn a_save_on_a_full_disk_is_an_error_and_what_was_there_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("mini.db")).unwrap();
+    s.kv_set(NS, "n1", &json!("before")).unwrap();
+    let pages: i64 = s.conn().query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap();
+    s.conn().query_row(&format!("PRAGMA max_page_count = {}", pages + 2), [], |r| r.get::<_, i64>(0)).unwrap();
+    let e = s.kv_set(NS, "n1", &json!("y".repeat(100_000))).unwrap_err();
+    assert!(e.message.contains("disk is full"), "{}", e.message);
+    let big = json!("z".repeat(100_000));
+    let row = RestoreRow { namespace: NS, key: "n2", value: &big, updated_at: 9 };
+    let input = RestoreInput { kv: vec![row], vault_mark: "m".into(), ..Default::default() };
+    assert!(s.restore_apply(input, &RestoreOptions::default()).is_err());
+    assert_eq!(s.kv_get(NS, "n1").unwrap(), Some(json!("before")));
+    assert_eq!(s.kv_get(NS, "n2").unwrap(), None);
+    assert_eq!(s.setting_get(VAULT_MARK).unwrap(), None, "the vault follows only what was written");
+}

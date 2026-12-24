@@ -105,9 +105,42 @@ pub(crate) fn keep_copy(path: &Path) -> MiniResult<PathBuf> {
         for suffix in ["", "-wal"] {
             let _ = std::fs::remove_file(beside(&copy, suffix));
         }
-        MiniError::internal(format!("Part of Mini's data is damaged, and there was no way to keep a copy of it before opening it ({e}). Nothing was changed. Free some space and try again."))
+        MiniError::internal(format!("Part of Mini's data is damaged, and Mini could not keep a copy of it ({e}). Nothing was changed. Free some space and try again."))
     })?;
     Ok(copy)
+}
+
+/// A copy of this database made in the last [`COPY_LASTS_MS`].
+fn recent_copy(path: &Path) -> Option<PathBuf> {
+    let start = format!("{}.damaged-", path.file_name()?.to_string_lossy());
+    let made = |p: &PathBuf| p.file_name()?.to_string_lossy().strip_prefix(&start)?.parse::<i64>().ok();
+    let copies = std::fs::read_dir(path.parent()?).ok()?.flatten().map(|e| e.path());
+    copies.filter(|p| made(p).is_some_and(|at| mini_contract::now_ms() - at < COPY_LASTS_MS)).max()
+}
+
+/// While a database stays damaged, one copy a month is enough: it can be large.
+const COPY_LASTS_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+impl Store {
+    /// Look through the whole database for damaged pages, and keep a copy of it when there are any, before more is written to
+    /// it. Returns the copy, and whether it is a new one; `None`: nothing is damaged. Reads every page, so not on each start.
+    pub fn keep_if_damaged(&self) -> MiniResult<Option<(PathBuf, bool)>> {
+        let Some(path) = &self.path else { return Ok(None) };
+        let look = self.reader().query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0));
+        match look {
+            Ok(said) if said == "ok" => return Ok(None),
+            Ok(_) => {}
+            Err(e) if matches!(e.sqlite_error_code(), Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)) => {}
+            Err(e) => return Err(db_err(e)),
+        }
+        if let Some(copy) = recent_copy(path) {
+            return Ok(Some((copy, false)));
+        }
+        // Nothing writes, and nothing moves from the journal to the database, while both are copied.
+        let _writer = self.conn();
+        let _readers = self.readers.as_ref().map(|r| r.drain());
+        keep_copy(path).map(|copy| Some((copy, true)))
+    }
 }
 
 /// A journal as SQLite reads it (<https://www.sqlite.org/fileformat2.html#walformat>).
@@ -177,10 +210,11 @@ struct Checksum {
 
 impl Checksum {
     fn over(mut self, bytes: &[u8]) -> Checksum {
-        for pair in bytes.chunks_exact(8) {
-            let of = |at| word(pair, at, self.big).unwrap_or(0);
-            self.a = self.a.wrapping_add(of(0)).wrapping_add(self.b);
-            self.b = self.b.wrapping_add(of(4)).wrapping_add(self.a);
+        for pair in bytes.as_chunks::<8>().0 {
+            let [a, b, c, d, e, f, g, h] = *pair;
+            let of = |four| if self.big { u32::from_be_bytes(four) } else { u32::from_le_bytes(four) };
+            self.a = self.a.wrapping_add(of([a, b, c, d])).wrapping_add(self.b);
+            self.b = self.b.wrapping_add(of([e, f, g, h])).wrapping_add(self.a);
         }
         self
     }
