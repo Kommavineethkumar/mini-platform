@@ -239,7 +239,8 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
   const text = raw.slice(0, LINE_MAX).replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}]+/gu, "\n").trim();
   const day = takeDay(text, today);
   if ((day && day.date > today) || /\btomorrow\b/i.test(text)) return { ok: false, help: "That day is still to come. This line is for what you have done." };
-  const line = (day?.rest ?? text)
+  // A weight is kept to two decimals, so three digits after a comma are thousands: "1,000 lb".
+  const line = (day?.rest ?? text).replace(/(?<![\d.,])([12]),(\d{3})(?=\s*(?:kgs?|kilos?|lbs?)\b)/gi, "$1$2")
     .replace(/(\d),(\d{1,3})(?=\s*(?:kgs?|kilos?|lbs?|kms?|k|mi|miles?|h|hours?|min)\b)/gi, "$1.$2").replace(/(\d),(5|25|75)(?=\s*[x×*]\s*\d)/g, "$1.$2").replace(/((?:@|\bat )\s*\d+),(5|25|75)\b/gi, "$1.$2")
     .replace(/(\d)\/(?=\d)/g, "$1, ");
   if (!/\d/.test(line)) return { ok: false, help: text ? HOW_MUCH : `Type what you did, like ${EXAMPLE}.` };

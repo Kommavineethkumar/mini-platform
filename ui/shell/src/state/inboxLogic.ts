@@ -198,9 +198,9 @@ const openInApp = (appId: string, words?: NoteWords): string => { const name = w
 const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
 /** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben took back", "Ben finished", "Ben said “Looks good” to". */
-const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", retaken: "took back", finished: "finished", looked: "said “Looks good” to", track: "is on track with", slow: "has a new date for", stuck: "is stuck on" };
-/** And what a teammate asks of the reader about a task: "Ana wants you to look at", "Ana wants back", "Ana sent back". */
-const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back" };
+const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", retaken: "took back", finished: "finished", looked: "said “Looks good” to", help: "can help with", track: "is on track with", slow: "has a new date for", stuck: "is stuck on" };
+/** And what a teammate asks of the reader about a task: "Ana wants you to look at", "Ana wants back", "Ana sent back", and as a reminder "Ana is still waiting for your look at". */
+const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back", look: "is still waiting for your look at", answer: "is still waiting for your answer on", decision: "is still waiting for your decision on" };
 
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {

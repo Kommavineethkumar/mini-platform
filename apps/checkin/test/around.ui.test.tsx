@@ -2,7 +2,7 @@
 // What the project's Board says in Check-ins: where a blocker's task stands, and what moved between people.
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { finishedBody, handoverBody } from "@mini/briefs/handover";
+import { canHelpBody, finishedBody, handoverBody, stuckBody } from "@mini/briefs/handover";
 import { blockersOf, taskKey, type TalkValue } from "../src/replies";
 import { body, box, type cap, click, fake, local, LOCAL, mount, must, post, request, reset, root, send, settle, SHARED, state, type } from "./labsHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
@@ -157,6 +157,22 @@ it("says so when comments or the Board could not be read, and the draft itself s
   boardFails = false; comments[1] = [];
   await click("Try again");
   expect(offer()?.querySelectorAll("label")).toHaveLength(2);
+});
+
+it("moves a task I am stuck on under Blockers with who can help, and leaves the draft alone when that cannot be read", async () => {
+  tasks = [task("1", "Print the poster", { assignedBy: "user:me1", due: "2026-12-11" })];
+  comments = { 1: new Error("Down") };
+  await mount(App);
+  await click("Draft from my tasks");
+  expect([offer()?.querySelectorAll("label").length, box("Up next").value, box("Blockers").value]).toEqual([0, "- Print the poster", ""]);
+  comments = { 1: [comment("c1", "me1", stuckBody("asha", "waiting for the printer", "To do")), comment("c2", "ben", canHelpBody("me1"))] };
+  await click("Try again");
+  await click("Add 1 line");
+  const said = ["", "- Print the poster: waiting for the printer, Ben Smith is helping"];
+  expect([box("Up next").value, box("Blockers").value]).toEqual(said);
+  await type("Completed", "Ordered paper"); // my own words since: another draft only adds
+  await click("Draft from my tasks");
+  expect([box("Up next").value, box("Blockers").value, offer()]).toEqual([...said, null]);
 });
 
 it("drops an answer that comes after I went to another project", async () => {

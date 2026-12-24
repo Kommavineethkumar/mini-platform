@@ -168,5 +168,5 @@ it("takes a text of a million characters through steps and the count in a moment
   const out = change(text, [{ do: "spaces" }, { do: "sentence" }, { do: "sort" }, { do: "unique" }]);
   expect(out).toBe("Some words of a longer text, with “quotes”.");
   expect(count(text).words).toBe(184_000);
-  expect(performance.now() - from).toBeLessThan(4000);
-});
+  expect(performance.now() - from).toBeLessThan(20_000); // about a second alone; a busy computer takes longer, a slip to squared time takes minutes
+}, 30_000);

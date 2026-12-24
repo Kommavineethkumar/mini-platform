@@ -160,3 +160,185 @@ describe("calculate: bases, time zones and dates", () => {
     expect(at("today")).toBeNull();
   });
 });
+
+describe("calculate: questions about days", () => {
+  const now = new Date("2026-03-10T15:30:00Z");
+  const at = (q: string, locale = "en-US", zone = "America/New_York") => calculate(q, { now, zone, locale });
+
+  it("counts days and weeks to and from a day", () => {
+    expect(at("days until 3 April")).toMatchObject({ value: 24, display: "24 days", copy: "24", detail: "until Fri, Apr 3, 2026" });
+    expect(at("how many days since 12 May 2025")).toMatchObject({ value: 302, display: "302 days", detail: "since Mon, May 12, 2025" });
+    expect(at("how long until christmas?")).toMatchObject({ value: 290 });
+    expect(at("how many days are there until 11 march")?.display).toBe("1 day");
+    expect(at("weeks until 1 june")).toMatchObject({ display: "11 weeks, 6 days", copy: "11 weeks, 6 days" });
+    expect(at("weeks since 3 march")?.display).toBe("1 week");
+  });
+  it("counts the days between two days", () => {
+    expect(at("days between 1 June and 15 August")).toMatchObject({ value: 75, display: "75 days", copy: "75", detail: "Mon, Jun 1, 2026 to Sat, Aug 15, 2026" });
+    expect(at("how many days are there between 20 december and 5 january")).toMatchObject({ value: 16, detail: "Sun, Dec 20, 2026 to Tue, Jan 5, 2027" });
+    expect(at("days from 1 feb 2028 to 1 mar")?.value).toBe(29);
+    expect(at("days between 1 feb and 1 mar 2027")?.value).toBe(28);
+    expect(at("days between today and 3 april")?.value).toBe(24);
+    expect(at("days between 5 may 2026 and 1 may 2026")?.value).toBe(4);
+    expect(at("weeks between 1 june and 15 august")?.display).toBe("10 weeks, 5 days");
+  });
+  it("finds a day some time away from another", () => {
+    expect(at("3 weeks from today")).toMatchObject({ display: "Tue, Mar 31, 2026", copy: "2026-03-31", detail: "2026-03-31 · in 21 days" });
+    expect(at("a month after 31 january 2028")?.copy).toBe("2028-02-29");
+    expect(at("1 year from 29 feb 2028")?.copy).toBe("2029-02-28");
+    expect(at("10 days before 3 march 2027")?.copy).toBe("2027-02-21");
+  });
+  it("says which day of the week a day is", () => {
+    expect(at("what day is 25 December")).toMatchObject({ display: "Friday, December 25, 2026", copy: "Friday, December 25, 2026", detail: "in 290 days" });
+    expect(at("what day was 12 May 2025?")?.display).toBe("Monday, May 12, 2025");
+    expect(at("what day was 1 june")?.display).toBe("Sunday, June 1, 2025");
+    expect(at("which day does christmas fall on")?.display).toBe("Friday, December 25, 2026");
+    expect(at("what date is 3 weeks from today")?.display).toBe("Tuesday, March 31, 2026");
+    expect(at("what day was it 3 weeks ago")?.display).toBe("Tuesday, February 17, 2026");
+    expect(at("what date will it be in 100 days")?.display).toBe("Thursday, June 18, 2026");
+  });
+  // 10 March 2026 is a Tuesday.
+  it("counts to and from a day of the week", () => {
+    expect(at("days until Friday")).toMatchObject({ kind: "date", value: 3, display: "3 days", copy: "3", detail: "until Fri, Mar 13, 2026" });
+    expect(at("how long until monday?")).toMatchObject({ value: 6, detail: "until Mon, Mar 16, 2026" });
+    expect(at("how many days until next Sunday")).toMatchObject({ value: 5, detail: "until Sun, Mar 15, 2026" });
+    expect(at("days until thurs")?.value).toBe(2);
+    expect(at("days since friday")).toMatchObject({ value: 4, detail: "since Fri, Mar 6, 2026" });
+    expect(at("days since last monday")).toMatchObject({ value: 1, detail: "since Mon, Mar 9, 2026" });
+    expect(at("2 weeks from friday")).toMatchObject({ copy: "2026-03-27", detail: "2026-03-27 · in 17 days" });
+    expect(at("3 days before next monday")?.copy).toBe("2026-03-13");
+  });
+  it("gives the date of a day of the week", () => {
+    expect(at("what day is next Friday")).toMatchObject({ display: "Friday, March 13, 2026", copy: "Friday, March 13, 2026", detail: "in 3 days" });
+    expect(at("what date is wednesday?")).toMatchObject({ display: "Wednesday, March 11, 2026", detail: "in 1 day" });
+    expect(at("what date was last saturday")).toMatchObject({ display: "Saturday, March 7, 2026", detail: "3 days ago" });
+    expect(at("what day was monday")?.display).toBe("Monday, March 9, 2026");
+  });
+  it("takes the weekday it is today as today, and next or last as the one a week away", () => {
+    expect(at("days until tuesday")).toMatchObject({ value: 0, detail: "until Tue, Mar 10, 2026" });
+    expect(at("days until next tuesday")).toMatchObject({ value: 7, detail: "until Tue, Mar 17, 2026" });
+    expect(at("days since tuesday")).toMatchObject({ display: "0 days", copy: "0" });
+    expect(at("days since last tuesday")).toMatchObject({ value: 7, detail: "since Tue, Mar 3, 2026" });
+  });
+  it("counts between two days of the week, the second after the first", () => {
+    expect(at("days between monday and friday")).toMatchObject({ value: 4, detail: "Mon, Mar 16, 2026 to Fri, Mar 20, 2026" });
+    expect(at("days between today and friday")?.value).toBe(3);
+    expect(at("days between friday and next friday")?.value).toBe(7);
+    for (const q of ["days between friday and 3 april", "days between 1 june and friday", "days between friday and last monday", "days between friday and today"]) expect(at(q), q).toBeNull();
+  });
+  it("leaves words that only name a day of the week to the search", () => {
+    for (const q of [
+      "friday", "next friday", "last monday", "friday demo", "days until friday demo", "days until friday 3pm", "days until fridays", "days until every friday", "days until good friday", "days until black friday",
+      "days until next", "days until sat", "how long until sun", "days until wedding", "days until money", "what day is friday demo", "what day is next week", "what day is the friday demo", "days between monday and launch",
+      "3 notes from friday", "2 weeks from friday demo", "notes from friday", "friday in 3 weeks",
+    ]) expect(at(q), q).toBeNull();
+  });
+  it("writes a day the way the person does", () => {
+    expect(at("3 weeks from today", "en-GB")?.display).toBe("Tue, 31 Mar 2026");
+    expect(at("what day is 25 december", "de-DE")?.display).toBe("Freitag, 25. Dezember 2026");
+  });
+  it("reads a date in numbers in the person's own order, and says how it was read", () => {
+    expect(at("days until 03/04", "en-US")).toMatchObject({ detail: "until Thu, Mar 4, 2027" });
+    expect(at("days until 03/04", "en-GB")).toMatchObject({ value: 24, detail: "until Fri, 3 Apr 2026" });
+    expect(at("days until 25/12", "en-US")?.detail).toBe("until Fri, Dec 25, 2026");
+    expect(at("days since 1.2.2026", "de-DE")?.value).toBe(37);
+    for (const q of ["days until 3.4", "days until 3-4", "days until 13/13", "days until 0/4", "days until 03/04/26", "days until 31/2"]) expect(at(q), q).toBeNull();
+  });
+  it("counts whole days across a clock change, near midnight and in any zone", () => {
+    // New York loses an hour on 8 March 2026 and gains one on 1 November.
+    const late = (q: string, iso: string, zone: string) => calculate(q, { now: new Date(iso), zone, locale: "en-US" });
+    expect(late("days until 9 march", "2026-03-08T04:59:00Z", "America/New_York")?.value).toBe(2);
+    expect(late("days until 9 march", "2026-03-08T05:01:00Z", "America/New_York")?.value).toBe(1);
+    expect(late("days until 2 november", "2026-11-01T03:59:00Z", "America/New_York")?.value).toBe(2);
+    expect(late("2 days from today", "2026-03-07T23:30:00Z", "America/New_York")?.copy).toBe("2026-03-09");
+    expect(late("days until 9 march", "2026-03-07T19:00:00Z", "Asia/Kolkata")?.value).toBe(1);
+  });
+  it("leaves words that only look like a date question to the search", () => {
+    for (const q of [
+      "days", "days until", "days until launch", "days since the launch", "days between meetings", "days between 1 june and launch", "days between 30 february and 1 march",
+      "3 weeks", "3 weeks ago", "in 3 weeks", "3 weeks from", "3 weeks from launch", "3 bugs from today", "3 notes before 1 june", "what day", "what day is the launch",
+      "what day is 31 june", "what day is 25", "how long", "how long until lunch", "how many days", "weeks", "a week after the party", "notes from today", "25 december", "days until 3 march plan", "week from hell",
+    ]) expect(at(q), q).toBeNull();
+  });
+});
+
+describe("calculate: tips, splits, discounts and percentages", () => {
+  it("works out a tip, and what it comes to", () => {
+    expect(calculate("18% tip on 64")).toMatchObject({ kind: "share", value: 11.52, display: "11.52", copy: "11.52", detail: "18% tip on 64, 75.52 in all" });
+    expect(calculate("what's a 20 percent tip on $1,240?")).toMatchObject({ display: "$248.00", copy: "248.00", detail: "20% tip on $1,240.00, $1,488.00 in all" });
+    expect(calculate("tip 15% on 40")?.display).toBe("6");
+    expect(calculate("64 with 18% tip")).toMatchObject({ display: "75.52", detail: "64 and a tip of 11.52" });
+    expect(calculate("18% tip on 64 split 4 ways")).toMatchObject({ display: "18.88 each", copy: "18.88", detail: "75.52 with the tip, split 4 ways" });
+  });
+  it("splits an amount, and says so when the parts do not add up", () => {
+    expect(calculate("64 split 3 ways")).toMatchObject({ kind: "share", display: "21.33 each", copy: "21.33", detail: "64 split 3 ways, 3 times 21.33 is 63.99" });
+    expect(calculate("£90 split between 4 people")).toMatchObject({ display: "£22.50 each", copy: "22.50", detail: "£90.00 split 4 ways" });
+    expect(calculate("split 64 between two")?.display).toBe("32 each");
+    expect(calculate("split 1,200 5 ways")?.display).toBe("240 each");
+    expect(calculate("¥1000 split 4 ways")?.display).toBe("¥250 each");
+  });
+  it("takes a discount off", () => {
+    expect(calculate("20% off 80")).toMatchObject({ kind: "share", display: "64", copy: "64", detail: "20% off 80 saves 16" });
+    expect(calculate("15 percent off €49.99")).toMatchObject({ display: "€42.49", detail: "15% off €49.99 saves €7.50" });
+    expect(calculate("80 with 25% off")?.display).toBe("60");
+  });
+  it("says what percent one number is of another", () => {
+    expect(calculate("what percent is 12 of 80")).toMatchObject({ kind: "share", display: "15%", copy: "15%", detail: "12 of 80" });
+    for (const q of ["what percent of 80 is 12?", "12 is what percent of 80", "12 as a percentage of 80", "what % of 80 is 12", "what percentage is 12 out of 80"]) expect(calculate(q)?.display, q).toBe("15%");
+    expect(calculate("what percent is 2 of 3")?.display).toBe("66.67%");
+    expect(calculate("what percent is 1200 of 100")).toMatchObject({ display: "1,200%", copy: "1200%" });
+  });
+  it("reads percent in words, and keeps sums with percentages as they were", () => {
+    expect(calculate("15 percent of 80")).toMatchObject({ kind: "math", display: "12" });
+    expect(calculate("20% of 150")).toMatchObject({ kind: "math", display: "30" });
+    expect(calculate("1420 + 18%")?.display).toBe("1,675.6");
+  });
+  it("leaves words that only look like a share to the search", () => {
+    for (const q of [
+      "tip", "18% tip", "tip on 64", "tip jar", "split", "split pane", "split 3 ways", "64 split", "split pane 2 ways", "64 split 1 way", "64 split 0 ways", "64 split screen",
+      "20% off", "20% off sale", "20% off 80 shoes", "120% off 80", "80 off 20", "day off 12 may", "50 percent", "percent", "what percent", "what percent is 12 of 0", "what percent is 12 of launch",
+      "what percent of people is 12", "split 64 3", "64 split 3", "share 3 files", "share 64 with 3 people", "version 2 split 3 ways", "0 split 3 ways",
+    ]) expect(calculate(q), q).toBeNull();
+  });
+});
+
+describe("calculate: lengths of time", () => {
+  it("adds and takes away lengths of time", () => {
+    expect(calculate("2h 45m + 1h 30m")).toMatchObject({ kind: "span", value: 15300, display: "4h 15m", copy: "4h 15m", detail: "2h 45m + 1h 30m · 4.25 hours" });
+    expect(calculate("8 hours - 45 minutes")?.display).toBe("7h 15m");
+    expect(calculate("7h30m + 8h + 6h 45m")?.display).toBe("22h 15m");
+    expect(calculate("20h + 9h 30 min")?.display).toBe("29h 30m");
+    expect(calculate("1 hour and 20 minutes plus 1.5 hours")?.display).toBe("2h 50m");
+    expect(calculate("45 min + 30 min")?.display).toBe("1h 15m");
+    expect(calculate("1m 40s + 50s")?.display).toBe("2m 30s");
+    expect(calculate("30 min - 1h")?.display).toBe("-30m");
+    expect(calculate("1h - 60 min")?.display).toBe("0m");
+  });
+  it("says how long it is from one time to another", () => {
+    expect(calculate("from 9:40 to 17:15")).toMatchObject({ kind: "span", display: "7h 35m", copy: "7h 35m", detail: "9:40 to 17:15 · 7.58 hours" });
+    expect(calculate("how long is it from 9am to 5:30pm?")?.display).toBe("8h 30m");
+    expect(calculate("9:40-17:15")?.display).toBe("7h 35m");
+    expect(calculate("between noon and 1pm")).toMatchObject({ display: "1h", detail: "noon to 1pm · 1 hour" });
+    expect(calculate("from 22:00 to 06:30")).toMatchObject({ display: "8h 30m", detail: "22:00 to 06:30 the next day · 8.5 hours" });
+    expect(calculate("from 8pm to midnight")).toMatchObject({ display: "4h", detail: "8pm to midnight · 4 hours" });
+    expect(calculate("from 9:40 to 11:15")?.display).toBe("1h 35m");
+  });
+  it("adds a length of time to a clock time, on the clock the person typed", () => {
+    expect(calculate("9:40 + 1h 30m")).toMatchObject({ display: "11:10", copy: "11:10" });
+    expect(calculate("9:00 + 1.1 hours")?.display).toBe("10:06");
+    expect(calculate("5:15pm - 45 min")?.display).toBe("4:30 PM");
+    expect(calculate("23:30 + 45m")).toMatchObject({ display: "0:15, the next day", copy: "0:15" });
+    expect(calculate("0:15 - 30 minutes")?.display).toBe("23:45, the day before");
+  });
+  it("gives no answer to a time that can be read two ways", () => {
+    for (const q of ["from 9:40 to 5:15", "9:40 to 5:15", "from 9:40 to 5pm", "from 9:40am to 5:15", "from 9:40 to 9:40", "5 m + 3 m"]) expect(calculate(q), q).toBeNull();
+  });
+  it("leaves words that only look like a time to the search", () => {
+    for (const q of [
+      "2h 45m", "2h +", "2h 45m + lunch", "2h + 3 kg", "2 hats + 1 mug", "3 shirts - 2 socks", "from 9 to 5", "9 to 5", "9am to 5pm", "9:40", "from 9:40", "from 9:40 to lunch",
+      "standup 9:40 to 10:15", "from 9:75 to 10:00", "from 25:00 to 26:00", "from 13pm to 3pm", "9:40 to 17:15 standup", "9:40 + 2", "minutes from 9:40", "how long from home to work", "john 3:16",
+    ]) expect(calculate(q), q).toBeNull();
+    expect(calculate("3pm utc in tokyo")?.kind).toBe("tz");
+    expect(calculate("90 min to h")?.kind).toBe("unit");
+  });
+});

@@ -42,7 +42,7 @@ vi.mock("@mini/sdk", async (orig) => {
     if (body?.ops) {
       const [op] = body.ops;
       if (op && (portal.entries.get(op.id)?.seq ?? 0) !== op.ifSeq) done = { applied: [], rejected: [{ i: 0, code: "conflict" }] };
-      else if (op) { const seq = ++portal.seq; portal.entries.set(op.id, { id: op.id, value: op.value, by: portal.me, at: 1000 + seq, seq }); done = { applied: [{ i: 0, seq }], rejected: [] }; }
+      else if (op) { const seq = ++portal.seq; portal.entries.set(op.id, { id: op.id, value: op.value, by: portal.me, at: Date.now() + seq, seq }); done = { applied: [{ i: 0, seq }], rejected: [] }; }
     } else if (body?.requestId && !portal.receipts.has(body.requestId)) {
       portal.receipts.add(body.requestId);
       const n = portal.notes.find((x) => path.includes(`/${x.id}/`));
