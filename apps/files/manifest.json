@@ -149,6 +149,13 @@
       "default": false
     },
     {
+      "key": "labsNames",
+      "type": "boolean",
+      "title": "Labs: Names from what is inside",
+      "description": "Adds “Suggest better names…” to the More menu of a folder that holds names like scan0012 or IMG_2034. Files reads the start of each one on this device and offers a name from its heading, first line, email subject or the date a photo was taken, written like the other names in the folder. You can change or leave out any of them, and one Undo puts the old names back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTree",
       "type": "boolean",
       "title": "Labs: The whole folder tree",
