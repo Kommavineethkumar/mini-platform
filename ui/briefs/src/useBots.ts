@@ -33,6 +33,8 @@ export interface BotLines {
   /** Closes the news of a line until there is more, or opens it again. */
   see: (key: string, seen: boolean) => void;
   forget: (key: string) => void;
+  /** Whether this line may be put forward for a bot: suggestions are on, and it was not turned down. */
+  suggests: (key: string) => boolean;
   /** Null when it is queued again, else why not. */
   again?: (key: string, more: string) => Promise<string | null>;
 }
@@ -42,11 +44,23 @@ export interface Bots {
   open: GivenLine[];
   /** What a row of the list says about it, when a bot has something of that conversation. */
   chipOf: (conversation: string) => { kind: "bot"; words: string } | null;
+  /** Lines put forward for a bot. Null while there is no bot of the person's own to put them forward for. */
+  suggesting: boolean | null;
+  /** Other people can read the board it goes on. */
+  shared: boolean;
+  setSuggesting: (on: boolean) => void;
+  /** Turns one line down, or takes that back. */
+  turnDown: (key: string, down: boolean) => void;
 }
 
 type All = ReadonlyMap<string, ReadonlyMap<string, Given>>;
 const NOTHING: ReadonlyMap<string, Given> = new Map();
 const EMPTY: All = new Map();
+/** Lines turned down that are remembered, and whether any are put forward at all. */
+interface Told { off: boolean; no: readonly string[] }
+const ANY: Told = { off: false, no: [] };
+const NO_MAX = 200;
+const readTold = (x: unknown): Told => { const t = x as { off?: unknown; no?: unknown } | null; return t && typeof t === "object" ? { off: t.off === true, no: Array.isArray(t.no) ? t.no.filter((k): k is string => typeof k === "string") : [] } : ANY; };
 const lost = (e: unknown): boolean => /network|timeout|unreachable|offline/i.test(String((e as { code?: unknown })?.code ?? "")) || (e as { status?: number })?.status === 0;
 
 export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk: BotDesk | null; scope: string; workspace: string; say: (words: string) => void }): Bots {
@@ -58,26 +72,29 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
   const [all, setAll] = useState<All>(EMPTY);
   const [looks, setLooks] = useState<ReadonlyMap<string, BotLook>>(new Map());
   const [giving, setGiving] = useState<Giving | null>(null);
+  const [told, setTold] = useState<Told | null>(null);
   const typed = useRef(new Map<string, BotAsk>()).current;
   const known = useRef(all);
   known.current = all;
   const seenLooks = useRef(looks);
   seenLooks.current = looks;
-  const prefix = `inbox-bots:${scope}/`, prefKey = `inbox-bot:${scope}`, deskKey = desk?.key ?? "";
+  const prefix = `inbox-bots:${scope}/`, prefKey = `inbox-bot:${scope}`, toldKey = `inbox-bot-no:${scope}`, deskKey = desk?.key ?? "";
 
   // Which bots take work: asked again when the window comes back, since one may have been set up meanwhile.
   useEffect(() => {
-    setBots(null); setAll(EMPTY); setLooks(new Map()); setPreferred(null);
+    setBots(null); setAll(EMPTY); setLooks(new Map()); setPreferred(null); setTold(null);
     if (!live) return;
     let here = true;
     const list = () => { at.current.desk?.bots().then((l) => { if (here) setBots(l); }, () => { if (here) setBots((was) => was ?? []); }); };
     list();
     const off = mini.on("visibility", (v) => { if (v) list(); });
     mini.kv.get(prefKey, workspace).then((x) => { if (here && typeof x === "string") setPreferred(x as Address); }).catch(() => {});
+    // Until it is known what was turned down, nothing is put forward.
+    mini.kv.get(toldKey, workspace).then((x) => { if (here) setTold((was) => was ?? readTold(x)); }, () => { if (here) setTold((was) => was ?? ANY); });
     mini.kv.list(prefix, workspace).then((keys) => Promise.all(keys.map(async (k) => [k.slice(prefix.length), readGiven(await mini.kv.get(k, workspace))] as const)))
       .then((rows) => { if (here) setAll((was) => new Map([...rows.filter(([, m]) => m.size), ...was])); }).catch(() => { /* the work goes on, on Board */ });
     return () => { here = false; off(); };
-  }, [live, deskKey, prefix, prefKey, workspace]);
+  }, [live, deskKey, prefix, prefKey, toldKey, workspace]);
 
   const change = useCallback((conversation: string, f: (m: Map<string, Given>) => void) => {
     const mine = new Map(known.current.get(conversation) ?? []);
@@ -145,7 +162,14 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
     };
     job.current = { run, timer: setTimeout(go, GIVE_MS) };
   };
-  const undo = () => { const j = job.current; job.current = null; if (j) clearTimeout(j.timer); setGiving(null); };
+  const undo = () => {
+    const j = job.current;
+    job.current = null;
+    if (j) clearTimeout(j.timer);
+    // Words that were added open in the form again; without any, one press is still one press.
+    if (giving && !typed.get(giving.key)?.more.trim()) typed.delete(giving.key);
+    setGiving(null);
+  };
   const again = async (conversation: string, key: string, more: string): Promise<string | null> => {
     const d = at.current.desk, g = known.current.get(conversation)?.get(key), l = g && looks.get(g.task), from = l?.state;
     if (!d?.again || !g || !l || (from !== "done" && from !== "failed")) return "It is not waiting for more now.";
@@ -156,6 +180,10 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
     return null;
   };
 
+  const tell = (next: Told) => { setTold(next); mini.kv.set(toldKey, { v: 1, ...next }, workspace).catch(() => { /* it lasts until the view closes */ }); };
+  const mineToo = !!bots?.some((b) => b.mine);
+  const suggests = (key: string) => mineToo && !!told && !told.off && !told.no.includes(key);
+
   // One deleted on Board, or given to someone else there, is no bot's any more: its line can be given again.
   const heldIn = (conversation: string): ReadonlyMap<string, Given> => {
     const m = all.get(conversation) ?? NOTHING;
@@ -165,7 +193,10 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
   const open = [...all].flatMap(([conversation, m]) => [...m].map(([key, given]): GivenLine => { const look = looks.get(given.task); return { conversation, key, given, ...(look ? { look } : {}) }; }))
     .filter((x) => { const s = standingOfWork(x.look); return s !== "gone" && (s === "going" || x.given.seen !== newsOf(x.look)); }).sort((a, b) => b.given.at - a.given.at);
   return {
-    open,
+    open, shared: desk?.shared ?? true,
+    suggesting: mineToo && told ? !told.off : null,
+    setSuggesting: (yes) => tell({ ...(told ?? ANY), off: !yes }),
+    turnDown: (key, down) => { const t = told ?? ANY; tell({ ...t, no: [...t.no.filter((k) => k !== key), ...(down ? [key] : [])].slice(-NO_MAX) }); },
     chipOf: (conversation) => {
       const mine = open.filter((x) => x.conversation === conversation);
       const first = (s: string) => mine.find((x) => standingOfWork(x.look) === s);
@@ -177,7 +208,7 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
     lines: (conversation) => ({
       bots, preferred, shared: desk?.shared ?? true, usual: bots?.find((b) => b.address === preferred) ?? null,
       given: heldIn(conversation), look: (task) => looks.get(task),
-      giving: giving?.conversation === conversation ? giving : null, typed,
+      giving: giving?.conversation === conversation ? giving : null, typed, suggests,
       give: (key, ask, task) => give(conversation, key, ask, task), undo,
       see: (key, seen) => change(conversation, (m) => { const g = m.get(key); if (g) { const { seen: _, ...rest } = g; m.set(key, seen ? { ...rest, seen: newsOf(looks.get(g.task)) } : rest); } }),
       forget: (key) => change(conversation, (m) => { m.delete(key); }),

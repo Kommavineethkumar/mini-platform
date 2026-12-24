@@ -73,6 +73,20 @@ Board (`docs/design/company-and-federation.md` § 2). No run is started from her
 * **The report** is the bot's own newest comment on the task. **Use as my answer** puts the part after "Reply:" into the answer box; sending it is the
   person's. **Ask again** adds words to the task and queues the same bot (`done` or `failed` back to `queued`).
 
+### Which lines are put forward
+
+Some lines say what a bot could do with them: **Let Scout look it up**, or **Let Scout put it together**. `suggest.ts` picks them by their words, on
+this device, from the messages already loaded. No model reads anything, no bot sees anything, and the press is the same one as above.
+
+* **What counts.** A fact to find ("What time do the doors close?") or something to write or collect ("Please send me a list of what is left"). It has
+  to be asked of the reader by a person on their own portal, in the last two weeks, with nothing written by the reader since.
+* **What never counts.** What is the reader's to decide or to do in person, and any line about money, signing in, signing or private matters. A bot or
+  another portal cannot have its words put forward. English only. It would rather miss one than offer a wrong one.
+* **Where.** At the end of the question's own row on the first screen, and beside the line in its message. An offer no question above shows has a short
+  list of its own, three at most. A question a bot already has shows where the bot stands in the same place, so no line is listed twice.
+* **Turning it down.** The cross hides that line for good, with an Undo and "stop suggesting" beside it. The filter menu has "Suggest work for bots" to
+  switch them back on. Both are kept on this device (`inbox-bot-no:`). Without a bot of the person's own that takes work, nothing is put forward.
+
 Which line a task came from is kept on this device; the task itself is on Board. The parts: `bots.ts` (words and reading), `useBots.ts` (following),
 `BotLine.tsx` (drawing), and each app's way to the board in `inboxBots.ts` (Board) and `messageBots.ts` (Portal).
 

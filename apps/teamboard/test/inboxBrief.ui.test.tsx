@@ -463,4 +463,14 @@ describe("a line given to a bot (Labs)", () => {
     expect(host.querySelector(".brief-bot")?.textContent).toContain("Working on it");
     expect(fake.sent).toEqual([]);
   });
+
+  it("puts forward only what a bot could take, not what is the person's to decide", async () => {
+    fake.portal = { ...fake.portal, "/orgs/org1/bots/members": { bots: [{ address: SCOUT, name: "Scout", mine: true, acceptsFrom: "owner" }] } };
+    fake.kv.set(`inbox-bot:acct/org1/${ME}`, SCOUT);
+    await mount(TEAM);
+    expect(host.querySelector(".brief-first")?.textContent).toContain("Can we move the tasting to 28 December?");
+    expect(host.querySelector(".brief-could-acts")).toBeNull();
+    await open("c1");
+    expect([...host.querySelectorAll(".brief-give")].every((b) => b.textContent === "Give to Scout")).toBe(true);
+  });
 });

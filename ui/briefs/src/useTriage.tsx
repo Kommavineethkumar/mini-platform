@@ -3,12 +3,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { Address, MailItem, Message } from "@mini/types";
-import { conversationTitle, type KindFilter, type Names } from "@mini/sdk/conversations";
+import { conversationTitle, previewText, whoText, type KindFilter, type Names } from "@mini/sdk/conversations";
 import { backWords, placeOf, type Aside } from "./aside";
 import { standingOf, type Standing, type Turn } from "./brief";
-import { AttentionTabs, KindMenu, NothingWaits, WaitingFirst, turnWords, type Attention, type ChipKind, type Put, type Waiting } from "./Briefs";
-import { WithBots } from "./BotLine";
+import { AttentionTabs, KindMenu, NothingWaits, WAITING_SHOWN, WaitingFirst, askKey, turnWords, type Attention, type ChipKind, type Put, type Waiting } from "./Briefs";
+import { BotStanding, CouldActs, CouldTake, WithBots, keepFocus, type CouldRow } from "./BotLine";
 import { useAsides } from "./useAsides";
+import { couldTake } from "./suggest";
 import type { Bots } from "./useBots";
 
 export interface Triage<C extends MailItem> {
@@ -18,6 +19,8 @@ export interface Triage<C extends MailItem> {
   inside: C[];
   away: ReadonlyMap<string, Aside>;
   waiting: Waiting[];
+  /** Lines a bot could take, newest first. */
+  could: CouldRow[];
   /** How many wait for someone else. */
   theirs: number;
   place: Put;
@@ -58,6 +61,14 @@ export function useTriage<C extends MailItem>({ on, convs, recents, names, me, s
     const ask = standings.get(c.id)?.ask;
     return ask ? [{ c, title: conversationTitle(c, names, me), ask }] : [];
   }), [inside, standings, names, me]);
+  const could = useMemo<CouldRow[]>(() => (on ? inside.flatMap((c) => {
+    const recent = recents[c.id];
+    if (recent?.at(-1)?.seq !== c.head) return [];
+    return couldTake(c, recent, me, names, Date.now()).map((x) => {
+      const who = whoText(x.message.from, names, me), title = conversationTitle(c, names, me);
+      return { ...x, conversation: c.id, words: previewText(x.line.text, names, 200), who, where: c.kind === "dm" ? who : `${who} in ${c.kind === "channel" ? "#" : ""}${title}` };
+    });
+  }).sort((a, b) => b.message.at - a.message.at) : []), [on, inside, recents, names, me]);
   const [place, setPlace] = useState<Put>("in");
   useEffect(() => { if (!on) setPlace("in"); }, [on]);
 
@@ -69,7 +80,7 @@ export function useTriage<C extends MailItem>({ on, convs, recents, names, me, s
   }, [last]);
   const turnOf = (id: string) => standings.get(id)?.turn ?? null;
   return {
-    standings, turnOf, inside, away, waiting, place, setPlace,
+    standings, turnOf, inside, away, waiting, could, place, setPlace,
     theirs: inside.filter((c) => turnOf(c.id) === "theirs").length,
     chipOf: (c) => {
       const aside = away.get(c.id), turn = turnOf(c.id);
@@ -92,10 +103,11 @@ export function TriageSum({ t }: { t: Triage<MailItem> }) {
   const n = t.inside.length;
   return <p class="brief-sum ell">{n} conversation{n === 1 ? "" : "s"}{t.waiting.length ? ` · ${t.waiting.length} for you` : ""}</p>;
 }
-export function TriageMenu({ t, convs, kind, onKind, onPlace }: { t: Triage<MailItem>; convs: readonly MailItem[]; kind: KindFilter; onKind: (k: KindFilter) => void; onPlace: () => void }) {
-  if (kind === "all" && t.place === "in" && !t.away.size && new Set(convs.map((c) => c.kind)).size < 2) return null;
+export function TriageMenu({ t, convs, kind, bots, onKind, onPlace }: { t: Triage<MailItem>; bots?: Bots; convs: readonly MailItem[]; kind: KindFilter; onKind: (k: KindFilter) => void; onPlace: () => void }) {
+  if (kind === "all" && t.place === "in" && !t.away.size && new Set(convs.map((c) => c.kind)).size < 2 && bots?.suggesting !== false) return null;
   const later = [...t.away.values()].filter((a) => a.how === "later").length;
-  return <KindMenu value={kind} onChange={(k) => { t.setPlace("in"); onKind(k); }} place={t.place} later={later} done={t.away.size - later} onPlace={(p) => { onPlace(); t.setPlace(p); }} />;
+  return <KindMenu value={kind} onChange={(k) => { t.setPlace("in"); onKind(k); }} place={t.place} later={later} done={t.away.size - later} onPlace={(p) => { onPlace(); t.setPlace(p); }}
+    {...(bots && bots.suggesting !== null ? { suggesting: bots.suggesting, onSuggesting: bots.setSuggesting } : {})} />;
 }
 export function TriageTabs({ t, value, unread, drafts = 0, onChange }: { t: Triage<MailItem>; value: Attention; unread: number; drafts?: number; onChange: (v: Attention) => void }) {
   if (t.place !== "in") return <div class="brief-place"><b>{t.place === "later" ? "Comes back later" : "Done"}</b><Button size="sm" onClick={() => t.setPlace("in")}>Back to Inbox</Button></div>;
@@ -110,15 +122,35 @@ export function TriageFirst({ t, convs, names, me, bots, onAsk, onOpen, onLine, 
   t: Triage<MailItem>; convs: readonly MailItem[]; names: Names; me: Address; onAsk: (id: string, e: MouseEvent) => void; onOpen: (id: string, e: MouseEvent) => void; onTheirs: () => void;
   bots?: Bots; onLine?: (id: string, at: { message: string; line: { start: number } } | null, e: MouseEvent) => void;
 }) {
+  const [no, setNo] = useState<string | null>(null);
+  const plain = { t, convs, names, me, onAsk, onOpen, onTheirs };
+  if (!bots || !onLine) return <FirstOf {...plain} />;
   // Only conversations still here; Board has the others' work.
-  const given = bots && onLine ? bots.open.filter((x) => convs.some((c) => c.id === x.conversation)) : [];
-  const first = <FirstOf t={t} convs={convs} names={names} me={me} onAsk={onAsk} onOpen={onOpen} onTheirs={onTheirs} />;
-  return given.length && onLine ? <div class="brief-firsts">{first}<WithBots rows={given} onOpen={onLine} /></div> : first;
+  const given = new Map(bots.open.filter((x) => convs.some((c) => c.id === x.conversation)).map((x) => [x.key, x]));
+  const could = new Map(t.could.filter((r) => { const l = bots.lines(r.conversation); return l.giving?.key === r.key || (l.suggests(r.key) && !l.given.has(r.key)); }).map((r) => [r.key, r]));
+  const turnDown = (key: string) => { bots.turnDown(key, true); setNo(key); };
+  // Each line once: beside its question where that is shown, else in a list of its own.
+  const above = new Set(t.waiting.slice(0, WAITING_SHOWN).map(askKey));
+  const about = (key: string) => {
+    const g = given.get(key), r = could.get(key);
+    return g ? { is: <BotStanding x={g} /> } : r ? { offer: <CouldActs r={r} bots={bots} names={names} onNo={turnDown} /> } : {};
+  };
+  const rest = <T,>(m: ReadonlyMap<string, T>) => [...m].filter(([key]) => !above.has(key)).map(([, x]) => x);
+  return (
+    <div class="brief-firsts">
+      <FirstOf {...plain} bot={about} />
+      <CouldTake rows={rest(could)} also={[...could.keys()].some((k) => above.has(k))} bots={bots} names={names} onNo={turnDown} onOpen={onLine} />
+      {no ? <p key={no} class="brief-could-foot" role="status" ref={keepFocus}>Not suggested again. <button type="button" class="brief-link" onClick={() => { bots.turnDown(no, false); setNo(null); }}>Undo</button> or <button type="button" class="brief-link" onClick={() => { bots.setSuggesting(false); setNo(null); }}>stop suggesting</button></p>
+        : could.size > 0 && bots.shared && <p class="brief-could-foot muted">What you give a bot becomes a task that everyone on the board can read.</p>}
+      <WithBots rows={rest(given)} onOpen={onLine} />
+    </div>
+  );
 }
-function FirstOf({ t, convs, names, me, onAsk, onOpen, onTheirs }: {
+function FirstOf({ t, convs, names, me, bot, onAsk, onOpen, onTheirs }: {
   t: Triage<MailItem>; convs: readonly MailItem[]; names: Names; me: Address; onAsk: (id: string, e: MouseEvent) => void; onOpen: (id: string, e: MouseEvent) => void; onTheirs: () => void;
+  bot?: Parameters<typeof WaitingFirst>[0]["bot"];
 }) {
-  if (t.waiting.length) return <WaitingFirst rows={t.waiting} names={names} me={me} onOpen={onAsk} />;
+  if (t.waiting.length) return <WaitingFirst rows={t.waiting} names={names} me={me} onOpen={onAsk} bot={bot} />;
   const rows = convs.flatMap((c) => { const aside = t.away.get(c.id); return aside?.how === "later" ? [{ c, title: conversationTitle(c, names, me), back: t.chipOf(c)?.words ?? "", until: aside.until }] : []; });
   return <NothingWaits rows={rows} theirs={t.theirs} onOpen={onOpen} onTheirs={() => { t.setPlace("in"); onTheirs(); }} />;
 }
@@ -170,7 +202,7 @@ export function useTriageKeys({ on, root, ids, openId, blocked, onDone }: {
     const reply = () => { const field = box.querySelector<HTMLTextAreaElement>("form textarea[role=combobox]"); field?.focus(); return !!field; };
     const id = focused ?? openId;
     const did = step ? move() : e.key === "e" ? !!id && onDone(id) : e.key === "l" ? press(".brief-later button") : e.key === "r" ? reply()
-      : e.key === "z" ? press(".brief-held button") || press(".brief-undo button") : false;
+      : e.key === "z" ? press(".brief-held button") || press(".brief-giving button") || press(".brief-undo button") : false;
     if (did) e.preventDefault();
   };
   useEffect(() => {

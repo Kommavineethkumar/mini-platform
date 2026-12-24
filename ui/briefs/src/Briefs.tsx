@@ -15,6 +15,7 @@ import type { Held } from "./useHeldSend";
 import type { BotLines } from "./useBots";
 import type { Keeper } from "./useKeep";
 import { lineToKeep } from "./keep";
+import { couldTake, jobOfCould, type CouldKind } from "./suggest";
 import { answersOf, briefOf, dayAt, dayLabel, lineKey, linesOf, readAnswer, answeredLine, short, stopsOf, type Answer, type Answers, type Brief, type Line, type Point, type Standing, type Stop, type Turn } from "./brief";
 import { MailHistoryTime, Words, when } from "./parts";
 import "./briefs.css";
@@ -76,8 +77,10 @@ export function AttentionTabs({ value, counts, onChange }: { value: Attention; c
 
 export type Put = "in" | "later" | "done";
 /** Which kind shows, and the way to what was put aside. */
-export function KindMenu({ value, onChange, place, later, done, onPlace }: {
+export function KindMenu({ value, onChange, place, later, done, onPlace, suggesting, onSuggesting }: {
   value: KindFilter; onChange: (k: KindFilter) => void; place: Put; later: number; done: number; onPlace: (p: Put) => void;
+  /** Whether lines are put forward for a bot; left out when there is no bot to take them. */
+  suggesting?: boolean; onSuggesting?: (on: boolean) => void;
 }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const kinds: [KindFilter, string, string][] = [["all", "Everything", "org"], ["channel", "Channels", "users"], ["dm", "Direct messages", "user"], ["mail", "Mail", "mail"]];
@@ -91,6 +94,7 @@ export function KindMenu({ value, onChange, place, later, done, onPlace }: {
       {(later > 0 || done > 0) && <MenuSep />}
       {later > 0 && <MenuItem icon="clock" check={place === "later"} sub={String(later)} onClick={go(() => onPlace("later"))}>Comes back later</MenuItem>}
       {done > 0 && <MenuItem icon="check" check={place === "done"} sub={String(done)} onClick={go(() => onPlace("done"))}>Done</MenuItem>}
+      {onSuggesting && <><MenuSep /><MenuItem icon="agent" check={!!suggesting} onClick={go(() => onSuggesting(!suggesting))}>Suggest work for bots</MenuItem></>}
     </Popover>}
   </>;
 }
@@ -140,25 +144,33 @@ export function NothingWaits({ rows, theirs, onOpen, onTheirs }: {
 }
 
 export interface Waiting { c: MailItem; title: string; ask: NonNullable<Standing["ask"]> }
+/** The line a waiting question is, by its key. */
+export const askKey = (w: Waiting): string => (w.ask.line ? lineKey(w.ask.message, w.ask.line) : w.ask.message);
+export const WAITING_SHOWN = 5;
 /** What stands where a conversation will open: the questions themselves, so the first thing read is what is being asked. */
-export function WaitingFirst({ rows, names, me, onOpen }: { rows: readonly Waiting[]; names: Names; me: Address; onOpen: (id: string, e: MouseEvent) => void }) {
-  const shown = rows.slice(0, 5);
+export function WaitingFirst({ rows, names, me, onOpen, bot }: {
+  rows: readonly Waiting[]; names: Names; me: Address; onOpen: (id: string, e: MouseEvent) => void;
+  /** What a bot has to do with a question: where it stands, inside the row, or an offer, at its end. */
+  bot?: (key: string) => { is?: ComponentChildren; offer?: ComponentChildren };
+}) {
+  const shown = rows.slice(0, WAITING_SHOWN);
   return (
     <div class="brief-first">
       <h2>{rows.length === 1 ? "One conversation waits for your reply" : `${rows.length} conversations wait for your reply`}</h2>
       <ul>
-        {shown.map(({ c, title, ask }) => (
-          <li key={c.id}>
+        {shown.map((w) => { const { c, title, ask } = w, has = bot?.(askKey(w)); return (
+          <li key={c.id} class={has?.offer ? "brief-could" : undefined}>
             <button type="button" onClick={(e) => onOpen(c.id, e)}>
               <Face from={ask.from} names={names} me={me} size={32} />
               <span class="brief-first-main">
                 <span class="brief-first-ask">{short(previewText(ask.text, names, 200), 140)}</span>
                 <span class="brief-first-sub ell">{firstName(ask.from, names, me)}{c.kind === "dm" ? "" : ` in ${c.kind === "channel" ? "#" : ""}${title}`} · {shortWhen(ask.at)}{ask.more ? ` · ${ask.more} more question${ask.more === 1 ? "" : "s"}` : ""}</span>
               </span>
-              <Icon name="right" size={14} />
+              {has?.is ?? (!has?.offer && <Icon name="right" size={14} />)}
             </button>
+            {has?.offer}
           </li>
-        ))}
+        ); })}
       </ul>
       {rows.length > shown.length && <p class="muted">{rows.length - shown.length} more under Your reply.</p>}
     </div>
@@ -338,6 +350,8 @@ export interface BriefItemsProps {
   keep?: Keeper;
   /** Gives a line to a bot and shows what comes back; without it nothing offers to. */
   bots?: BotLines;
+  /** Lines put forward for a bot, worked out once for the whole conversation. */
+  could?: ReadonlyMap<string, CouldKind>;
   /** How "sent through" is said; as it came when left out. */
   via?: (via: string) => string | undefined;
 }
@@ -348,6 +362,8 @@ export function BriefItems(p: BriefItemsProps) {
   const mail = conv?.kind === "mail";
   const byId = useMemo(() => new Map(items.flatMap((m) => (!m.pending && !m.notice ? [[m.id, m] as const] : []))), [items]);
   const firstNew = items.find((m) => !m.pending && !m.notice && m.seq > b.newFrom && m.from !== me);
+  const { bots } = p;
+  const could = useMemo(() => new Map(conv && bots ? couldTake(conv, items, me, names, Date.now(), b.answers).map((x) => [x.key, x.kind] as const) : []), [conv, !!bots, items, me, names, b.answers]);
   let day = "";
   return (
     <ol class={`brief-items${mail ? " brief-letters" : ""}`}>
@@ -366,8 +382,8 @@ export function BriefItems(p: BriefItemsProps) {
             {fresh && <li class="brief-new"><span>New</span></li>}
             {m.notice ? <NoticeRow m={m} day={on} mail={mail} onOriginal={parent ? () => b.go(parent.id) : undefined} />
               : mail && parent && said && line ? <AnsweredRow m={m} day={on} quote={said.quote} names={names} me={me} failed={m.pending ? p.failed[m.clientId] : undefined} onGo={() => b.go(parent.id, line)} />
-              : mail ? <Letter {...p} m={m} day={on} last={i >= items.length - 2} subject={m.subject && m.subject !== p.title ? m.subject : undefined} />
-              : <Said {...p} m={m} day={on} follows={follows} quote={parent && said ? { text: said.quote, words: said.words, go: () => b.go(parent.id, line ?? undefined) } : undefined} />}
+              : mail ? <Letter {...p} could={could} m={m} day={on} last={i >= items.length - 2} subject={m.subject && m.subject !== p.title ? m.subject : undefined} />
+              : <Said {...p} could={could} m={m} day={on} follows={follows} quote={parent && said ? { text: said.quote, words: said.words, go: () => b.go(parent.id, line ?? undefined) } : undefined} />}
           </Fragment>
         );
       })}
@@ -405,7 +421,7 @@ function AnsweredRow({ m, day, quote, names, me, failed, onGo }: { m: ChatMessag
 }
 
 /** A mail as a letter: who, when, the words at a comfortable width, and the answers to its lines beside them. */
-function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, onDm, onAnswer, extra, keep, bots, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; last: boolean; subject?: string }) {
+function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, onDm, onAnswer, extra, keep, bots, could, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; last: boolean; subject?: string }) {
   const stored = m.pending || m.notice ? null : m;
   // What was read before and asks nothing more is one line, so the letter that matters is the one on screen.
   const waits = !!stored && b.brief.open.some((q) => q.message.id === stored.id);
@@ -431,11 +447,11 @@ function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, 
           <span class="brief-who">{who}{stored?.via && via(stored.via) && <span class="brief-via">via {via(stored.via)}</span>}</span>
           {to.length > 0 && <span class="muted ell">to {to.map((a) => firstName(a, names, me)).join(", ")}</span>}
         </div>
-        {stored && <LineActs b={b} m={stored} names={names} me={me} keep={keep} bots={bots} canAnswer={canAnswer} />}
+        {stored && <LineActs b={b} m={stored} names={names} me={me} keep={keep} bots={bots} canAnswer={canAnswer} could={could} />}
         {m.pending ? <SendState failed={failed[m.clientId]} held={isHeld(m)} /> : <MailHistoryTime at={m.at} />}
       </div>
       {subject && <div class="brief-subject">{subject}</div>}
-      {stored ? <Noted b={b} m={stored} keep={keep} bots={bots} margin names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
+      {stored ? <Noted b={b} m={stored} keep={keep} bots={bots} could={could} margin names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
         : <p class="brief-body"><Words text={m.body} names={names} me={me} onDm={onDm} /></p>}
       {stored && extra?.(stored)}
     </li>
@@ -443,7 +459,7 @@ function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, 
 }
 
 /** A chat message, with the line it answers above it when it answers one. */
-function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, onAnswer, extra, keep, bots, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; follows: boolean; quote?: { text: string; words: string; go: () => void } }) {
+function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, onAnswer, extra, keep, bots, could, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; follows: boolean; quote?: { text: string; words: string; go: () => void } }) {
   const stored = m.pending || m.notice ? null : m;
   const from = m.from ?? me;
   const host = m.from ? addressLabel(m.from, names).host : null;
@@ -458,21 +474,21 @@ function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, o
         {m.pending ? <SendState failed={failed[m.clientId]} held={isHeld(m)} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
       </div>
       {quote && <button type="button" class="brief-quote" onClick={quote.go}><Icon name="up" size={11} /><span class="ell"><span class="sr-only">Answers: </span>{quote.text}</span></button>}
-      {stored && !quote ? <Noted b={b} m={stored} keep={keep} bots={bots} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
+      {stored && !quote ? <Noted b={b} m={stored} keep={keep} bots={bots} could={could} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
         : <p class="brief-body"><Words text={quote?.words ?? m.body} names={names} me={me} onDm={onDm} /></p>}
       {stored && extra?.(stored)}
-      {stored && !quote && <LineActs b={b} m={stored} names={names} me={me} keep={keep} bots={bots} canAnswer={canAnswer} />}
+      {stored && !quote && <LineActs b={b} m={stored} names={names} me={me} keep={keep} bots={bots} canAnswer={canAnswer} could={could} />}
     </li>
   );
 }
 
 /** What one message offers: a reply to the words selected in it, else to its open question, else to its first line, and a task or an event made from a line. */
-function LineActs({ b, m, names, me, keep, bots, canAnswer }: { b: BriefThread; m: Message; names: Names; me: Address; keep?: Keeper; bots?: BotLines; canAnswer: boolean }) {
+function LineActs({ b, m, names, me, keep, bots, canAnswer, could }: { could?: ReadonlyMap<string, CouldKind>; b: BriefThread; m: Message; names: Names; me: Address; keep?: Keeper; bots?: BotLines; canAnswer: boolean }) {
   if (!canAnswer && !keep) return null;
   const isOpen = (key: string) => b.brief.open.some((q) => q.key === key);
   // One press for a message with no question of its own; a question has it beside its words.
   const lines = linesOf(m.body).filter((l) => !l.quoted);
-  const own = m.from !== me && !lines.some((l) => isOpen(lineKey(m.id, l))) ? lineToKeep(m, b.today) : null;
+  const own = m.from !== me && !lines.some((l) => { const key = lineKey(m.id, l); return isOpen(key) || (!!could?.has(key) && !!bots?.suggests(key)); }) ? lineToKeep(m, b.today) : null;
   const ownKey = own && lineKey(m.id, own);
   const press = (e: MouseEvent) => {
     const row = (e.currentTarget as HTMLElement).closest<HTMLElement>("[data-id]");
@@ -494,8 +510,8 @@ function LineActs({ b, m, names, me, keep, bots, canAnswer }: { b: BriefThread; 
 }
 
 /** The words of a message, line by line, with a way to answer each open question and the answers each line has. */
-function Noted({ b, m, margin, keep, bots, names, me, canAnswer, onDm, onAnswer }: {
-  b: BriefThread; m: Message; margin?: boolean; keep?: Keeper; bots?: BotLines; names: Names; me: Address; canAnswer: boolean; onDm: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
+function Noted({ b, m, margin, keep, bots, could, names, me, canAnswer, onDm, onAnswer }: {
+  b: BriefThread; m: Message; margin?: boolean; keep?: Keeper; bots?: BotLines; could?: ReadonlyMap<string, CouldKind>; names: Names; me: Address; canAnswer: boolean; onDm: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
 }) {
   const lines = useMemo(() => linesOf(m.body), [m.body]);
   const box = useRef<HTMLDivElement>(null);
@@ -527,7 +543,8 @@ function Noted({ b, m, margin, keep, bots, names, me, canAnswer, onDm, onAnswer 
       const first = got[0]?.message;
       parts.push(" ", <button key={`${key}:n`} type="button" class="brief-ask" data-done="" onClick={() => { if (first && !first.pending) b.go(first.id); }}>{got.length === 1 ? "1 answer" : `${got.length} answers`}</button>);
     }
-    if (bots && !g && open && m.from !== me) parts.push(" ", <GiveChip key={`${key}:b`} at={key} words={previewText(l.text, names, 200)} job={usualJob(l.question)} m={m} who={whoText(m.from, names, me)} names={names} bots={bots} />);
+    const fit = bots?.suggests(key) ? could?.get(key) : undefined;
+    if (bots && !g && (open || fit) && m.from !== me) parts.push(" ", <GiveChip key={`${key}:b`} at={key} words={previewText(l.text, names, 200)} job={fit ? jobOfCould(fit) : usualJob(l.question)} could={fit} m={m} who={whoText(m.from, names, me)} names={names} bots={bots} />);
     if (bots && g && g.seen !== newsOf(bots.look(g.task))) {
       notes++;
       row.push(<BotNote key={`${key}:r`} at={key} g={g} bots={bots} canUse={canAnswer} onUse={(words) => {
