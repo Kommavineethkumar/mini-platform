@@ -1,4 +1,5 @@
 // Recovery-key step (D13) and the Locked screen: pure logic, unit tested in tests/recovery.test.ts.
+import { platformKind, type PlatformKind } from "@mini/kit";
 import type { DataProtectionStatus } from "../../api/client";
 
 export type RecoveryView = "loading" | "setup" | "unlock" | "show" | "saved";
@@ -30,14 +31,24 @@ export function passphraseProblem(pass: string, again: string): string | undefin
   return undefined;
 }
 
+/** What this system calls the place that keeps Mini's key: "the keychain" and "a keychain", or what Windows does instead. */
+export function keyKeeper(p: PlatformKind = platformKind()): { the: string; a: string; here: string } {
+  return p === "windows"
+    ? { the: "Windows data protection", a: "Windows data protection", here: "Windows data protection" }
+    : { the: "the keychain", a: "a keychain", here: "this computer's keychain" };
+}
+
 /** Plain words for a lock reason (Locked screen). */
-export function lockText(reason: DataProtectionStatus["reason"], why?: string): { title: string; sub: string } {
+export function lockText(reason: DataProtectionStatus["reason"], why?: string, p: PlatformKind = platformKind()): { title: string; sub: string } {
+  const windows = p === "windows";
   switch (reason) {
     case "user_locked": return { title: "Mini is locked", sub: "Your data is closed. Enter your passphrase or your recovery key to open it." };
-    case "os_key_lost": return { title: "Mini cannot open your data", sub: "The key in this computer's keychain is missing, for example after a reset or on a new computer. Enter your recovery key." };
-    case "os_access_denied": return { title: "The keychain said no", sub: "Mini needs the keychain to open your data. Try again and choose Allow, or enter your recovery key." };
+    case "os_key_lost": return { title: "Mini cannot open your data", sub: windows ? "The key that Windows protects is missing, for example after a reset or on a new computer. Enter your recovery key." : "The key in this computer's keychain is missing, for example after a reset or on a new computer. Enter your recovery key." };
+    case "os_access_denied": return windows
+      ? { title: "Windows did not give Mini the key", sub: "Mini needs Windows data protection to open your data. Try again, or enter your recovery key." }
+      : { title: "The keychain said no", sub: "Mini needs the keychain to open your data. Try again and choose Allow, or enter your recovery key." };
     case "keyring_lost": return { title: "The key file is missing", sub: "Your data is still encrypted and Mini will not make a new key over it. Restore the key file from a backup, then enter your recovery key." };
-    default: return { title: "Enter your passphrase", sub: why ? `Mini cannot use a keychain here (${why}). Your passphrase opens your data.` : "Your passphrase opens your data." };
+    default: return { title: "Enter your passphrase", sub: why ? `Mini cannot use ${keyKeeper(p).a} here (${why}). Your passphrase opens your data.` : "Your passphrase opens your data." };
   }
 }
 

@@ -5,7 +5,9 @@
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
 import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields, labMolt, labUnfold, labTilt, labFledge, labTabCards } from "./labSignals";
+import { formatShortcut, isApplePlatform, keyWord, platformKind } from "@mini/kit";
 import { api } from "../api/client";
+import { hyperKeys, osOf } from "./shortcutsModel";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
 export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "liveahead";
@@ -135,7 +137,7 @@ export const LABS: readonly Lab[] = [
     id: "bar",
     name: "The bar knows the pane",
     sentence: "The command bar opens over the pane you are working in and lists that app's own commands first.",
-    where: "Command bar (⌘K)",
+    get where() { return `Command bar (${formatShortcut("Mod+K")})`; },
     switch: { kind: "core", key: "labs.bar" },
     defaultOn: true,
   },
@@ -228,14 +230,14 @@ export const LABS: readonly Lab[] = [
   {
     id: "copycall",
     name: "Copy as call",
-    sentence: "Hold Option in the command bar or over an app's top-bar actions, or press Show calls in the command bar's footer, to see the command line behind each one, ready to copy.",
-    where: "Command bar (⌘K) and top-bar actions, holding Option or with Show calls",
+    get sentence() { return `${isApplePlatform() ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show calls in the command bar's footer${isApplePlatform() ? "" : ` (${formatShortcut("Mod+Shift+.")})`}, to see the command line behind each one, ready to copy.`; },
+    get where() { return `Command bar (${formatShortcut("Mod+K")}) and top-bar actions, ${isApplePlatform() ? "holding Option or with" : "with"} Show calls`; },
     switch: { kind: "core", key: "labs.copycall" },
   },
   {
     id: "hyper",
     name: "Hyper key",
-    sentence: "A layer of Hyper chords (⌃⌥⇧⌘ held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.",
+    get sentence() { return `A layer of Hyper chords (${hyperKeys(osOf(platformKind()))} held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.`; },
     where: "Settings › Shortcuts",
     switch: { kind: "core", key: "labs.hyper" },
   },
@@ -636,7 +638,7 @@ export const LABS: readonly Lab[] = [
     id: "glide",
     name: "Glide",
     sentence: "Hold Control and tap Tab to pull back from the app you are in: your open views stand on one canvas, the camera glides to the next on a spring, and letting go of Control lands you there.",
-    where: "Control-Tab (Ctrl+Tab off a Mac), or the palette: \"Glide between apps\"",
+    get where() { return `${isApplePlatform() ? "Control-Tab" : "Ctrl+Tab"}, or the palette: "Glide between apps"`; },
     switch: { kind: "core", key: "labs.glide" },
   },
   // Not from the hub's ranking: a post of a "New" callout an app shows once; here an app published to the organisation introduces itself.
@@ -666,8 +668,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "reel",
     name: "Reel",
-    sentence: "In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; Return keeps one.",
-    where: "Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word",
+    get sentence() { return `In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; ${keyWord("Enter")} keeps one.`; },
+    get where() { return `Command bar (${formatShortcut("Mod+K")}): ${formatShortcut("Alt+ArrowUp")} or ${formatShortcut("Alt+ArrowDown")}, or roll the word`; },
     switch: { kind: "core", key: "labs.reel" },
   },
   // Not from the hub's ranking: a design post where a pinch shrinks a long text in place (semantic zoom). Both use the
@@ -716,7 +718,7 @@ export const LABS: readonly Lab[] = [
     id: "zoomout",
     name: "Zoom out to the desk",
     sentence: "One key zooms the window out to a desk with every room of this workspace laid out on it, so you can see them all, drag a pane from one room to another (one undo puts it back) and zoom into any room. The room on screen shows pictures of its pages where Mini can take them (a picture taken as you zoom out, never live, never kept after Mini quits); other rooms show the picture from when you were last there, or a labelled card with the app and the tab it held.",
-    where: "Palette: \"Zoom out to the desk\", or ⌘⇧D (Ctrl+Shift+D)",
+    get where() { return `Palette: "Zoom out to the desk", or ${formatShortcut("Mod+Shift+D")}`; },
     switch: { kind: "core", key: "labs.zoomout" },
   },
   // Hub: "Ambient rim" (command.html#ambient). Per pane, in the shell's chrome around it, never over the page.
@@ -961,8 +963,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "xray",
     name: "X-ray",
-    sentence: "Site information lists the other sites a page sent requests to since it loaded, with a count for each and what kind of things it fetched, and can outline on the page itself what each one put there, or hold Option (Alt) on a page to see the outlines while held. Only sites and counts are kept, in memory, and they go when the page closes.",
-    where: "Browser, in Site information, or hold Option (Alt) on a page",
+    get sentence() { return `Site information lists the other sites a page sent requests to since it loaded, with a count for each and what kind of things it fetched, and can outline on the page itself what each one put there, or hold ${keyWord("Alt")} on a page to see the outlines while held. Only sites and counts are kept, in memory, and they go when the page closes.`; },
+    get where() { return `Browser, in Site information, or hold ${keyWord("Alt")} on a page`; },
     switch: { kind: "app", app: BROWSER_APP, key: "labsXray" },
   },
   // Frontier hub: Patch cables (frontier.html#patch-cables), the Wild form of Living seams. The shell carries what one pane
@@ -1063,7 +1065,7 @@ export const LABS: readonly Lab[] = [
     id: "materials",
     name: "Materials, not themes",
     sentence: "Quick Style and Settings › Appearance get a tray of materials, Paper, Slate and Linen, that colour Mini's sidebar, top band, pane heads and the bar of every window of its own, while apps keep their own colours. Press one or drag it onto the window, with Undo. Or pick a photo: it is read on this device and never uploaded, and Mini only applies the colours it takes from it once every text on them passes a contrast check.",
-    where: "Quick Style (⌘⇧L, Ctrl+Shift+L elsewhere) › Material, or Settings › Appearance › Material",
+    get where() { return `Quick Style (${formatShortcut("Mod+Shift+L")}) › Material, or Settings › Appearance › Material`; },
     switch: { kind: "core", key: "labs.materials" },
   },
   // Apps hub: Focus dims the world (apps.html#focus-dim; CRITIQUE: it owns the notification hold, Quiet focus is its "one pane lit"
@@ -1111,7 +1113,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sayit",
     name: "Say it, see it",
-    sentence: "Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action (\"Open Notes beside Browser\", \"Start a 25-minute focus block\"), the parts it filled in highlighted and yours to change. Nothing runs until you say \"do it\" or press Return, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses. For 10 minutes after a plan runs you can undo it, from the bar (its Undo, or ⌘Z, Ctrl+Z elsewhere, while that shows), the command bar (\"Undo what I said\") or by saying \"undo that\": a pane it opened is closed and an app's change is taken back by the app's own undo, and Mini says which steps can't be undone.",
+    get sentence() { return `Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action ("Open Notes beside Browser", "Start a 25-minute focus block"), the parts it filled in highlighted and yours to change. Nothing runs until you say "do it" or press ${keyWord("Enter")}, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses. For 10 minutes after a plan runs you can undo it, from the bar (its Undo, or ${formatShortcut("Mod+Z")}, while that shows), the command bar ("Undo what I said") or by saying "undo that": a pane it opened is closed and an app's change is taken back by the app's own undo, and Mini says which steps can't be undone.`; },
     where: "The command bar's microphone, or the command bar: \"Say a command\" and \"Undo what I said\" (needs the Voice app)",
     switch: { kind: "core", key: "labs.sayit" },
   },
@@ -1296,7 +1298,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "circleit",
     name: "Circle it",
-    sentence: "With a pen, a stroke over a pane is a command, not a drawing: circle a paragraph or list item in Notes (or a paragraph in the Editor) to pick it or to ask the Agent about it, strike through it to cut it, draw an arrow from a paragraph in Notes into another pane to plug it in there as a patch cable that follows the paragraph as you change it, or scribble across the seam between two panes to unplug the cable there. Mini says what it read first (\"Cut this paragraph?\") and does it only when you press Do it; asking the Agent only puts the paragraph in its message box, and nothing is sent. Every cut, plug and unplug has Undo, which stays a short while after (⌘Z too, outside a text field). A stroke it cannot read does nothing. A mouse and a finger work as before, and each command is also in the command bar.",
+    get sentence() { return `With a pen, a stroke over a pane is a command, not a drawing: circle a paragraph or list item in Notes (or a paragraph in the Editor) to pick it or to ask the Agent about it, strike through it to cut it, draw an arrow from a paragraph in Notes into another pane to plug it in there as a patch cable that follows the paragraph as you change it, or scribble across the seam between two panes to unplug the cable there. Mini says what it read first ("Cut this paragraph?") and does it only when you press Do it; asking the Agent only puts the paragraph in its message box, and nothing is sent. Every cut, plug and unplug has Undo, which stays a short while after (${formatShortcut("Mod+Z")} too, outside a text field). A stroke it cannot read does nothing. A mouse and a finger work as before, and each command is also in the command bar.`; },
     where: "Notes, the Editor and the seams between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\", \"Undo the last pen command\"",
     switch: { kind: "core", key: "labs.circleit" },
     alsoNeeds: "cables",
@@ -1319,7 +1321,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "desktab",
     name: "Tab for the desk",
-    sentence: "When you have just done the same move twice, like running the same command or top-bar button with the next row, letter or weekday, or opening the next page of a list in the same pane, Mini shows the third one as a faint ghost where it would land. Tab does exactly one more, visibly, and stops; Esc ignores it. Right after, Undo (or ⌘Z) takes that move back when every step of it can be, like closing the page it opened. It only repeats what you did yourself, in panes still on the desk, and never sends, deletes, posts or approves anything. Nothing is kept after the window closes.",
+    get sentence() { return `When you have just done the same move twice, like running the same command or top-bar button with the next row, letter or weekday, or opening the next page of a list in the same pane, Mini shows the third one as a faint ghost where it would land. Tab does exactly one more, visibly, and stops; Esc ignores it. Right after, Undo (or ${formatShortcut("Mod+Z")}) takes that move back when every step of it can be, like closing the page it opened. It only repeats what you did yourself, in panes still on the desk, and never sends, deletes, posts or approves anything. Nothing is kept after the window closes.`; },
     where: "A ghost over the pane it would land in; the command bar: \"Finish the repeated move\", and \"Undo the repeated move\" right after",
     switch: { kind: "core", key: "labs.desktab" },
   },
@@ -1333,8 +1335,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "commons",
     name: "Standing in the Commons",
-    sentence: "Press ⌘⇧H (Ctrl+Shift+H) to see the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag; the same key goes back, also while an app has the keyboard. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards, showing the last picture Zoom out to the desk took of their page when there is one. Two panes you opened side by side as a pair turn together as one card. How the cards stand and where you face are kept for each Room on this device, and Reset forgets them. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.",
-    where: "Palette: \"Stand in the Commons\", or ⌘⇧H (Ctrl+Shift+H)",
+    get sentence() { return `Press ${formatShortcut("Mod+Shift+H")} to see the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag; the same key goes back, also while an app has the keyboard. The card you face is the focused pane, the one ${formatShortcut("Mod+K")} and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards, showing the last picture Zoom out to the desk took of their page when there is one. Two panes you opened side by side as a pair turn together as one card. How the cards stand and where you face are kept for each Room on this device, and Reset forgets them. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.`; },
+    get where() { return `Palette: "Stand in the Commons", or ${formatShortcut("Mod+Shift+H")}`; },
     switch: { kind: "core", key: "labs.commons" },
   },
   // Command hub, "Pointer tail" with "One island (for an unfocused window)" (command.html#pointer-tail). The tail shows the
@@ -1355,8 +1357,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "cuesheet",
     name: "Cue sheet",
-    sentence: "Run a meeting from a list of cues kept with the Room you are in. Each cue is an arrangement of your panes with the card, sticky or note it is about, and a brief for the Agent; Next cue and Previous cue set your desk to it in one undo step, and the sheet's own key (⌘⇧G, Ctrl+Shift+G elsewhere) opens it and then steps to the next cue, also while an app has the keyboard, except the Terminal and the Editor, where it stays their Find. One slider shows the desk and the brief as they were at an earlier cue; another looks ahead at which panes each cue would open, keep and park before you go to it. Neither moves anything. Write minutes per cue that open the card, sticky or note they came from; on your press the Agent can draft lines, read only, for you to keep, edit or drop. Kept on this device and shared with no one; the Agent sees a cue only when you press.",
-    where: "Sidebar: the Cue sheet chip while you are in a Room, ⌘⇧G (Ctrl+Shift+G), or the palette: \"Open the cue sheet\"",
+    get sentence() { return `Run a meeting from a list of cues kept with the Room you are in. Each cue is an arrangement of your panes with the card, sticky or note it is about, and a brief for the Agent; Next cue and Previous cue set your desk to it in one undo step, and the sheet's own key (${formatShortcut("Mod+Shift+G")}) opens it and then steps to the next cue, also while an app has the keyboard, except the Terminal and the Editor, where it stays their Find. One slider shows the desk and the brief as they were at an earlier cue; another looks ahead at which panes each cue would open, keep and park before you go to it. Neither moves anything. Write minutes per cue that open the card, sticky or note they came from; on your press the Agent can draft lines, read only, for you to keep, edit or drop. Kept on this device and shared with no one; the Agent sees a cue only when you press.`; },
+    get where() { return `Sidebar: the Cue sheet chip while you are in a Room, ${formatShortcut("Mod+Shift+G")}, or the palette: "Open the cue sheet"`; },
     switch: { kind: "core", key: "labs.cuesheet" },
   },
   // Rooms spec, "Beyond v1: rooms that drift" (rooms-spec.html#later): the Room list ordered by Recency (today's order) or by
@@ -1743,7 +1745,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "closedtabs",
     name: "Closed tabs in the sidebar",
-    sentence: "Tabs you closed today are listed under Earlier today in the sidebar, the time ribbon counts them, and scrubbing it back to an hour lists the tabs closed since with Restore and Reopen this hour. A closed tab reopens the way Shift+Cmd+T does, and tabs closed together from one group show as one row that brings the whole group back. Private and agent tabs are never listed. While this is on, the closed tabs' titles and addresses are part of the sidebar list, which a shell paired through the relay can also read.",
+    get sentence() { return `Tabs you closed today are listed under Earlier today in the sidebar, the time ribbon counts them, and scrubbing it back to an hour lists the tabs closed since with Restore and Reopen this hour. A closed tab reopens the way ${formatShortcut("Mod+Shift+T")} does, and tabs closed together from one group show as one row that brings the whole group back. Private and agent tabs are never listed. While this is on, the closed tabs' titles and addresses are part of the sidebar list, which a shell paired through the relay can also read.`; },
     where: "Sidebar: Earlier today and the time ribbon",
     switch: { kind: "core", key: "labs.closedtabs" },
   },

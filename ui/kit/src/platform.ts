@@ -92,6 +92,42 @@ export function formatShortcut(shortcut: string, p: PlatformKind = platformKind(
 /** A tooltip with its shortcut: `shortcutTitle("Command palette", "Mod+K")` → "Command palette (⌘K)". */
 export const shortcutTitle = (label: string, shortcut: string, p: PlatformKind = platformKind()): string => `${label} (${formatShortcut(shortcut, p)})`;
 
+// The keys whose printed names differ between keyboards, as a sentence says them ("press Return", "hold Option").
+const KEY_WORDS: Record<string, [apple: string, other: string]> = {
+  enter: ["Return", "Enter"], return: ["Return", "Enter"], alt: ["Option", "Alt"], option: ["Option", "Alt"],
+  mod: ["Command", "Ctrl"], ctrl: ["Control", "Ctrl"], control: ["Control", "Ctrl"], backspace: ["Delete", "Backspace"],
+};
+
+/** A key's name inside a sentence, as this keyboard prints it: `keyWord("Enter")` is "Return" on Apple devices and "Enter"
+ *  elsewhere, `keyWord("Alt")` "Option" or "Alt", `keyWord("Mod")` "Command" or "Ctrl". A key with one name comes back as given. */
+export const keyWord = (key: string, p: PlatformKind = platformKind()): string => KEY_WORDS[key.toLowerCase()]?.[isApplePlatform(p) ? 0 : 1] ?? key;
+
+/** A press with the mouse and a key held: `keyClick("Alt")` is "Option-click" on a Mac and "Alt-click" elsewhere, `keyClick("Mod")` "⌘-click" or "Ctrl-click". */
+export const keyClick = (mod: string, p: PlatformKind = platformKind()): string => `${modOf(mod) === "mod" ? modKey(p) : keyWord(mod, p)}-click`;
+
+/** The system by name in a sentence ("while Windows asks for less motion"): "macOS", "Windows", or "your system" where there are many. */
+export const systemName = (p: PlatformKind = platformKind()): string => (p === "mac" ? "macOS" : p === "windows" ? "Windows" : "your system");
+
+/** What the system calls the app that shows a person's files: "Finder", "File Explorer", or "your file manager" where there are many. */
+export const fileManagerName = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "Finder" : p === "windows" ? "File Explorer" : "your file manager");
+
+/** The pad a laptop's fingers move the pointer on: "trackpad" on Apple devices, "touchpad" elsewhere. */
+export const trackpadName = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "trackpad" : "touchpad");
+
+/** A path in a person's own files, written the way this system writes it, for an example in an empty field: `examplePath("builds/notes.zip")`
+ *  is "/Users/you/builds/notes.zip", "C:\Users\you\builds\notes.zip" on Windows and "/home/you/builds/notes.zip" on Linux. One that
+ *  starts with "~/" keeps it, except on Windows, where people never see "~". */
+export function examplePath(rest: string, p: PlatformKind = platformKind()): string {
+  const tilde = rest.startsWith("~/");
+  const tail = tilde ? rest.slice(2) : rest;
+  if (p === "windows") return `C:\\Users\\you\\${tail.replace(/\//g, "\\")}`;
+  return tilde ? rest : `${isApplePlatform(p) ? "/Users" : "/home"}/you/${rest}`;
+}
+
+/** A file in the person's home folder, as they can paste it into their file manager: "~/.codex/config.toml", or
+ *  "%USERPROFILE%\.codex\config.toml" on Windows. */
+export const homePath = (rest: string, p: PlatformKind = platformKind()): string => (p === "windows" ? `%USERPROFILE%\\${rest.replace(/\//g, "\\")}` : `~/${rest}`);
+
 // The modifiers as `aria-keyshortcuts` names them, in its order (Control, Alt, Shift, Meta).
 type AriaMod = "Control" | "Alt" | "Shift" | "Meta";
 const ARIA_ORDER: AriaMod[] = ["Control", "Alt", "Shift", "Meta"];

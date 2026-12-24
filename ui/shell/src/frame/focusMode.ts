@@ -5,6 +5,8 @@ import { effect } from "@preact/signals";
 import { announce } from "../state/announce";
 import { isRuntimeWindow, sidebarHidden, sidebarSheet } from "../state/store";
 import { layoutMode } from "../state/layoutMode";
+import { shortcutOs } from "../state/shortcuts";
+import { spokenChord } from "../state/shortcutsModel";
 import { focusOrigin, returnFocus } from "./focusReturn";
 
 export const FOCUS_MODE_SHORTCUT = "Mod+Shift+\\";
@@ -17,7 +19,7 @@ export function toggleFocusMode(): void {
   const on = !sidebarHidden.value;
   sidebarHidden.value = on;
   sidebarSheet.value = false;
-  announce(on ? "Focus mode on. Sidebar hidden. Press Command Option Backslash to peek at it." : "Focus mode off. Sidebar shown.");
+  announce(on ? `Focus mode on. Sidebar hidden. Press ${shortcutOs === "mac" ? "Command Option Backslash" : spokenChord(PEEK_SIDEBAR_SHORTCUT, shortcutOs)} to peek at it.` : "Focus mode off. Sidebar shown.");
 }
 
 let origin: HTMLElement | null = null;

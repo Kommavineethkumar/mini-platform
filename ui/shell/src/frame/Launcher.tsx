@@ -7,7 +7,7 @@
 // Kept calm (docs/dev/SIMPLE_FIRST.md): All apps leaves out what Pinned and Recent already show (search still finds every app),
 // the field says how many apps there are, and the footer holds Library, Manage apps and More…, which shows the keyboard tips.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold } from "@mini/kit";
+import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold, keyWord } from "@mini/kit";
 import { numberedTiles, tileDigit, type LauncherApp } from "../state/launcherModel";
 import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, launcherDrag, launcherGroups, movePin, openApp, reorderPin, wireLauncher, type LauncherGroupId } from "../state/launcher";
 import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";
@@ -41,7 +41,7 @@ function searchSaid(q: string, results: LauncherApp[] | null): string {
   if (!results) return "";
   const [top] = results;
   if (!top) return `Nothing matches "${q.trim()}".`;
-  return `${results.length} ${results.length === 1 ? "app matches" : "apps match"}. Return opens ${top.app.manifest.name}.`;
+  return `${results.length} ${results.length === 1 ? "app matches" : "apps match"}. ${keyWord("Enter")} opens ${top.app.manifest.name}.`;
 }
 
 /** The launcher's nearest tile in a direction, by geometry (the grid wraps with the window, so rows and columns are not fixed). */
@@ -291,7 +291,7 @@ export function Launcher() {
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library", "installed"); }}>Manage apps</Button>
           {tips ? (
             <>
-              <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>↵</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
+              <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>{formatShortcut("Enter")}</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
               <span><Kbd>esc</Kbd> close</span>
             </>
           ) : <Button size="sm" kind="ghost" onClick={showTips}>{MORE_LABEL}</Button>}

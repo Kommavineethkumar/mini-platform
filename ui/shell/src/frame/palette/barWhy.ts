@@ -2,6 +2,7 @@
 // Pure: why a row sits where it does in the window's bar, in a few plain sentences for the row's detail. It reads only
 // what the bar already ranked with (the section the row is in, what was typed, the pane's app, this device's usage
 // count) and never changes the order, runs anything or keeps anything.
+import { keyWord } from "@mini/kit";
 import { KIND_TITLE, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
 import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";
@@ -160,7 +161,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     add(used ? "You used it lately on this device, so it comes early." : `With nothing typed, the bar shows a few of each kind; this is under ${ctx.groupTitle ?? KIND_TITLE[item.kind]}.`);
     return out;
   }
-  if (ctx.first && leadsByName(item, query)) add("What you typed spells its name, so it leads and Return opens it.");
+  if (ctx.first && leadsByName(item, query)) add(`What you typed spells its name, so it leads and ${keyWord("Enter")} opens it.`);
   add(...queryReasons(query, item));
   if (used) add("Your use on this device lifts it a little among close matches.");
   return out;
