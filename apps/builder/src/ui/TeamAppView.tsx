@@ -4,7 +4,8 @@
 import { ago, Banner, Button, Chip, EmptyPanel, Icon, Segmented, TextArea } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { faceFrom } from "../core/appIcon";
-import { MAX_COMMENT, type TeamApp, type TeamApps, type TeamPage, type TeamPart } from "../core/teamApps";
+import { MAX_COMMENT, type TeamApp, type TeamApps, type TeamComment, type TeamPage, type TeamPart } from "../core/teamApps";
+import { spotsOf } from "../core/teamSpots";
 import type { Together } from "../core/teamMerge";
 import type { TeamBase } from "../core/teamBase";
 import { asksMore } from "../core/teamSuggest";
@@ -35,10 +36,12 @@ export interface TeamAppViewProps {
   copy?: TeamBase;
   /** Puts a suggested version into the person's own app, or this one into their copy, and opens that; `both`: with what the person changed. */
   onUse: (from: TeamApp, page: TeamPage, both: boolean) => Promise<void>;
+  /** The maker came here from their own app: goes back to it with this comment in the box, as a change to ask for. */
+  onChange?: (c: TeamComment) => void;
 }
 
 /** Re-rendered by its owner whenever the team's apps or comments change. */
-export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen, own, copy, onUse }: TeamAppViewProps) {
+export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen, own, copy, onUse, onChange }: TeamAppViewProps) {
   const now = team.list().find((a) => a.key === appKey);
   const [open, setOpen] = useState<Open | null>(null);
   const [error, setError] = useState<string>();
@@ -47,6 +50,8 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   const [pointing, setPointing] = useState(false);
   const [focus, setFocus] = useState(0);
   const [glow, setGlow] = useState<{ path: string; key: number }>();
+  const [lit, setLit] = useState<{ ids: readonly string[]; key: number }>();
+  const light = (ids: readonly string[]) => setLit((l) => ({ ids, key: (l?.key ?? 0) + 1 }));
   const [busy, setBusy] = useState<"copy" | "say" | "use" | null>(null);
   const [said, setSaid] = useState<string>();
   // The version that was on screen before this one, for someone who had it open when the maker showed another.
@@ -139,6 +144,8 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
     void run("say", async () => { await team.say(on.app, text, part ?? undefined); if (live.current) { setText(""); setPart(null); } });
   };
   const comments = app ? team.comments(app.key) : [];
+  // Marked in the app are the comments on the version that is on screen.
+  const spots = on && shownByMaker ? spotsOf(comments, on.app.version) : [];
   const number = on?.app.number ?? app?.number ?? 1;
   const newer = now && open && now.version !== open.app.version ? now : undefined;
   return (
@@ -162,7 +169,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
       {!said && newer && <Banner tone="info" role="status" title={`Version ${newer.number} is here.`} action={<Button size="sm" onClick={() => void load(newer)}>Show it</Button>}>{newer.changed}</Banner>}
       <div class="bd-team-work">
         <section class="bd-team-try" aria-label="Try it">
-          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})} {...(compare ? { compare } : {})}
+          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})} {...(compare ? { compare } : {})} spots={spots} onSpot={(s) => light(s.ids)}
             onPointed={(p) => { setPart(p); setPointing(false); setFocus((n) => n + 1); }} onPointOff={() => setPointing(false)} />
             : error ? <EmptyPanel kind="error" title="This app can't be shown" body={error} {...(now ? { action: { label: "Try again", onClick: () => void load(now) } } : {})} />
               : app ? <EmptyPanel kind="loading" title={`Getting ${app.name}`} />
@@ -187,7 +194,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
             <TeamAnswers answers={answers} version={open?.app.version ?? app.version} />
             <div class="bd-team-list">
               {comments.length
-                ? <TeamComments comments={comments} number={number} onPart={(c) => { if (c.part) setGlow((g) => ({ path: c.part?.path ?? "", key: (g?.key ?? 0) + 1 })); }}
+                ? <TeamComments comments={comments} number={number} spots={spots} {...(lit ? { lit } : {})} {...(app.mine && onChange ? { onChange } : {})} onPart={(c) => { if (c.part) light([c.id]); if (c.part) setGlow((g) => ({ path: c.part?.path ?? "", key: (g?.key ?? 0) + 1 })); }}
                   {...(app.mine && team.canWrite() ? { onDone: (c, done) => void run("say", () => team.setDone(c.id, done)) } : {})} {...(team.canWrite() ? { onUnsay: (c) => void run("say", () => team.unsay(c.id)), ...(open && now ? { onReply: (c, text) => run("say", () => team.reply(open.app, c, text)) } : {}) } : {})} />
                 : <p class="muted small">No comments yet. Try the app, then say what works and what doesn't.</p>}
             </div>

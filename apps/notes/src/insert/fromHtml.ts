@@ -186,6 +186,9 @@ const fromCodeEditor = (doc: Document): boolean => [...doc.body.querySelectorAll
 /** One line that is all bold, all a heading and so on: the words were wanted, not how the page dressed them. */
 const DRESSED = /^(?:#{1,6} [^\n]*|(\*\*|\*|~~|`)[^\n*~`]*\1)$/;
 
+/** Everything `body` says as Markdown, plain words too: for a page that becomes a whole note (bring/html.ts). */
+export const markdownOf = (body: Element): string => join(new Reader().pieces(body));
+
 /** The Markdown for copied `html`, or null when plain text says as much. */
 export function markdownFromHtml(html: string): string | null {
   if (!html || html.length > HTML_MAX || typeof DOMParser === "undefined") return null;

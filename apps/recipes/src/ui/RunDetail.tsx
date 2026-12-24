@@ -41,7 +41,7 @@ function Different({ d, tz, many }: { d: RunDiff | null; tz: number; many: boole
   );
 }
 
-export function RunBody({ run, history, tz, did }: { run: RunRecord; history: RunRecord[]; tz: number; did?: ComponentChildren }) {
+export function RunBody({ run, history, tz, did, share }: { run: RunRecord; history: RunRecord[]; tz: number; did?: ComponentChildren; share?: ComponentChildren }) {
   const d = useMemo(() => diffRun(history, run), [history, run]);
   const text = maskSecrets(run.text?.trim() ?? "");
   return (
@@ -64,12 +64,13 @@ export function RunBody({ run, history, tz, did }: { run: RunRecord; history: Ru
         </ol>
       )}
       {text && <div class="pr-body"><div class="pr-cap">The agent's answer</div>{isLong(text) ? <LongText text={text} /> : <span class="rv-text">{text}</span>}</div>}
+      {share && <div class="rs-acts">{share}</div>}
     </div>
   );
 }
 
 /** One run's line in the history, as a button that opens it. `children` is the line as it always was. */
-export function RunRow({ run, history, tz, did, start, children }: { run: RunRecord; history: RunRecord[]; tz: number; /** What it did (RunDid.tsx). */ did?: ComponentChildren; start?: boolean; children: ComponentChildren }) {
+export function RunRow({ run, history, tz, did, share, start, children }: { run: RunRecord; history: RunRecord[]; tz: number; /** What it did (RunDid.tsx). */ did?: ComponentChildren; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren; start?: boolean; children: ComponentChildren }) {
   const [open, setOpen] = useState(!!start);
   useEffect(() => { if (start) setOpen(true); }, [start]);
   return (
@@ -77,7 +78,7 @@ export function RunRow({ run, history, tz, did, start, children }: { run: RunRec
       <button type="button" class="h rd-open" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span class="chev"><Icon name={open ? "down" : "right"} size={12} /></span>{children}
       </button>
-      {open && <RunBody run={run} history={history} tz={tz} did={did} />}
+      {open && <RunBody run={run} history={history} tz={tz} did={did} share={share} />}
     </div>
   );
 }

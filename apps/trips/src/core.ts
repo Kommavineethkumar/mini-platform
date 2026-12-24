@@ -40,8 +40,8 @@ export interface Trip {
   places?: string; note?: string;
   team?: TripTeam;
 }
-/** Without a day it is an idea. `by`: who added it, on a shared trip. */
-export interface PlanItem { id: string; text: string; day?: string; time?: string; note?: string; by?: Teammate }
+/** Without a day it is an idea. On a shared trip, `by`: who added it, and `wants`: who wants to do it. */
+export interface PlanItem { id: string; text: string; day?: string; time?: string; note?: string; by?: Teammate; wants?: Teammate[] }
 
 export const BOOKING_TYPES = ["flight", "train", "bus", "car", "stay", "ticket", "other"] as const;
 export type BookingType = (typeof BOOKING_TYPES)[number];
@@ -101,9 +101,10 @@ export function readTrip(v: unknown): Trip | null {
   return { v: 1, id: v.id as string, name: v.name as string, ...(dated ? { from: v.from as string, to: v.to as string } : some({ when: text(v.when) })), ...some({ places: text(v.places), note: text(v.note), team: readTeam(v.team) }) };
 }
 
+const readWants = (v: unknown): Teammate[] | undefined => { const all = (Array.isArray(v) ? v : []).flatMap((w) => readTeammate(w) ?? []); return all.length ? all : undefined; };
 const readItems = (v: unknown): PlanItem[] => each(v, (o, id) => {
   const words = text(o.text);
-  return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note), by: readTeammate(o.by) }) } : null;
+  return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note), by: readTeammate(o.by), wants: readWants(o.wants) }) } : null;
 });
 const isType = (v: unknown): v is BookingType => (BOOKING_TYPES as readonly unknown[]).includes(v);
 const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
@@ -353,7 +354,7 @@ export function duplicate(trip: Trip, c: Contents, id: string, name: string, fro
   let n = 0;
   // Without a first day there is no day to put a plan item on: in the order of the plan, they become ideas.
   const plan = (by === null ? [...c.plan].sort((a, b) => (`${a.day ?? "9"} ${a.time ?? "99"}` < `${b.day ?? "9"} ${b.time ?? "99"}` ? -1 : 1)) : c.plan)
-    .map(({ day: on, by: _by, ...rest }): PlanItem => ({ ...rest, id: newId(n++), ...(on && by !== null ? { day: addDays(on, by) } : {}) }));
+    .map(({ day: on, by: _by, wants: _wants, ...rest }): PlanItem => ({ ...rest, id: newId(n++), ...(on && by !== null ? { day: addDays(on, by) } : {}) }));
   return { trip: copy, contents: { ...emptyContents(), plan, packing: [...c.packing, ...keptOf(c.bring, trip.team?.self.id)].slice(0, PACKING_MAX).map((p) => ({ ...p, id: newId(n++), packed: false })) } };
 }
 

@@ -53,6 +53,9 @@ fieldset.bd-team-how { margin: 0; padding: 0; border: 0; min-width: 0; }
 .bd-say-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .bd-say[data-done] .bd-say-text { color: var(--muted); }
 .bd-say-part { max-width: 100%; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: start; overflow-wrap: anywhere; }
+.bd-say-part > b { margin-inline-end: var(--sp-1); color: var(--ink); }
+/* The one whose mark was pressed in the app. */
+.bd-say[data-lit] { border-radius: var(--r-in); background: var(--wash); box-shadow: 0 0 0 var(--sp-15) var(--wash); }
 button.bd-say-part { cursor: pointer; }
 button.bd-say-part:hover { background: var(--hover); color: var(--ink); }
 button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
