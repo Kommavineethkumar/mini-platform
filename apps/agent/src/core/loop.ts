@@ -56,7 +56,7 @@ import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistor
 import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotesRooms, recordNoteWrite, wallNotesOutput } from "./customs-notes";
 import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, readFilesRooms, recordFileWrite, wallFilesOutput, type FilesHere } from "./customs-files";
 import { simulateDryRunTool } from "./permissions";
-import { activateActions, findTools, foundWords } from "./find-tools";
+import { activateActions, askedFor, findAll, foundWords } from "./find-tools";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, sameResultNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
@@ -70,7 +70,7 @@ import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, 
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
-import { botSkillsBlock, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { botSkillsBlock, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
@@ -95,7 +95,7 @@ import { botInScope, handoffPayload, hasSharingLimit, namedHandoffBot } from "./
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { carryOnNote, doneItems, lastWordsNote, nextLimit, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
@@ -1853,6 +1853,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     project: [projectInstructionsBlock(projectInfo?.text, projectInfo?.files.map((f) => f.path)), isSub ? "" : instructionsCustomsNote(instructionsWall.stops)].filter(Boolean).join("\n\n"),
     botSkills: botSkillsBlock(botSkills),
     toolsUnavailable,
+    // An agent that Mini starts has its own way to Mini's tools: it is told all of it at once.
+    later: progressive && !activeProvider?.startsWith("acp_"),
   }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "") + (board?.prompt() ? `\n\n${board.prompt()}` : "");
   // The first message of a chat reaches an agent that Mini starts with the system prompt; after that it only gets what is new.
   if (board?.lesson && !conv.history.some((m) => m.role === "assistant")) conv.boardTold = board.lesson;
@@ -1862,7 +1864,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Which apps have more tools. It is part of the system prompt and names every app, loaded or not, so it reads the same at
   // every step and in every turn: said beside a message, it was gone from there a turn later, and the provider's cache of
   // everything after that message with it.
-  const systemNow = () => (progressive && !awaitingHandoff ? [ownSystem, progressiveCatalog(offered, residentActions(offered), new Set(), board?.on || board?.available || board?.askable ? canvasHint() : "")].filter(Boolean).join("\n\n") : ownSystem);
+  // How to use a kind of tool is said once, with the result that loads it. A tool whose words are no longer in the history (it
+  // was summarised) or never were (an older chat) has them in the system prompt.
+  const guidesFor = (ids: readonly string[]) => (progressive && !activeProvider?.startsWith("acp_") ? toolGuides(ids, offered, guard.mode).filter((g) => !conv!.history.some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "tool_result" && typeof b.content === "string" && b.content.includes(g)))) : []);
+  const systemNow = () => (progressive && !awaitingHandoff ? [ownSystem, ...guidesFor([...activeActionIds]), progressiveCatalog(offered, residentActions(offered), new Set(), board?.on || board?.available || board?.askable ? canvasHint() : "")].filter(Boolean).join("\n\n") : ownSystem);
   const breakdownParts = (): Omit<BreakdownParts, "history"> => ({ system: systemNow(), tools: specs, memory: [core.text, recalled.text].filter(Boolean).join("\n"), pinned: pinnedText });
   let overhead = estimateTokens([], systemNow(), specs);
   /** The plan or checklist the board is drawn from. */
@@ -2075,7 +2080,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const web = webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : [])));
         // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
         if (carry && !parent) carry.noteEpisode(text);
-        await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web, private: runWasPrivate(run) }, memCtx).catch(() => undefined);
+        await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web, earlierWeb: webHostsSeen(pagesIn(conv!.history)), private: runWasPrivate(run) }, memCtx).catch(() => undefined);
       }
       // What the model was shown and the run finished with is reinforced; what nobody used fades (MEM4).
       if (status === "done") await memory.noteUsed(memoryShown.usedIds, memCtx).catch(() => undefined);
@@ -2420,32 +2425,39 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (!isError && tu.name !== GOAL_GET) await saveConv();
       return res(reply, isError);
     }
+    /** What loading tools answers: their names, for a provider that shows them from here on, and how to use the new kinds. */
+    const loadedWith = (words: string, loaded: string[], told: string[]): ContentBlock => {
+      const guides = guidesFor(loaded.flatMap((n) => allTools.byName.get(n)?.id ?? [])).filter((g) => !told.includes(g));
+      return { type: "tool_result", toolUseId: tu.id, content: [words, ...guides].join("\n\n"), ...(loaded.length ? { tools: loaded } : {}) };
+    };
     if (tu.name === ACTIVATE_TOOLS) {
       const raw = isPlain(tu.input) ? tu.input.namespaces : undefined;
       if (!progressive || !Array.isArray(raw) || raw.some((x) => typeof x !== "string")) return res("namespaces must be a list from the tool catalog.", true);
       const requested = new Set((raw as string[]).map((x) => x.trim()).filter(Boolean).slice(0, 32));
+      const told = guidesFor([...activeActionIds]);
       const loaded = activateToolNamespaces(offered, allTools, tools, activeActionIds, activatedNamespaces, requested);
       specs = makeSpecs();
       overhead = estimateTokens([], systemNow(), specs);
       const said = loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.";
       // Whoever looks for a way to draw looks here first, and finds only tools that read.
       const canvas = requested.has("canvas") && offered.some((a) => actionNamespace(a) === "canvas");
-      return res(canvas ? `${said} ${canvasHint()}` : said);
+      return loadedWith(canvas ? `${said} ${canvasHint()}` : said, loaded, told);
     }
     if (tu.name === FIND_TOOLS) {
-      const query = isPlain(tu.input) && typeof tu.input.query === "string" ? tu.input.query.trim() : "";
+      const queries = askedFor(tu.input);
       if (!progressive) return res("Every tool is loaded already.", true);
-      if (!query) return res("query is required: a few words about what you want to do.", true);
+      if (!queries.length) return res("queries is required: a few words about each thing you want to do.", true);
       const limit = isPlain(tu.input) && typeof tu.input.limit === "number" ? tu.input.limit : undefined;
-      const found = findTools(offered, query, limit);
+      const found = findAll(offered, queries, limit);
+      const told = guidesFor([...activeActionIds]);
       const loaded = activateActions(found, allTools, tools, activeActionIds);
       if (loaded.length) {
         specs = makeSpecs();
         overhead = estimateTokens([], systemNow(), specs);
       }
       const said = foundWords(found, loaded, allTools);
-      const canvas = /\b(?:draw|diagram|canvas)/i.test(query) && offered.some((a) => actionNamespace(a) === "canvas");
-      return res(canvas ? `${said} ${canvasHint()}` : said);
+      const canvas = /\b(?:draw|diagram|canvas)/i.test(queries.join(" ")) && offered.some((a) => actionNamespace(a) === "canvas");
+      return loadedWith(canvas ? `${said} ${canvasHint()}` : said, loaded, told);
     }
     if (tu.name === REPORT_ISSUE) {
       if (!reportOffered) return res("report_issue is not available in this run.", true);
@@ -4681,6 +4693,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           messages,
           tail: tail || undefined,
           tools: requestTools.length ? requestTools : undefined,
+          // An agent that Mini starts has its own tools.
+          laterTools: progressive && !awaitingHandoff && !activeProvider?.startsWith("acp_") ? laterTools(allTools) : undefined,
           maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,
@@ -5370,6 +5384,12 @@ function askedIn(history: readonly ModelMessage[], prompt: string): ModelMessage
     if (m.role === "user" && (typeof m.content === "string" ? says(m.content) : m.content.some((b) => b.type === "text" && says(b.text)))) return m;
   }
   return undefined;
+}
+
+/** The sites whose pages stand in a history: what an answer says may be theirs, also when an earlier turn read them. */
+function pagesIn(history: readonly ModelMessage[]): string[] {
+  const text = (b: ContentBlock) => (b.type !== "tool_result" ? "" : typeof b.content === "string" ? b.content : b.content.map((x) => (x.type === "text" ? x.text : "")).join("\n"));
+  return history.flatMap((m) => (typeof m.content === "string" ? [] : m.content.flatMap((b) => [...text(b).matchAll(/<untrusted source="([^"]+)"/g)].map((x) => x[1]!))));
 }
 
 /** `out:` refs a history showed the model (in shortened tool results), so `read_output` can read them back. */
