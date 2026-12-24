@@ -440,7 +440,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         ? { scope, phase: "empty" } : undefined);
       if ("rows" in result) {
         if (!Array.isArray(result.rows)) {
-          setCommentLoadError("Team Board received an incomplete comments list.");
+          setCommentLoadError("Board received an incomplete comments list.");
           return;
         }
         setComments(result.rows);
@@ -548,16 +548,16 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
       const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(sharedBase ? {base:sharedBase}:{}), ...(force?{force:true}:{}) });
       if (!currentSave()) return;
       if (sharedBase && patch.column !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.column !== patch.column)) {
-        throw new Error("Team Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
+        throw new Error("Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
       }
       if (!data.board.personal && patch.due !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.due !== patch.due)) {
-        throw new Error("Team Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
+        throw new Error("Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
       }
       if (!data.board.personal && patch.title !== undefined) {
         // Portal trims Unicode whitespace before storing the title.
         const savedTitle = patch.title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
         if (t?.id !== task.id || t.boardId !== task.boardId || t.title !== savedTitle) {
-          throw new Error("Team Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
+          throw new Error("Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
         }
       }
       if (sharedBase && patch.notes !== undefined) {
@@ -567,7 +567,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         const expectedMerge = merged === null ? null : storedNotes(merged);
         if (t?.id !== task.id || t.boardId !== task.boardId ||
             (t.notes !== storedNotes(patch.notes) && (expectedMerge === null || expectedMerge === task.notes || t.notes !== expectedMerge))) {
-          throw new Error("Team Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
+          throw new Error("Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
         }
       }
       onSaved(t);
@@ -772,7 +772,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
       if (!data.board.personal && (!c || typeof c.id !== "string" || !c.id.trim() || c.taskId !== task.id ||
           c.body !== body || typeof c.author?.name !== "string" || (meId && c.author.id !== meId) ||
           (c.thread?.parentId ?? null) !== parent || (c.thread && !Array.isArray(c.thread.reactions)))) {
-        setPostError("Team Board could not confirm this comment. Your draft is still here. Check the comments before posting again.");
+        setPostError("Board could not confirm this comment. Your draft is still here. Check the comments before posting again.");
         return;
       }
       addToList(c);

@@ -18,7 +18,7 @@ const key = (mini: Pick<Mini, "context">) => {
   const { account, org, project, workspace } = mini.context ?? {};
   return JSON.stringify([account, org, project, workspace]);
 };
-const reopen = "Reopen the current card from Team Board to review its assignment.";
+const reopen = "Reopen the current card from Board to review its assignment.";
 
 function assignedRef(mini: Pick<Mini, "context">, params: unknown): Assignment {
   const raw = params && typeof params === "object" && "assignment" in params ? params.assignment : null;
@@ -759,7 +759,7 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   </div>;
   if (!state.card && pending?.planSave) return <div class="ag-main ag-doc" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Recover saved private plan">
-      <p>Read-only. Mini could not verify the current assignment. Reopen the card from Team Board to draft or share a plan.</p>
+      <p>Read-only. Mini could not verify the current assignment. Reopen the card from Board to draft or share a plan.</p>
       {hold && <p role="alert">{hold}</p>}
       {result && <div role="status" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{result}</div>}
       {!savedPlan && <Button disabled={busy} onClick={() => void checkPlan()}>{busy ? "Checking…" : "Check saved plan"}</Button>}
