@@ -258,7 +258,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       i++;
       const code = body.join("\n");
       blocks.push(
-        <div key={k++} class="md-pre-wrap">
+        <div key={k++} class="md-pre-wrap" role="group" aria-label={lang ? `${lang.slice(0, 24)} code` : "Code"}>
           <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
           <div class="md-pre-tools">
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
@@ -301,7 +301,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const align = (c: number): JSX.CSSProperties => ({ ...cell, textAlign: table.aligns[c] ?? "left" });
       blocks.push(
         <div key={k++} class="md-table-box">
-          <div class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
+          <div class="md-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`} style={{ overflowX: "auto", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
             <table class="md-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: "var(--fs-meta)" }}>
               <thead>
                 <tr>{table.head.map((c, j) => <th key={j} scope="col" style={{ ...align(j), fontWeight: 650, background: "var(--wash)", whiteSpace: "nowrap" }}>{cellContent(c)}</th>)}</tr>

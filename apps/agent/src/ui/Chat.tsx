@@ -39,6 +39,7 @@ import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { ReplayBranchPeek } from "./ReplayBranchPeek";
 import { replayLocked } from "./replayModel";
 import { ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
+import { RunAnnouncer } from "./RunAnnouncer";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { Rewind } from "./RunReceipt";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -995,6 +996,9 @@ export function Chat({ c }: { c: Controller }) {
         {page === "chat" && art && <DitherBackdrop variant={hero ? "hero" : "thread"} />}
         {lookOpen && <LookPanel mini={c.mini} onClose={closeLook} />}
         {asideOpen && page === "chat" && conv && <SideChat key={conv.id} c={c} onClose={closeAside} />}
+        {/* The view's title is on screen in the shell's band only: here it is the heading a screen reader lands on. */}
+        <h1 class="visually-hidden">{title}</h1>
+        {page === "chat" && <RunAnnouncer s={s} conv={conv} run={carryingRun} name={actor?.name} />}
         <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}${compact ? " ag-topbar-compact" : ""}`} data-mini-region="header" data-mini-region-label="Header">
           <span class="ag-list-toggle">
             <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
@@ -1066,7 +1070,7 @@ export function Chat({ c }: { c: Controller }) {
           ) : !conv ? null : (
             <AgentViewContext.Provider value={viewAgent}>
             <ZoomRegion level={zoom.level} onLevel={zoom.setLevel} condenser={zoom.condenser} label="Replies" target={scroller} class="ag-zoom">
-            <div class="ag-thread" aria-live="polite">
+            <div class="ag-thread">
               {zoom.condenser && conv.items.some((it) => it.kind === "run") && (
                 <div class="ag-zoom-bar"><ZoomControl level={zoom.level} onLevel={zoom.setLevel} label="Reply length" /></div>
               )}
@@ -1079,11 +1083,12 @@ export function Chat({ c }: { c: Controller }) {
               )}
               {conv.items.map((it, i) => i < start ? null :
                 it.kind === "user" ? (
-                  <div key={it.id} data-item={it.id} {...later(i)}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
+                  <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
                 ) : it.kind === "note" ? (
-                  <div class="note-line" key={it.id} data-item={it.id} role="status" {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
+                  <div class="note-line" key={it.id} data-item={it.id} {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
                   <div key={it.id} data-item={it.id} {...later(i)}>
+                    <h2 class="visually-hidden">{actor?.name ?? "The agent"} answered</h2>
                     {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {

@@ -5,6 +5,7 @@ import type { PasteCrossing } from "../core/customs-paste";
 import type { SideAnswer } from "../core/side-chat";
 import { useCustomsPaste } from "./CustomsPaste";
 import { Markdown } from "./markdown";
+import { answerSaid } from "./runSaid";
 
 export interface SideAsker {
   askAside(question: string, o?: { signal?: AbortSignal; onText?: (text: string) => void }): Promise<SideAnswer>;
@@ -98,6 +99,7 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
     pasteCheck.clear();
     input.focus();
   };
+  const latest = turns[turns.length - 1];
   return (
     <div ref={ref} class="ag-look-pop ag-aside" role="dialog" aria-label="Side question" onKeyDown={(e) => {
       if (e.key !== "Escape") return;
@@ -108,8 +110,10 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
     }}>
       <div class="ag-look-title">Ask about this chat. The question and its answer are not added to it.</div>
       {held && <div class="muted ag-aside-held">{held}</div>}
+      {/* The answer streams in: only that it started and that it is there is said. A failure is its own alert. */}
+      <div class="visually-hidden" role="status">{latest?.busy ? "Thinking…" : latest?.a && !latest.error ? answerSaid(latest.a, "The agent") : ""}</div>
       {turns.length > 0 && (
-        <div class="ag-aside-turns" aria-live="polite">
+        <div class="ag-aside-turns">
           {turns.map((t) => (
             <div key={t.id} class="ag-aside-turn">
               <div class="ag-aside-q">{t.q}</div>

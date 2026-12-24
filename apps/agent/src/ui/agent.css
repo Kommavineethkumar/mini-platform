@@ -1469,7 +1469,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion-msg); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
 /* The kit's ErrorNote paints its own wash inline, so this one rule needs !important: without it the note's wash stacked on the box's and the row showed a seam at the Retry button. */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
-.ag-art-thread .run-failed > [role="alert"] { background: transparent !important; }
+.ag-art-thread .run-failed > :first-child { background: transparent !important; }
 .ag-art-thread .run-stopped { align-self: flex-start; }
 /* The halted card lost its blur with the rest, so it gets a denser fill: the message cushion, under the warn wash when a step is unsure. */
 .ag-art-thread .halted-card { background: var(--cushion-msg); }

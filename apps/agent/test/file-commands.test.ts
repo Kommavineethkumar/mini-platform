@@ -24,6 +24,10 @@ describe("file commands", () => {
     expect(out.commands[0].body).toBe("project");
     expect(out.warnings).toEqual([]);
   });
+  it("says nothing when the workspace has no folder to read commands from", async () => {
+    const p = new FakePlatform({ actions: [action("files.list.v1"), action("files.read.v1")], invoke: () => { throw new Error("no folder is available for this app (the workspace has no folder, or the granted folders do not exist)"); } });
+    expect((await loadFileCommands(p, { mode: "read", task: "load" })).warnings).toEqual([]);
+  });
   it("bounds loading and skips invalid files with a warning", async () => {
     const p = Object.assign(new FakePlatform(), { fileCommandSettings: async () => [{ filename: "greet.md", content: md("x".repeat(32768)) }, { filename: "goal.md", content: md().replace("greet", "goal") }] });
     const out = await loadFileCommands(p, { mode: "read", task: "load" });
