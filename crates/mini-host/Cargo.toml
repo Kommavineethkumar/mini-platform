@@ -51,7 +51,6 @@ base64 = { workspace = true }
 blake2 = "0.11"
 rand = { workspace = true }
 semver = { workspace = true }
-include_dir = { workspace = true }
 mime_guess = { workspace = true }
 ureq = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
