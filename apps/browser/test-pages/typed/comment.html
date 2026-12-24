@@ -2,6 +2,6 @@
 <h1>Three days in the Dolomites</h1><p>By Marta, 4 comments</p>
 <div class="c">Lovely route. Was the last hut open in October?</div>
 <div id="list"></div>
-<form action="thanks.html"><label for="c">Add a comment</label><textarea id="c" name="comment" placeholder="Be kind"></textarea><button>Post comment</button></form>
-<form id="quick" action="#"><label for="r">Quick reply</label><textarea id="r" name="reply"></textarea><button>Reply</button></form>
+<form action="thanks.html"><label for="c">Add a comment</label><textarea id="c" name="comment" placeholder="Be kind"></textarea><button type="submit">Post comment</button></form>
+<form id="quick" action="#"><label for="r">Quick reply</label><textarea id="r" name="reply"></textarea><button type="submit">Reply</button></form>
 <script>quick.onsubmit=(e)=>{e.preventDefault();const d=document.createElement("div");d.className="c";d.textContent=r.value;list.append(d);r.value=""}</script></html>
