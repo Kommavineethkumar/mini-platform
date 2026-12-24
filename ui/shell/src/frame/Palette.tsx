@@ -1584,7 +1584,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       case "setting": {
         const { route, row } = item.data as { route: string; row?: string };
         close();
-        if (standalone) dispatchPalettePayload({ kind: "route", route });
+        if (standalone) dispatchPalettePayload({ kind: "route", route, ...(row ? { row } : {}) });
         else if (row) openCore("settings", route.slice("settings/".length), { row, rowAt: Date.now() });
         else navigate(route);
         return;
