@@ -1163,6 +1163,66 @@ describe("presence", () => {
     room.close();
   });
 
+  it("is back within a moment of the network, the live feed or the view being back, not when its back-off ends", async () => {
+    vi.useFakeTimers();
+    const scope = teamScope("member"), feed = (open: boolean, more = {}) => ({ data: { account: scope.account, orgId: scope.orgId, open, ...more } });
+    const portal = fakePortal();
+    const h = fakeCollabHost(scope, { request: portal.request });
+    const window = new EventTarget();
+    vi.stubGlobal("addEventListener", window.addEventListener.bind(window));
+    vi.stubGlobal("removeEventListener", window.removeEventListener.bind(window));
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    const away = async (id: string) => {
+      portal.up = false;
+      // Long enough for the back-off to have grown to a minute.
+      await room.update(id, { title: id });
+      await vi.advanceTimersByTimeAsync(200_000);
+      expect(room.status).toBe("offline");
+      portal.up = true;
+    };
+    const ways: [string, () => void][] = [
+      ["network", () => { window.dispatchEvent(new Event("online")); }],
+      ["feed", () => h.hostEmit("portal.feed", feed(true))],
+      ["hidden", () => { h.setVisible(false); h.hostEmit("portal.feed", feed(true)); h.setVisible(true); }],
+      ["shown", () => { h.setVisible(false); h.setVisible(true); }],
+    ];
+    for (const [id, back] of ways) {
+      await away(id);
+      back();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(room.status, id).toBe("live");
+      expect(portal.entries[id]?.value).toEqual({ title: id });
+    }
+    // Another account's feed, or another organisation's, is not this room's.
+    await away("other");
+    h.hostEmit("portal.feed", feed(true, { account: "acc_other" }));
+    h.hostEmit("portal.feed", feed(true, { orgId: "org_other" }));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(room.status).toBe("offline");
+    room.close();
+    const before = h.requests.length;
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(h.requests).toHaveLength(before);
+    vi.unstubAllGlobals();
+  });
+
+  it("asks when the live feed stops, so a room nobody writes in says it is offline too", async () => {
+    vi.useFakeTimers();
+    const scope = teamScope("member"), stopped = { data: { account: scope.account, orgId: scope.orgId, open: false } };
+    const portal = fakePortal();
+    const h = fakeCollabHost(scope, { request: portal.request });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    h.hostEmit("portal.feed", stopped); // only the feed: the portal answers
+    await vi.advanceTimersByTimeAsync(50);
+    expect(room.status).toBe("live");
+    portal.up = false;
+    h.hostEmit("portal.feed", stopped);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(room.status).toBe("offline");
+    room.close();
+  });
+
   it("#24 collab.status posts are throttled to 2/s", async () => {
     vi.useFakeTimers();
     const h = fakeCollabHost(teamScope("guest"));
