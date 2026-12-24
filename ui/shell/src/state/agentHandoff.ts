@@ -17,9 +17,9 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
 /**
  * A tab another app asked for in the Terminal, with a command at its prompt: once it is open, starting the pane again must not
  * open another (the Terminal keeps its own tabs). The changes the Editor was asked to show are the same: a list from yesterday must
- * not open over the person's files again. One found in something saved is dropped: nobody is asking for it now.
+ * not open over the person's files again, and so is a table handed to Tables, which keeps it itself. One found in something saved is dropped: nobody is asking for it now.
  */
-const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes"]);
+const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.table"]);
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
