@@ -1783,6 +1783,24 @@ describe("review panel", () => {
     expect(leaves).toContain("Not its folder, and no other file");
   });
 
+  it.each([[300 * 1024, "It is 300 KB, and the limit is 256 KB"], [2.5 * 1024 * 1024, "It is 2.5 MB, and the limit is 256 KB"], [null, "The limit is 256 KB"]])("says that a PDF is too large before anything is waited for, asked or filled in (%s bytes)", async (size, words) => {
+    const { c } = client();
+    const list = vi.spyOn(c, "list"), projects = vi.fn(async () => []);
+    const local = { name: "big.pdf", bytes: size === null ? null : new Uint8Array(size), texts: [], title: "Big", textReady: false };
+    await act(async () => { render(<ReviewPanel {...base} projects={projects} client={c} active={null} selection={() => ""} local={local} />, host); });
+    expect(host.querySelector(".too-large")?.textContent).toContain(words);
+    expect(host.textContent).not.toContain("Reading the PDF's text first");
+    expect(host.querySelector("form, button[type=submit]")).toBeNull();
+    expect(list).not.toHaveBeenCalled();
+    expect(projects).not.toHaveBeenCalled();
+  });
+
+  it("shares a PDF of exactly the limit", async () => {
+    const { c } = client();
+    await act(async () => { render(<ReviewPanel {...base} client={c} active={null} selection={() => ""} local={{ name: "at.pdf", bytes: new Uint8Array(256 * 1024), texts: ["x"], title: "At", textReady: true }} />, host); });
+    expect(host.querySelector("form.share")).toBeTruthy();
+  });
+
   it("without a Portal, explains that reading still works", async () => {
     await act(async () => { render(<ReviewPanel {...base} client={null} unavailable="Reading PDFs works without either." active={null} selection={() => ""} />, host); });
     expect(host.textContent).toContain("Reading PDFs works without either.");

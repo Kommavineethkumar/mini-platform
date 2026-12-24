@@ -2,6 +2,7 @@
 // something, what each made by name and where it opens, which can be taken back, and every sentence around that. From the
 // run's record (what runHints.ts kept with it) and the host's list of actions. Pure: nothing is run, read or stored here.
 import { type RunRecord, type SideEffect, type StepResult, BOT_TRIGGER, appInfo, stepName } from "./core";
+import { stayWords } from "./chain";
 import type { ListedAction } from "./practice";
 import { listedOf, practiceRight } from "./practice";
 import { maskSecrets } from "./readable";
@@ -42,6 +43,8 @@ export interface RunDid {
   screen: number;
   /** The agent did its part too: that is not in this list. */
   agent: boolean;
+  /** That what it started stays when this one is undone (chain.ts). */
+  after: string;
 }
 
 const sideOf = (action: string, side: SideEffect | "unknown" | undefined): "read" | "screen" | "changed" => {
@@ -71,7 +74,7 @@ export function didOf(run: RunRecord, actions: readonly Listing[], now: number):
   if (!actions.length) return null;
   const list = listedOf(actions);
   const old = tooOldToUndo(run, now);
-  const did: RunDid = { changed: [], read: [], screen: 0, agent: !!run.text?.trim() || run.status === "handoff" };
+  const did: RunDid = { changed: [], read: [], screen: 0, agent: !!run.text?.trim() || run.status === "handoff", after: stayWords(run) };
   run.steps.forEach((s, step) => {
     // A step that went through a list and stopped partway did change the things before.
     if (s.status !== "ok" && !s.times?.done) return;
@@ -149,6 +152,7 @@ export function undoStays(did: RunDid): string {
   for (const c of did.changed) if (c.undo === undefined && !c.undone && !c.left) stay.set(c.stays, [...(stay.get(c.stays) ?? []), called(c)]);
   return [
     ...[...stay].map(([why, names]) => `${namesOf(names)} ${names.length === 1 ? "stays" : "stay"}: ${names.length === 1 ? why : why.replace(/^it\b/, "they").replace(/^they was\b/, "they were").replace(/^the command has\b/, "the commands have").replace(/\bit$/, "them")}.`),
+    ...(did.after && did.changed.length ? [did.after] : []),
     ...(did.agent && did.changed.length ? ["What Mini’s agent did after these steps stays too."] : []),
   ].join(" ");
 }
@@ -163,7 +167,7 @@ export function undoneText(run: RunRecord, undone: readonly number[], left: read
     ...(undone.length ? [`Undone: ${undone.map((i) => (run.steps[i] ? describe(run.steps[i] as StepResult) : name(i))).join(", ")}.`] : []),
     ...left.map((l) => `${name(l.step)} was ${l.partly ? "only partly" : "not"} undone. ${l.why}`),
   ];
-  if (parts.length) return parts.join(" ");
+  if (parts.length) return [...parts, ...(run.started?.length ? [stayWords(run)] : [])].join(" ");
   return run.undone?.steps.length ? "This run was already undone." : "Nothing in this run can be undone.";
 }
 const describe = (s: StepResult): string => { const l = maskSecrets(stepName(s)); return s.made?.name && !l.includes(s.made.name) ? `${l} (“${s.made.name}”)` : l; };

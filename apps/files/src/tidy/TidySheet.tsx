@@ -15,12 +15,14 @@ const NO_GROUPS: Record<TidyWay, [title: string, body: string]> = {
   month: ["No dates to go by", "These files have no changed time. Try by kind."],
   name: ["No clear groups by name", `A group needs ${NAME_GROUP} or more files that start with the same words.`],
 };
+/** How it was done, for the offer to do it every week: `asPlanned` when a routine would do the same (nothing renamed or left out, no code project). */
+export interface TidyHow { way: TidyWay; asPlanned: boolean }
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 export function TidySheet({ folder, onTidy, onClose }: {
   folder: string;
   /** Start moving. Answers why it could not start, in words, or nothing. */
-  onTidy: (moves: { path: string; to: string }[]) => string | undefined;
+  onTidy: (moves: { path: string; to: string }[], how: TidyHow) => string | undefined;
   onClose: () => void;
 }) {
   const [way, setWay] = useState<TidyWay>("kind");
@@ -120,7 +122,7 @@ export function TidySheet({ folder, onTidy, onClose }: {
     : moves.length ? `Nothing has moved yet. One Undo puts it all back.${clashes ? ` ${plural(clashes, "file stays", "files stay")}, because the name is taken there.` : ""}`
     : groups.length ? "Nothing is ticked, so nothing would move." : "";
   return <Sheet title={`Tidy ${here}`} sub="Puts the loose files in this folder into folders. Folders, hidden files and blocked files stay as they are." width={520} scrim onClose={onClose}
-    footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => { if (ready) setRefused(onTidy(moves) ?? ""); }}>{moveWords(moves)}</Button></>}>
+    footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => { if (ready) setRefused(onTidy(moves, { way, asPlanned: !names.size && !out.size && !looksLikeCode(entries ?? []) }) ?? ""); }}>{moveWords(moves)}</Button></>}>
     <div class="tidy-way"><Segmented label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}

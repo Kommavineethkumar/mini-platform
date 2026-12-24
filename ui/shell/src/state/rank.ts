@@ -138,13 +138,14 @@ function runsOver(token: string, words: readonly string[]): boolean {
 
 /**
  * A short abbreviation of a title: the first letters of words in a row ("nn", "gtw"), or a few consonants of it in order ("tms"
- * for "Terminal session"). Letters with a vowel among them make a word, so they count only when every one starts a word in a row.
+ * for "Terminal session"). Letters with a vowel among them make a word, so they count only when every one starts a word in a row,
+ * and "a" is no such word: "sam" is a name, not "See a month's spending".
  */
 function initials(q: string, words: readonly string[]): number {
   if (q.length < 2 || q.length > 8 || !words.some((w) => w[0] === q[0])) return 0;
   for (let from = 0; from + q.length <= words.length; from++) {
     let i = 0;
-    while (i < q.length && words[from + i][0] === q[i]) i++;
+    while (i < q.length && words[from + i][0] === q[i] && words[from + i] !== "a") i++;
     if (i === q.length) return from ? INITIALS_LATER : INITIALS;
   }
   if (q.length < 3 || !/^[a-z][^aeiou\W\d_]+$/.test(q)) return 0;
