@@ -47,7 +47,7 @@ export function SnoozeForm({ from, canRepeat, now, onSnooze, onClose, onBack }: 
       {draft.kind === "days" && (
         <div class="snz-days" role="group" aria-label="Days">
           {WEEK.map(([day, name]) => (
-            <button key={day} type="button" aria-pressed={draft.days.includes(day)} aria-label={name} onClick={() => toggle(day)}>{name.slice(0, 3)}</button>
+            <Button key={day} size="sm" pressed={draft.days.includes(day)} label={name} onClick={() => toggle(day)}>{name.slice(0, 3)}</Button>
           ))}
         </div>
       )}

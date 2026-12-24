@@ -905,6 +905,13 @@
   "@media (forced-colors: active){.mini-tb-btn[aria-disabled=\"true\"]{color: GrayText;border-color: GrayText;}}",
   "@media (forced-colors: active){.mini-tb-badge, .mini-tb-badge[data-dot], .mini-tb-btn[data-kind=\"primary\"] .mini-tb-badge[data-dot]{forced-color-adjust: none;background: CanvasText;color: Canvas;}}"
  ],
+ "parts/wentTo.css": [
+  ".mini-went{display: inline-flex;align-items: center;gap: var(--sp-1);min-width: 0;max-width: 100%;color: var(--muted);font-size: var(--fs-sm);line-height: var(--lh);}",
+  ".mini-went > .mini-went-words{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".mini-went > :is(svg, .btn){flex: none;}",
+  ".mini-went > .btn.ghost{color: inherit;font-size: inherit;font-weight: var(--fw-medium);}",
+  ".mini-went > .btn.ghost:hover{color: var(--ink);}"
+ ],
  "planTime.css": [],
  "pour.css": [
   ".pour-host{position: relative;}",
@@ -980,6 +987,20 @@
   ".mk-shell-next > .of{margin-left: auto;color: var(--muted);font-size: var(--fs-meta);font-variant-numeric: tabular-nums;}",
   "@media (pointer: coarse){.mk-shell-tools .mk-swap-ib{min-width: 40px;height: 40px;}}",
   "@media (pointer: coarse){.mk-shell-next{min-height: 40px;}}"
+ ],
+ "snoozeForm.css": [
+  ".snz{display: flex;flex-direction: column;gap: var(--sp-2);padding: var(--sp-15) var(--sp-2) var(--sp-2);}",
+  ".snz-fields{display: grid;grid-template-columns: 1fr 1fr;gap: var(--sp-2);}",
+  ".snz-days{display: grid;grid-template-columns: repeat(7, 1fr);gap: var(--sp-05);}",
+  ".snz-days .btn{min-width: 0;padding: 0;font-size: var(--fs-meta);}",
+  ".snz-days .btn[aria-pressed=\"true\"]{font-weight: var(--fw-semibold);}",
+  ".snz-days .btn[aria-pressed=\"false\"]{color: var(--muted);}",
+  ".snz-line{font-size: var(--fs-sm);color: var(--ink2);line-height: 1.45;}",
+  ".snz-line strong{color: var(--ink);font-weight: var(--fw-semibold);}",
+  ".snz-line.err{color: var(--danger-ink);}",
+  ".snz-note{font-size: var(--fs-meta);color: var(--muted);}",
+  ".snz-acts{display: flex;align-items: center;gap: var(--sp-15);padding-top: var(--sp-05);}",
+  ".snz-acts .grow{flex: 1;}"
  ],
  "tactile.css": [
   ":root{--mk-swap-dur: 160ms;--mk-swap-ease: cubic-bezier(.2, 0, 0, 1);}",

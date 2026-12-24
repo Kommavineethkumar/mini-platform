@@ -49,10 +49,9 @@ describe("the picker's logic", () => {
 
 describe("the panel", () => {
   let root: HTMLElement;
-  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); root = document.createElement("div"); document.body.appendChild(root); });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); root = document.createElement("div"); document.body.appendChild(root); onSnooze.mockClear(); onClose.mockClear(); });
   afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers(); });
   const onSnooze = vi.fn(), onClose = vi.fn();
-  beforeEach(() => { onSnooze.mockClear(); onClose.mockClear(); });
   const mount = (p: Partial<Parameters<typeof SnoozeForm>[0]> = {}) => act(() => render(<SnoozeForm canRepeat onSnooze={onSnooze} onClose={onClose} {...p} />, root));
   const labelled = <T extends HTMLElement>(label: string) => {
     const l = must([...root.querySelectorAll("label")].find((x) => x.textContent === label), `${label} label`);
