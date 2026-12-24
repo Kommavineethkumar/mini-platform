@@ -13,6 +13,7 @@ export { clearRunMarks } from "./run/marksSlot";
 export { openRunError, runNow, showRun } from "./run/runField";
 export { nextStop, putCardsAway, stopsNow } from "./run/stops";
 export { goToRunError, runPlace, runShown, showRunErrors } from "./runerrors/runErrorsField";
+export { siteMarks } from "./site/siteField";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";
 export { toggleLink, toggleMark } from "./textMarks";

@@ -116,7 +116,9 @@ describe("an app that is here", () => {
   it("is found by a whole sentence about what it is for", async () => {
     apps.value = [...INSTALLED, app("dev.mini.spending", "Spending")];
     await open("where does my money go");
-    expect(options()[0]?.textContent).toContain("Spending");
+    // What it is for leads (sdk/types/startGoals.ts), and the app itself is right under it.
+    expect(options()[0]?.textContent).toContain("See where my money goes");
+    expect(options()[1]?.textContent).toContain("Spending");
     expect(offered()).toEqual([]);
     await type("remember a birthday"); await flush(20);
     expect(offered()).toEqual(["Get Keep in touch"]);

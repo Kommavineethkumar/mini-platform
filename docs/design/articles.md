@@ -169,8 +169,8 @@ workspace none of this shows and no room is opened.
   nothing. Only a person's own word counts: a mark written by anyone else is not shown.
 * **Taking one off** is for who shared it and for the place's owner, admins and managers, with Undo. The marks come back with it, and go for good
   when the next article is shared. At most 300 articles.
-* Mini gives a shared article a discussion, its link and the faces of who has it open, as it does for any item of a team. An article that is
-  not on the list is never named to it.
+* Mini gives a shared article a discussion, its link and the faces of who has it open, as it does for any item of a team. **Discuss**, after
+  the article's last line, opens that discussion and says how many messages it has. An article that is not on the list is never named to it.
 * The Agent cannot read the list, for the same reason as the rest of Articles.
 
 ## Read aloud

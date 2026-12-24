@@ -184,11 +184,11 @@ describe("a teammate's comment", () => {
     await openReview();
     const r = must(mine.open()[0]);
     await act(async () => { r.become("offline"); });
-    expect(text()).toContain("Not connected right now. New comments will show once the connection is back.");
+    expect(text()).toContain("You are offline. New comments show when you are back online.");
     portal = { ...portal, comments: [...portal.comments, note("n2", "Asha", "While offline")] };
     await act(async () => { r.become("live"); });
     await vi.waitFor(() => expect(text()).toContain("While offline"), { timeout: 4000 });
-    expect(text()).not.toContain("Not connected right now");
+    expect(text()).not.toContain("You are offline");
   });
 
   it("hides the comments when the Portal says they are no longer this person's to read, and leaves the room", async () => {

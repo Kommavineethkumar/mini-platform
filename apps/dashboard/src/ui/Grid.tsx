@@ -12,7 +12,7 @@ import { SIZES } from "../core/types";
 import type { Store, WState } from "../store";
 import { ActionTileView } from "./ActionTile";
 import { BuiltinView, atRest, canRest, waitingCount } from "./builtins";
-import { calmMarks, editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
+import { calmMarks, dayShown, editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
 import { useLazy } from "./lazy";
 import { pinCount, pinHeading } from "./PinTiles";
 import { ProjectHead, onlyInWords } from "./ProjectTiles";
@@ -42,7 +42,8 @@ export function Grid() {
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
   // "All clear" needs no more than a row: a tile with nothing in it lets the ones below move up until it has something again.
   const resting = editing ? "" : items.filter((i) => canRest(i) && atRest(i, store.state(i.id).value)).map((i) => i.id).join(" ");
-  useLayoutEffect(() => { ctl.setRest(new Set(resting ? resting.split(" ") : [])); ctl.setBand(own.size); ctl.update(items, editing); }, [ctl, items, editing, resting, own]);
+  const day = dayShown.value && !editing;
+  useLayoutEffect(() => { ctl.setRest(new Set(resting ? resting.split(" ") : [])); ctl.setBand(own.size); ctl.setDay(day); ctl.update(items, editing); }, [ctl, items, editing, resting, own, day]);
   // A tile that was just pinned, or that another app opened: once it is drawn and the Dashboard is on screen, bring it into sight.
   const show = store.pins.show.value, away = store.hiddenSince.value !== null;
   useEffect(() => { if (show && !away && store.pins.show.peek() === show && ctl.reveal(show.id)) store.pins.show.value = null; }, [show, away, items]);

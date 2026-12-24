@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@mini/kit": "workspace:*",
+    "@mini/past": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/tables": "workspace:*",
     "@mini/types": "workspace:*",

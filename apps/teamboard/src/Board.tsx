@@ -66,6 +66,7 @@ import { SinceChip, SinceLine, SinceNotice, useSinceYou } from "./SinceYou";
 import { seenKey } from "./since";
 import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./AskProgress";
 import { NewBy, NewMark, useNewComments } from "./NewComments";
+import { useSavedViews } from "./SavedViewsControl";
 import { FollowBy, FollowChip, FollowMark, FollowTask, useFollows } from "./useFollows";
 import { hearing, type Heard } from "./follows";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
@@ -138,6 +139,7 @@ const MilestoneManager = lazyPanel(() => import("./Milestones").then((m) => m.Mi
 const WalkBoard = lazyPanel(() => import("./WalkBoard").then((m) => m.WalkBoard)); // Labs
 const WhoHasRoom = lazyPanel(() => import("./WhoHasRoom").then((m) => m.WhoHasRoom)); // Labs
 const ProjectSetup = lazyPanel(() => import("./ProjectSetup").then((m) => m.ProjectSetup));
+const DeletedTasks = lazyPanel(() => import("./DeletedTasks").then((m) => m.DeletedTasks));
 const TasksFromList = lazyPanel(() => import("./TasksFromList").then((m) => m.TasksFromList)); // Labs
 const PlanToday = lazyPanel(() => import("./PlanToday").then((m) => m.PlanToday)); // Labs
 const AddWork = lazyPanel(() => import("./AddWork").then((m) => m.AddWork));
@@ -352,6 +354,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mentionsOpen, setMentionsOpen] = useState(false);
+  const [goneOpen, setGoneOpen] = useState(false);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
   const [allNotices, setAllNotices] = useState(false);
   const labs = useBoardLabs();
@@ -967,8 +970,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // filters and grouping that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
   const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (sinceOnly ? 1 : 0) + (follows.only ? 1 : 0) + (effMs ? 1 : 0) + (projectOnly ? 1 : 0) + (groupDef ? 1 : 0);
   /** Clears the search and every filter (grouping stays: it hides nothing). */
-  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); due.clear(); mineHere.clear(); setMsFilter(""); };
-  const filtersShown = filtersOpen || activeCount > 0;
+  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); due.clear(); mineHere.clear(); setMsFilter(""); views.leave(); };
+  const views = useSavedViews({
+    wanted: !!data && (filtersOpen || activeCount > 0), ctx, personal, canWrite: can.write,
+    now: { who: filter, kind, quick, words: query, field: ffDef && fieldFilter?.value ? { id: ffDef.id, value: fieldFilter.value } : null, milestone: milestoneError ? msFilter : effMs, group: groupDef?.id ?? "", as: view },
+    facts: { filterDefs, groupDefs, milestones, milestonesRead: !milestoneError, tasks, people },
+    own: [follows.only && "Following", quietOnly && "Gone quiet", sinceOnly && "Since you last looked", projectOnly && `In ${projectOnly.name}`].flatMap((x) => x || []),
+    show: (s) => {
+      showAllTasks();
+      setFilter(s.who); setKind(s.kind); setQuick([...s.quick]); setQuery(s.words); setFieldFilter(s.field); setMsFilter(s.milestone); setGroupId(s.group);
+      chooseView(s.as);
+    },
+  });
+  const filtersShown = filtersOpen || activeCount > 0 || views.on;
   // The filters row opens above the view, which slides down for it instead of dropping.
   const page = useRef<HTMLDivElement>(null);
   useKeepPlace(page);
@@ -1622,17 +1636,18 @@ export function Board({ ctx }: { ctx: Ctx }) {
     card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     card.focus({ preventScroll: true });
   }, [data]);
-  /** A task deleted from the personal board comes back where it was, and has the keyboard. */
+  /** A deleted task comes back where it was, and has the keyboard. */
   const undoDelete = async (u: UndoDelete) => {
-    const restoreTask = local?.api.restoreTask;
-    if (!restoreTask) return;
-    const back = await write(() => restoreTask(u.deleted));
+    const { deleted } = u, restoreTask = local?.api.restoreTask, bringBack = api.bringBackTask;
+    const job = deleted ? restoreTask && (() => restoreTask(deleted)) : bringBack && (() => bringBack(u.id));
+    if (!job) return;
+    const back = await write(job);
     if (liveBoardApi.current !== api) return;
     if (!back) { if (activeUndo.current === null) setUndo({ ...u, expires: Date.now() + UNDO_DELETE_MS }); return; }
     since.own(undefined, back);
     bring.current = back.id;
     if (u.from) origins.keep(back.id, u.from);
-    setData((d) => d && !d.tasks.some((t) => t.id === back.id) ? { ...d, tasks: moveLocal([...d.tasks, back], back.id, back.column, u.deleted.index) } : d);
+    setData((d) => d && !d.tasks.some((t) => t.id === back.id) ? { ...d, tasks: moveLocal([...d.tasks, back], back.id, back.column, deleted ? deleted.index : back.order) } : d);
     void load(true); // what waits on it says so again, and milestones count it
     say(undoAnnouncement(u));
     cameBack.current = back.id;
@@ -1689,9 +1704,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => window.clearTimeout(t);
   }, [undo]);
 
-  /** Walk the board and Who has room open from the More menu, whose rows are gone by the time they close: More gets the focus. */
-  const closeLab = () => {
-    labs.show(null);
+  /** What opens from the More menu, whose rows are gone by the time it closes, gives More the focus: Walk the board, Who has room, Recently deleted. */
+  const closeGone = () => { setGoneOpen(false); focusMore(); };
+  const closeLab = () => { labs.show(null); focusMore(); };
+  const focusMore = () => {
     window.setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-mini-region="toolbar"] [aria-label="More"]')?.focus({ preventScroll: true }); }, 0);
   };
   /** A card made in a dialog: into view, and the keyboard with it, unless a task's sheet is open over the board. */
@@ -2019,7 +2035,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </span>
           <Button size="sm" icon="filter" expanded={filtersShown} onClick={() => setFiltersOpen((o) => !o)}>{activeCount > 0 ? `Filters · ${activeCount}` : "Filters"}</Button>
           {/* Beside the count it clears, so it never drops onto a line of its own under the filters. */}
-          {activeCount > 0 && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); due.clear(); mineHere.clear(); setMsFilter(""); setGroupId(""); }}>Clear filters</Button>}
+          {(activeCount > 0 || views.on) && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); due.clear(); mineHere.clear(); setMsFilter(""); setGroupId(""); views.leave(); }}>Clear filters</Button>}
           <span class="grow" />
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
@@ -2084,6 +2100,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               </select>
             </span>
           )}
+          {views.control}
         </section>
         {mentionsOpen && !personal && <BoardMentions account={ctx.account??""} org={bare(ctx.org)} people={data?.people} onOpen={openMention} defaultOpen onClosed={() => setMentionsOpen(false)} />}
       </div>
@@ -2101,6 +2118,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && tasks.length > 0 && <MenuItem icon="download" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
           {data && !personal && <MenuItem icon="share" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
           {data && personal && <MenuItem icon="layers" onClick={() => { closeMore(); setProjectOpen(true); }}>Set up a project</MenuItem>}
+          {data && !personal && can.restore && <MenuItem icon="trash" onClick={() => { closeMore(); setGoneOpen(true); }}>Recently deleted…</MenuItem>}
           {data && <MenuSep />}
           {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
           {!personal && <MenuItem icon="mail" onClick={() => { closeMore(); setMentionsOpen(true); }}>Mentions</MenuItem>}
@@ -2261,12 +2279,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
             focusBeside(id); setOpenId(null); origins.forget(id); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
             // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
             const linkedElsewhere = !!surface.linkOf(id), words = surface.deleted(id);
-            if (was && local?.api.restoreTask) { setUndo({ kind: "delete", id, title: was.task.title, deleted: was, from: openFrom, expires: Date.now() + UNDO_DELETE_MS }); say(`${words.replace(/\.$/, "")}. Press Z to undo.`); }
+            const canBring = was ? !!local?.api.restoreTask : !personal && !!can.restore;
+            if (canBring) { setUndo({ kind: "delete", id, title: was?.task.title ?? open.title, deleted: was ?? null, from: openFrom, expires: Date.now() + UNDO_DELETE_MS }); say(`${words.replace(/\.$/, "")}. Press Z to undo.`); }
             else if (activeUndo.current?.id === id) setUndo(null);
             // Undo brings the task back with what is linked to it; the links of one that stays deleted go on a later opening.
-            if (!was || !local?.api.restoreTask) { linked.forget(id); follows.forget(id); }
+            if (!canBring) { linked.forget(id); follows.forget(id); }
             mine.forget(id);
-            if (!was || !local?.api.restoreTask || linkedElsewhere) mini.ui.toast(words);
+            if (!canBring || linkedElsewhere) mini.ui.toast(words);
             void sync(true);
           }} />
       )}
@@ -2297,6 +2316,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <textarea class="inp notes" rows={4} readOnly aria-label="Comment draft to copy" value={recoveredTaskDraft.draft.comment} />
         </label>}
       </Dialog>}
+      {data && !personal && goneOpen && <DeletedTasks api={api} meId={meId} there={(id) => tasks.some((t) => t.id === id)} onBack={(t) => { since.own(undefined, t); if (undo?.id === t.id) setUndo(null); void load(true); }} onClose={closeGone} />}
       {data && personal && projectOpen && <ProjectSetup today={today} samples={tasks.filter(untouchedSample).length} onAdd={setUpProject} onClose={() => setProjectOpen(false)} />}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
       {msManager && data && (
