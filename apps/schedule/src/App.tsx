@@ -11,6 +11,8 @@ import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTim
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
+import { WorkHoursDialog } from "./WorkHoursDialog";
+import { COMMON, HOURS_KEY, hoursOf, hoursSaid, reachSaid, sameHours, usualOf, worksOn, type WorkHours } from "./workHours";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River, useFrameWidth } from "./RiverView";
 import { BusyThen, FindTime } from "./FindTimeView";
@@ -363,6 +365,12 @@ export function App() {
   const riverRef = useRef(river);
   // Schedule's other Labs switches (labs.ts), followed live with the River's.
   const [labs, setLabs] = useState(() => { try { return labsOf(mini.settings); } catch { return NO_LABS; } });
+  // "My working hours" (Labs, workHours.ts): the person's own, from Schedule's settings, so that another window's change counts here
+  // too. Null while the lab is off or none are set: everything then goes by the common hours, as it always did.
+  const [hours, setHours] = useState<WorkHours | null>(() => { try { return hoursOf(mini.settings); } catch { return null; } });
+  const [hoursOpen, setHoursOpen] = useState(false);
+  /** What the last save here changed, for the way back. */
+  const [hoursKept, setHoursKept] = useState<{ before: WorkHours | null; after: WorkHours | null } | null>(null);
   /** "To-dos from your notes" (Labs) is on: only then is Notes one of the apps asked, offered and shown. */
   const noteTodosRef = useRef(labs.noteTodos);
   noteTodosRef.current = labs.noteTodos;
@@ -513,6 +521,10 @@ export function App() {
         riverRef.current = riverLab(s);
         setRiver(riverRef.current);
         setLabs(labsOf(s));
+        // The same hours stay the same value: what is worked out from them is not done again for another setting.
+        const own = hoursOf(s);
+        setHours((was) => (sameHours(was, own) ? was : own));
+        setHoursKept((k) => (k && !sameHours(k.after, own) ? null : k));
         setRemind(remindersOn(s));
       });
     } catch { return undefined; }
@@ -521,6 +533,7 @@ export function App() {
 
   useEffect(() => { if (!labs.typeEvent) setOpen((o) => (o?.mode === "line" ? null : o)); }, [labs.typeEvent]);
   useEffect(() => { if (!labs.shareFree) setSharing(false); }, [labs.shareFree]);
+  useEffect(() => { if (!labs.workHours) { setHoursOpen(false); setHoursKept(null); } }, [labs.workHours]);
   useEffect(() => { if (!labs.repeatWeek) setRepeating(false); }, [labs.repeatWeek]);
   // It is about the week on screen, so it goes with it.
   useEffect(() => { if (!labs.weekWent || view !== "week") setWentOpen(false); }, [labs.weekWent, view]);
@@ -809,6 +822,7 @@ export function App() {
     ready: rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading"), canWrite: fitWhere !== null,
     othersSeeBusy: fitWhere === "private" && busy.on && !busy.readOnly,
     week: fitWeek, drawn: { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) },
+    hours: hours ?? undefined,
     roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
     onShowDay: (day, ask) => { setAnchor(day); if (ask) setView("day"); },
     onCannot: setNotice,
@@ -1639,7 +1653,7 @@ export function App() {
     .sort((a, b) => a.value.start - b.value.start)[0]?.id;
   // Free time left today in working hours (lengths.ts), counted from every event, whatever the search shows.
   const todayFree = view === "agenda" && days.includes(todayStart)
-    ? freeLeft(occurrences.map((o) => o.value), todayStart, now) : 0;
+    && (hours === null || worksOn(todayStart, hours)) ? freeLeft(occurrences.map((o) => o.value), todayStart, now, hours ?? undefined) : 0;
   const agenda = days
     .map((d) => {
       const on = overlaysOnDay(overlays, d);
@@ -1692,7 +1706,17 @@ export function App() {
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
   const wentShown = labs.weekWent && view === "week";
-  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown;
+  const hoursWords = hours ? hoursSaid(hours, { hour12, weekStart, lunch: true }) : undefined;
+  /** Rejects when the setting could not be written, for the form to say. */
+  const keepHours = async (next: WorkHours | null) => {
+    const before = hours;
+    await mini.updateSettings({ [HOURS_KEY]: next });
+    // The host tells every window; this one does not wait for it.
+    setHours(next);
+    setHoursKept({ before, after: next });
+    setHoursOpen(false);
+  };
+  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1713,6 +1737,12 @@ export function App() {
       body: showGridReceipt ? "The timing change was queued for syncing. It wasn’t confirmed at submission." : info ?? "This event was changed every time it repeats.",
       action: !showGridReceipt && onlyThisNow ? <Button size="sm" onClick={() => keepOnlyThis(onlyThisNow)}>Change only {dayFromKeyLabel(dayKey(onlyThisNow.from))}</Button> : undefined,
       dismiss: () => { if (showGridReceipt) setQueuedGridRoom(undefined); else { setInfo(null); offerOnly(null); } } });
+  }
+  if (hoursKept && labs.workHours) {
+    const back = hoursKept.before;
+    banners.push({ key: "hours", role: "status", body: hoursWords ? `Your working hours are ${hoursWords}.` : "Your working hours are Monday to Friday, " + commonSaid(hour12) + ", as before.",
+      action: <Button size="sm" onClick={() => { keepHours(back).then(() => setHoursKept(null), () => setNotice("Your hours could not be put back. Open My working hours to change them.")); }}>Undo</Button>,
+      dismiss: () => setHoursKept(null) });
   }
   const bannerKeys = banners.map((b) => b.key).join(" ");
   const banner = (bannerPick?.keys === bannerKeys && banners.find((b) => b.key === bannerPick.key)) || banners[0];
@@ -1742,8 +1772,8 @@ export function App() {
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
-    const all = dayLoads(occurrences, days, mine, now);
-    return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now) };
+    const all = dayLoads(occurrences, days, mine, now, hours ?? undefined);
+    return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined) };
   };
 
   /** The notes of one occurrence, from the event as it is stored. */
@@ -1772,7 +1802,7 @@ export function App() {
   // Without it the form still says when someone on the event shares that they are busy then.
   const finderFor = (id: string): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
     <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} shared={busy.shared} sharedMissing={busy.state === "failed"}
-      offline={rs.status === "offline"} now={now} hour12={hour12} onPick={onPick} />
+      offline={rs.status === "offline"} now={now} hour12={hour12} hours={hours ?? undefined} hoursWords={hoursWords} onPick={onPick} />
   ) : busy.shared.length > 0 ? (value) => (busyOf(busy.shared, value.attendees).length > 0 ? <BusyThen value={value} shared={busy.shared} me={me} now={now} /> : null) : undefined;
   const onlyMeNote = busy.state === "off" ? undefined : <BusyChoice busy={busy} />;
 
@@ -1871,7 +1901,7 @@ export function App() {
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
           </>}
-          {(offersBusy || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown) && <>
+          {(offersBusy || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
@@ -1880,6 +1910,7 @@ export function App() {
             {offersBusy && <MenuItem icon="clock" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
               sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
             {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
+            {labs.workHours && <MenuItem icon="clock" sub={hours ? hoursSaid(hours, { hour12, weekStart }) : `Monday to Friday, ${commonSaid(hour12)}`} onClick={() => moreRow(() => setHoursOpen(true))}>My working hours…</MenuItem>}
           </>}
         </Popover>
       )}
@@ -1935,6 +1966,7 @@ export function App() {
           tasksNote={tasksNote}
           now={now}
           hour12={hour12}
+          hours={hours ?? undefined}
           cannotPlan={cannotPlan}
           onlyMe={planWhere === "private"}
           othersSeeBusy={busyShown}
@@ -1952,7 +1984,7 @@ export function App() {
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
               <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
-              {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
+              {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart, hours ?? undefined).to, hour12)}</p>}
               {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
               <ul role="list">
                 {g.allDay.map((it) => (
@@ -2028,7 +2060,7 @@ export function App() {
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
-              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={fitLine} />
+              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={fitLine} hours={hours ?? undefined} />
           )}
           {!holdShown && fitLine}
           <div class="grid-side">
@@ -2051,6 +2083,7 @@ export function App() {
             hour12={hour12}
             secondClock={secondClock}
             loads={loadsNow()}
+            hours={hours ?? undefined}
             turnout={whoOf}
             leads={leadsOf}
             readOnly={!canCreate}
@@ -2074,15 +2107,17 @@ export function App() {
           />}
           {fitShown && fit.open && (
             <FitPanel fit={fit} now={now} hour12={hour12} narrow={fitNarrow} onClose={closeFit}
-              othersSeeBusy={busyShown && fitWhere === "private"} week={fitWeek} goesBy={`${goesBy({ onlyMe: privateRoom !== null, offline: rs.status === "offline", unknown: [] })} Weekdays, 8 AM to 6 PM.`} />
+              othersSeeBusy={busyShown && fitWhere === "private"} week={fitWeek} goesBy={`${goesBy({ onlyMe: privateRoom !== null, offline: rs.status === "offline", unknown: [] })}${hoursWords ? ` Your working hours: ${hoursWords}.` : " Weekdays, 8 AM to 6 PM."}`}
+              onHours={labs.workHours ? () => setHoursOpen(true) : undefined} />
           )}
           </div>
         </>
       )}
 
       {clockDialog}
+      {hoursOpen && labs.workHours && <WorkHoursDialog hours={hours} hour12={hour12} weekStart={weekStart} onSave={keepHours} onClose={() => setHoursOpen(false)} />}
       {sharing && labs.shareFree && (
-        <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} offline={rs.status === "offline"}
+        <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} offline={rs.status === "offline"} hours={hours ?? undefined} hoursWords={hoursWords}
           now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
       )}
       {repeating && repeatShown && (
@@ -2093,7 +2128,7 @@ export function App() {
       {wentOpen && wentShown && (
         <WeekWentDialog stored={stored} me={me} week={firstDay} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
           answers={replies.state === "off" ? "none" : replies.state === "failed" ? "missing" : replies.state === "opening" ? "opening" : "read"}
-          declined={(o) => whoOf(o)?.mine?.answer === "no"} offline={rs.status === "offline"} now={now} hour12={hour12} onClose={() => setWentOpen(false)} />
+          declined={(o) => whoOf(o)?.mine?.answer === "no"} offline={rs.status === "offline"} hours={hours ?? undefined} hoursWords={hoursWords} now={now} hour12={hour12} onClose={() => setWentOpen(false)} />
       )}
       <CalendarImport open={moving === "import"} onClose={() => setMoving(null)} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack}
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
@@ -2121,7 +2156,7 @@ export function App() {
         />
       )}
       {open?.mode === "ask" && (
-        <AskTimesDialog draft={open.from.draft} chosen={open.chosen} me={me} known={known} audience={everyone} stored={stored} shared={busy.shared} now={now} hour12={hour12} busyThen={busyThen}
+        <AskTimesDialog draft={open.from.draft} chosen={open.chosen} me={me} known={known} audience={everyone} stored={stored} shared={busy.shared} now={now} hour12={hour12} hours={hours ?? undefined} busyThen={busyThen}
           onAsk={async (value) => {
             await which.ask(open.from.id, value);
             setOpen(null);
@@ -2172,6 +2207,9 @@ export function App() {
     </main>
   );
 }
+
+/** "8 AM to 6 PM": the hours that count for someone who has set none. */
+const commonSaid = (hour12: boolean): string => reachSaid(usualOf(COMMON), hour12);
 
 /** "Tue, Feb 6" for a `YYYY-MM-DD`: what "this one" means in the delete question. */
 function dayFromKeyLabel(key: string): string {

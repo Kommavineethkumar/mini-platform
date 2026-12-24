@@ -6,9 +6,10 @@
 // events counts once. A week that is not over counts up to now, beside the same part of the week before.
 import { openStretches, takesTimeOf } from "./freeTime";
 import { shortLength, workDay } from "./lengths";
-import { MINUTE, addDays, atMinute, clock, isWeekend, minuteOfDay, rangeLabel, startOfDay, type Occurrence, type Person, type Span } from "./model";
+import { MINUTE, addDays, atMinute, clock, minuteOfDay, rangeLabel, startOfDay, type Occurrence, type Person, type Span } from "./model";
 import { KEEP_DAYS } from "./replies";
 import type { OnlyMeRead } from "./shareFree";
+import { COMMON, workSpans, type WorkHours } from "./workHours";
 
 /** How many lines name what took the most time. */
 export const LINES = 8;
@@ -55,13 +56,14 @@ export function covered(spans: Span[], from: number, to: number): number {
 const isLong = (s: Span): boolean => s.end >= atMinute(addDays(startOfDay(s.start), 1), minuteOfDay(s.start));
 
 /** The time an event takes: all of it, but of one that lasts days only the working hours, since nobody meets through the night. */
-function takes(s: Span): Span[] {
+function takes(s: Span, hours: WorkHours): Span[] {
   if (!isLong(s)) return [s];
   const out: Span[] = [];
   for (let day = startOfDay(s.start); day < s.end; day = addDays(day, 1)) {
-    const { from, to } = workDay(day);
-    const [start, end] = [Math.max(from, s.start), Math.min(to, s.end)];
-    if (!isWeekend(day) && end > start) out.push({ start, end });
+    for (const w of workSpans(day, hours)) {
+      const [start, end] = [Math.max(w.start, s.start), Math.min(w.end, s.end)];
+      if (end > start) out.push({ start, end });
+    }
   }
   return out;
 }
@@ -77,16 +79,18 @@ export interface WentArgs {
   me: Person | null;
   declined: (o: Occurrence) => boolean;
   now: number;
+  /** The person's own working hours; the common ones when they are left out. */
+  hours?: WorkHours | undefined;
 }
 
-export function weekWent({ occurrences, week, me, declined, now }: WentArgs): WeekWent {
+export function weekWent({ occurrences, week, me, declined, now, hours = COMMON }: WentArgs): WeekWent {
   const end = addDays(week, 7), prior = addDays(week, -7);
   const state: WeekState = now >= end ? "over" : now <= week ? "ahead" : "now";
   // To the minute, as it says and as the week before is counted: an event going on now would otherwise read as seconds more than then.
   const until = state === "now" ? now - (now % MINUTE) : end;
   // The same day of the week and time on the clock, a week earlier.
   const priorUntil = state === "now" ? atMinute(addDays(startOfDay(now), -7), minuteOfDay(now)) : week;
-  const mine = occurrences.filter((o) => (me === null || takesTimeOf(o, me, me)) && !declined(o)).map((o) => ({ o, spans: takes(o.value) }));
+  const mine = occurrences.filter((o) => (me === null || takesTimeOf(o, me, me)) && !declined(o)).map((o) => ({ o, spans: takes(o.value, hours) }));
   const all = mine.flatMap((m) => m.spans);
 
   const groups = new Map<string, { title: string; spans: Span[]; times: number }>();
@@ -111,13 +115,14 @@ export function weekWent({ occurrences, week, me, declined, now }: WentArgs): We
   let worked = 0, workHours = 0;
   let open: Span | null = null;
   for (let day = week; day < until; day = addDays(day, 1)) {
-    const { from, to: close } = workDay(day);
-    const to = Math.min(close, until);
-    if (isWeekend(day) || to <= from) continue;
-    workHours += to - from;
-    worked += covered(all, from, to);
-    for (const s of openStretches(all, day, day)) {
-      const cut = { start: s.start, end: Math.min(s.end, to) };
+    for (const w of workSpans(day, hours)) {
+      const to = Math.min(w.end, until);
+      if (to <= w.start) continue;
+      workHours += to - w.start;
+      worked += covered(all, w.start, to);
+    }
+    for (const s of openStretches(all, day, day, false, hours)) {
+      const cut = { start: s.start, end: Math.min(s.end, until) };
       if (cut.end - cut.start >= MINUTE && (open === null || cut.end - cut.start > open.end - open.start)) open = cut;
     }
   }
@@ -161,7 +166,7 @@ export const restSaid = (r: WeekWent["rest"]): string => `${r.titles} others: ${
 export type AnswersRead = "none" | "read" | "missing";
 
 /** What was counted, so that the hours are never read as more than they are. */
-export function wentGoesBy(w: WeekWent, o: { onlyMe: OnlyMeRead; answers: AnswersRead; offline: boolean; week: number; now: number; hour12: boolean }): string {
+export function wentGoesBy(w: WeekWent, o: { onlyMe: OnlyMeRead; answers: AnswersRead; offline: boolean; week: number; now: number; hour12: boolean; /** The person's own hours in words, when they set them. */ own?: string | undefined }): string {
   const day = workDay(o.week);
   // The week before counts too, and an answer is not kept for long after its day (replies.ts).
   const old = addDays(o.week, -7) < addDays(startOfDay(o.now), -KEEP_DAYS);
@@ -171,7 +176,7 @@ export function wentGoesBy(w: WeekWent, o: { onlyMe: OnlyMeRead; answers: Answer
       : o.answers === "missing" ? "Your answers could not be read, so events you answered Can’t may be counted." : "",
     `Time under two events counts once${w.shared ? ", so the lines can come to more than the total" : ""}.`,
     w.long ? "Of an event that lasts a day or longer, only working hours count." : "",
-    `Working hours are weekdays, ${clock(day.from, o.hour12)} to ${clock(day.to, o.hour12)}.`,
+    o.own ? `Your working hours are ${o.own}.` : `Working hours are weekdays, ${clock(day.from, o.hour12)} to ${clock(day.to, o.hour12)}.`,
     o.onlyMe === "missing" ? "Your Only me events could not be opened, so they are not counted." : "",
     o.offline ? "You are offline, so the latest changes may be missing." : "",
   ].filter(Boolean).join(" ");

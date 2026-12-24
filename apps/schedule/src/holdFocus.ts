@@ -6,6 +6,7 @@
 // told, and no event that is already there is touched.
 import { openStretches, quarterFrom, takesTimeOf } from "./freeTime";
 import { MINUTE, addDays, rangeLabel, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span } from "./model";
+import type { WorkHours } from "./workHours";
 
 /** Long enough for deep work, and the most one press holds (the block can be made longer in the grid like any event). */
 export const FOCUS_MIN = 90;
@@ -20,13 +21,13 @@ export const FOCUS_NOTE = "Held from an open stretch in Schedule.";
 export interface Stretch { open: Span; hold: Span }
 
 /**
- * The stretches of the days starting at `days`, soonest first: in working hours on weekdays, from now on, at least
+ * The stretches of the days starting at `days`, soonest first: in working hours, from now on, at least
  * `FOCUS_MIN` minutes once the start is on a quarter hour. `me` is null where every event is this person's (a local schedule).
  */
-export function focusStretches(occurrences: Occurrence[], days: number[], me: Person | null, now: number): Stretch[] {
+export function focusStretches(occurrences: Occurrence[], days: number[], me: Person | null, now: number, hours?: WorkHours): Stretch[] {
   const busy = occurrences.filter((o) => me === null || takesTimeOf(o, me, me)).map((o) => o.value);
   const today = startOfDay(now);
-  return days.filter((d) => d >= today).flatMap((d) => openStretches(busy, d, Math.max(now, d)).flatMap((s) => {
+  return days.filter((d) => d >= today).flatMap((d) => openStretches(busy, d, Math.max(now, d), false, hours).flatMap((s) => {
     const start = quarterFrom(s.start);
     if (s.end - start < FOCUS_MIN * MINUTE) return [];
     return [{ open: { start, end: s.end }, hold: { start, end: Math.min(s.end, start + FOCUS_HOLD * MINUTE) } }];

@@ -15,6 +15,7 @@ import {
   reachesOf, riverWindow, stonesOf,
   type Reach, type RiverLayout, type RiverTask, type Stretch,
 } from "./river";
+import { usualOf, type WorkHours } from "./workHours";
 
 /** Pixels per minute down the pane: an hour is 72px, so a quarter-hour block still has room for a line of text. */
 export const RIVER_PX = 1.2;
@@ -52,6 +53,8 @@ export interface RiverProps {
   /** Which way the person chose for the river to run; a narrow pane runs down whatever the choice. */
   layout?: RiverLayout;
   onLayout?: (l: RiverLayout) => void;
+  /** The person's own working hours (workHours.ts): the part of the day drawn when nothing asks for more. */
+  hours?: WorkHours | undefined;
   tasks: RiverTask[];
   /** Why there are no tasks to offer, in words; null when the list is simply what it is. */
   tasksNote: string | null;
@@ -82,7 +85,7 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
 }
 
-export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, othersSeeBusy, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
+export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, hours: work, cannotPlan, onlyMe, othersSeeBusy, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [selection, paintSelection] = useState<{ id: string } | null>(null);
   const currentSelection = useRef<typeof selection>(null);
@@ -112,8 +115,8 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   const byId = useMemo(() => new Map(entries.map((o) => [o.id, o])), [entries]);
   const stones = useMemo(() => stonesOf(islands, day), [islands, day]);
   const win = useMemo(
-    () => riverWindow([...stones, ...buoys.map((b) => ({ from: b.at, to: b.at + b.minutes })), ...flags.flatMap((f) => flagReach(f) ?? [])], nowMinute),
-    [stones, buoys, flags, nowMinute],
+    () => riverWindow([...stones, ...buoys.map((b) => ({ from: b.at, to: b.at + b.minutes })), ...flags.flatMap((f) => flagReach(f) ?? [])], nowMinute, work && (work.days[new Date(day).getDay()] ?? usualOf(work))),
+    [stones, buoys, flags, nowMinute, day, work],
   );
   const { open, narrows } = useMemo(() => reachesOf(stones, win), [stones, win]);
   // Lanes side by side where events overlap, as in the day view; the occurrence rides along to be opened.

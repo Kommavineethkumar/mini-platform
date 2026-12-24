@@ -2,7 +2,7 @@
 // useFitTasks.ts keeps what was proposed, FitPanel.tsx and the grid draw it, and nothing is written until the person adds it.
 //
 // The rules, in the order they bind:
-//  - weekdays, 8 AM to 6 PM (freeTime.ts), never before now, and never over an event that takes the person's time;
+//  - weekdays, 8 AM to 6 PM, or the person's own hours and never over lunch (workHours.ts), never before now, and never over an event that takes the person's time;
 //  - a start on a quarter hour, and ten minutes between one block of task time and the next;
 //  - at most four hours of task blocks on a day, the ones already there included;
 //  - the task that is due first is placed first, and every task before its date. One whose date has passed takes the first open time;
@@ -12,6 +12,7 @@ import { openStretches, overlaps, quarterFrom } from "./freeTime";
 import { LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, startOfDay, type Span } from "./model";
 import { askedNow, isTaskId } from "./about";
 import { clean } from "./reminders";
+import type { WorkHours } from "./workHours";
 
 /** The lengths a task can be given, in minutes, and the one it starts with. */
 export const LENGTHS = [15, 30, 45, 60, 90, 120] as const;
@@ -51,8 +52,10 @@ export interface FitAsk {
   now: number;
   /** Look from this day on first (the week shown), when it is still ahead. */
   from?: number | undefined;
-  /** Only on this day, whatever the dates of the tasks; a weekend day counts when it is asked for. */
+  /** Only on this day, whatever the dates of the tasks; a day off counts when it is asked for. */
   only?: number | undefined;
+  /** The person's own working hours; the common ones when they are left out. */
+  hours?: WorkHours | undefined;
 }
 
 /** A length in whole quarter hours, between a quarter hour and a full day of task time. Anything else reads as the usual hour. */
@@ -78,7 +81,7 @@ class Days {
   private readonly taken: Span[];
   private readonly used = new Map<string, number>();
   private readonly open = new Map<number, Span[]>();
-  constructor(busy: Span[], blocks: Span[], private readonly now: number, private readonly only: number | null) {
+  constructor(busy: Span[], blocks: Span[], private readonly now: number, private readonly only: number | null, private readonly hours?: WorkHours) {
     this.taken = [...busy];
     for (const b of blocks) this.put(b);
   }
@@ -91,7 +94,7 @@ class Days {
   private stretches(day: number): Span[] {
     const known = this.open.get(day);
     if (known) return known;
-    const fresh = openStretches(this.taken, day, Math.max(this.now, day), day === this.only);
+    const fresh = openStretches(this.taken, day, Math.max(this.now, day), day === this.only, this.hours);
     this.open.set(day, fresh);
     return fresh;
   }
@@ -151,7 +154,7 @@ const slots = (taskId: string, spans: Span[]): Slot[] =>
 /** A place for each task, and what has none before its date. The answer depends only on what is asked, never on the clock or the locale. */
 export function fitTasks(o: FitAsk): Fitted {
   const only = o.only === undefined ? null : startOfDay(o.only);
-  const days = new Days(o.busy, o.blocks, o.now, only);
+  const days = new Days(o.busy, o.blocks, o.now, only, o.hours);
   const ahead = Math.max(o.now, o.from ?? o.now);
   // Nothing past the days whose events were read: an open time there would only be one that is not known to be taken.
   const last = fitRange(o.now, Math.max(ahead, only ?? 0)).end;
@@ -191,8 +194,8 @@ export function fitTasks(o: FitAsk): Fitted {
 }
 
 /** The next open time of exactly this length for each block, one after the other and never split: where blocks that slipped go. */
-export function nextOpen(o: { lengths: number[]; busy: Span[]; blocks: Span[]; now: number }): (Span | null)[] {
-  const days = new Days(o.busy, o.blocks, o.now, null);
+export function nextOpen(o: { lengths: number[]; busy: Span[]; blocks: Span[]; now: number; hours?: WorkHours | undefined }): (Span | null)[] {
+  const days = new Days(o.busy, o.blocks, o.now, null, o.hours);
   return o.lengths.map((length) => {
     const at = days.first(length, length, o.now, addDays(startOfDay(o.now), FIT_DAYS));
     if (at) days.put(at);

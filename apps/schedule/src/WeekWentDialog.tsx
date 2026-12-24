@@ -7,6 +7,7 @@ import { addDays, expandEvents, type Occurrence, type Person, type Stored } from
 import { weekWords } from "./repeatWeek";
 import type { OnlyMeRead } from "./shareFree";
 import { lineSaid, restSaid, weekWent, wentGoesBy, wentSaid, wentText, type AnswersRead, type WeekState } from "./weekWent";
+import type { WorkHours } from "./workHours";
 
 const SUB: Record<WeekState, string> = { over: "", now: ", so far", ahead: ", still ahead" };
 
@@ -23,19 +24,22 @@ export interface WeekWentProps {
   offline: boolean;
   now: number;
   hour12: boolean;
+  /** The person's own working hours (workHours.ts), and the same in words. */
+  hours?: WorkHours | undefined;
+  hoursWords?: string | undefined;
   onClose: () => void;
 }
 
-export function WeekWentDialog({ stored, me, week, ready, onlyMe, answers, declined, offline, now, hour12, onClose }: WeekWentProps) {
+export function WeekWentDialog({ stored, me, week, ready, onlyMe, answers, declined, offline, now, hour12, hours, hoursWords, onClose }: WeekWentProps) {
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const listName = useId();
   const occurrences = useMemo(() => expandEvents(stored, { start: addDays(week, -7), end: addDays(week, 7) }), [stored, week]);
-  const w = weekWent({ occurrences, week, me: onlyMe === "none" ? null : me, declined, now });
+  const w = weekWent({ occurrences, week, me: onlyMe === "none" ? null : me, declined, now, hours });
   const read = ready && onlyMe !== "opening" && answers !== "opening";
   const said = wentSaid(w, now, hour12);
-  const goesBy = wentGoesBy(w, { onlyMe, answers: answers === "opening" ? "none" : answers, offline, week, now, hour12 });
+  const goesBy = wentGoesBy(w, { onlyMe, answers: answers === "opening" ? "none" : answers, offline, week, now, hour12, own: hoursWords });
   const title = `${weekWords(week, now)}${SUB[w.state]}`;
   const text = wentText({ title: `Where the week went: ${title}`, said, w, goesBy });
   const most = w.lines[0]?.ms ?? 0;
