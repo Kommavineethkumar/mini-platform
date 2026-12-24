@@ -49,6 +49,7 @@ export * from "./activities";
 export * from "./link";
 export * from "./kept";
 export * from "./source";
+export * from "./sessionCards";
 export * from "./workHere";
 export * from "./workFeedback";
 export * from "./workCards";
