@@ -304,6 +304,33 @@ export function freeName(list: readonly Pick<Project, "name">[], base = "Untitle
   for (let n = 1; ; n++) { const name = n === 1 ? base : `${base} ${n}`; if (!taken.has(name.toLowerCase())) return name; }
 }
 
+/** What a copy of a project is called where these are: its own name while that is free, else with a number that still fits. */
+export const copyName = (named: readonly Pick<Project, "name">[], name: string): string =>
+  freeName(named, named.some((p) => p.name.toLowerCase() === name.toLowerCase()) ? name.slice(0, MAX_NAME - 3).trim() : name);
+/** A project as it goes to another workspace of the person: never the ids of what the team has, the team it belongs to, or whom it may ask. */
+export interface Carried { name: string; color: string; about?: string; env?: ProjectEnv; apps: readonly string[]; pages: readonly ProjectItem[] }
+/** A page as another workspace keeps it: its cleaned address and its name. No tab there has it yet, so it is known by its address. */
+export function pageLink(i: ProjectItem, now: number): ProjectItem | null {
+  const url = i.kind === "tab" ? pageUrl(i.url) : undefined;
+  return url ? { appId: i.appId, id: `page:${url}`.slice(0, 2048), kind: "tab", title: clip(i.title, MAX_TITLE) || "Untitled", url, addedAt: now } : null;
+}
+/**
+ * Put what came from another workspace in `into`, where only what is missing goes in, or make a project of it. Null when there is no
+ * room for one more. A team's project that nothing is in yet is kept as the person's side of it. `named` is every project listed there.
+ */
+export function receiveProject(s: ProjectsState, c: Carried, o: { id: string; now: number; named: readonly Pick<Project, "name">[]; into?: Project }): { state: ProjectsState; id: string; name: string; /** Pages left out because it is full. */ full: number } | null {
+  const known = o.into && s.projects.find((p) => p.id === o.into?.id);
+  if (!known && s.projects.length >= MAX_PROJECTS) return null;
+  const base: Project = known ?? (o.into ? { ...o.into, id: o.id, createdAt: o.now }
+    : { id: o.id, name: copyName(o.named, c.name), color: c.color, apps: [], items: [], openedAt: o.now, createdAt: o.now });
+  const next: Project = {
+    ...base, apps: [...new Set([...base.apps, ...c.apps])].slice(0, MAX_APPS), openedAt: o.now,
+    ...(!base.about && c.about ? { about: c.about } : {}), ...(!base.env && c.env ? { env: c.env } : {}),
+  };
+  const r = addItems(known ? put(s, base.id, () => next) : addProject(s, next), base.id, c.pages.flatMap((i) => pageLink(i, o.now) ?? []));
+  return { state: r.state, id: base.id, name: o.into?.name ?? base.name, full: r.full };
+}
+
 /**
  * Follow what is open: a thing's name, and where its tab is now, so a project opened later has the last page. A row whose words
  * are hidden (Presenting, locked, private) says nothing. `names` is false while someone else may be looking, when titles can be
@@ -400,7 +427,8 @@ export function listProjects(s: ProjectsState, team: readonly TeamProject[]): Pr
 
 // ---------------------------------------------------------------- words
 
-const NOUN: Partial<Record<EntryKind, [string, string]>> = { tab: ["page", "pages"], chat: ["chat", "chats"], session: ["session", "sessions"], task: ["task", "tasks"] };
+/** What one and several of a kind are called; anything else is named by its app. */
+export const NOUN: Partial<Record<EntryKind, [string, string]>> = { tab: ["page", "pages"], chat: ["chat", "chats"], session: ["session", "sessions"], task: ["task", "tasks"] };
 /** "4 pages, 2 in Notes": what is inside, for a row's tooltip and for assistive technology. */
 export function insideWords(p: Pick<Project, "items">, appName: (id: string) => string): string {
   if (!p.items.length) return "empty";

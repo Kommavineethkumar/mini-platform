@@ -135,7 +135,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (!c.onWikiLink) { out.push(<span>{(m[4] ?? title).trim()}</span>); continue; }
       const missing = c.hasNote ? !c.hasNote(title) : false;
       out.push(
-        <button type="button" class={`md-wiki${missing ? " missing" : ""}`} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
+        <button type="button" class={`md-wiki${missing ? " missing" : ""}`} data-to={title} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
           {(m[4] ?? title).trim()}
         </button>,
       );
@@ -167,6 +167,9 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
   if (at < text.length) out.push(marked(text.slice(at), c));
   return out;
 }
+
+/** The words of one line, a to-do's say, with their links and marks, and none of what the start of a line can mean. */
+export const MarkdownLine = ({ text, ...c }: MarkdownProps) => <>{inline(text, c)}</>;
 
 /** A ticked task's words, for the line through them: it ends with the words and never runs on over the space beside a tag's pill. */
 function doneWords(kids: ComponentChildren[]): ComponentChildren[] {
