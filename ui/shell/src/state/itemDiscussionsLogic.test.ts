@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import {
-  DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type Decision, type DiscussionEntry, afterRead, resolvedWords,
+  DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, seqIn, unreadIn, withWords, type Decision, type DiscussionEntry, afterRead, resolvedWords,
 } from "./itemDiscussionsLogic";
 import { continuesRun, handoverBody, lineOf, linkParts, shownDecisions, taskNotes, wireBody } from "./itemThreadLogic";
 
@@ -145,6 +145,11 @@ describe("what was decided", () => {
     expect(shown.map((x) => [x.line, x.from])).toEqual([["Said one", "message"], ["Said two", "message"], ["Decision 4", "noted"]]);
     expect(look.map((x) => x.id)).toEqual(["msg_5"]);
   });
+
+  it("looks for a decision under a name every object has like for any other", () => {
+    const own = ["constructor", "__proto__", "toString"].map((id, i) => d(i + 1, { id }));
+    expect(shownDecisions(own, [], {}, () => "Someone")).toEqual({ shown: [], look: own });
+  });
 });
 
 describe("what comes of a message", () => {
@@ -262,6 +267,15 @@ describe("read marks on this computer", () => {
     expect(kept.at(-1)).toBe("c1");
   });
 
+  it("know nothing of a conversation called like a part every object has", () => {
+    for (const id of ["constructor", "__proto__", "toString"]) {
+      expect(seqIn({}, id)).toBe(0);
+      const e = kept({ conversation: id });
+      expect(unreadIn(e, seqIn({}, id), "usr_x")).toBe(3);
+      expect(seqIn(markSeq({}, "w", id, 2).w, id)).toBe(2);
+    }
+  });
+
   it("read back only what is a mark", () => {
     expect(parseMarks({ w: { a: 1, b: "2", c: -1 }, x: 3 })).toEqual({ w: { a: 1 } });
     for (const v of [null, [], "x"]) expect(parseMarks(v)).toEqual({});
@@ -276,6 +290,15 @@ describe("text", () => {
     for (const t of ["javascript:alert(1)", "file:///etc/passwd", "<b>x</b>", "https://", "https://user:pw@a.example"]) expect(linkParts(t), t).toEqual([{ text: t }]);
     expect(linkParts("")).toEqual([]);
     expect(linkParts("https://a.example/w_(x)")).toEqual([{ url: "https://a.example/w_(x)" }]);
+    expect(linkParts("(see https://a.example/w_(x).).")).toEqual([{ text: "(see " }, { url: "https://a.example/w_(x)" }, { text: ".)." }]);
+  });
+
+  it("reads the longest comment at once, whatever its address ends in", () => {
+    for (const end of [".", ")", ").", "("]) {
+      const long = `https://a.example/${end.repeat(50_000)}x https://a.example/${end.repeat(50_000)}`, t0 = performance.now(), parts = linkParts(long);
+      expect(performance.now() - t0, end).toBeLessThan(500);
+      expect(parts.map((p) => ("url" in p ? p.url : p.text)).join("")).toBe(long);
+    }
   });
 
   it("sends a picked name as its address, and never guesses between two of one name", () => {

@@ -14,7 +14,7 @@ import { scopeFor } from "./collabScope";
 import { resolveContext } from "./contextSwitch";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
 import {
-  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver, unreadIn,
+  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver, seqIn, unreadIn,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
 import type { InboxItem, NoteWords } from "./inboxLogic";
@@ -72,7 +72,7 @@ export function markRead(scope: CollabScope, conversation: string, seq: number):
   if (next !== now) try { ls?.setItem(MARKS_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
 }
 export const readSeq = (scope: CollabScope, conversation: string): number =>
-  (scope.account && scope.self && marks.value[marksKey(scope.account, scope.self.id)]?.[conversation]) || 0;
+  (scope.account && scope.self ? seqIn(marks.value[marksKey(scope.account, scope.self.id)], conversation) : 0);
 
 // ---------------------------------------------------------------- the index
 

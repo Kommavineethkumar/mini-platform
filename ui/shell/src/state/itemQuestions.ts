@@ -86,7 +86,7 @@ export function waitingFor(t: Thread, now: number): { m: Message; q: Question }[
 /** Open questions further back than the messages on screen that nobody has looked for yet. */
 export function toLookFor(t: Thread, now: number): { id: string; seq: number }[] {
   const r = picks.value;
-  return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => id in t.looked || t.messages.some((m) => m.id === id), now) : [];
+  return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => Object.hasOwn(t.looked, id) || t.messages.some((m) => m.id === id), now) : [];
 }
 /** Find them. What belongs to a question the discussion does not have goes, by someone who may write. */
 export async function findAsked(t: Thread, list: readonly { id: string; seq: number }[]): Promise<void> {
