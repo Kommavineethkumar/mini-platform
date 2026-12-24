@@ -93,6 +93,10 @@
       "types": "./src/broughtFile.ts",
       "default": "./src/broughtFile.ts"
     },
+    "./startWith": {
+      "types": "./src/startWith.ts",
+      "default": "./src/startWith.ts"
+    },
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"

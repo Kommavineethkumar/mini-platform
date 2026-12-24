@@ -1,5 +1,6 @@
 import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
+import { onStartWith } from "@mini/sdk/startWith";
 import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AmountDialog } from "./AmountDialog";
@@ -8,6 +9,7 @@ import { dateText, localDay, longDate, mondayOf, parseDate } from "./days";
 import type { OnDay } from "./DayMarks";
 import { DeletedDialog } from "./DeletedDialog";
 import type { Details } from "./edits";
+import { focusStart } from "./FirstHabits";
 import { HabitForm } from "./HabitForm";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
@@ -28,11 +30,11 @@ import { explain, useHabits } from "./useHabits";
 
 type Page = { at: "today" } | { at: "stopped" } | { at: "habit"; id: string; back: "today" | "stopped" };
 /** Where the keyboard goes once the screen has been drawn again. */
-type Focus = "title" | { together: string } | { id: string; on: ".habit-open" | ".mini-ib[aria-haspopup]" };
+type Focus = "title" | { together: string } | { id: string; on: ".habit-open" | ".tick" | ".mini-ib[aria-haspopup]" };
 
 export function App() {
   const { lists, version, error, clearError, load, send, run, change } = useHabits(), together = useTogether(lists);
-  const [page, setPage] = useState<Page>({ at: "today" }), [form, setForm] = useState<"new" | HabitView | null>(null);
+  const [page, setPage] = useState<Page>({ at: "today" }), [form, setForm] = useState<"new" | HabitView | null>(null), [filled, setFilled] = useState<Details>();
   const [importing, setImporting] = useState(false);
   /** What is about to be kept together: a habit of the person's own, or one others keep here. */
   const [keeping, setKeeping] = useState<{ habit?: HabitView; group?: Group } | null>(null), [asked, setAsked] = useState("");
@@ -73,6 +75,10 @@ export function App() {
 
   useEffect(() => { if (lists) mini.ui.setTitle("Habits", lists.habits.length ? state : undefined); }, [state, !lists, lists?.habits.length]);
   useEffect(() => { if (lists && !lists.habits.length) setStarting(true); }, [lists?.habits.length]);
+  // "Start something" elsewhere in Mini: the first habits to tick are ready for the keyboard. With habits here there is nothing to start.
+  const [startAsked, setStartAsked] = useState(false);
+  useEffect(() => onStartWith(mini, "first", () => setStartAsked(true)), []);
+  useEffect(() => { if (startAsked && lists) { setStartAsked(false); if (!lists.habits.length && page.at === "today" && !form) focusStart(root.current); } }, [startAsked, lists]);
   // The habit on screen was deleted, here or elsewhere.
   useEffect(() => { if (lists && page.at === "habit" && !open) go({ at: page.back }); if (lists && page.at === "stopped" && !lists.stopped.length) go({ at: "today" }); }, [lists, page]);
   // A widget, the launcher or a link asks for one habit.
@@ -309,7 +315,17 @@ export function App() {
   }
   /** "Ben and Cy keep one of that name", for a habit that others keep here and the person does not. */
   const whose = (name: string) => { const who = toJoin(name)?.people.map((p) => p.name) ?? []; return who.length ? `${names(who)} ${who.length === 1 ? "keeps" : "keep"} one of that name` : ""; };
-  async function start(name: string) { const out = await run("habits.add.v1", { name }); if (out) { await load(); setSaid(`${name} added, every day.`); } }
+  /** One of the first habits, already done today or not. */
+  async function start(details: Details & { name: string }, done: boolean): Promise<boolean> {
+    const out = await run("habits.add.v1", details);
+    if (!out) return false;
+    const { habit } = (done && await run("habits.tick.v1", { id: out.habit.id, done: true })) || out;
+    // The keyboard follows the habit that was picked; someone typing goes on typing.
+    if (!document.activeElement?.matches("input")) focus.current = { id: habit.id, on: ".tick" };
+    await load();
+    setSaid(`${habit.name} added, ${habit.howOften.toLowerCase()}${done ? ", and done today" : ""}.`);
+    return true;
+  }
 
   return (
     <>
@@ -332,12 +348,12 @@ export function App() {
                   ))}
                 </ul>
               </>
-            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting(true)} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
+            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={(from) => { setFilled(from); setForm("new"); }} onStart={start} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting(true)} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
               together={together} now={now} onKeep={onKeep} onAway={() => setLeaving(true)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
-      {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} team={form === "new" && together?.mayKeep ? { place: together.place, whose } : undefined} onClose={() => { clearError(); setForm(null); }} />}
+      {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} start={filled} today={lists?.date ?? ""} save={save} team={form === "new" && together?.mayKeep ? { place: together.place, whose } : undefined} onClose={() => { clearError(); setForm(null); }} />}
       {importing && <ImportHabits send={send} onClose={() => setImporting(false)} onFail={failed} onDone={async (message, undo) => {
         await load();
         // What stayed because it was changed since is said after an undo too.
