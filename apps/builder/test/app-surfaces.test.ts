@@ -21,6 +21,7 @@ import {
   LS_PREFIX,
   REMINDED_PREFIX,
   SURFACE_LIMITS,
+  WIDGET_TEXT,
   appIcon,
   appWorkerSource,
   reminderTools,
@@ -257,6 +258,21 @@ describe("the widget summary", () => {
     expect(widgetData(null, "Tasks")).toEqual({ kind: "empty", title: "Tasks", empty: { text: "Open Tasks to get started." } });
     expect(widgetData("not json", "Tasks").kind).toBe("empty");
     expect(widgetData(cases[8], "Tasks").kind).toBe("empty");
+  });
+
+  it("is a ring, a chart, an agenda or a list with marks when the app says so", () => {
+    expect(widgetData({ progress: { value: 340, max: 500 }, label: "Spent", caption: "$160 left" }, "B")).toEqual({ kind: "progress", title: "Spent", progress: { value: 340, max: 500, label: "$160 left" } });
+    expect(widgetData({ points: [["Mon", 3], ["Tue", "x"], [2, 5]], chart: "bar", unit: "kg", label: "Week" }, "B")).toEqual({ kind: "chart", title: "Week", chart: "bar", unit: "kg", series: [{ name: "", points: [["Mon", 3], [2, 5]] }] });
+    expect(widgetData({ items: [{ title: "Kim", time: 1767258000000 }, { title: "Lee", time: 1767261600000, icon: "cal", tint: "warn", badge: "2" }] }, "B")).toMatchObject({ kind: "timeline", items: [{ time: 1767258000000 }, { icon: "cal", tint: "warn", badge: "2" }] });
+    expect(widgetData({ items: [{ title: "Kim", time: 1 }, { title: "Lee" }] }, "B").kind).toBe("list");
+    expect(widgetData({ value: 5, delta: -2, good: true }, "B")).toMatchObject({ delta: { value: -2, good: true } });
+  });
+  it("falls back to what it can draw when a shape is broken", () => {
+    const broken: unknown[] = [{ progress: { value: 1, max: 0 }, value: 7 }, { progress: "half" }, { points: [["a", 1]], value: 3 }, { points: [[{}, Infinity], null, 4] }, { items: [{ title: "x", icon: "<svg>", tint: "red", time: "soon", badge: {} }] }, { value: 1, delta: "up" }];
+    for (const b of broken) expect(checkWidgetData(widgetData(b, "B")), JSON.stringify(b)).toBeNull();
+    expect(widgetData(broken[0], "B")).toMatchObject({ kind: "metric", value: 7 });
+    expect(widgetData(broken[4], "B").items).toEqual([{ title: "x" }]);
+    expect((widgetData({ points: Array.from({ length: 90 }, (_, i) => [i, i]) }, "B").series as { points: unknown[] }[])[0].points).toHaveLength(SURFACE_LIMITS.widgetPoints);
   });
 
   it("cuts what the app saved to size and drops control characters", () => {
@@ -724,6 +740,14 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["x
     expect(brief).not.toContain("shown as due the next time the app opens");
     expect(brief).toContain("a file the person saves");
     expect(brief).toContain("mini.inbox");
+  });
+
+  it("teaches only widget shapes that Mini draws, in the prompt and in the skill, and one for each form", () => {
+    for (const text of [WIDGET_TEXT, readFileSync(resolve(process.cwd(), "static/skills/design-widget/SKILL.md"), "utf8")]) {
+      const shapes = text.split("\n").flatMap((line) => { const m = /\{"(?:progress|points|items|value)".*"label".*?\}(?=[`,]| *$)/.exec(line); return m ? [widgetData(m[0], "App")] : []; });
+      expect(shapes.map((d) => d.kind).sort()).toEqual(["chart", "list", "metric", "progress", "timeline"]);
+      for (const d of shapes) expect(checkWidgetData(d), JSON.stringify(d)).toBeNull();
+    }
   });
 
   it("stays well inside the planner's budget, and the builder's own prompt names each call in one short line", () => {

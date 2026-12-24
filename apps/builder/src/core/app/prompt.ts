@@ -14,6 +14,7 @@ import { clip, withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
 import { RECORDS_BUILD_TEXT, TEAM_PLAN_TEXT } from "./records";
 import { SAMPLES_BUILD_TEXT } from "./samples";
+import { WIDGET_TEXT } from "./surfaces";
 import { TOOLS_BUILD_TEXT } from "./tools";
 
 /** One chat message, the shape `mini.models` takes. */
@@ -124,7 +125,7 @@ MINI CALLS (use one only when the request or the build brief calls for it; \`min
 ${TOOLS_BUILD_TEXT}
 ${SAMPLES_BUILD_TEXT}
 - Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: localStorage, load(), save(), mini.table and the other mini calls only (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through, except when a failed call is itself the answer (is this site up?): then catch it and save that. A job never sees the examples, and mini.notify in it is shown once its work is saved; do not notify about the job's own failure, Mini does. A run can be late (the computer was off; only the latest missed time is made up), so take the day, week or month a report is about from mini.due, a Date (now, when the person runs it), and the time something was measured from new Date(). Save its results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, while a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch itself, and the person can move the time there, so the page's own text never names the time or the day. When a change alters a job, keep its id: its switch and earlier runs stay, and its new time counts even if the person had moved the old one.
-- Home widget: after every change the person makes, save localStorage "app:widget" as {"value","label","caption"}, worked out from their own records and never from the examples.
+- Home widget: after every change the person makes, save localStorage "app:widget" (shapes under PAGE), worked out from their own records and never from the examples.
 - Files: <input type="file"> with FileReader for an import; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
 ${PRINT_BUILD_TEXT}
 
@@ -271,7 +272,7 @@ export const ART_TEXT = 'Pictures: Mini draws what <svg class="art" viewBox="0 0
 export function pageText(style: Style): string {
   const { markup, helpers } = frameFor(style);
   const calls = helpers.trim() ? `\nHelpers the app may call:\n${helpers.trim()}` : "";
-  return `${PAGE_INTRO}\n${markup.trim()}${calls}\n${ART_TEXT}`;
+  return `${PAGE_INTRO}\n${markup.trim()}${calls}\n${ART_TEXT}\n${WIDGET_TEXT}`;
 }
 
 /** What the planner is told about asking the person a question (see ONE QUESTION in the meta-prompt). */

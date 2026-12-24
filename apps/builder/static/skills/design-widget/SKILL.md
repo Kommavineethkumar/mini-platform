@@ -11,9 +11,9 @@ Write down the question a person has when they are not in the app: "How much is 
 ## 2. The form that answers it
 
 - **How far along, with an end** (a budget, a goal, a checklist): a ring. `{"progress":{"value":340,"max":500},"label":"Spent in May","caption":"$160 left"}`
-- **Is it going up or down** (weight, sales, hours): a chart, with the newest value as the figure. `{"points":[["Mon",3],["Tue",5],["Wed",4]],"chart":"bar","value":12,"label":"Orders this week","caption":"Best day: Tuesday"}`. `bar` for separate days or things, 5 to 12 of them; `area` for something that flows, 7 to 30 points.
+- **Is it going up or down** (weight, sales, hours): a chart; Mini shows the newest point as the figure and how far it moved. `{"points":[["Mon",3],["Tue",5],["Wed",4]],"chart":"bar","label":"Orders this week","caption":"best on Tuesday"}`. Add `unit` for a unit (`"kg"`). `bar` for separate days or things, 5 to 12 of them; `area` for something that flows, 7 to 30 points.
 - **What is next** (visits, deadlines): an agenda, soonest first, with real times. `{"items":[{"title":"Kim, haircut","time":1767258000000,"subtitle":"45 min"}],"label":"Today"}`
-- **Which ones need me** (overdue, unpaid): a short list, worst first, each with an icon and a badge. `{"items":[{"title":"Studio lease","subtitle":"Due Friday","badge":"$900","icon":"receipt","tint":"warn"}],"label":"Unpaid"}`
+- **Which ones need me** (overdue, unpaid): a short list, worst first, each with an icon and a badge. `{"items":[{"title":"Studio lease","subtitle":"Due Friday","badge":"$900","icon":"clock","tint":"warn"}],"label":"Unpaid"}`
 - **One number that stands alone**: a figure. `{"value":"$1,240","label":"Owed to you","caption":"3 invoices","delta":-120,"good":true}`
 
 A figure is the last choice, not the first: a ring or a chart says the same number and what it means.
