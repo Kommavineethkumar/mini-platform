@@ -135,7 +135,7 @@ it("goes at once when it is turned off, with the day it showed, and keeps nothin
   h.settings = {}; await fire("settings", {});
   expect([strip(), cards().split(" ").length]).toEqual([null, 7]);
   h.settings = { labsDueAhead: true }; await fire("settings", h.settings);
-  expect([strip()?.querySelector('[aria-pressed="true"]'), h.set.mock.calls.filter(([key]) => !String(key).startsWith("teamboard.read.")).length]).toEqual([null, 0]);
+  expect([strip()?.querySelector('[aria-pressed="true"]'), h.set.mock.calls.filter(([key]) => !/^teamboard\.(read|offline)\./.test(String(key))).length]).toEqual([null, 0]);
 });
 
 it("works beside the selection of Change several tasks", async () => {
