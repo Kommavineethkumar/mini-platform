@@ -106,6 +106,13 @@ export async function openWatched(): Promise<void> {
   if (open) await activate(open.id); else await openToolTab(WATCHED_URL);
 }
 
+/** The watched page whose timeline takes the place of the list (ui/WatchHistory.tsx), or null for the list. */
+export const historyShown = signal<string | null>(null);
+export async function openWatchHistory(id: string): Promise<void> {
+  historyShown.value = id;
+  try { await openWatched(); } catch { historyShown.value = null; sorry("Couldn’t open Watched pages. Try again."); }
+}
+
 /** The menu row and the command: a page that is watched already opens what is there; with more than one, the list. */
 export function watchTab(t: WatchTab): void {
   const have = watchesOf(t.url), signed = signedOf(t.url);

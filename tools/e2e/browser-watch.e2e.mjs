@@ -195,6 +195,15 @@ try {
     await history(frame).locator(".wh-step").nth(4).waitFor();
     await history(frame).getByRole("button", { name: "Watched pages" }).click();
   });
+  await check("Page updates leads to each change of a page that changed more than once", async () => {
+    const about = { id: "w_seeded041", url: "https://site41.example/page", title: "Winter concerts, City Hall", ask: "" };
+    await kv("set", { key: "browser.watch.events", value: { v: 1, next: 3, events: [{ seq: 1, kind: "match", at: now - DAY, watch: about, quote: "Few tickets left" }, { seq: 2, kind: "match", at: now - DAY / 10, watch: about, quote: "Sold out" }] } });
+    await goTo(frame, "mini://updates");
+    await frame.getByRole("button", { name: "See each change of Winter concerts, City Hall" }).waitFor();
+    await snap(win, "watch-history-from-updates-light");
+    await frame.getByRole("button", { name: "See each change of Winter concerts, City Hall" }).click();
+    await history(frame).locator(".wh-step").nth(5).waitFor();
+  });
   await win.close();
 
   for (const [name, o] of [["dark", { theme: "dark" }], ["narrow-light", { w: 360, h: 640 }], ["narrow-dark", { theme: "dark", w: 360, h: 640 }]]) await check(`the list and the form in ${name}`, async () => {
