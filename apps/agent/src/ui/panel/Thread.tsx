@@ -29,6 +29,7 @@ import { stepTitleMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
 import { SurfaceCard } from "../SurfaceCard";
+import { PutBack } from "../PutBack";
 import { UnreadReply } from "../UnreadReply";
 import { AgentsUsed, ResultCards, runEnded } from "./Results";
 
@@ -380,6 +381,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {!live && <MeetingOffers run={run} c={c} />}
+      <PutBack c={c} run={run} showSources />
       {needs}
       {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailureWords(run.error)?.text ?? run.error}</div>}
     </div>

@@ -121,7 +121,7 @@ function Row({ error: e, inside, run }: { error: RunError; inside: boolean; run:
         <span class="m">{e.message}</span>
         <span class="l">Line {e.line}</span>
       </button>
-      {inside && <IconButton icon="agent" size={13} color="var(--agent-ink)" label={`Ask the agent to fix line ${e.line}`} onClick={() => void run.askFix(e)} />}
+      {inside && <IconButton icon="agent" size={13} color="var(--agent-ink)" label={`Ask the Agent to fix line ${e.line}`} onClick={() => void run.askFix(e)} />}
     </li>
   );
 }
