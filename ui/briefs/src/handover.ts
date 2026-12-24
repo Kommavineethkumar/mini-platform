@@ -309,3 +309,25 @@ export function toldBy(comments: readonly HandoverComment[], me: string): (Progr
   const last = comments.filter(c => c.author.id === me && progressNote(c)).sort((a, b) => a.createdAt - b.createdAt).at(-1), note = last && progressNote(last);
   return note && { ...note, at: last.createdAt };
 }
+
+/** A comment as the Portal answers it, or null for one that is not whole. An account's id stands before a person's own inside Mini; it is cut off. */
+export function readComment(v: unknown): HandoverComment | null {
+  const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x), str = (x: unknown) => (typeof x === "string" ? x : "");
+  if (!isObj(v) || !str(v.id)) return null;
+  const a = isObj(v.author) ? v.author : {}, t = isObj(v.thread) ? v.thread : null, id = str(a.id);
+  return { id: str(v.id), author: { id: id.slice(id.lastIndexOf("/") + 1), name: str(a.name) || "Someone" }, from: str(v.from) || null, body: str(v.body), createdAt: Number(v.createdAt) || 0, thread: t && { parentId: str(t.parentId) || null } };
+}
+
+/** The newest thing one of the two said to the other. */
+export interface LastWord { mine: boolean; at: number; body: string; /** They say it is done, or ready for a look: there is nothing to ask. */ says?: "finished" | "ready" }
+/** What `holder` and `me`, who gave them the task, last said to each other on it. The hand-over's own words and "I have this" are not a word about how it goes, and what a bot says is not theirs. */
+export function lastWord(said: readonly HandoverComment[], holder: string, me: string): LastWord | null {
+  let last: LastWord | null = null;
+  for (const c of said) {
+    if (c.from || c.createdAt < (last?.at ?? 0)) continue;
+    const word = { at: c.createdAt, body: c.body };
+    if (c.author.id === holder && !TOOK.test(c.body)) last = { mine: false, ...word, ...(finishedNote(c) !== undefined ? { says: "finished" } : readyNote(c) !== undefined ? { says: "ready" } : {}) };
+    else if (c.author.id === me && !isHandoverNote(c.body) && (c.body.includes(`{${holder}}`) || c.body.includes(`{user:${holder}}`))) last = { mine: true, ...word };
+  }
+  return last;
+}

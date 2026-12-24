@@ -5,6 +5,7 @@ import { openTask, standing, taskPlace, useBoardReads } from "./boardTasks";
 import { TaskStand } from "./TaskMark";
 import { ownSession, readSession, sessionId, WORKSHOP_ROOM, type Session, type Stored, type TaskRef } from "./workshop";
 import type { WorkshopRoom } from "./panelHooks";
+import { isBeside } from "./teamBoards";
 
 const identity = (scope: CollabScope | undefined) => scope && scope.kind !== "personal" &&
   scope.account && scope.orgId && scope.self?.id && scope.capabilities.canRead
@@ -56,7 +57,7 @@ export function EarlierWorkshopOutcomes({ room, active, me, isOpen, readScope }:
     return () => { currentBinding.current = undefined; offReplace(); offStatus(); offAccess(); };
   }, [room]);
   const current = () => currentBinding.current === binding && epoch.current === generation && isOpen() &&
-    !!scope && room.name === WORKSHOP_ROOM && room.status === "live" && room.capabilities.canRead &&
+    !!scope && isBeside(WORKSHOP_ROOM, room.name) && room.status === "live" && room.capabilities.canRead &&
     room.scope.self?.id === me && identity(room.scope) === scope && identity(readScope()) === scope;
 
   // Teammates can retire a published outcome while its exact choice owns keyboard focus.

@@ -6,8 +6,10 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { Recipe, Routine } from "../core";
 import type { TeamRecipe } from "../teamRecipes";
-import { type TeamRunner, inside, myWhen, newestOf } from "../teamRuns";
+import { type TeamRunner, inside, myWhen } from "../teamRuns";
+import type { ReadyResult } from "../teamReady";
 import { useFocusStays } from "./focus";
+import { ReadyLines, type ShareRun } from "./Ready";
 import { useTrying } from "./Suggest";
 import type { Team } from "./useTeam";
 
@@ -83,25 +85,17 @@ function TellDialog({ team, item, when, onDone }: { team: Team; item: TeamRecipe
   );
 }
 
-/** On a shared recipe: everyone who runs it, with the newest result each shared from it, and this person's own line. */
-export function WhoRuns({ team, item, recipes, routines, onResult }: { team: Team; item: TeamRecipe; recipes: readonly Recipe[]; /** Null until they are read. */ routines: readonly Routine[] | null; onResult: (key: string) => void }) {
+/** On a shared recipe: everyone who runs it, this person's own line, and the result of theirs that is ready to share. */
+export function WhoRuns({ team, item, recipes, routines, ready, onShareRun }: { team: Team; item: TeamRecipe; recipes: readonly Recipe[]; /** Null until they are read. */ routines: readonly Routine[] | null; ready: readonly ReadyResult[]; onShareRun: ShareRun }) {
   const rows = others(team, item);
   const when = routines ? myWhen(item, recipes, team.links, routines) : "";
   const mine = routines && team.linked ? standingOf(team, item, when) : null;
   const line = useOwnLine(team);
   useFocusStays(mine?.press ?? "", ".mini-sheet button");
-  return <>{line.dialog}{(rows.length > 0 || mine || line.error) && (
+  return <>{line.dialog}{(rows.length > 0 || mine || line.error || ready.length > 0) && (
     <section class="rc-group" aria-label="Who runs this">
       <div class="lbl rf-lbl">Who runs this</div>
-      {rows.slice(0, NAMED).map((r) => {
-        const result = newestOf(r, team.results);
-        return (
-          <div key={r.person} class="rt-line">
-            <span class="rt-say">{runsLine(r)}{result && <span class="rc-sub"> Newest result: {result.title}</span>}</span>
-            {result && <Button size="sm" label={`See the result ${r.by} shared: ${result.title}`} onClick={() => onResult(result.key)}>See the result</Button>}
-          </div>
-        );
-      })}
+      {rows.slice(0, NAMED).map((r) => <div key={r.person} class="rt-line"><span class="rt-say"><bdi>{r.by}</bdi> runs this {inside(r.when)}.</span></div>)}
       {rows.length > NAMED && <div class="rc-sub">{rows.length - NAMED} more {rows.length - NAMED === 1 ? "teammate runs" : "teammates run"} this.</div>}
       {mine && (
         <div class="rt-line">
@@ -110,6 +104,7 @@ export function WhoRuns({ team, item, recipes, routines, onResult }: { team: Tea
         </div>
       )}
       {line.error}
+      <ReadyLines team={team} ready={ready} onShare={onShareRun} />
     </section>
   )}</>;
 }

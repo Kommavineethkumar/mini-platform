@@ -119,3 +119,5 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-booked > .bl-ask > span { color: var(--muted); }
 .bl-book { padding-top: var(--sp-2); }
 .bl-asks + .hint { padding-top: var(--sp-2); }
+/* Everyone is asked to look for the team's things: how far they are, and on a thing's page the question itself. */
+.bl-look { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); overflow-wrap: anywhere; }

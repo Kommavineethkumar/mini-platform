@@ -865,6 +865,45 @@ describe("showing an app to the team", () => {
     expect([...team.of("team-apps").keys()].filter((k) => /^(ask|want|make)~/.test(k))).toEqual([]);
     his.close();
   });
+  it("takes a change that someone suggests to a finished app to whoever makes it, and back", async () => {
+    const team = fakeTeam(), asha = await builder(team, "ua", "Asha"), draft = await ashasApp(asha.store), id = draft.id;
+    await asha.start(draft);
+    // Ben has Habits in his Mini, and not in his Builder: Mini's own "Change in Builder" for it leads here.
+    let params: (p: unknown) => void = () => {};
+    const ben = await builder(team, "ub", "Ben", { installed: async () => [{ id, version: "1.0.0", name: "Habits" }], onViewParams: (f) => { params = f; return () => {}; } });
+    await ben.start(draftOf("focus"));
+    await act(async () => { params({ changeApp: id }); });
+    await until("the reason and the way on", () => ben.button("Suggest a change…"));
+    expect(ben.root.textContent).toContain("A teammate made it");
+    await press(ben.button("Suggest a change…"));
+    const list = (who: typeof ben) => who.root.querySelector(".bd-team-asks");
+    await until("the box", () => list(ben)?.querySelector("textarea"));
+    expect(list(ben)?.textContent).toContain("What should change in Habits?");
+    expect(document.activeElement).toBe(list(ben)?.querySelector("textarea"));
+    expect(ben.root.textContent).not.toContain("isn't among your apps here");
+    await type(list(ben)?.querySelector("textarea"), "Weeks start on Sunday");
+    await press(ben.button("Suggest it"));
+    await until("his suggestion", () => list(ben)?.querySelector(".bd-say")?.textContent?.includes("A change to Habits."));
+    expect(list(ben)?.querySelector("textarea")).toBeNull();
+    expect(ben.button("Make this: Weeks start on Sunday")).toBeUndefined();
+
+    // Asha has the app open: it is said there, and the words go into its box. Nothing is changed before she sends them.
+    await until("the suggestion at Asha's", () => asha.root.textContent?.includes("Ben suggests a change to this app."));
+    await press(asha.button("Change this"));
+    await until("the words in the box", () => asha.root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea")?.value === "Weeks start on Sunday");
+    expect(asha.root.textContent).not.toContain("Ben suggests a change");
+    const kept = await asha.store.project(draft.projectId ?? "");
+    await asha.store.save(withApp(kept, await commit(kept.app, { html: page("Three"), ask: "Weeks start on Sunday", status: "done", at: 3 })));
+    act(() => { render(null, asha.root); });
+    await asha.start(await asha.store.project(draft.projectId ?? ""));
+    await until("what is left to do", () => asha.root.textContent?.includes("The change that Ben suggested is in the app."));
+    await press(asha.button("Tell them"));
+    await until("the word at Ben's", () => list(ben)?.textContent?.includes("Asha says that it is in the newest version."));
+    expect(asha.root.textContent).not.toContain("The change that Ben suggested");
+    await press(ben.button("Remove: Weeks start on Sunday"));
+    await until("nothing left", () => !list(ben)?.querySelector(".bd-say"));
+    expect([...team.of("team-apps").keys()].filter((k) => /^(ask|want|make)~/.test(k))).toEqual([]);
+  });
   it("keeps what was typed when the ask can't be sent, and makes another app once the note is dismissed", async () => {
     const team = fakeTeam(), ben = await builder(team, "ub", "Ben");
     const asha = await openTeamApps(team.person("ua", "Asha")) as TeamApps;

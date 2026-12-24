@@ -5,6 +5,7 @@ import { Button, Empty } from "@mini/kit";
 import { inOrganisation } from "./core";
 import type { Ctx } from "./core";
 import { Board } from "./Board";
+import { followDigest } from "./viewDigest";
 
 export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
   let cached: ComponentType<P> | null = null;
@@ -37,6 +38,7 @@ const Inbox = lazyView(() => import("./Inbox").then((m) => m.Inbox));
 export function App() {
   const [ctx, setCtx] = useState<Ctx>(mini.context as Ctx);
   useEffect(() => mini.on("context", (c) => setCtx(c as Ctx)), []);
+  useEffect(() => followDigest(ctx), [ctx.account, ctx.workspace]);
   const key = `${ctx.account ?? ""}|${ctx.workspace}|${ctx.project ?? ""}`;
   // the inbox is messages, which a personal workspace has too (with its own bots), so it never falls to the personal pointer
   if (mini.view.id === "inbox") return <Inbox key={key} ctx={ctx} />;
