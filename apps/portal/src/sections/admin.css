@@ -45,6 +45,8 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .adm-title-words { flex: 1; min-width: 0; }
 .adm-title-name { margin: 0; font-family: inherit; font-size: var(--pt-fs-title); font-weight: 650; letter-spacing: inherit; text-wrap: inherit; overflow-wrap: anywhere; }
+/* On a phone the name has the whole row, and its buttons stand under it. */
+@container (max-width: 420px) { .adm-title:has(> .btn) { flex-wrap: wrap; } .adm-title:has(> .btn) > .adm-title-words { flex: 1 0 100%; } }
 
 /* Add a person: the fields and the button share one baseline and fill the row. */
 .adm-add { display: flex; gap: var(--sp-2); align-items: flex-end; flex-wrap: wrap; }
