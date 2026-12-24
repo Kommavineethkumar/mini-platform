@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Every one of Check-ins' labs on at once: the lists stay short enough for the form and the check-ins to be found.
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { body, click, local, mount, post, reset, root, saveLocal, send, SHARED, state } from "./labsHarness";
@@ -35,4 +36,10 @@ it("gives the blockers their room back once no other card is on the page", async
   expect(rows(".standing-row")).toBe(1);
   await send("settings", { ...ALL, labsLeftOff: false });
   expect(rows(".standing-row")).toBe(3);
+});
+
+it("lets the weeks wrap when text is larger, so their words never overlap", () => {
+  const rule = /\.weeks \{[^}]*\}/.exec(readFileSync("src/styles.css", "utf8"))?.[0];
+  expect(rule).toContain("auto-fit");
+  expect(rule).toContain("var(--text-scale)");
 });
