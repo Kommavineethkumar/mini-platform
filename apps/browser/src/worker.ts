@@ -11,6 +11,7 @@ import { parseKeptItemInput } from "@mini/sdk/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { readAcross, readReceipt, receiveTabs, takeBack } from "./core/across";
+import { mayOpenSources, openSources, readSourcePages } from "./core/noteSources";
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
 import { STORE_PREFIX, profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
 import { openedJustNow, readyWords, setTabs, setsDue } from "./core/pageSets";
@@ -451,6 +452,18 @@ export default {
     const gone = new Set(result.removed);
     await tellSidebar(ctx, state, [], receipt.added.filter((t) => gone.has(t.index)).map((t) => t.id));
     return result;
+  },
+
+  /** The web pages of a note, opened from its sources in Notes: asleep, in one group named after the note (core/noteSources.ts). */
+  async "browser.tabs.sources.v1"(input: unknown, ctx: Ctx) {
+    if (!mayOpenSources(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the person can open a note's pages, from Notes."), { code: "forbidden" });
+    const ask = readSourcePages(input);
+    if (typeof ask === "string") throw new InvalidInput(ask);
+    const now = Date.now();
+    const { state, result } = await updateSharedTabs(ctx, (current) => openSources(current, ask, { now, id }));
+    const { ids, ...said } = result;
+    await tellSidebar(ctx, state, ids, []);
+    return said;
   },
 
   /**

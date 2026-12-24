@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.70.0",
+  "version": "1.71.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2881,6 +2881,28 @@
               "type": "string"
             }
           },
+          "tables": {
+            "type": "array",
+            "description": "The pages or PDFs with a row in a reading table. Left out while reading tables are off",
+            "items": {
+              "type": "string"
+            }
+          },
+          "table": {
+            "type": "object",
+            "description": "The reading table with a row for key: its note's id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
+            }
+          },
           "note": {
             "type": "object",
             "description": "The note: its id, its title and, when other people read it, the name of the team or project",
@@ -4309,7 +4331,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list, and for passages in your PDFs that share words with a sentence, when you press Find support for this. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list, and for passages in your PDFs that share words with a sentence, when you press Find support for this. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Open a note's web pages in the Browser as one tab group, only when you press Open. Ask Articles which of those pages it has a copy of when you open Sources in this note, and keep a copy or read a page again to look for your quotes, only when you press for it: the page's address and the quotes go there. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -4317,6 +4339,10 @@
         "reader.cite.details.v1",
         "reader.passages.find.v1",
         "agent.report.facts.v1",
+        "browser.tabs.sources.v1",
+        "articles.copies.list.v1",
+        "articles.copies.keep.v1",
+        "articles.copies.check.v1",
         "recipes.note.run.v1",
         "recipes.note.stop.v1",
         "recipes.note.runs.v1",
@@ -4425,6 +4451,13 @@
       "type": "boolean",
       "title": "Labs: Ask a table in a note",
       "description": "In Preview, press a heading of a table to sort it, and read what each column of numbers adds up to under it. Ask about this table takes a question in plain words, such as cost for each person; the answer opens under the table, worked out on this device from the table's own cells. Keep this answer in the note writes it under the table as a sentence and a small table, with Undo. Nothing else changes the note, and no model is called. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReadingTable",
+      "type": "boolean",
+      "title": "Labs: Compare papers and pages in a table",
+      "description": "Makes a note with a row for each PDF or page and a column for each question, such as Method or Limits. Start one from the Reader's start screen, a Browser collection or Sources in this note. While you read, select words, choose “Add to” with the table's name, then the column. The answer goes in the cell, and your words stay under the table with their source: the number in the cell opens them where you found them. In Preview an empty cell says so, and a press opens the paper to fill it. Save the table as CSV when you need it elsewhere. No model is asked. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

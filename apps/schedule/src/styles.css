@@ -231,8 +231,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .event-form .kind-row > .mini-seg { align-self: stretch; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .event-form .kind-row > .mini-seg > .thumb { display: none; }
   .event-form .kind-row > .mini-seg > button { white-space: normal; }
-  .event-form .kind-row > .mini-seg > [aria-checked="true"] { background-image: linear-gradient(var(--c-thumb-c, var(--raised)), var(--c-thumb-c, var(--raised))); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
-  .dark .event-form .kind-row > .mini-seg > [aria-checked="true"] { --seg-on: var(--c-thumb-c, color-mix(in srgb, var(--ink) 16%, var(--raised))); background-image: linear-gradient(var(--seg-on), var(--seg-on)); }
+  .event-form .kind-row > .mini-seg > [aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
+  :root.dark:not([data-look]) .event-form .kind-row > .mini-seg > [aria-checked="true"] { background-image: linear-gradient(color-mix(in srgb, var(--ink) 16%, transparent) 0 100%); }
 }
 .event-form .lbl { color: var(--ink); font-size: var(--fs-sm); }
 .kind-item { display: inline-flex; align-items: center; gap: 5px; }

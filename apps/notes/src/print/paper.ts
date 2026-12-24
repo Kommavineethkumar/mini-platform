@@ -20,8 +20,9 @@ export function headed(text: string): string {
   return lines.join("\n");
 }
 
-export function paperOf(text: string, pictures?: ReadonlyMap<string, string>): Paper {
-  return { name: exportFileName(titleOf(text), "html").replace(/\.html$/, ""), html: `<article>${markdownHtml(headed(text), pictures)}</article>` };
+/** `html`: the note's words drawn already, with its sources written another way (leave/). */
+export function paperOf(text: string, pictures?: ReadonlyMap<string, string>, html = markdownHtml(headed(text), pictures)): Paper {
+  return { name: exportFileName(titleOf(text), "html").replace(/\.html$/, ""), html: `<article>${html}</article>` };
 }
 
 // Ink on paper is black on white whatever theme the note is written in, so none of Mini's own tokens belong here.
@@ -36,12 +37,12 @@ export const PAGE_CSS = [
 /** The note on it. */
 export const PAPER_CSS = [
   ":host{all:initial;display:block;color:#111;font:11pt/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}", // style-ok: ink on paper
-  "article>:first-child{margin-top:0}p,ul,blockquote,pre,table{margin:0 0 .8em}p,li{orphans:3;widows:3;overflow-wrap:anywhere}", // style-ok: ink on paper
+  "article>:first-child{margin-top:0}p,ul,ol,blockquote,pre,table{margin:0 0 .8em}p,li{orphans:3;widows:3;overflow-wrap:anywhere}", // style-ok: ink on paper
   "h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.5em 0 .45em;break-after:avoid;font-weight:650}h1{font-size:20pt}h2{font-size:14.5pt}h3{font-size:12.5pt}h4,h5,h6{font-size:11pt}", // style-ok: ink on paper
   "a{color:#0b4fb3;text-decoration:underline;text-underline-offset:2px}.wiki{font-weight:550}.tag{color:#555}", // style-ok: ink on paper
   "code{font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:9pt 11pt;border:1px solid #ccc;border-radius:5pt;background:#f7f7f7}", // style-ok: ink on paper
-  "blockquote{padding-left:11pt;border-left:2.5pt solid #bbb;color:#333}hr{border:0;border-top:1px solid #bbb;margin:1.4em 0}", // style-ok: ink on paper
-  "ul{padding-left:1.4em}li{margin:.15em 0}li.task,li.num{list-style:none;margin-left:-1.4em}.marker{font-variant-numeric:tabular-nums}", // style-ok: ink on paper
+  "blockquote{padding-inline-start:11pt;border-inline-start:2.5pt solid #bbb;color:#333}hr{border:0;border-top:1px solid #bbb;margin:1.4em 0}", // style-ok: ink on paper
+  "ul,ol{padding-inline-start:1.4em}li{margin:.15em 0}li.task,li.num{list-style:none;margin-left:-1.4em}.marker{font-variant-numeric:tabular-nums}", // style-ok: ink on paper
   // A box drawn here, not the browser's own control: that one prints grey, and as ticked and unticked alike in black and white.
   "li.task{display:grid;grid-template-columns:auto 1fr;column-gap:7pt}li.task>input{appearance:none;-webkit-appearance:none;width:10pt;height:10pt;margin:3.2pt 0 0;border:1pt solid #333;border-radius:2pt}", // style-ok: ink on paper
   "li.task>input:checked{background:#333 url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.2 7.4 8 3' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\") center/100% no-repeat}", // style-ok: ink on paper

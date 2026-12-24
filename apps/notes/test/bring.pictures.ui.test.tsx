@@ -69,8 +69,8 @@ const FILES = () => sdk.cap.mock.calls.filter((c) => String((c[2] as Args | unde
 describe("pictures come along", () => {
   it("says so before anything is kept; one press adds both; the toast takes the notes back and says the pictures stay", async () => {
     await open(); await choose(TRIP);
-    await vi.waitFor(() => { if (!said().includes("come along")) throw new Error("still reading the files"); }, 5_000);
-    expect(said()).toContain("2 pictures come along (1 KB). They are kept in your Pictures folder.");
+    // The reader of highlights is fetched for the first files chosen, so the first look takes a moment longer.
+    await vi.waitFor(() => { expect(said()).toContain("2 pictures come along (1 KB). They are kept in your Pictures folder."); }, 5_000); await tick();
     expect(said()).toContain("1 picture does not come along: it is not in these files. The text says where it was.");
     expect(said()).not.toContain("under Labs");
     expect(FILES()).toEqual([]);
