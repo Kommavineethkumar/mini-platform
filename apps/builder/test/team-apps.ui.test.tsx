@@ -211,7 +211,11 @@ describe("showing an app to the team", () => {
     act(() => { render(null, asha.root); });
     await asha.start(await asha.store.project(draft.projectId ?? ""));
     await whatTheySay(asha);
+    // Reading comes first, and what goes with a new version is a step of its own.
+    expect(dialog()?.querySelector("textarea")).toBeNull();
+    await press(asha.button("Show version 3…", document));
     const box = dialog()?.querySelector("textarea");
+    expect(document.activeElement).toBe(box);
     expect(box?.labels?.[0]?.textContent).toContain("What is new in version 3?");
     expect(box?.value).toBe("Make the title bigger");
     await type(box, "The title is easier to read");
@@ -241,7 +245,7 @@ describe("showing an app to the team", () => {
     await mine.show({ projectId: draft.projectId ?? "", name: "Habits", about: "", number: 1, page: { header, html: page("One") } });
     await settle();
     await whatTheySay(asha);
-    expect(asha.button("Show version 2", document)).toBeTruthy();
+    expect(asha.button("Show version 2…", document)).toBeTruthy();
     expect(asha.button("Ask a teammate to try it", document)).toBeUndefined();
     mine.close();
   });
@@ -267,6 +271,7 @@ describe("showing an app to the team", () => {
     act(() => { render(null, asha.root); });
     await asha.start(await asha.store.project(draft.projectId ?? ""));
     await whatTheySay(asha);
+    await press(asha.button("Show version 3…", document));
     expect(dialog()?.querySelector("textarea")?.value).toBe("On “Heading: Two”: Bigger title; Sort it by name");
     const ticks = () => [...(dialog()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];
     expect(ticks().map((t) => t.checked)).toEqual([true, true, false]);
@@ -310,10 +315,14 @@ describe("showing an app to the team", () => {
     expect([...(select()?.options ?? [])].map((o) => o.textContent)).toEqual(["Only version 2", "Version 2 or version 1: A habit tracker"]);
     await press(asha.button("Show it", document));
     await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    await press(asha.button("Add a question", document));
+    expect(asha.button("Save the question", document)?.hasAttribute("disabled")).toBe(true);
     await choose(1);
-    await press(asha.button("Ask which they prefer", document));
-    await until("the two to be shown", () => asha.button("Close", dialog() ?? document));
+    await press(asha.button("Save the question", document));
+    await until("the two to be shown", () => dialog()?.textContent?.includes("You asked Which do you prefer, version 2 or version 1?"));
+    await press(asha.button("Change the question", document));
     expect(select()?.selectedIndex).toBe(1);
+    await press(asha.button("Back", document));
     await press(asha.button("Close", dialog() ?? document));
 
     const ben = await builder(team, "ub", "Ben");
@@ -360,6 +369,8 @@ describe("showing an app to the team", () => {
     await press(asha.button("Go to version 1", document));
     await until("the first version on screen", () => [...asha.root.querySelectorAll("iframe")].some((f) => f.getAttribute("srcdoc")?.includes("<h1>One</h1>")));
     await whatTheySay(asha);
+    await press(asha.button("Show version 1…", document));
+    expect(dialog()?.textContent).toContain("What is different in version 1?");
     await press(asha.button("Show version 1", document));
     await until("one version", () => dialog()?.textContent?.includes("The team has version 1"));
     await until("the usual question", () => ben.root.textContent?.includes("Version 1 is here."));
@@ -532,7 +543,7 @@ describe("showing an app to the team", () => {
     await until("the app", () => ben.root.querySelector("iframe"));
     expect(ben.root.querySelector("textarea")).toBeNull();
     expect(ben.root.textContent).toContain("You can try the app and read what people say.");
-    await press(asha.button("Stop showing it", document));
+    await press(asha.button("Stop showing it…", document));
     expect(dialog()?.textContent).toContain("Stop showing Habits?");
     await press(asha.button("Stop showing it", dialog() ?? document));
     await until("the word that it is gone", () => ben.root.textContent?.includes("Asha stopped showing this app."));

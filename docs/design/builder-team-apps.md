@@ -29,6 +29,8 @@ It is there where Builder is open in a workspace or project, and nothing about i
    When more than one is open, **Change all 3** puts them in the box as one list, to shorten before it is sent.
    **Reply** answers it: the answer stands under the comment, for the maker and for the team. On a teammate's first screen, an app says
    "1 new reply" when someone answered them, and "new version" when the maker showed another one since they last opened it.
+   The window starts with what the team said. What there is to do from there is a step of its own, with a way back: show a newer
+   version, change the question, or stop showing the app.
 5. **Show version 5** gives the team the version on screen, with a word on what is new in it. That starts with what the maker asked
    for since the version that the team has, and is theirs to change or empty before anything is sent. Under it are the open comments,
    with a tick at those that were asked for in their own words. Once the version is shown, the ticked ones read "done in version 5" to
@@ -37,7 +39,7 @@ It is there where Builder is open in a workspace or project, and nothing about i
 6. **Looks good** and **Needs changes** are a teammate's answer to the version they see. Each person has one; pressing it again takes
    it back. The maker sees who said what in the same window and as one line where they publish, "Ben wants changes in this version".
    It never stops them. An answer is for its own version: once the maker shows another, it is said to be about the older one.
-   **Ask which version they prefer** in the maker's window puts an earlier version beside the one on screen, or one that was undone.
+   **Ask which version they prefer**, with the maker's question, puts an earlier version beside the one on screen, or one that was undone.
    Teammates go between the two with the switch in the header, comment on either, and press **I prefer version 3** in place of the two
    answers above. The maker reads "Ben and Chen prefer version 3" there and where they publish, and **Go to version 3** takes the app
    to it, with Undo and Redo as for any version. What was said counts for those two versions only.
