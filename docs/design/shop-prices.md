@@ -88,6 +88,21 @@ the check and `lastMatch` carry `price: {n, u, per?, was?}`, so a sink needs no 
 **History.** `browser.watch.results.v1` answers `prices`: a point `{at, n, u, per?, out?}` for each moment the price or whether it can be bought
 changed, the last 365, kept on this device and gone with the watch or when it gets another address. `spanOf` gives the lowest, the highest and the first.
 
+**In the form** ("Watch this page", `ui/WatchDialog.tsx`). The words are `watch/core/ask.ts` and `watch/core/priceChoice.ts`, the parts `ui/WatchPrice.tsx`, the chart's numbers
+`watch/core/priceChart.ts`.
+
+* A shop's page suggests "When the price drops" and an amount about a tenth lower, selected so that typing replaces it. Sold out, it suggests
+  "When it’s back in stock" first.
+* While the person writes, the form says what the thing costs and whether it can be bought now, or that it is so already.
+* With several prices it lists them with the page's own words beside each, and waits for a choice before it can be saved.
+* A watch that has been checked shows its price, the lowest since when, and a small line: steps, because a price holds until the next one;
+  broken where it was sold out; the target dashed. The same stands there in words for a screen reader. Until the price moves there is no line.
+* A price that was chosen can be chosen again with "Choose another price". `browser.watch.try.v1` gives an agent or an app the same `choices`, and
+  takes the one meant as `shop`.
+
+**From start to finish.** `tools/e2e/watch-price.e2e.mjs` walks it in Mini's own shell on the real host, with a small shop of its own: a target, a
+sold-out bargain that is told to nobody, one notice at the target, the history, and a choice between two prices.
+
 ## Plans
 
 `plansOn` lists every price with a period, in the page's order, with the nearest name above it. Left out on purpose: prices without a

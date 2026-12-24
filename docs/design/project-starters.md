@@ -148,6 +148,9 @@ The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what i
 A week after a teammate got somebody started, Home says so to that teammate, and to nobody else (`frame/WeekInCard.tsx`): "You got Ben
 started in Atlas a week ago". It stays for a week, until "Got it", or until they leave Ben something new.
 
+It comes sooner when Ben has done all of the first steps: "Ben has done the first steps in Atlas". That is the moment to choose what comes
+next, so there is no second line after the week. Somebody who had done them before the hello is not named.
+
 * **It says what everybody in the place can read already:** whether the first task is finished or open, how many of the first steps are
   ticked, and how many other open tasks are theirs. When no step is ticked it says nothing about steps, because ticking them is up to
   the person. Ben is not told that somebody looks, and nothing is counted or kept.
@@ -203,7 +206,8 @@ last row of "Here now" › More, name nine everyday jobs in three groups, each o
 * **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it. The
   welcome mentions it once, only when it has nothing better to offer.
 * **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
-* **Nine is the most.** A new feature takes the place of a line, or waits in the command bar.
+* **Nine is the most.** A new feature takes the place of a line, is named in the line under the job it belongs to, or waits in the command
+  bar. Decisions and open questions are in the list of discussions, and the recap of the week opens from the goals.
 
 ## First steps
 
@@ -398,7 +402,7 @@ What the team here is working toward, in words, and how far it is (`frame/GoalsD
   dialog says so and keeps what was typed. Somebody who may only look sees them without the buttons.
 
 A goal is an entry `goal-<id>` in the room `goals` of the place (Mini's own, app id `core`): its words, its day and the ids of what it is linked to. No title
-of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `state/goals.ts` (pure), the reads and
+of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `sdk/types/teamGoals.ts` and their words in `state/goals.ts` (both pure), the reads and
 writes in `state/goalsStore.ts`, and `goals.e2e.test.ts` has one person set a goal, another move it by finishing a task, and a third only look.
 
 ## How the week went

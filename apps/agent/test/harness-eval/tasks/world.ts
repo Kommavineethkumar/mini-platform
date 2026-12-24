@@ -114,6 +114,9 @@ export class World extends FakePlatform {
   private approved = new Set<string>();
   private held = new Map<string, { action: string; input: Obj }>();
   private memory: MemoryEngine;
+  /** The list the person last said yes to, and what its changes answered. */
+  private listed: { action: string; input: Obj; covered: boolean }[] = [];
+  private answers = new Map<number, unknown>();
   private kitchen: TestHost;
 
   constructor(private home: Home = {}, private person: Person = () => "allow", protected mode: Mode = "full") {
@@ -135,8 +138,19 @@ export class World extends FakePlatform {
       const call = this.held.get(request) ?? refuse("not_found", "There is no such request.");
       this.questions.push(call.action);
       if (this.person(call) === "deny") return { status: "denied", note: "No, leave it." };
-      this.approved.add(key(call.action, call.input));
+      this.approved.add(call.action === "actions.invoke/together" ? call.action : key(call.action, call.input));
       return { status: "allowed", execution: "not_run" };
+    };
+    // One question for a list of changes, as the host has it (`actions.invoke/together`, crates/mini-host/src/together.rs).
+    this.changeTogether = async (_task, o) => {
+      for (const c of o.changes) if (!this.actions.some((a) => a.id === c.action)) refuse("not_found", `No action ${c.action}`);
+      const covers = o.changes.map((c) => o.mode !== "full" && this.mode !== "read" && this.actions.find((a) => a.id === c.action)?.sideEffect === "local");
+      if (!covers.includes(true)) return { changes: covers.map(() => ({ asks: "no" as const })) };
+      const request = `req_${++this.made}`;
+      this.held.set(request, { action: "actions.invoke/together", input: { changes: o.changes } });
+      this.listed = o.changes.map((c, i) => ({ action: c.action, input: c.input as Obj, covered: !!covers[i] }));
+      this.answers = new Map();
+      return { request, expiresAt: 0, changes: covers.map((c) => ({ asks: c ? "list" as const : "itself" as const })) };
     };
     this.answerWith((q): AskResult => {
       this.questions.push(q.prompt);
@@ -150,9 +164,12 @@ export class World extends FakePlatform {
     const input = JSON.parse(JSON.stringify(sent)) as Obj;
     const def = this.actions.find((a) => a.id === action) ?? refuse("not_found", `No installed app provides ${action} here.`);
     checkInput(def, input);
-    const may = verdict(def, this.mode, this.modes.at(-1));
+    // A call for no task is the Agent app's own: an undo by the person, or of a list that could not be made whole.
+    const own = def.sideEffect === "local" && this.invocations.at(-1)?.task === undefined;
+    const may = own ? "allow" : verdict(def, this.mode, this.modes.at(-1));
     if (may === "deny") return { status: "denied", invocation: "", error: { code: "denied_by_rule", message: `Agents are in read-only mode, so ${action} was not run.` } } as InvokeResponse;
-    if (may === "ask" && !this.approved.delete(key(action, input))) {
+    const at = this.approved.has("actions.invoke/together") ? this.listed.findIndex((c) => c.action === action && key(action, filled(c.input, this.answers)) === key(action, input)) : -1;
+    if (may === "ask" && !this.listed[at]?.covered && !this.approved.delete(key(action, input))) {
       const request = `req_${++this.made}`;
       this.held.set(request, { action, input });
       return { status: "pending", request, expiresAt: 0, invocation: "" };
@@ -161,6 +178,10 @@ export class World extends FakePlatform {
     if (early) return early;
     const output = await this.app(action, input);
     this.ran.push({ action, input });
+    if (at >= 0) {
+      this.answers.set(at + 1, output);
+      this.listed[at]!.covered = false;
+    }
     return { status: "ok", output };
   }
 
@@ -220,7 +241,7 @@ export class World extends FakePlatform {
 
   private id = (kind: string) => `${kind}_${++this.made + 100}`;
   private note(input: Obj): Note {
-    return this.notes.find((n) => n.id === input.id || (input.title && n.title.toLowerCase() === str(input.title).toLowerCase())) ?? refuse("worker_error", `No note with id ${str(input.id)}`);
+    return this.notes.find((n) => n.id === input.id || (input.title && n.title.toLowerCase() === str(input.title).toLowerCase())) ?? refuse("not_found", `No note with id ${str(input.id)}`);
   }
 
   private isFolder = (path: string) => this.folders.has(path) || [...this.files.keys()].some((p) => p.startsWith(`${path}/`));
@@ -450,7 +471,12 @@ export class World extends FakePlatform {
         if (fit.length !== 1) refuse("not_found", fit.length ? "More than one bill fits that name." : `There is no bill called “${str(input.name)}”.`);
         const { id, name, amount, date } = fit[0];
         fit[0].paid = input.paid !== false;
-        return { bill: { id, name, amount }, dates: [date], message: `Marked as paid: ${name}.` };
+        return { bill: { id, name, amount }, dates: [date], message: `Marked as paid: ${name}.`, undo: { action: "bills.restore.v1", input: { id: fit[0].id, change: 1 } } };
+      }
+      case "bills.restore.v1": {
+        const bill = this.bills.find((b) => b.id === input.id) ?? refuse("not_found", "There is no such bill.");
+        bill.paid = false;
+        return { bill };
       }
       case "teamboard.tasks.list.v1":
         return { board: { workspace: "Home", columns: ["To do", "Doing", "Done"].map((name) => ({ id: name, name })) }, tasks: this.board.filter((t) => (!input.column || t.column === input.column) && matches(t.title, str(input.query))) };
@@ -493,7 +519,12 @@ export class World extends FakePlatform {
         if (!at) refuse("invalid_input", "Say when: every (like \"30m\" or \"2h\"), daily (a time like \"09:00\") or at (a date and time), only one of them.");
         const reminder = { id: this.id("reminder"), text: str(input.text), at };
         this.reminders.push(reminder);
-        return { id: reminder.id, text: reminder.text, when: input.daily ? `Every day at ${at}` : input.every ? `Every ${at}` : "Once" };
+        return { id: reminder.id, text: reminder.text, when: input.daily ? `Every day at ${at}` : input.every ? `Every ${at}` : "Once", undo: { action: "platform.reminder.remove.v1", input: { id: reminder.id } } };
+      }
+      case "platform.reminder.remove.v1": {
+        const before = this.reminders.length;
+        this.reminders = this.reminders.filter((r) => r.id !== input.id);
+        return { removed: this.reminders.length < before };
       }
       case "browser.navigate.v1":
       case "browser.open.v1":
@@ -539,3 +570,6 @@ function choose(q: AskQuestion, answer: string): AskResult {
   const pick = q.choices?.find((c) => (answer === "allow" ? yes : no).test(c.id) || (answer === "allow" ? yes : no).test(c.label));
   return pick ? { status: "answered", choiceId: pick.id } : { status: "answered", text: answer === "allow" ? "Yes" : "No, leave it." };
 }
+/** A listed input with the values it takes from earlier answers (`{{1.id}}`), as crates/mini-host/src/together.rs fills them. */
+const filled = (input: Obj, answers: ReadonlyMap<number, unknown>): Obj =>
+  JSON.parse(JSON.stringify(input).replace(/"\{\{(\d+)\.([\w.]+)\}\}"/g, (as, n, path) => JSON.stringify((path as string).split(".").reduce<unknown>((v, k) => (v as Obj | undefined)?.[k], answers.get(Number(n)))) ?? as)) as Obj;

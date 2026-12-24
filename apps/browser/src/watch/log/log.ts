@@ -178,6 +178,12 @@ export async function stopLog(ctx: LogCtx, watch: Watch): Promise<void> {
   await forgetLog(ctx, watch.id);
 }
 
+/** Undo of a removal: the log as it was, with the rows that wait. Before the watch itself, so that no check writes in between. */
+export async function putLogBack(ctx: StoreCtx, id: string, was: LogView): Promise<void> {
+  await ctx.cap("storage.kv", "set", { key: LOG_KV.state(id), value: was.state });
+  await ctx.cap("storage.kv", "set", { key: LOG_KV.log(id), value: was.log });
+}
+
 /** The person's own tables, newest first, for the list to choose from. */
 export async function tablesToChoose(ctx: LogCtx): Promise<{ path: string; name: string; folder: string }[]> {
   const r = (await ctx.invoke?.("tables.files.v1", {})) as { files?: unknown } | null;

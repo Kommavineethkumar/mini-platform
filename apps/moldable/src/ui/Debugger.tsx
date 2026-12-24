@@ -1,7 +1,7 @@
 // A failed run, inline: the message, the frames it died in, the locals of the selected frame and the source with the line marked.
 import { useState } from "preact/hooks";
 import { Icon, MenuItem } from "@mini/kit";
-import type { ScriptError } from "../core/lang/errors";
+import type { ScriptError } from "@mini/moldscript";
 import { namedValues, type Inspect } from "./BasicViews";
 import { MenuButton } from "./MenuButton";
 import { ViewHost } from "./ViewHost";

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import costsManifest from "../../sharedcosts/manifest.json";
 import costsWorker from "../../sharedcosts/src/worker";
 import manifest from "../manifest.json";
-import { type Also, eventsFor } from "../src/alongside";
+import { type Also, eventsFor, handOn, type Invoke, putOn, standing } from "../src/alongside";
 import worker, { type Actions } from "../src/worker";
 import { schedule } from "./neighbourApps";
 import { misfit, type Schema } from "./schema";
@@ -124,6 +124,14 @@ describe("for an assistant", () => {
     const { also } = await run("trips.delete.v1", { trip: again.id }, AGENT);
     expect(also?.[1]).toMatchObject({ action: "sharedcosts.group.update.v1", input: { archived: true }, why: expect.stringMatching(/still owed.*only when they say so/i) });
   });
+  it("a trip that comes back has its group in the archive, and gets no second one", async () => {
+    const trip = await setUp(), [g] = await groups();
+    await costs.run(costsWorker, "sharedcosts.cost.add.v1", { group: g?.id, what: "Hotel", amount: 900 });
+    await make((await run("trips.delete.v1", { trip: trip.id }, AGENT)).also);
+    expect(await groups()).toMatchObject([{ archived: true }]);
+    await make((await run("trips.restore.v1", { id: trip.id }, AGENT)).also);
+    expect(await groups()).toMatchObject([{ id: g?.id, archived: false, trip: trip.id }]);
+  });
   it("without those apps, or when they do not answer, the trip is changed all the same", async () => {
     const alone = createTestHost({ manifest, now: new Date(2027, 4, 5, 10, 0) });
     const { trip } = await alone.run<Actions["trips.add.v1"]["output"]>(worker, "trips.add.v1", GOA, AGENT);
@@ -133,6 +141,7 @@ describe("for an assistant", () => {
 });
 
 describe("when the person changes it themselves", () => {
+  const there: Invoke = (action, input) => calendar.actions[action as keyof typeof calendar.actions](input) as never;
   const onCalendar = async () => {
     const { trip } = await run("trips.add.v1", GOA);
     await calendar.actions["schedule.event.create.v1"]({ title: "Goa", date: GOA.from, until: GOA.to, from: { app: "dev.mini.trips", title: "Goa", view: "main", params: { trip: trip.id } } });
@@ -155,6 +164,53 @@ describe("when the person changes it themselves", () => {
     await calendar.actions["schedule.event.change.v1"]({ id, until: "2027-05-19" });
     expect((await run("trips.update.v1", { trip: trip.id, from: "2027-05-21", to: "2027-05-25" })).schedule).toContain("as you set them");
     expect(calendar.days).toEqual(["Goa 2027-05-14..2027-05-19"]);
+  });
+  it("an hour set aside for the trip is theirs: it stays when the trip moves or goes, and is not taken for its days", async () => {
+    const trip = await onCalendar(), hour = { title: "Goa", kind: "build", start: new Date(2027, 4, 10, 16).getTime(), end: new Date(2027, 4, 10, 17).getTime(), host: { id: "me", name: "Me" }, attendees: [], from: { app: "dev.mini.trips", title: "Goa", back: { view: "main", params: { trip: trip.id } } } };
+    calendar.held.set("hour", { id: "hour", value: hour as never, seq: 99, by: "me", at: 0 });
+    expect((await run("trips.update.v1", { trip: trip.id, from: "2027-05-21", to: "2027-05-25" })).schedule).toBe("Changed on your Schedule too");
+    await run("trips.delete.v1", { trip: trip.id });
+    expect([...calendar.held.keys()]).toEqual(["hour"]);
+    await run("trips.restore.v1", { id: trip.id });
+    expect(calendar.days).toEqual(["Goa 2027-05-10..2027-05-10", "Goa 2027-05-21..2027-05-25"]);
+    // Alone there, it is not the trip.
+    await run("trips.update.v1", { trip: trip.id, from: "" });
+    expect(await standing(there, { ...GOA, id: trip.id }, "2027-05-05")).toBe("none");
+  });
+  it("come back when the change that took them off is undone, and only then", async () => {
+    const trip = await onCalendar(), gone = await run("trips.update.v1", { trip: trip.id, from: "" });
+    expect([gone.schedule, calendar.days]).toEqual(["Taken off your Schedule too", []]);
+    const back = await host.run<Actions["trips.update.v1"]["output"]>(worker, gone.undo.action, gone.undo.input);
+    expect([back.schedule, calendar.days]).toEqual(["Back on your Schedule too", ["Goa 2027-05-14..2027-05-18"]]);
+    // The same for a trip that was moved to days that are over.
+    const past = await run("trips.update.v1", { trip: trip.id, from: "2027-04-01", to: "2027-04-03" });
+    expect([past.schedule, calendar.days]).toEqual(["Taken off your Schedule too", []]);
+    await host.run(worker, past.undo.action, past.undo.input);
+    expect(calendar.days).toEqual(["Goa 2027-05-14..2027-05-18"]);
+  });
+  it("are found from another time zone too, and where the clock changes in between", async () => {
+    const trip = { ...GOA, id: (await onCalendar()).id }, [id, held] = [...calendar.held][0] ?? [], was = held?.value;
+    if (!id || !held || !was) throw new Error("no event");
+    // Put there in India and looked at from Lisbon, from New York, and across the night that is an hour short.
+    for (const [from, to] of [[-4.5, -4.5], [-9.5, -9.5], [0, -1], [0, 1]] as const) {
+      calendar.held.set(id, { ...held, value: { ...was, start: was.start + from * 3_600_000, end: was.end + to * 3_600_000 } });
+      expect(await standing(there, trip, "2027-05-05"), `${from}`).toBe("same");
+    }
+  });
+  it("take the name that a shared trip has now, and can only go once it has no days", async () => {
+    const trip = { ...GOA, id: (await onCalendar()).id };
+    expect(await standing(there, trip, "2027-05-05")).toBe("same");
+    // Schedule does not say the title of an event that is only theirs, but one that moves takes the name along.
+    expect(await putOn(there, { ...trip, name: "Goa with friends", to: "2027-05-19" }, "2027-05-05")).toBe(true);
+    expect(calendar.days).toEqual(["Goa with friends 2027-05-14..2027-05-19"]);
+    expect(await standing(there, { id: trip.id, name: "Goa" }, "2027-05-05")).toBe("same");
+  });
+  it("are for the trip that stays theirs when a shared one ends, as they set them", async () => {
+    const trip = await onCalendar(), id = [...calendar.held.keys()][0];
+    await calendar.actions["schedule.event.change.v1"]({ id, until: "2027-05-19" });
+    await handOn(there, trip.id, { ...GOA, id: "own" });
+    expect(calendar.days).toEqual(["Goa 2027-05-14..2027-05-19"]);
+    expect([await standing(there, { ...GOA, id: trip.id }, "2027-05-05"), await standing(there, { ...GOA, id: "own", to: "2027-05-19" }, "2027-05-05")]).toEqual(["none", "same"]);
   });
   it("a trip that never stood there, or was taken off there, is not put back", async () => {
     const { trip } = await run("trips.add.v1", GOA);

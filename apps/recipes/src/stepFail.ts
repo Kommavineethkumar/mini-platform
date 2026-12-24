@@ -46,9 +46,6 @@ export function refused(code: string, detail: Readonly<Record<string, unknown>> 
 
 /** May a run go on without a step that failed like this? Past a no only when the step just reads. */
 export const goesOn = (side: SideEffect | "unknown" | undefined, code: string, detail?: Readonly<Record<string, unknown>>): boolean => side === "none" || !refused(code, detail);
-/** Said of a step whose app is not here, in a recipe that does without it. */
-export const NOT_HERE = "its app is not installed";
-
 /** Can the recipe do its work without this app: do all of the app's steps say to go on without them, with no agent part? */
 export const doesWithout = (r: Pick<Recipe, "prompt" | "steps">, appId: string): boolean => {
   const its = r.steps.filter((s) => `dev.mini.${s.action.split(".")[0]}` === appId);
