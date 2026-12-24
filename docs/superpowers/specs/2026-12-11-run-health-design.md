@@ -228,6 +228,8 @@ Amended 2026-12-23 (stage 6b): built as "Move to another model…" (`2026-12-23-
 
 User-triggered, shows a cost estimate, uses the background model. For a **bot**, the proposal is a find/replace patch on `instructions` (within `BOT_VERSION_FIELDS`), validated locally, tested by dry-run first, and applied through `recordBotVersion` / `restorePatch` (`controllerBots.ts` ~145, ~168) so Restore undoes it. For a **chat**, the result is advice plus a copyable prompt, with no undo claimed (`ReviewCard` `applyReviewFix`, `controller.ts:4054`, is not undoable). Never auto-applies. If the spend switch is off, show the digest preview and offer to turn it on in one click.
 
+Amended 2026-12-24 (stage 7b): built as "What went wrong?" (`2026-12-24-what-went-wrong-design.md`), beside the Noticed line, on a failed run, and on an open Issue for its latest run. What differs: a bot's change is not applied from the sheet; it lands in Bot Studio's unsaved draft, where Save keeps a version (`recordBotVersion`) and Restore undoes it, so the dry run of stage 6 is the person's to run on that draft and is not required first. The answer is kept in memory only, so there is no `diagnosis` record. The digest's answer now also leaves out a sentence that quotes a step's input or output in part. The preview in the sheet holds the bot's instructions and Mini's question (Call 21).
+
 ### 12. The switch set
 
 | Switch | Default | Covers |
@@ -241,6 +243,8 @@ User-triggered, shows a cost estimate, uses the background model. For a **bot**,
 Amended 2026-12-12 (stage 4): this is the fifth switch; Run health off also turns off report_issue for everyone, the "The agent said..." display and the version and cost strip.
 
 Amended 2026-12-12 (stage 5): the settings behind the "Let Mini read finished runs with a cheaper model" row are `backgroundAi` (the switch, off by default), `backgroundModel` (the model id, empty until chosen) and `backgroundDailyBudgetUsd` (a string, `0` meaning off). Stage 5 builds the resolver, the cap, the spend line and the preview, but the switch has no effect until stages 7a/7b add the first background call. A call also needs the person's confirmation of the model with its price (`bg:consent`, written by the Issues tab's consent step: a model typed in Settings is not used until then; Call 16).
+
+Amended 2026-12-24 (stage 7b): the switch now covers one thing, a question the person presses for, and its words say so. The price shown with a model is that question's (`bgDiagnose*`), because it is the only call there is. The sheet writes the same `bg:consent`. A confirmation given so far was for questions a person presses for, so stage 7a, which reads runs unasked, must ask again.
 
 Rule signals are on by default so chat users get them without a Labs flag. The one spend switch is what makes rollback simple: turning it off stops all model calls.
 

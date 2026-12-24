@@ -4,6 +4,7 @@ import type { MiniShared } from "@mini/sdk";
 import type { FolderGate } from "./folderGate";
 import type { OpenPages } from "./openPages";
 import type { TeamBook } from "./teamBook";
+import type { TeamPins } from "./teamPins";
 import type { TeamViews } from "./teamViews";
 
 /** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
@@ -54,7 +55,7 @@ export interface Services {
   folder?: FolderAccess;
   /** The pages, code files and script open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
   openPages?: OpenPages;
-  /** What the team shares: notebook pages and views. Absent outside Mini. */
+  /** What the team shares: notebook pages, results pinned to them, and views. Absent outside Mini. */
   team?: TeamAccess;
   /**
    * Tells which storage key another view, the worker or this view changed; no key when any may have (words were missed). Returns
@@ -79,6 +80,8 @@ export interface TeamAccess {
   open(): Promise<TeamBook>;
   /** The views it shares (teamViews.ts). */
   openViews(): Promise<TeamViews>;
+  /** The results people pinned to its pages (teamPins.ts). */
+  openPins(): Promise<TeamPins>;
   /**
    * A workbench for scripts others wrote, apart from the person's own: such a script sees none of the variables from Play, puts no
    * example among theirs, and a view it defines is not saved as a tool until they add it.

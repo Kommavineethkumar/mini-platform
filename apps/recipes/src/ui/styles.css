@@ -616,3 +616,8 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rf-note.ok { color: var(--ok-ink); }
 .rt-goes { padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
 .rt-goes-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+
+/* What a run made, shared with the team (ui/Results.tsx). */
+.rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rs-text { font-size: var(--fs-body); line-height: var(--lh-loose); color: var(--ink); }
+.rs-start { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
