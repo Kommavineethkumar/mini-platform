@@ -10,9 +10,9 @@ import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, pickable, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, lookTarget, messageTarget, movedOn, pickable, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { inboxGiven, refreshGiven } from "./inboxGiven";
-import { ASK } from "./inboxGivenLogic";
+import { ASK, ASK_LOOK, lookedAt } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
 import { noteSaid, teamOfRow, withNow } from "./itemDiscussions";
 import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, type Question } from "./itemQuestionLogic";
@@ -38,7 +38,8 @@ export interface Answer {
   /** The last try, whose end may not be known. */
   sent?: { body: string; clientId: string; known: readonly string[] } | undefined;
 }
-const NEW: Answer = { open: false, text: "", phase: "idle", notice: "" };
+/** `tried` and `sent` are named, so what was sent before is over: the same words on another day are a new question. */
+const NEW: Answer = { open: false, text: "", phase: "idle", notice: "", tried: undefined, sent: undefined };
 /** By the notification's key: an answer belongs to the words it answers, not to the row. */
 export const answers = signal<ReadonlyMap<string, Answer>>(new Map());
 export const answerAt = (key: string): Answer => answers.value.get(key) ?? NEW;
@@ -89,14 +90,14 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
   const r = await api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" });
   const comments = commentsIn(r);
   const task = (isObj(r?.task) ? r.task : r) as TaskNow, held = givenAt(it.key);
-  return { target: held ? heldTarget(held.who, task) : givenTarget(n, task, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me) };
+  return { target: held?.look ? lookTarget(held.who, lookedAt(comments, held.who.id, n.createdAt)) : held ? heldTarget(held.who, task) : givenTarget(n, task, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me) };
 }
 
 /** Open the box under a row; one at a time. Who reads the answer is looked up while the person types. */
 export function openAnswer(key: string): void {
   if (now(key).phase === "done") return;
   for (const [other, a] of answers.peek()) if (a.open && other !== key) closeAnswer(other);
-  set(key, { open: true, notice: "", ...(givenAt(key) && !now(key).text ? { text: ASK } : {}) });
+  set(key, { open: true, notice: "", ...(givenAt(key) && !now(key).text ? { text: givenAt(key)?.look ? ASK_LOOK : ASK } : {}) });
   void readTarget(key);
 }
 export async function readTarget(key: string): Promise<void> {

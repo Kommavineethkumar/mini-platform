@@ -34,7 +34,7 @@ vi.mock("../src/api", async () => {
   };
 });
 const sdk = vi.hoisted(() => ({
-  toast: vi.fn(), openView: vi.fn(), mayOpen: false, settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, params: {} as Record<string, unknown>,
+  toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), mayOpen: false, settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, params: {} as Record<string, unknown>,
   listeners: new Map<string, Set<(value: unknown) => void>>(), collab: undefined as unknown, shared: undefined as unknown, handlers: new Map<string, unknown>(),
 }));
 vi.mock("@mini/sdk", async () => {
@@ -50,7 +50,7 @@ vi.mock("@mini/sdk", async () => {
       watch: async () => () => {}, stat: (path: string) => cap("host.fs", "stat", { path }), list: async (path: string) => (await cap("host.fs", "list", { path })).entries,
       read: async (path: string, o?: { encoding?: string }) => (await cap("host.fs", "read", { path, ...o })).content,
     },
-    ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {}, openView: sdk.openView },
+    ui: { setTitle: () => {}, toast: sdk.toast, toastError: sdk.toastError, openView: sdk.openView },
     // The page and the worker share one store, as they do in Mini.
     kv: {
       get: async (key: string) => (await cap("storage.kv", "get", { key })).value ?? undefined,
@@ -66,7 +66,7 @@ globalThis.ResizeObserver = class { constructor(private cb: (entries: unknown[])
 const root = document.body.appendChild(document.createElement("div"));
 let server: FakeRooms, amy: FakeClient;
 const AMY = { id: "u-amy", name: "Amy" }, BEN = { id: "u-ben", name: "Ben" };
-afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear(); sdk.openView.mockClear(); sdk.shared = undefined; sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" }; size.width = 1000; });
+afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear(); sdk.toastError.mockClear(); sdk.openView.mockClear(); sdk.shared = undefined; sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" }; size.width = 1000; });
 // The dialogs are fetched when first opened. Once they are here, opening one takes no longer than a turn.
 beforeAll(async () => { await Promise.all([import("../src/shelf/ShelfSheet"), import("../src/shelf/ShareDialog"), import("../src/shelf/ShareMany"), import("../src/shelf/ChooseFile")]); });
 const settle = async (turns = 8) => { for (let i = 0; i < turns; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
@@ -145,6 +145,17 @@ it("says what goes, sends nothing before Share file, and then shares a copy with
   await press(button(share(), "Look at that copy")); await settle();
   expect(pane()?.textContent).toContain("You shared this");
   expect(pane()?.textContent).toContain("Is Tuesday right?");
+});
+
+it("lets someone share whose own name has a mark that doesn't show, or is very long", async () => {
+  await mount({ scope: { self: { id: AMY.id, name: "\u200fAmy\u200e Ito " } } });
+  await openShare("Plan.md");
+  await press(button(share(), "Share file")); await settle(20);
+  expect(share()).toBeNull();
+  await act(() => amy.setScope({ self: { id: AMY.id, name: "Amy".repeat(100) } })); await settle();
+  await openShare("Budget.csv");
+  await press(button(share(), "Share file")); await settle(20);
+  expect([...server.room("ws1", SHELF_ROOM).values()].map((e) => (e.value as SharedFile).by.name)).toEqual(["Amy Ito", "Amy".repeat(100).slice(0, 200)]);
 });
 
 it("shows what a teammate shares while the list is open, marks it, and draws it as text and never as HTML", async () => {
@@ -241,6 +252,22 @@ it("stops sharing after asking, and only an owner may do it for someone else", a
   expect(names()).toEqual([]);
   expect(pane()?.textContent).toContain("This file is no longer shared");
   expect(file.by).toEqual(BEN);
+});
+
+it("says that a file is still shared when Shared files was closed before it could stop", async () => {
+  await mount({ scope: { role: "owner" } });
+  await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Agenda.md");
+  await press(button(pane(), "Stop sharing…")); await settle();
+  await act(() => {
+    button(document.body.querySelector(".mini-dialog"), "Stop sharing")?.click();
+    amy.setScope({ capabilities: { canRead: true, canWrite: false, canArrange: false } });
+    button(sheet(), "Close")?.click();
+  });
+  await settle(12);
+  expect(sheet()).toBeNull();
+  expect(sdk.toastError.mock.calls).toEqual([["Agenda.md: You can look here, but not change what is shared."]]);
+  expect(listed()).toHaveLength(1);
 });
 
 it("keeps the words on screen when a teammate stops sharing the file being looked at", async () => {
