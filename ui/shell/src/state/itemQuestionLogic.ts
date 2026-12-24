@@ -55,3 +55,14 @@ const LOOK = 10;
 export const askedElsewhere = (conversation: string, slots: Iterable<Slot>, have: (id: string) => boolean, now: number): { id: string; seq: number }[] =>
   [...slots].flatMap((s) => (s.kind === "ask" && !s.closed && s.conversation === conversation && now - s.at < OPEN_MS && !have(s.message) ? [{ id: s.message, seq: s.place }] : []))
     .sort((a, b) => b.seq - a.seq).slice(0, LOOK);
+
+/** What the list "Discussions" says of the open questions of each discussion, by conversation, from the entries alone: no message is read for a list. How many people answered is told when there is one question. */
+export function openQuestionWords(slots: Iterable<Slot>, now: number): Map<string, string> {
+  const all = [...slots], asks = new Map<string, string[]>(), out = new Map<string, string>();
+  for (const s of all) if (s.kind === "ask" && !s.closed && now - s.at < OPEN_MS) asks.set(s.conversation, [...(asks.get(s.conversation) ?? []), s.message]);
+  for (const [conversation, open] of asks) {
+    const n = all.filter((s) => s.kind === "pick" && s.message === open[0] && s.conversation === conversation && s.picks.length > 0).length;
+    out.set(conversation, open.length > 1 ? `${open.length} open questions` : `1 open question, ${n ? `${n} ${n === 1 ? "answer" : "answers"}` : "no answer yet"}`);
+  }
+  return out;
+}

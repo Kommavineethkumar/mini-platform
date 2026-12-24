@@ -14,6 +14,7 @@ import { Debugger } from "./Debugger";
 import { Editor, type RunMode } from "./Editor";
 import { MenuButton } from "./MenuButton";
 import { ResultStrip } from "./ResultStrip";
+import { Room, useResultRoom } from "./Room";
 import { requestNav, useNav } from "./nav";
 import type { SurfaceId } from "./surfaces";
 import { ViewHost } from "./ViewHost";
@@ -128,6 +129,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
   }
 
   const failed = result.state === "done" && !result.outcome.result.ok ? result.outcome.result.error : undefined;
+  const room = useResultRoom(failed ? "failed" : result.state);
   const vars = session.variables();
   const varCount = Object.keys(vars).length;
   return (
@@ -163,12 +165,14 @@ export function Playground({ services, inspect, active = true, incoming, announc
         onLoadSample={async () => { await services.loadSample(); onOpenSurface("notebook"); }} />
       {source === null ? <Skeleton height={200} /> : <Editor value={source} onChange={edit} onRun={run}
         errorLine={failed && result.state === "done" && result.source === source ? failed.line : undefined} />}
+      <Room shows={room.shows}>
       {result.state === "running" && <p role="status" class="mo-note"><Spinner /> Running…</p>}
       {result.state === "stopped" && <p role="status" class="mo-note">Stopped.</p>}
       {result.state === "done" && (failed
         ? <Debugger error={failed} source={result.source} onInspect={inspect}
             onCopy={async (text) => announce((await services.copy(text)) ? "Copied." : "Could not copy.")} />
-        : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} session={session} onInspect={inspect} />)}
+        : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} session={session} onInspect={inspect} again={room.again} />)}
+      </Room>
       <details class="mo-vars">
         <summary>{varCount ? `Variables (${varCount})` : "Variables"}</summary>
         {varCount ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here. Drop a CSV or JSON file on Play to look at it.</p>}
