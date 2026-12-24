@@ -407,13 +407,15 @@ function OptionRow({ ctl, f, value, onSet, appId }: { ctl: RemoteCtl; f: RemoteS
 
 // ---------------------------------------------------------------- the deck
 
-export function Deck({ ctl }: { ctl: RemoteCtl }) {
+/** `top`: what was sent to the phone (SentToPhone), above the rest. */
+export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) {
   const app = ctl.target.app;
   const needs = ctl.snapshot.requests.length;
   // The bar's app pill picks the app, so the deck shows only the open views, and only when there are some.
   const hasViews = railViews(ctl).views.length > 0;
   return (
     <div class="deck">
+      {top}
       {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
       <Section id="focused" title={app ? app.name : "Focused app"} icon="cursor"><FocusedApp ctl={ctl} /></Section>
       {app && <Section id="actions" title="Actions" icon="zap"><ActionsList ctl={ctl} /></Section>}
