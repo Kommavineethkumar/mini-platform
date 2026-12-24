@@ -473,6 +473,7 @@ text before Post. An app that is not installed is not listed; one that does not 
 | Notes to Check-ins: `notes.todos.dated.v1` | words, date and note title of open to-dos dated today or before | the check-in form under Today, unpicked | later dates, to-dos without a date, Trash | `apps/checkin/test/your-day.test.ts` |
 | Focus to Check-ins: `focus.digest.list.v1` | title and minutes, blocks of one title added up | the check-in form under Done, unpicked | categories, links and summaries; blocks finished before the last check-in | `apps/checkin/test/your-day.test.ts` |
 | Check-ins to Board: `teamboard.task.create.v1` (`apps/checkin/src/BlockerLines.tsx`, on the person's press) | the blocker's line as `title`, the lines written under it as `notes` | the board of the same workspace or project; which one and who sees it is said beside the button | nothing else of the check-in, no assignee; once per line (kept task id under a fingerprint of the words, a task with that title, and the host's retry key); Undo on a personal board only while the task is unchanged | `apps/checkin/test/blocker-lines.ui.test.tsx`, `blocker-tasks.test.ts` |
+
 ## Linked work on a Board task
 
 **Add to a task…** (Board's icon, `kanban`) is the same menu entry in Notes, Canvas and Creative. It opens Board with the thing
@@ -482,19 +483,29 @@ installed and on, as for the hand-offs above, and so does Board before it opens 
 
 | Exit | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
-| Notes, Canvas, Creative: "Add to a task…" | `params.addWork`, exactly `v: 1, id, at, from, title, back` - `id` 16 random letters and digits, `from` one of `"notes"`, `"canvas"`, `"creative"`, `title` one line of at most 120, `back` the view params that open it: Notes `{ noteId }`, Canvas `{ go?, board? }` (`{}` is the whole shared board), Creative `{ session, title, kind }` | Board, view `main` | body text, cards, votes, names and ids of people | each sender's own; `apps/teamboard/test/linked-work.test.ts`, `linked-work.ui.test.tsx` |
+| Notes, Canvas, Creative: "Add to a task…" | `params.addWork`, exactly `v: 1, id, at, from, title, back` - `id` 16 random letters and digits, `from` one of `"notes"`, `"canvas"`, `"creative"`, `title` one line of at most 120, `back` the view params that open it: Notes `{ noteId }`, Canvas `{ go?, board? }` (`{}` is the whole shared board), Creative `{ session, title, kind }`, and `card` (one card's id) when the link is about that card | Board, view `main` | body text, cards, votes, names and ids of people | each sender's own; `apps/teamboard/test/linked-work.test.ts`, `linked-work.ui.test.tsx` |
 | Board: "Open" on a link (`apps/teamboard/src/linkedWork.ts` `openWork`) | that `back`, as it came | the app it came from, view `main` | the task and the board | the same two |
-| Board answers "which tasks is this on": `teamboard.work.tasks.v1` (`apps/teamboard/src/workTasks.ts`), asked with exactly `{ from, back }` | `{ tasks[], total }`, each task `id`, `title`, `column` (its name), `done`, `assignee?` (a name); open tasks first, at most 20 | the app that has the thing open, or an agent | the board and the room are read as the person asking, in the scope they are in, so nothing they could not open on Board; no notes, dates, ids of people or other links; a deleted task and a link that was taken off are not in it | `apps/teamboard/test/work-tasks.test.ts` |
+| Any of the three: `teamboard.task.create.v1` with `work` (`apps/teamboard/src/workTasks.ts` `workGiven`, `worker.ts` `linkStore`), a task made from an item without Board opening | beside the task's own fields, `work`, exactly `{ from, title, back }` as above; an app may name only an item of its own | Board, which makes the task and keeps the link in the same step, in the room of the board the task goes to (`project` too) | as above | `apps/teamboard/test/work-tasks.test.ts` |
+| Board answers "which tasks is this on": `teamboard.work.tasks.v1` (`apps/teamboard/src/workTasks.ts`), asked with exactly `{ from, back }` | `{ tasks[], total }`, each task `id`, `title`, `column` (its name), `done`, `assignee?` (a name); open tasks first, at most 20 | the app that has the thing open, or an agent | the board and the room are read as the person asking, in the scope they are in, so nothing they could not open on Board; no notes, dates, ids of people or other links; a deleted task and a link that was taken off are not in it. Asked with a `card`, it answers for that card; asked for the session, not for its cards | `apps/teamboard/test/work-tasks.test.ts` |
 | Notes and Creative ask it: `apps/notes/src/ui/OnTasks.tsx`, `apps/creative/src/OnTasks.tsx` | the open item's `{ from, back }`, when it opens and when the person comes back to the view, never on a timer; then `params.task`, a task's id, on the press | Board | nothing is asked for a note or a session that cannot be added to a task, or while Board does not offer the action; an answer for an item no longer open is dropped; no answer shows nothing | `apps/notes/test/onTasks.ui.test.tsx`, `apps/creative/test/on-tasks.test.tsx` |
 
 Board reads it strictly (`readAddWork`): an unknown version, app, `back` key or shape, a title that is not one line, and what was
 sent more than 10 minutes ago or offered before are refused in plain words that name the app to try again from. The last 20 ids
 offered are kept on the device (`mini.teamboard.addwork.v1`), so a layout that comes back does not ask again.
 
+With `work`, a `work` Board cannot read is refused before a task is made. After that the task counts for more than its link: when the
+link cannot be kept (the room is full, or could not be reached) the task is there all the same and the answer says
+`linked: false`. On a team's board the link is an ordinary write of the room, so a board that is open shows it at once; on this device
+it is written beside what the room holds, and a board that is open reads the room again.
+
+Opening a link with a `card` opens the session in Creative at that card (`apps/creative/src/landing.ts` `cardAsked`, `WaitingLine.tsx`
+`useLanding`): brought into sight and lit once, also in a session that is open already. A card that is gone is said in one line, and a
+layout that comes back opens the session without going to the card again (`apps/creative/test/card-link.test.tsx`).
+
 A link is one entry, `{ t: "work", v: 1, task, from, title, back, at }`, in Board's own room `board.work`, in the same scope as the
 board: shared with the team for a shared board, on this device for a personal one. Tasks in the portal do not change. The key is
 `w:<task>:<hash>`, the hash made from what the link points to (the note, the session whatever its title, or the shapes in any
-order and their board), so the same thing is one link however often and by whomever it is added; an entry whose key does not fit
+order and their board; one card of a session is a thing of its own), so the same thing is one link however often and by whomever it is added; an entry whose key does not fit
 its value is ignored. A task holds 20 links and a room 2,000 entries, and both limits are said in words. People who can only view
 the board see and open links but cannot add or remove them. The links of a deleted task are never shown; they go with the task
 when it is deleted here, and otherwise when someone who can write opens the board a day or more later and the portal confirms

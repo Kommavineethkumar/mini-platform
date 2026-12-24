@@ -28,6 +28,7 @@ import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unf
 import { useSideSessions } from "./sideSessions";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
+import { cardAsked } from "./landing";
 import { SHARED_GONE, useSharedSession } from "./sharedSession";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
@@ -60,6 +61,8 @@ export function App() {
   /** A session an invite link (invite.ts) or a teammate's shared item (sharedSession.ts, `shared`) opened, until the list says what it is. A link names only the session: its title and
    *  kind come from this workspace's list, and an opening by link never writes to that list. */
   const [linked, setLinked] = useState<{ session: string; scope: string; shared?: true } | null>(null);
+  /** A link to one card (a task made from it, on Board): the session shows that card once, also when it was open already. */
+  const [land, setLand] = useState<{ session: string; card: string } | null>(null);
   /** The session the person last came back from, so the list brings its row into view. */
   const [back, setBack] = useState<{ session: string; to?: "title"; listVisit?: object }>();
   const [now, setNow] = useState(() => Date.now());
@@ -144,7 +147,7 @@ export function App() {
     // A local receipt read can finish after a newer offer or explicit session reached this view.
     let delivery = 0;
     let accepted = 0;
-    const offParams = mini.onViewParams(async (params) => {
+    const offParams = mini.onViewParams(async (params, handoff) => {
       const arrival = readSessionArrival(params, Date.now());
       if (arrival) {
         // Said on the list, where nothing else covers it.
@@ -187,6 +190,9 @@ export function App() {
         accepted = ++delivery;
         const next = { opening, scope: collab.scope().key };
         setOpen(next); setSent(next); setRefused(false);
+        // A layout that comes back opens the session again, and not the card: that was shown when the link was pressed.
+        const card = handoff?.resume ? null : cardAsked(params);
+        setLand(card ? { session: opening.session, card } : null);
         // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that says where it came from arrives with the session.
         const back = backArrived(params, trailOnNow.current);
         if (back) setArrived(back);
@@ -422,6 +428,7 @@ export function App() {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
         ...(origin.back ? { back: origin.back } : {}),
       }}
+      land={land?.session === open.opening.session ? land : undefined} onLanded={() => setLand(null)}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
@@ -430,7 +437,7 @@ export function App() {
         const returnedVisit = current && current.key === open.scope &&
           current.self?.id === index.room?.scope.self?.id ? listVisit : undefined;
         setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
-        setOpen(null);
+        setOpen(null); setLand(null);
       }} />
   </SessionScope.Provider><TrailArrive arrival={trailOn ? arrived : null} target={sessionScreen} edge /></>;
   return (

@@ -117,7 +117,9 @@ One press hands a session's work to another app, with the same words and icons C
 - `Add to a task…` (`More`, and the recap's foot) opens Board and asks which task keeps a link to this session. Only the
   session's title, its kind and the way back to it go, so it is there for a session with no cards yet, for one whose votes are
   hidden and for someone who can only look. Opened from the task weeks later, the session shows under the title and times the
-  list has now: a link never puts an old title back.
+  list has now: a link never puts an old title back. A link to one card (a task made
+  from it) opens the session at that card, lit for a moment, also when the session is open already; one that is gone is said
+  in one line.
 - A session that is on a task says so beside its kind and in the recap's foot: `On the Board: Fix login · In progress · Priya`,
   or `On 3 tasks`, which opens the list. Pressing a task opens it on Board. Board is asked when the session opens and when the
   person comes back to it, never on a timer; with no task, no Board, or no answer, nothing shows.

@@ -20,7 +20,7 @@ import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUn
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { boardReport, type BoardReport } from "./report";
-import { roomEntries, tasksOfWork, workAsked, type WorkTasks } from "./workTasks";
+import { keepWork, roomEntries, tasksOfWork, workAsked, workGiven, type LinkStore, type WorkTasks } from "./workTasks";
 import type { LauncherAnswer } from "@mini/types";
 import type { BoardApi, PortalClient } from "./portal";
 import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
@@ -42,8 +42,8 @@ export type Actions = {
     output: { columns: { id: string; name: string }[]; fields: FieldInfo[]; cardFields: string[]; template: string | null };
   };
   "teamboard.task.create.v1": {
-    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string };
-    output: { task: SlimTask };
+    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string; work?: { from: string; title: string; back: Record<string, unknown> } };
+    output: { task: SlimTask; /** Only with `work`: whether the task keeps its link to the item. */ linked?: boolean };
   };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
@@ -204,7 +204,7 @@ async function readOnly(ctx: WorkerCtx, project: unknown): Promise<BoardApi | nu
 }
 
 /** Where linked work is kept: the board's room on the portal, or the same room on this device (the SDK's `personalDriver`). */
-const PERSONAL_WORK = `collab/v1/p/${WORK_ROOM}/e/`;
+const PERSONAL_ROOM = `collab/v1/p/${WORK_ROOM}`, PERSONAL_WORK = `${PERSONAL_ROOM}/e/`;
 async function workRoom(ctx: WorkerCtx): Promise<(readonly [string, unknown])[]> {
   if (isPersonal(ctx)) {
     const r = await ctx.cap<{ entries?: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: PERSONAL_WORK, limit: 2000 });
@@ -216,6 +216,30 @@ async function workRoom(ctx: WorkerCtx): Promise<(readonly [string, unknown])[]>
 function workRoomPath(ctx: Ctx): string {
   const [org, project] = [ctx.org, ctx.project].map((id) => encodeURIComponent(bare(id)));
   return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${WORK_ROOM}`;
+}
+
+/**
+ * The same room, for keeping one more link in it. On the portal it is one write of the room's own, so a board that is open hears of it
+ * as of a teammate's. On this device it is one entry in the form `personalDriver` stores; the room's counter is worked out from its
+ * entries when it is opened, so nothing else is touched, and a board that is open looks again (useBoardWork.ts).
+ */
+function linkStore(ctx: WorkerCtx, project: string | undefined): LinkStore {
+  if (isPersonal(ctx)) return {
+    rows: () => workRoom(ctx),
+    async put(key, value, rows) {
+      const store = workerStore(ctx), head = Number(((await store.get(`${PERSONAL_ROOM}/meta`)) as { head?: unknown } | null)?.head);
+      const seq = rows.reduce((n, [, r]) => Math.max(n, Number((r as { seq?: unknown } | null)?.seq) || 0), Number.isFinite(head) ? head : 0) + 1;
+      await store.set(PERSONAL_WORK + key, { value, seq, by: "me", at: Date.now() });
+    },
+  };
+  const at: WorkerCtx = project === undefined ? ctx : { ...ctx, context: { ...ctx.context, project } };
+  return {
+    rows: () => workRoom(at),
+    async put(key, value) {
+      const r = await capClient(ctx).request<{ applied?: unknown[] }>("POST", `${workRoomPath(at.context as Ctx)}/ops`, { ops: [{ op: "set", id: key, value, ifSeq: 0 }] });
+      if (r?.applied?.length !== 1) throw new Error("The link was not taken.");
+    },
+  };
 }
 
 /** Per-action memoized lookup for the caller's own portal user id, fetched at most once when "me" is referenced. */
@@ -394,6 +418,7 @@ export default defineWorker<Actions>({
   async "teamboard.task.create.v1"(input, ctx) {
     const api = needIn(ctx, input?.project);
     const title = requireText(input?.title, "title", 200);
+    const work = workGiven(input?.work, ctx.actor.kind === "app" ? ctx.actor.appId ?? "" : undefined);
     const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
     const data = needsBoard ? await api.board() : null;
     const me = makeMe(ctx);
@@ -412,9 +437,11 @@ export default defineWorker<Actions>({
       ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
     });
     ctx.log("created task", task.id);
+    // Before anything that can fail: the task is made, and it should not be left without its way back.
+    const linked = work && await keepWork(linkStore(ctx, input.project?.trim()), task.id, work, Date.now());
     await tell(ctx, eventsOf(null, task, undefined));
     const after = data ?? (await api.board());
-    return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people) };
+    return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people), ...(linked === undefined ? {} : { linked }) };
   },
 
   async "teamboard.task.update.v1"(input, ctx) {
