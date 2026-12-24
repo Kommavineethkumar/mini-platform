@@ -71,6 +71,20 @@ README.md            optional
 }
 ```
 
+### Settings (`settings`, optional)
+
+Per-person options the shell draws a form for: `{key, type, title, description?, options?, default?, min?, max?}`. The host checks every value on save (`SettingDef::check_value` in `mini-contract`, used by `PUT /api/v1/apps/{id}/settings` and the remote deck) and refuses the whole save with `invalid_input` and one sentence for the person. `null` unsets a key, so its default counts again.
+
+| `type` | Value | Rule |
+| --- | --- | --- |
+| `string`, `boolean` | text, true or false | |
+| `number` | number | `min` and `max` (each optional, each itself allowed) are held to: "Autosave seconds must be from 2 to 60." `min` above `max`, or a `default` outside them, is refused at install. Other types ignore them |
+| `enum` | one of `options` | |
+| `secret` | text | Reads back as `{set: bool}` |
+| `json` | any JSON value but `null` | At most 64 KB as JSON text (`SETTING_JSON_MAX_BYTES`), its `default` too. Left out of the remote deck's settings, which has no JSON editor |
+
+`json`, `min` and `max` were added on 2026-12-24. Every manifest that was valid before still is: a `default` is checked only for a `json` setting and for a number with a bound. In the shell's form the JSON box and the range hint are behind the lab "JSON and number ranges in app settings"; with it off, a `json` setting is shown but not edited there.
+
 ### Action previews (`preview`, optional; LABS-BUILT.md "The bar knows the pane")
 
 An action may declare what it would do as one plain sentence, for the command bar to show before anything runs:
@@ -256,6 +270,8 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.desktop` | `apps` (required; 1 to 20 bundle ids, no wildcard; terminals, password managers, system sign-in and Mini itself are refused) | status, requestAccess, windows, snapshot, describe, press, setValue (§ 3.16). Another program's window, through accessibility | install review, then the Labs switch `labs.desktop`, then a request on each use; macOS only |
 | `skills.write` | — | check, save, update, reset. First-party Agent app's own window only, on the computer itself (not a remote session); personal contexts only; `save` creates `<profile>/skills/<name>/SKILL.md` and never overwrites; `update` rewrites the person's own skill; `reset` removes their copy of a starter skill | install review |
 | `shell.launcher` | — | get, update, open (§ 3.17): the person's launcher, its aliases, pins, hidden rows and own commands | install review |
+
+**Touch ID on a login request (D90).** With `privacy.touchId` on, the host asks for Touch ID (or the account password it falls back to) before it accepts a yes for `vault/fill` or `vault/totpCode`, whichever app or agent asked. The card is still the question and names who, what and where; Touch ID proves who answered. `list`, `create`, `saveLogin` and `delete` keep their card and add no fingerprint, because no secret leaves the vault. An Allow rule that would skip the card asks once, when it is made. See HOST_API, `data-protection/touch-id`.
 
 **`vault/fill` for an HTTP-auth prompt** (Wave 7; the Browser's `authRequest` event, § 3.1.1). `vault/fill {webviewId, itemId, requestId, host}` (the same `vault` capability and per-use `credential` request as a normal fill; `host` is the `authRequest.host`) makes the host read the login, check that `host` is the login's site or a subdomain of it (else `forbidden`), and call `host.webview/answerAuth {id: webviewId, requestId, username, password}` itself as `Actor::System`. The page's app must own `webviewId`; the app gets `{ok: true}` and never sees the username or password, and nothing is logged beyond "filled item X for host Y". If the prompt is gone (answered or timed out) the engine's error comes back unchanged. Without `requestId`, `vault/fill` is the form fill described in § 3.
 
@@ -1149,6 +1165,8 @@ Reads one window of a declared program as text and presses a control or sets a f
 
 **The person's write.** `PUT /api/v1/settings` checks the whole object and refuses it with `invalid_input` when anything in it is malformed, unknown, repeated or too many. A `madeBy` must be the one stored for that command's id. Leaving it out is how the shell keeps the person's yes.
 
+**A key for a row.** The core setting `shortcuts` may bind a chord to `row:<row id>` (Settings › Shortcuts, group Launcher). The key opens the launcher and presses that row as Return would, a hidden row too: arguments are asked for, and a row that sends or deletes still asks first. Nothing runs while Mini is locked.
+
 **`shell.launcher`.**
 
 | op | args | result | side effect |
@@ -1284,6 +1302,8 @@ Shell-mediated messages (app → shell). The shell validates every message (sour
 | `kin.open` | `tabId`, `ref` (each 1 to 200 characters, no control characters) | Kin (labs, `labs.kin`): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail. `ref` is a token the shell gave that Browser frame for that tab with `command labs.kin.page {tabId, rows: [{ref, rel: "found"\|"cites", title}]}` (or `{rows: []}` when there is nothing), never a row id. The shell opens the row as pressing it in the sidebar does, only from that Browser frame, with the lab on, for the tab still in front of its pane, and only while the row is still a relative (not private, not in another Room with Customs on); anything else is dropped. |
 | `stain.show` | `value` (1 to 200 characters, no control characters), `origin` (a lower-case host) | Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell told that frame with `command labs.stain {on, values}`. The shell opens its own "What Stain kept" sheet focused on that value, only from a Notes or Editor frame, with the lab on, for a value it told that frame and has not taken back; anything else is dropped. The press itself forgets nothing and needs no permission. |
 | `stain.forgot` | nothing (any other field is dropped) | Stain (labs, the Agent's `labsStain`, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini, in its own storage. The shell hears it only from an Agent frame and, after gathering a burst for 100 ms, has its Notes and Editor relays ask the Agent again with `agent.stain.notes.v1`, as after a Forget in "What Stain kept", so the value's marks leave the notes and files open in that window. It carries no value or site, needs no permission, and can only make the relays read again: they read the switch as before and ask nothing with the lab off or no note or file open. |
+
+**Kinds of workspace.** A context is in a team workspace when it has an account that is not Mini's own and a workspace that is not `local:`; otherwise it is personal. `isTeamWorkspace(ctx)` in `sdk/types/workspace.ts` and `Context::is_team()` in `mini-contract` are the one rule (D86, [design/workspaces.md](design/workspaces.md)). Where an app's shared data goes is the next paragraph's question.
 
 **Collaboration scope.** `init` carries `collab` (a `CollabScope`: `kind: "personal"|"workspace"|"project"`, `key`, `workspaceId`, `label`, `role`, `capabilities {canRead, canWrite, canArrange, isPersonal}`, `self?`) when a workspace is active. The shell sends `collab.scope {scope}` again whenever the context, the person's role or the app's personal-copy mode changes what the app may do. Roles `guest` and `viewer`, and any role the shell does not know, are read-only. Types: `sdk/types/collab.ts`.
 

@@ -280,8 +280,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .welcome-t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); color: var(--ink2); }
 .ed .welcome-s { margin: 0 0 var(--sp-2); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; color: var(--muted); }
 .ed .welcome-a { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
-.ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
-.ed .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 /* Crisp status bar: 26px, and taller with larger text */
 .ed .status {
@@ -326,12 +324,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .ed-changes-count:hover { color: var(--ink); text-decoration: underline; }
 .ed .ed-changes-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 /* The card (in a portal, so not under .ed). */
+/* Solid: the code behind it showed through the code on it. */
+.mini-menu:has(> * > .ed-was) { background: var(--c-pop-c, linear-gradient(var(--pop), var(--pop)), var(--ground-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ed-was { padding: var(--sp-15) var(--sp-2) var(--sp-2); }
 .ed-was-head { display: flex; align-items: center; gap: var(--sp-05); min-height: var(--icon-hit); }
 .ed-was-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); outline: none; }
 .ed-was-of { margin-right: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed-was-lead { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .ed-was pre { margin: 0; padding: var(--sp-15) var(--sp-2); max-height: 220px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+/* Where a long line goes on under itself it steps in, so the next line of the file reads as one. */
+.ed-was-line { display: block; padding-left: 3ch; /* style-ok: a step of three letters, whatever their size */ text-indent: -3ch; }
 .ed-was pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ed-was-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); margin-top: var(--sp-2); }
 @media (forced-colors: active) {
@@ -366,7 +368,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .qo .res svg { flex: none; }
 .ed .qo .res :is(.n, .d) b { font-weight: var(--fw-semibold); color: var(--ink); background: color-mix(in srgb, var(--warn) 24%, transparent); border-radius: var(--r-2xs); }
-.ed .qo .res .d { flex: 0 1000 auto; direction: rtl; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: min(64px, 30%); text-align: left; }
+/* 100000: with 1000 the name still lost part of a pixel, and with it three letters. */
+.ed .qo .res .d { flex: 0 100000 auto; direction: rtl; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: min(64px, 30%); text-align: left; }
 .ed .qo .res .d bdi { direction: ltr; unicode-bidi: isolate; }
 .ed .qo .res svg { color: var(--muted); }
 .ed .qo-foot { border-top: 1px solid var(--hair); padding: var(--sp-15) var(--sp-3); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); display: flex; gap: var(--sp-15); align-items: center; flex-wrap: wrap; }
@@ -393,6 +396,34 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-hit .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-hit mark { background: color-mix(in srgb, var(--warn) 24%, transparent); color: inherit; border-radius: var(--r-2xs); font-weight: var(--fw-semibold); }
 .ed .fif [aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+
+/* Replace in every file (Labs, replace/): the second field, each match as it is and as it will be, and the button. */
+.ed .rep-tick { display: inline-flex; flex: none; position: relative; }
+.ed .rep-tick::after, .ed .rep-tick::before { content: none; } /* the whole row is pressed, so the box needs no larger area of its own */
+.ed .rep-tick .box { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+.ed .rep-tick .box svg { color: inherit; }
+.ed .rep-sum { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); padding-top: var(--sp-1); padding-right: var(--sp-2); }
+.ed .rep-sum:has(> span:only-child:empty) { display: none; }
+.ed .rep-sum .btn, .ed .rep-last .btn { flex: none; }
+.ed .rep-list:focus-visible { outline: none; }
+.ed .rep-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .rep-list :is(.fif-file, .fif-hit):hover { background: var(--hover); }
+.ed .rep-list:not(:focus-visible) [aria-selected="true"]:not(:hover) { background: transparent; }
+.ed .rep-hit { align-items: center; gap: var(--sp-2); padding-left: var(--sp-8); }
+.ed .rep-hit .tx { flex: 1; }
+.ed .rep-hit del { text-decoration-thickness: 1px; background: var(--danger-wash); color: var(--danger-ink); border-radius: var(--r-2xs); }
+.ed .rep-hit ins { margin-left: var(--sp-05); text-decoration: none; background: var(--ok-wash); color: var(--ok-ink); border-radius: var(--r-2xs); font-weight: var(--fw-semibold); }
+.ed .rep-hit.off { color: var(--muted); }
+.ed .rep-hit.off del { text-decoration: none; background: transparent; color: inherit; }
+.ed .fif-file .odd { flex: none; color: var(--warn-ink); font-size: var(--fs-meta); }
+.ed .rep-end { margin: 0; list-style: none; }
+.ed .rep-run { padding: var(--sp-2) var(--sp-35) var(--sp-3); }
+.ed .rep-last { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-35); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--muted); }
+.ed .rep-foot { flex-wrap: nowrap; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); }
+.ed .rep-foot .hint { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); }
+.ed .rep-foot .btn { flex: none; }
+@media (max-width: 480px) { .ed .rep-foot .hint.keys { visibility: hidden; } .ed .rep-hit { padding-left: var(--sp-6); } .ed .rep-hit .ln { min-width: 20px; } }
+@media (forced-colors: active) { .ed .rep-list [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
 
 .ed .phead .mini-seg { flex: none; }
 
@@ -566,6 +597,47 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @media (pointer: coarse) { .ed .beside-bar { width: 25px; transform: translateX(-13px); } .ed .beside-bar::before { left: 12px; } .ed .beside-bar:is(:hover, :active, :focus-visible)::before { left: 11px; } }
 @media (forced-colors: active) { .ed .beside-bar::before { background: CanvasText; } .ed .beside-bar:is(:hover, :active, :focus-visible)::before { background: Highlight; } }
 
+/* Say what is wrong in this file (Labs, problems/): a wavy line at the place, the sentence under it, the count in the bar. */
+.ed .cm-problem { text-decoration: underline wavy var(--danger); text-decoration-thickness: var(--bw); text-underline-offset: 3px; text-decoration-skip-ink: none; }
+.ed .cm-tooltip:has(> .ed-problem), .ed .cm-tooltip.ed-problem { margin-top: var(--sp-1); }
+.ed .ed-problem { max-width: min(400px, calc(100vw - 48px)); padding: var(--sp-2) var(--sp-25); box-sizing: border-box; font-family: var(--font); font-size: var(--fs-body); line-height: 1.45; color: var(--ink); }
+.ed .ed-problem p { margin: 0; overflow-wrap: anywhere; }
+.ed .ed-problem-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
+.ed .ed-problem-acts .kbd { margin-left: var(--sp-05); }
+.ed .ed-problems-count { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; padding: 0; background: none; color: var(--danger-ink); font: inherit; white-space: nowrap; cursor: pointer; }
+.ed .ed-problems-count:hover { text-decoration: underline; }
+.ed .ed-problems-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .ed-problem-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Going to a problem can scroll the text sideways, under its line numbers. */
+.ed .cm-editor:has(.cm-problem) .cm-gutters { background: var(--ed-surface, var(--ground)); }
+/* A narrow status bar has room for the count or the language's name, not both. */
+.ed.compact .status:has(.ed-problems-count) :is(.sb.lang, .sb.lines) { display: none; }
+.ed.compact .status:has(.ed-problems-count) .sb { white-space: nowrap; }
+@media (forced-colors: active) { .ed .cm-problem { text-decoration-color: Highlight; } }
+/* Lines you can work with (Labs, lines/): the commands, and how the first lines would read beside them. */
+.ed .qo.lines { width: min(620px, calc(100% - 24px)); }
+.ed .lines-t { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.ed .lines-of { font-size: var(--fs-sm); }
+.ed .lines-in { display: flex; flex: 0 1 auto; min-height: 0; }
+.ed .lines .qo-list { flex: none; width: 212px; outline: none; border-right: 1px solid var(--hair); }
+.ed .lines .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .lines .res.first { margin-top: var(--sp-25); position: relative; }
+.ed .lines .res.first::before { content: ""; position: absolute; left: 9px; right: 9px; top: calc(var(--sp-25) / -2); border-top: 1px solid var(--hair); }
+.ed .lines-see { flex: 1; min-width: 0; min-height: calc(230px * var(--text-scale)); padding: var(--sp-25) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.ed .lines-says { margin: 0; font-size: var(--fs-sm); color: var(--ink); }
+.ed .lines-says.same { color: var(--muted); }
+.ed .lines-pre { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.6; overflow: hidden; }
+.ed .lines-pre .l { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.ed .lines-pre .more { color: var(--muted); font-family: var(--font); }
+.ed .status .lines-said { color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 560px) {
+  .ed .lines-in { flex-direction: column-reverse; }
+  .ed .lines .qo-list { flex: 0 1 auto; width: auto; border-right: 0; border-top: 1px solid var(--hair); }
+  .ed .lines-see { flex: none; height: calc(224px * var(--text-scale)); }
+  .ed .status:has(.lines-said) .sb:is(.lines, .lang) { display: none; }
+}
+@media (forced-colors: active) { .ed .lines .res[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
+
 /* Recent files on the welcome screen: a quiet list under the one primary action */
 .ed .welcome-recent { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); width: 100%; margin-top: var(--sp-3); text-align: left; }
 .ed .welcome-rh { margin: 0 0 var(--sp-05); padding: 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
@@ -573,4 +645,4 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The name first, as in Quick open: a long one gives way in its middle, after its folder has. */
 .ed .welcome-rn { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); }
 .ed .welcome-rf svg { flex: none; }
-.ed .welcome-rd { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ed .welcome-rd { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }

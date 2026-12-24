@@ -4,7 +4,10 @@
 import { Button, Chip, EmptyPanel, Icon, ListRow, MenuItem, Popover, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { byFolder, ending, endingLine, failed, inRunOrder, listed, shortCommand, untoldReason, type CmdEntry } from "./cmdLog";
-import { SidePanel } from "./SidePanel";
+import { PathHead, SidePanel } from "./SidePanel";
+
+/** `ago` for the middle of a line: "just now", "yesterday". */
+const since = (ms: number, now: number) => ago(ms, now).replace(/^(?:Just now|Yesterday)$/, (s) => s.toLowerCase());
 
 /** A search field is worth its space from this many commands on. */
 export const SEARCH_FROM = 9;
@@ -21,6 +24,10 @@ export interface CommandsPanelProps {
   onCopyOutput(e: CmdEntry): void;
   /** Never presses Enter. */
   onPutAtPrompt(e: CmdEntry): void;
+  /** Labs, Cover secrets on screen: how a command is shown. What is copied is the real one. */
+  cover?: ((text: string) => string) | undefined;
+  /** Labs, Only the lines that match: read its output through a filter. Absent while that is off. */
+  onFilterOutput?(e: CmdEntry): void;
   /** Open the snippet form with these commands; false when they were not taken (the person has been told why). */
   onSaveSnippet(commands: string[]): boolean;
   onCopySteps(commands: string[]): void;
@@ -69,12 +76,13 @@ export function CommandsPanel(p: CommandsPanelProps) {
   const row = (e: CmdEntry) => {
     const { kind, icon } = ending(e);
     const told = e.command !== null;
-    const name = shortCommand(e);
+    const shown = p.cover && e.command !== null ? { ...e, command: p.cover(e.command) } : e;
+    const name = shortCommand(shown);
     const when = e.endedAt ?? e.startedAt;
-    const sub = [endingLine(e, now), !e.running && when !== null ? ago(when, now) : ""].filter(Boolean).join(" · ");
+    const sub = [endingLine(e, now), !e.running && when !== null ? since(when, now) : ""].filter(Boolean).join(" · ");
     const common = {
       title: told ? <code class="cmd">{name}</code> : <span class="untold">{name}</span>, sub,
-      tip: `${e.command ?? untoldReason(e)}${failed(e) ? `\nExit code ${e.exit}` : ""}`,
+      tip: `${shown.command ?? untoldReason(e)}${failed(e) ? `\nExit code ${e.exit}` : ""}`,
       "data-prow": "", tabIndex: e.n === tabRow ? 0 : -1, onFocus: () => setAt(e.n),
     };
     if (selecting) return <ListRow key={e.n} {...common} role="checkbox" selected={ticked.has(e.n)} disabled={!told} onClick={() => toggle(e.n)}
@@ -106,7 +114,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
         {groups.map((g, i) => (
           // Counted from the oldest: a new command must not draw the rows under it anew, or the one with the keyboard loses it.
           <section key={groups.length - i} aria-label={g.folder ?? undefined}>
-            {g.folder && <h3 class="spanel-group path" title={g.folder}><bdi>{g.folder}</bdi></h3>}
+            {g.folder && <PathHead path={g.folder} />}
             <ul class="spanel-rows">{g.rows.map((e) => <li key={e.n}>{row(e)}</li>)}</ul>
           </section>
         ))}
@@ -115,6 +123,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label="Command">
           {menuEntry.command !== null && <MenuItem icon="copy" onClick={pick(p.onCopyCommand)}>Copy command</MenuItem>}
           <MenuItem icon="doc" onClick={pick(p.onCopyOutput)}>Copy output</MenuItem>
+          {p.onFilterOutput && <MenuItem icon="filter" onClick={pick(p.onFilterOutput)}>Filter the output…</MenuItem>}
           {menuEntry.command !== null && <MenuItem icon="term" onClick={pick(p.onPutAtPrompt)} sub="It does not run until you press Enter">Put at the prompt</MenuItem>}
         </Popover>
       )}

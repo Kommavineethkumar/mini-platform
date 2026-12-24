@@ -4,12 +4,14 @@ import { parentPath } from "../policy";
 
 export type JobKind = "move" | "copy" | "rename" | "trash";
 
-/** One item's step. `name` is the new name of a rename. */
-export interface JobItem { path: string; name?: string }
+/** One item's step. `name` is the new name of a rename; `to` is this item's own folder, where a move has several. */
+export interface JobItem { path: string; name?: string; to?: string }
 /** What happened to an item that worked, and what takes it back. */
 export interface Done { from: string; to: string; trashId?: string; skipped?: number; trackingIncomplete?: boolean }
 export interface Failed { path: string; why: string }
-export interface JobResult { kind: JobKind; total: number; done: Done[]; failed: Failed[]; stopped: boolean; folder?: string; undo?: boolean }
+export interface JobResult { kind: JobKind; total: number; done: Done[]; failed: Failed[]; stopped: boolean; folder?: string; undo?: boolean;
+  /** A move into several folders (tidy/): the ones made for it, which an Undo takes away again when they are empty. */ made?: string[];
+  /** Of an Undo: how many of those went to Trash, and how many stay because something is in them. */ cleared?: number; kept?: number }
 
 export interface JobSteps {
   move(path: string, to: string): Promise<{ from?: string; path?: string; trackingIncomplete?: true }>;
@@ -50,7 +52,7 @@ export async function runJob(kind: JobKind, items: readonly JobItem[], folder: s
         watch.moved(from, null);
         continue;
       }
-      const out: { from?: string; path?: string; skipped?: number; trackingIncomplete?: true } = kind === "move" ? await steps.move(from, folder ?? "")
+      const out: { from?: string; path?: string; skipped?: number; trackingIncomplete?: true } = kind === "move" ? await steps.move(from, item.to ?? folder ?? "")
         : kind === "copy" ? await steps.copy(from, folder) : await steps.rename(from, item.name ?? leaf(from));
       if (out?.from !== from || !text(out.path) || out.path === from) throw new Error("Files could not confirm this. Check the folder before trying again.");
       result.done.push({ from, to: out.path, ...(out.skipped ? { skipped: out.skipped } : {}), ...(out.trackingIncomplete ? { trackingIncomplete: true } : {}) });
@@ -122,10 +124,13 @@ export function resultWords(job: JobResult): string {
   const said: string[] = [];
   if (job.undo) said.push(did ? job.kind === "copy" ? `Moved ${all ? did === 1 ? "the copy" : `the ${did} copies` : `${did} of ${job.total} copies`} to Trash.` : `Put back ${some}.` : "Nothing was put back.");
   else if (!did) said.push(job.kind === "copy" ? "Nothing was copied." : job.kind === "rename" ? "Nothing was renamed." : "Nothing was moved.");
+  else if (job.made) { const n = new Set(job.done.map((d) => parentPath(d.to))).size; said.push(`Moved ${some} into ${n} ${n === 1 ? "folder" : "folders"}.`); }
   else if (job.kind === "move") said.push(`Moved ${some} to ${place(job.folder)}.`);
   else if (job.kind === "copy") said.push(`Copied ${some} to ${place(job.folder)}.`);
   else if (job.kind === "rename") said.push(`Renamed ${some}.`);
   else said.push(`Moved ${some} to Trash.`);
+  if (job.cleared) said.push(job.cleared === 1 ? "The folder made for them went to Trash." : `The ${job.cleared} folders made for them went to Trash.`);
+  if (job.kept) said.push(job.kept === 1 ? "1 folder stays, because it is not empty." : `${job.kept} folders stay, because they are not empty.`);
   if (job.stopped) said.push(did ? "Stopped before the rest." : "Stopped before the first item.");
   const renamed = job.undo ? job.done.filter((d) => d.to && leaf(d.to) !== leaf(d.from) && job.kind !== "copy").length
     : job.kind === "move" ? job.done.filter((d) => leaf(d.to) !== leaf(d.from)).length : job.kind === "copy" ? job.done.filter((d) => leaf(d.to) !== leaf(d.from)).length : 0;

@@ -6,6 +6,7 @@ import { DEFAULT_STYLE } from "../src/core/app/look";
 import type { AppHeader } from "../src/core/app/format";
 import {
   BUILD_PROMPT_TOKEN_BUDGET,
+  EDIT_PROMPT_TOKEN_BUDGET,
   briefSystemPrompt,
   createMessages,
   EDIT_INSTRUCTION,
@@ -182,7 +183,7 @@ describe("budgets", () => {
     const messages = polishMessages(html, [{ code: "layout.overlap", message: "Text overlaps other text." }]);
     expect(messages?.[0]).toEqual({ role: "system", content: systemPrompt() });
     expect(messages?.[1].content).toBe(`The app's current file:\n${html}\n\n${POLISH_INSTRUCTION}\nDefects (measured by rendering the app):\n- Text overlaps other text.`);
-    expect(polishMessages(sized(BUILD_PROMPT_TOKEN_BUDGET * 3), [{ code: "layout.blank", message: "Empty." }])).toBeNull();
+    expect(polishMessages(sized(EDIT_PROMPT_TOKEN_BUDGET * 3), [{ code: "layout.blank", message: "Empty." }])).toBeNull();
   });
 
   it("polishMessages names what the first frame keeps, at most 350 characters, and at most three defects", () => {

@@ -2,7 +2,7 @@
 // accessible page-text fallback, and — for a PDF from this device — the explicit "share for review" step that shows what
 // leaves before anything is sent. All Portal calls go through `ReviewClient` (review.ts).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyPanel, Icon, LinkButton, linkButtonClass } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Icon, LinkButton, linkButtonClass, useListMotion } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
@@ -874,7 +874,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
         {!p.mayDraft && <p class="note-status">Finish an open draft before starting another.</p>}
         <textarea ref={field} id="note-body" class="inp" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
-        <button type="submit" class="open-primary" disabled={p.busy || away || p.sendBlocked || !draft?.body.trim()}>Add comment</button>
+        <button type="submit" class="btn primary" disabled={p.busy || away || p.sendBlocked || !draft?.body.trim()}>Add comment</button>
         {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
           onClick={e => {
             const input = field.current, current = currentDraft.current, button = e.currentTarget;
@@ -892,16 +892,19 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
 }
 
 function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; linked?: Note; linkedRow?: { current: HTMLLIElement | null }; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
+  // A comment the person adds arrives in its place, and the ones under it make room; so do they for a reply.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, p.notes.map((n) => n.id), { view: p.active?.view.review.id ?? "", layout: p.notes.map((n) => n.replies.length).join() });
   if (!p.notes.length) return <EmptyPanel size="compact" icon={null} title="No comments yet." />;
   return (
-    <ul class="notes">
+    <ul class="notes" ref={list}>
       {p.notes.map((n) => {
         const pending = p.pendingReply(n.id);
         const saved = p.savedReply(n);
         const message = p.replyMessage(n.id);
         const matchingPage = p.matchingPage?.forNote(n);
         return (
-          <li key={n.id} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
+          <li key={n.id} data-flip-key={n.id} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
             aria-current={n === p.linked ? "true" : undefined}>
             {n === p.linked && <strong class="note-status">Linked review note</strong>}
             <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}`}>{n.cites.text}</button>
@@ -1073,7 +1076,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         </ul>
       </details>
       {plan.tooBig && <p class="err-line" role="alert">This PDF is too large to share for review (the limit is 256 KB).</p>}
-      <button type="submit" class="open-primary" disabled={!canShare}>Share for review</button>
+      <button type="submit" class="btn primary" disabled={!canShare}>Share for review</button>
     </form>
   );
 }

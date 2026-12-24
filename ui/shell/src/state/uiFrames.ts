@@ -42,6 +42,11 @@ export function isNoHandler(err: { code?: string } | undefined | null): boolean 
   return err?.code === "not_found";
 }
 
+/** The SDK's own answer for a name nothing in the view handles (sdk/js `mini.ts`); an app's `not_found` about the thing itself has other words. */
+export function saysNoHandler(err: { code?: string; message?: string } | undefined | null): boolean {
+  return isNoHandler(err) && !!err?.message?.startsWith("This view does not handle ");
+}
+
 /** The view to mount hidden when no open frame handled the action: the declared handler, else the first view. */
 export function hiddenViewFor(viewIds: readonly string[], handlerView?: string): string | undefined {
   if (handlerView && viewIds.includes(handlerView)) return handlerView;

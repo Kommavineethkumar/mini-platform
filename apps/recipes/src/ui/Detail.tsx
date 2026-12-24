@@ -3,11 +3,13 @@ import { Button, Checkbox, Field, Icon, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 import { useHeld } from "./drafts";
+import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
@@ -43,7 +45,7 @@ export function InputsForm({ recipe, values, onChange, onComposition }: {
 function projectKey() {
   if (!mini.isReady) return null;
   const { account, org, workspace, project } = mini.context;
-  return account && org && workspace && !workspace.startsWith("local:") && project
+  return isTeamWorkspace({ account, workspace }) && org && project
     ? JSON.stringify([account, org, workspace, project]) : null;
 }
 
@@ -114,6 +116,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   const closeReview = () => { activeReview.current = null; setReview(null); };
   // Labs, "Practice run": go through the steps without changing anything. A run and a practice never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
+  const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a More menu beside Edit
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
     visible.current = false;
@@ -185,15 +188,16 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   const aside = <>
     <Button icon="edit" kind="ghost" onClick={() => { retireBoardUpdate(); onEdit(); }}>Edit</Button>
     {notesThere && <Button icon="note" kind="ghost" onClick={() => void keep()} disabled={keeping} title="Make a copy of this recipe as a note in Notes, and run it from there">Keep in Notes</Button>}
+    {file.more}
   </>;
   const main = <>
     <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
     <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : "Run"}</Button>
   </>;
-  return (
+  return (<>
     <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (visible.current) { visible.current = false; closeReview(); onClose(); } }} label={`Recipe ${recipe.title}`}
-      footer={practice.on
-        ? <div class="rc-foot"><div>{aside}</div><div><PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />{main}</div></div>
+      footer={practice.on || file.on
+        ? <div class="rc-foot"><div>{aside}</div><div>{practice.on && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}{main}</div></div>
         : <>{aside}<span style={{ flex: 1 }} />{main}</>}>
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
@@ -261,5 +265,6 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
       {boardUpdate && currentUpdate(boardUpdate) &&
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
     </Sheet>
-  );
+    {file.dialog}
+  </>);
 }

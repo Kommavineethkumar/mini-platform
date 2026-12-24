@@ -135,7 +135,7 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 .portal-cardbtn:hover { background: var(--c-row-hov-c, var(--hover)); }
-.portal-cardbtn[aria-current="true"], .portal-cardbtn[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); box-shadow: 0 0 0 1.5px var(--accent); }
+.portal-cardbtn[aria-current="true"], .portal-cardbtn[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); box-shadow: 0 0 0 var(--bw-md) var(--accent); }
 
 /* A section head inside Mini's shell (kitx PageHead): the shell names the section, so only the summary and actions show. */
 .portal-head.embedded { display: flex; align-items: center; gap: var(--sp-25); min-height: 32px; flex-wrap: wrap; }
@@ -334,7 +334,7 @@
 .portal-roadmap-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .portal-roadmap-mark .portal-roadmap-diamond { background: var(--mark-fill); }
 .portal-roadmap-mark.closed .portal-roadmap-diamond { opacity: .55; }
-.portal-roadmap-mark.target { background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--mark-fill); }
+.portal-roadmap-mark.target { background: var(--raised); box-shadow: inset 0 0 0 var(--bw-md) var(--mark-fill); }
 .portal-roadmap-diamond { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-2xs); transform: rotate(45deg); }
 .portal-roadmap-late {
   position: absolute; top: 0; right: 0; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--danger); box-shadow: 0 0 0 2px var(--raised);
@@ -595,7 +595,7 @@
 .net-hub-n { opacity: .65; font-variant-numeric: tabular-nums; }
 .net-node:hover .net-name, .net-node.sel .net-name { color: var(--ink); }
 .net-node.sel .net-name { font-weight: var(--fw-semibold); }
-.net-node.sel .net-orb, .net-node.sel .net-tile-wrap .mini-bot { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--ink); }
+.net-node.sel .net-orb, .net-node.sel .net-tile-wrap .mini-bot { box-shadow: 0 0 0 2px var(--raised), 0 0 0 calc(2px + var(--bw-md)) var(--ink); }
 .net-node.dragging .net-orb { transform: scale(1.12); box-shadow: var(--pop-shadow); }
 .net-node.target .net-orb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--link); }
 
@@ -886,3 +886,48 @@
 /* A field inside a box that is already drawn as the field (recipients, the network's search, the invite addresses) has no edge of its own. */
 .portal-shell :is(.msg-chips, .net-search) input, .portal-shell #invite-emails { box-shadow: none; border-radius: 0; }
 .portal-shell :is(.msg-chips, .net-search) input { min-height: 0; }
+
+/* Small headings in a page or a sheet ("What moves", "Models used") speak in sentence case at the small step, like the table
+   heads and the side nav's groups above. */
+.cap { font-size: var(--pt-fs-sm); line-height: 1.35; letter-spacing: 0; text-transform: none; }
+
+/* Browser folds ("Technical details", "Paste SVG code instead") wear Mini's chevron, not the platform's black triangle. */
+details > summary { display: flex; align-items: center; gap: var(--sp-15); width: fit-content; list-style: none; font-size: var(--fs-sm); color: var(--muted); }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before {
+  content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border: solid currentColor; border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg); transition: transform var(--dur-fast) var(--ease);
+}
+details[open] > summary::before { transform: rotate(135deg); }
+details > summary:hover { color: var(--ink); }
+details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+@media (prefers-reduced-motion: reduce) { details > summary::before { transition: none; } }
+:root[data-motion="reduced"] details > summary::before { transition: none; }
+
+/* The hint inside a recipients box reads as every other field's does. */
+.msg-chips input::placeholder, #invite-emails::placeholder { color: var(--muted); opacity: 1; }
+
+/* Paragraphs in a dialog are spaced by the dialog's own gap, not by the browser's margins as well. */
+.mini-dialog p { margin: 0; }
+
+/* A code shown once, boxed with its Copy button. */
+.pt-secret { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.pt-secret > code { flex: 1; min-width: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
+
+/* One field and the button that sends it: they share the field's line. */
+.pt-field-go { display: flex; align-items: flex-end; gap: var(--sp-2); }
+.pt-field-go > :first-child { flex: 1; min-width: 0; }
+.pt-field-go > .btn:not(.sm):not(.lg) { min-height: var(--field-h); }
+
+/* Five roles in two columns: the last one alone takes the row instead of leaving a hole beside it. */
+.portal-rolecards > .portal-cardbtn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* A two-line menu row: its icon stands beside the name, not between the name and the line that explains it. */
+.mi:has(.pt-mi-two) { align-items: flex-start; }
+.mi:has(.pt-mi-two) > .mi-ic { padding-top: var(--sp-2); }
+
+/* What a person can do in a project: one plain line each, under their name. */
+.pt-can { padding-left: var(--sp-8); font-size: var(--pt-fs-sm); }
+.pt-can > ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.pt-can li { display: flex; align-items: flex-start; gap: var(--sp-15); }
+.pt-can li > svg { flex: none; margin-top: var(--sp-05); color: var(--ok); }

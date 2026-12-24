@@ -35,6 +35,17 @@ export function screenActions(apps: readonly AppLike[]): ReadonlySet<string> {
   return new Set(apps.flatMap((a) => launcherCommandsOf(a.manifest).flatMap((c) => (c.mode === "screen" && c.action ? [`action:${c.action}`] : []))));
 }
 
+/** The host counts actions, not commands: a screen's count is its command's, so what a person looks up often rises like anything else. */
+export function withScreenUse(usage: ReadonlyMap<string, number>, rows: readonly PaletteItem[]): ReadonlyMap<string, number> {
+  const out = new Map(usage);
+  for (const r of rows) {
+    const d = launchOf(r);
+    const n = d?.from === "app" && d.command.mode === "screen" ? usage.get(`action:${d.command.action}`) : undefined;
+    if (n) out.set(r.id, n);
+  }
+  return out;
+}
+
 /** `items` without what the person hid, and without commands that start hidden until the person shows them. */
 export function shownRows(items: readonly PaletteItem[], s: LauncherSettings): PaletteItem[] {
   const hidden = new Set(s.hidden), shown = new Set(s.shown);
@@ -87,16 +98,26 @@ export function argumentFields(args: readonly LauncherArgument[], own: readonly 
   });
 }
 
-/** What an action offered by a screen or a command would do, for its confirm step. */
-export const ownSentence = (o: LauncherOwnCommand, actions: readonly ActionInfo[]): string => {
+/** `input` without what a form asked for: what the person cleared there stays cleared. */
+export const unasked = (input: Record<string, unknown> | undefined, fields: readonly Field[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(input ?? {}).filter(([k]) => !fields.some((f) => f.key === k)));
+
+/** Characters that draw nothing or turn the text around are spelled out, and a run of empty lines is counted, so what is read is what is there. */
+const plain = (s: string): string => s
+  .replace(/\n(?:[^\S\n]*\n){3,}/g, (m) => `\n⟨${m.split("\n").length - 2} empty lines⟩\n`)
+  .replace(/[\p{Cc}\p{Cf}\u115f\u1160\u3164\uffa0]/gu, (c) => (/[\n\t\u200c\u200d]/.test(c) ? c : `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`));
+
+/** What a command made for the person does, whole, for the step that asks them: nothing of it is cut or hidden. */
+export const ownSentence = (o: LauncherOwnCommand, actions: readonly ActionInfo[]): string => plain(ownWords(o, actions));
+const ownWords = (o: LauncherOwnCommand, actions: readonly ActionInfo[]): string => {
+  const given = (v: Record<string, unknown> | undefined) => (v && Object.keys(v).length ? ` with ${JSON.stringify(v)}` : "");
   switch (o.do) {
-    case "ask": return `It asks the agent: “${o.prompt.length > 240 ? `${o.prompt.slice(0, 240)}…` : o.prompt}”`;
+    case "ask": return `It asks the agent: “${o.prompt}”`;
     case "run": {
       const a = actions.find((x) => x.id === o.action);
-      const input = o.input && Object.keys(o.input).length ? ` with ${JSON.stringify(o.input).slice(0, 240)}` : "";
-      return a ? `It runs “${a.title}” in ${a.appName ?? a.appId}${input}.` : "It runs an action no app in Mini offers.";
+      return a ? `It runs “${a.title}” in ${a.appName ?? a.appId}${given(o.input)}.` : "It runs an action no app in Mini offers.";
     }
-    case "open": return `It opens ${o.app}${o.view ? ` (${o.view})` : ""}.`;
+    case "open": return `It opens ${o.app}${o.view ? ` (${o.view})` : ""}${given(o.params)}.`;
     case "link": return `It opens ${o.url}`;
   }
 };

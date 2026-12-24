@@ -15,7 +15,7 @@
 // change something (Focus ends a block that ran out, Team Board makes the first board, Check-in moves its schedules).
 //
 // Pure: the host's list and the calls are handed in.
-import { type Recipe, type SideEffect, BOT_TRIGGER, allowed, composePrompt, dateVars, gateReason, mayRun, render, renderDeep, stepName } from "./core";
+import { type OnFail, type Recipe, type RecipeStep, type SideEffect, BOT_TRIGGER, allowed, composePrompt, dateVars, gateReason, mayRun, needsFailed, noResult, render, renderDeep, stepName } from "./core";
 import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
 
 /**
@@ -43,6 +43,8 @@ export interface PracticeStep {
   output?: unknown;
   /** The step before it (1-based) that would have changed something first, so what it found is how things are now. */
   before?: number;
+  /** It failed, and a real run would carry on without it. */
+  carried?: boolean;
 }
 
 export interface PracticeAgent {
@@ -74,6 +76,8 @@ export interface PracticeDeps {
   call: (action: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
   explain: (e: unknown) => string;
   signal: AbortSignal;
+  /** The lab "When a step fails" is on: what a real run would do after this error, by the step's `onFail` (`afterError`, stepFail.ts). */
+  failRules?: (onFail: RecipeStep["onFail"], error: unknown) => "stop" | OnFail;
   /** The steps so far, after each change. */
   onSteps?: (steps: PracticeStep[]) => void;
 }
@@ -248,6 +252,8 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   const results: { output?: unknown; error?: string }[] = [];
   const vars: Record<string, unknown> = { ...values, inputs: values, ...dateVars(d.now, d.tz), steps: results };
   const unknown = new Set<number>();
+  const passed = new Set<number>(); // passed over after they failed, or needing one that was
+  const lostNotes: string[] = [];
   const notes: string[] = [];
   let changedFirst: number | undefined;
   /** Where a step that did not run may change something, and the first such step (1-based). */
@@ -272,6 +278,8 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     if (!known) { ends = true; put(i, { fate: "missing", why: "No installed app provides it, so a real run would stop here." }); continue; }
     const { side } = known;
     if (!mayRun(recipe.mode, side === "unknown" ? undefined : side)) { skip(gateReason(side === "unknown" ? undefined : side)); continue; }
+    const lost = passed.size ? renderInput(step.input ?? {}, vars, passed).needs : undefined;
+    if (lost !== undefined) { passed.add(i); skip(needsFailed(lost)); lostNotes.push(noResult(step.label ?? step.action, false)); continue; }
     const { value, needs } = renderInput(step.input ?? {}, vars, unknown);
     const right = practiceRight(step.action, known);
     if (step.ask) { leave("asks", "It asks you first each time, so it waits for a real run.", value, right !== "read" && right !== "screen"); continue; }
@@ -294,8 +302,17 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       put(i, { fate: "read", why: changedFirst === undefined ? "It was read. Reading changes nothing." : `It was read as things are now, before step ${changedFirst} has run.`, output: without(output, secrets), ...(changedFirst !== undefined ? { before: changedFirst } : {}) });
     } catch (e) {
       if (d.signal.aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
+      const said = maskSecrets(String(without(d.explain(e), secrets)));
+      const rule = d.failRules?.(step.onFail, e);
+      if (rule === "carry") {
+        passed.add(i);
+        lostNotes.push(noResult(step.label ?? step.action, true));
+        results.push({ error: "failed" });
+        put(i, { fate: "failed", carried: true, why: `It could not be read. A real run would carry on without it: ${said}` });
+        continue;
+      }
       ends = true;
-      put(i, { fate: "failed", why: `It could not be read, so a real run would stop here: ${maskSecrets(String(without(d.explain(e), secrets)))}` });
+      put(i, { fate: "failed", why: `It could not be read, so a real run would ${rule === "retry" ? "try again, then stop here" : "stop here"}: ${said}` });
     }
   }
 
@@ -303,7 +320,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   let agent: PracticeAgent | null = null;
   if (recipe.prompt.trim()) {
     const parts = renderParts(recipe.prompt.trim(), vars, unknown);
-    const tail = composePrompt(recipe, "", notes);
+    const tail = composePrompt(recipe, "", [...notes, ...lostNotes]);
     const last = parts[parts.length - 1];
     if (last && "text" in last) last.text = `${last.text.trimEnd()}${tail}`; else parts.push({ text: tail });
     agent = {

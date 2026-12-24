@@ -56,7 +56,7 @@ tools/            pack-apps.mjs, create-app.mjs, e2e-demo.py, shell-shots.mjs, e
 
 ## Context: portal → organization → workspace → project
 
-* The sidebar's context switcher (S1, PM4) lists **Local** workspaces (personal, never leave the Mac) and, per connected portal account, its organizations → workspaces → projects.
+* The sidebar's context switcher (S1, PM4) lists **Personal** workspaces (the person's own, never leave the computer) and, per connected portal account, its organizations → **team** workspaces → projects. These two kinds are the whole model: [design/workspaces.md](design/workspaces.md) (D86).
 * The **active context** is `{account?, org?, workspace, project?}`. Apps visible in a context = personal installs (scope `user`) ∪ apps installed for the active workspace ∪ org-required apps (templates) ∪ apps for the active project.
 * Catalog visibility inherits downward: a project sees public + org + workspace + project listings; a workspace sees public + org + workspace; etc.
 

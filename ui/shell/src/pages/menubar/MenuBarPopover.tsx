@@ -179,6 +179,8 @@ export function MenuBarPopover() {
     requestAnimationFrame(() => input.current?.focus());
   };
   const stays = isKept();
+  const [heldFromHome, setHeldFromHome] = useState(false);
+  useEffect(() => { if (view !== "chat") setHeldFromHome(false); }, [view]);
   const inPanel = view === "panel" && !!model && !locked;
   const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
   useFit(root, shown);
@@ -353,7 +355,7 @@ export function MenuBarPopover() {
             <NeedsYou model={model} />
           </Body>
           <AskBox {...box} modes={["agent"]} mode="agent" bot={who?.id} busy={!!chat?.busy} hint={chat?.busy ? "Write your next message" : who ? `Message ${who.title}` : "Send a message"} recall={talk && lastAsked(talk)}
-            hold={chat?.busy ? "going" : chat?.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} />
+            hold={chat?.busy ? "going" : chat?.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} startHeld={heldFromHome} />
         </>
       ) : inPanel ? (
         <Body>
@@ -364,7 +366,9 @@ export function MenuBarPopover() {
         </Body>
       ) : (
         <>
-          {modes.length > 0 && <AskBox {...box} mode={now} onMode={setMode} busy={now === "agent" ? !!chat?.busy : !!model?.made?.busy} onSent={(to) => { if (to === "agent") { setWho(null); setView("chat"); } }} />}
+          {modes.length > 0 && <AskBox {...box} mode={now} onMode={setMode} busy={now === "agent" ? !!chat?.busy : !!model?.made?.busy} onSent={(to) => { if (to === "agent") { setWho(null); setView("chat"); } }}
+            // Mini is busy in its own chat: the words go there and wait, with what it is writing in sight.
+            onBusy={now === "agent" && chat?.busy && !chat.with ? () => { setHeldFromHome(true); setWho(null); setView("chat"); requestAnimationFrame(() => input.current?.focus()); } : undefined} />}
           <Body>
             {paused && (
               <div class="mb-notice"><Icon name="pause" size={14} /><span class="t">Background work is paused.</span><Button size="sm" label={RESUME_LABEL} onClick={() => sendMenubarAction("resume")}>Resume</Button></div>

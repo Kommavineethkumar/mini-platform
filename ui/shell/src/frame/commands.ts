@@ -40,6 +40,7 @@ import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands
 import { TOUR_COMMANDS, TOUR_PALETTE_COMMANDS } from "./tourCommands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
 import type { InvokeResponse } from "@mini/types";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { RECDO_COMMANDS, RECDO_PALETTE_COMMANDS } from "./recdoCommands";
 import { noteRecdoAction } from "../state/recdoStore";
 import { startVoice, voiceAvailable } from "./voice/start";
@@ -486,7 +487,7 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
     ...deskTabPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
-      name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
+      name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: isTeamWorkspace(w.context) ? "Team workspace" : "Personal workspace", icon: "layers",
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
       available: () => !isRuntimeWindow,
     })),
@@ -621,7 +622,9 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     return;
   }
   if (kind === "route" && typeof payload.route === "string") {
-    navigate(payload.route);
+    // A setting found in the floating bar names its row, as it does in the window's own bar.
+    if (typeof payload.row === "string" && payload.route.startsWith("settings/")) openCore("settings", payload.route.slice("settings/".length), { row: payload.row, rowAt: Date.now() });
+    else navigate(payload.route);
     return;
   }
   if (kind === "view" && typeof payload.appId === "string") {

@@ -7,7 +7,7 @@ import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../cor
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
-import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, Segmented } from "@mini/kit";
+import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, SETTLE_SM, Segmented, Skeleton, useDelayed, useSettle } from "@mini/kit";
 import { loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
@@ -64,6 +64,31 @@ function SeriesTable({ times, series, format }: { times: number[]; series: Serie
   );
 }
 
+/**
+ * The page before the first numbers arrive: the same cards in the same places, with grey bars where the numbers go, so nothing
+ * moves when they come. A read that is over at once shows none of it.
+ */
+function Waiting() {
+  const slow = useDelayed(true);
+  return (
+    <main class="sm page" aria-busy="true">
+      <span class="sr-only" role="status">Reading how much Mini uses…</span>
+      {slow && <div class="sm-wait" aria-hidden="true">
+        <div class="page-h"><p class="muted">Mini only, never your other programs. Reading how much it uses…</p></div>
+        <div class="tiles">
+          {["Processor", "Memory", "Disk", "Health"].map((label) => <div key={label} class="tile"><div class="tile-l">{label}</div><div class="tile-v"><Skeleton width={72} height={18} /></div><div class="t-meta"><Skeleton width="80%" height={9} /></div></div>)}
+        </div>
+        {[["Processor", "Percent of one core, by part of Mini"], ["Memory", "Resident memory over time, by part of Mini"]].map(([title, sub]) => (
+          <div key={title} class="card">
+            <div class="card-h"><div><h2>{title}</h2><p class="muted">{sub}</p></div></div>
+            <div class="chart-wait"><Skeleton height={210} radius={8} /></div>
+          </div>
+        ))}
+      </div>}
+    </main>
+  );
+}
+
 /** `table`: More › Show charts as tables, one switch for both charts. */
 function ChartCard({ title, sub, times, series, format, floor, label, table }: { title: string; sub: string; times: number[]; series: Series[]; format: (v: number) => string; floor: number; label: string; table: boolean }) {
   return (
@@ -71,7 +96,7 @@ function ChartCard({ title, sub, times, series, format, floor, label, table }: {
       <header class="card-h">
         <div><h2>{title}</h2><p class="muted">{sub}</p></div>
       </header>
-      {times.length < 2 ? <EmptyPanel size="compact" icon={null} title="Collecting samples." body="The chart fills in as Mini is measured." />
+      {times.length < 2 ? <div class="chart-wait"><EmptyPanel size="compact" icon={null} title="Collecting samples." body="The chart fills in as Mini is measured." /></div>
         : table ? <SeriesTable times={times} series={series} format={format} />
         : <><LineChart times={times} series={series} format={format} floor={floor} label={label} /><Legend series={series} format={format} /></>}
     </section>
@@ -141,6 +166,9 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const [procQ, setProcQ] = useState("");
   // The Processes order: none (as Mini reports it) until a chip is pressed; pressing it again goes back.
   const [procSort, setProcSort] = useState<ProcSort>(null);
+  // Another order settles as a whole. New readings move rows by themselves, so rows are never followed one by one here.
+  const procRows = useRef<HTMLTableSectionElement>(null);
+  useSettle(procRows, procSort, SETTLE_SM);
   const filterBox = useRef<HTMLDivElement>(null);
   const [wantFilter, setWantFilter] = useState(false);
   useEffect(() => {
@@ -192,7 +220,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
 
   if (!snap || !derived) {
     if (live.taken) return <main class="sm page"><TakenNote live={live} openLibrary={openLibrary} /></main>;
-    return <main class="sm page">{live.error ? <Banner tone="warn" role="alert">{live.error}</Banner> : <EmptyPanel size="compact" icon={null} announce title="Reading how much Mini uses…" />}</main>;
+    return live.error ? <main class="sm page"><Banner tone="warn" role="alert">{live.error}</Banner></main> : <Waiting />;
   }
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows } = derived;
   const marked = new Set(focus ? focusGroups(snap.groups, focus) : []);
@@ -325,7 +353,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         ) : <div class="tbl-wrap">
           <table class="tbl">
             <thead><tr><th scope="col">Part of Mini</th><th scope="col">Process</th><th scope="col" class="r">Processor</th><th scope="col" class="r">Memory</th></tr></thead>
-            <tbody>
+            <tbody ref={procRows}>
               {procGroups.flatMap((g) => [
                 <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),

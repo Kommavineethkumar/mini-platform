@@ -857,7 +857,7 @@ pub fn target_context(state: &S, ctx: &Context, args: &Value) -> MiniResult<Opti
         }
     }
     if let Some(acct) = &want.account {
-        if !want.workspace.starts_with("local:") && !want.workspace.starts_with(&format!("{acct}/")) {
+        if !mini_contract::is_personal_workspace_id(&want.workspace) && !want.workspace.starts_with(&format!("{acct}/")) {
             let bare = want.workspace.rsplit('/').next().unwrap_or_default().to_string();
             want.workspace = format!("{acct}/{bare}");
         }

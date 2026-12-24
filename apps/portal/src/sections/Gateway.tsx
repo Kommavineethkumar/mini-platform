@@ -214,12 +214,14 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
 
           <Fold id="gateway.advanced" title="Advanced tools" sub="Models, providers and rehearsal files."
             autoOpen={(canEdit && draft.providers.length === 0) || rehearsal || leaveBlocked || (showErrors && (!!err(errors.providers) || !!err(errors.defaultModel) || Object.keys(errors.provider ?? {}).length > 0))}>
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-6)" }}>
+            <div class="portal-fold-stack">
           <Section title="Models" sub="what members can ask for">
             <Field label="Default model" placeholder="e.g. claude-sonnet-5-5" mono disabled={!editable} value={draft.defaultModel} onInput={(v) => set("defaultModel", v)} error={err(errors.defaultModel)}
               hint={err(errors.defaultModel) ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.defaultModel}</span> : undefined} />
-            <TextArea label="Allowed models (one per line)" rows={4} mono disabled={!editable} value={draft.allowedModels} onInput={(v) => editable && set("allowedModels", v)} placeholder={"claude-sonnet-5-5\nclaude-haiku-5-5"} />
-            <div class="hint">Leave empty to allow any model your providers offer.</div>
+            <div>
+              <TextArea label="Allowed models (one per line)" rows={4} mono disabled={!editable} value={draft.allowedModels} onInput={(v) => editable && set("allowedModels", v)} placeholder={"claude-sonnet-5-5\nclaude-haiku-5-5"} />
+              <div class="hint">Leave empty to allow any model your providers offer.</div>
+            </div>
           </Section>
 
           <Section title={<span class="adm-keep">AI providers</span>} sub="Keys stay on the portal." right={editable && draft.providers.length < 10 ? <Button size="sm" icon="plus" onClick={addProvider}>Add provider</Button> : undefined}>
@@ -297,7 +299,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                   <input class="inp num" aria-label={`Monthly budget for ${r.name}, in dollars`} placeholder="No limit" inputMode="decimal" disabled={!editable} value={draft.workspaceUsd[id] ?? ""}
                     onInput={(e) => set("workspaceUsd", { ...draft.workspaceUsd, [id]: (e.target as HTMLInputElement).value })}
-                    style={{ width: 110, boxShadow: err(errors.workspaces?.[id]) ? "0 0 0 1.5px var(--danger)" : undefined }} />
+                    style={{ width: 110, boxShadow: err(errors.workspaces?.[id]) ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
                   {used.level !== "none" && <Meter pct={used.pct} level={used.level} label={`${r.name} budget ${r.capacity ? "committed" : "recorded AI spend"}: ${used.pct}%`} />}
                   {r.capacity && <CapacityDetail capacity={r.capacity} />}
                 </div>

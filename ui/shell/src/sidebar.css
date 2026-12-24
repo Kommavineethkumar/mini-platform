@@ -197,8 +197,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-item[data-kind="tab"]:is(:hover, :focus-within) .sb-right { display: none; }
 .sb-item:has(.sb-hov > button):is(:hover, :has(:focus-visible)) { --sb-meta-visibility: hidden; }
 .sb-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
-/* Keep actions in the row flow so long titles cannot run under the close target. */
-.sb-item[data-kind="tab"]:is(.sel, :hover, :focus-within) .sb-hov {
+/* Keep actions in the row flow so long titles cannot run under the close target. The selected row keeps them there at rest only
+   where they stay drawn (no fine pointer, frame/quiet.css); with a mouse they are unseen, so its title has that room. */
+.sb-item[data-kind="tab"]:is(:hover, :focus-within) .sb-hov,
+:root:not([data-pointer="fine"]) .sb-item[data-kind="tab"].sel .sb-hov {
   position: static; transform: none; opacity: 1; pointer-events: auto; padding-right: var(--sp-05);
 }
 .sb-item[data-kind="tab"] .sb-x { width: max(28px, var(--hit-sm, 24px)); height: max(28px, var(--hit-sm, 24px)); }

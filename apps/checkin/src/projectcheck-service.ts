@@ -74,7 +74,7 @@ async function readProject(client: Client, project: string, withBoard: boolean):
 export interface CheckInput { schedule: Partial<CheckSchedule>; filters?: Partial<CheckFilters>; title?: string }
 /** What the check would read and who would read its result, before anything is saved or scheduled. */
 export async function previewCheck(env: CheckEnv, ctx: Context, input: CheckInput) {
-  if (personal(ctx) || !ctx.org || !ctx.project) throw new Error("A recurring check needs a project in an organisation workspace.");
+  if (personal(ctx) || !ctx.org || !ctx.project) throw new Error("A recurring check needs a project in a team workspace.");
   const schedule = validateSchedule(input.schedule), filters = normalizeFilters(input.filters);
   const project = bare(ctx.project);
   const live = await readProject(env.client, project, true);

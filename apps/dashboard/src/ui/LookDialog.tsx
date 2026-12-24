@@ -41,7 +41,11 @@ function Look({ store, inst }: { store: Store; inst: Instance }) {
   const footer = tileView(store, inst, st, act).footer;
   return (
     <Modal title={title} label={`${title}, larger`} width={lookWidth(kind)} onClose={close}
-      sub={<span role="status">{st.busy ? "Refreshing…" : st.at ? `Updated ${ago(st.at)}, ${new Date(st.at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "Not updated yet"}</span>}
+      sub={<>
+        {/* Only the refresh is announced: "5m ago" moves every minute, and would be read out each time. */}
+        <span role="status">{st.busy ? "Refreshing…" : ""}</span>
+        {!st.busy && <span>{st.at ? `Updated ${ago(st.at)}, ${new Date(st.at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "Not updated yet"}</span>}
+      </>}
       footer={<>
         <Button icon="refresh" disabled={st.busy} onClick={() => store.refresh(inst.id)}>Refresh</Button>
         <span class="c-spacer" />

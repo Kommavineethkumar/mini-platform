@@ -38,6 +38,7 @@ import { useNoteFiles } from "./ui/NoteFiles";
 import { NoteEditor } from "./ui/NoteEditor";
 import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
 import { SharedNoteChanges, type NoteReadingPair } from "./ui/SharedNoteChanges";
+import { useKeepFocus } from "./keepFocus";
 import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHead, type NoteListProps } from "./ui/NoteList";
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
@@ -805,9 +806,10 @@ export function App() {
   };
   const startNew = () => beginNew(true);
   const startFrom = async (text: string) => {
-    if (!await startNew()) return;
+    if (!await startNew()) return false;
     onInput(text);
     setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(text.length, text.length); } }, 0);
+    return true;
   };
   const pendingStarters = useRef(new Set<{ source: NotesStore; ws?: string; kind: NoteKind }>());
   /** "New recipe" / "New notebook" (runs/starters.ts): a new note of that kind holding a starter, saved at once and opened. */
@@ -1273,6 +1275,7 @@ export function App() {
   });
   const today = useToday(refs, { sel, notes, personal: !room && (!scope || scope.kind === "personal"), upsert, onInput, flush, openNote, setError });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
+  const lastRow = useRef({ id: "", at: 0, trash: false });
   const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
   // Pinning, deleting, restoring or adding a note: its row leaves, arrives or moves where the eye can follow (kit listMotion.ts).
   const rowKeys = useMemo(() => sections.flatMap((s) => [...(s.label ? [`sec:${s.label}`] : []), ...s.items.map((n) => n.id)]), [sections]);
@@ -1280,8 +1283,17 @@ export function App() {
   const list: NoteListProps = {
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn, todayRow: today.row,
+    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn, lastRow, todayRow: today.row,
   };
+
+  // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays
+  // open, its own panels (History, View changes since opening) say where the keyboard goes, and so does the strip of days.
+  useKeepFocus(rootRef, `${sel.kind}:${selId}:${viewScope}`, (region, moved) => {
+    if (region === "editor/day" || (!moved && !region.startsWith("note-list"))) return;
+    const near = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel);
+    const text = region.startsWith("editor") ? taRef.current ?? previewRef.current : null;
+    (text ?? (showList ? near('.list .item[tabindex="0"]:not([data-exit])') ?? near(".list-head button:not(:disabled)") : near('.editor .bar [aria-label="Back to notes"]')))?.focus();
+  });
 
   return (
     <div ref={rootRef} class={`notes mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`} data-collab-readonly={readOnly ? "" : undefined}>

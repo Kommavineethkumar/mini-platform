@@ -90,6 +90,8 @@ describe("the Changes pane's model", () => {
   it("explains git failures in the person's words", () => {
     expect(gitError(Object.assign(new Error("x"), { code: "capability_not_granted" }))).toMatch(/not allowed to use git/);
     expect(gitError(new Error("fatal: not a git repository (or any parent)"))).toBe("This folder is not a git repository.");
+    // The host's own words for the same thing (mini-caps git.rs).
+    expect(gitError(new Error("that folder is not inside a git repository"))).toBe("This folder is not a git repository.");
     expect(gitError(new Error("boom"))).toBe("boom");
   });
 });

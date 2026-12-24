@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, MenuItem, MenuSep, TextArea } from "@mini/kit";
+import { Button, Dialog, Field, MenuItem, MenuSep, TextArea, useListMotion } from "@mini/kit";
 import { backlinks, fromMarkdown, newSnippet, toMarkdown, type Page, type SnippetKind } from "../core/notebook";
 import type { Services, SurfaceProps } from "../services";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -32,6 +32,8 @@ export function NotebookPage({ page, pages, services, inspect, markdown, onMarkd
   const [dialog, setDialog] = useState<"delete" | "import">();
   const [note, setNote] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  // A snippet that is added, moved up or down, or deleted goes there; the others make room.
+  useListMotion(list, page.snippets.map((s) => s.id), { selector: ":scope > .sf-snip" });
   const linked = useMemo(() => backlinks(pages, page.title), [pages, page.title]);
 
   const setSnippets = (snippets: Page["snippets"]) => onChange({ ...page, snippets });

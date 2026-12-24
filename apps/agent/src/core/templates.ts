@@ -15,7 +15,7 @@ export interface SlashCommandSpec {
 export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "schedule", description: "Run a prompt on a schedule, such as every 30m. Add list to see them, or delete to remove one.", argumentHint: "[when] [what to run]", category: "session" },
   { name: "goal", description: "Set a goal; add success criteria on following lines starting with -. Add pause, resume or clear to manage it.", argumentHint: "[what you want done]", category: "session" },
-  { name: "resume", description: "Resume an interrupted run", argumentHint: "[run id]", category: "session" },
+  { name: "resume", description: "Resume an interrupted run", category: "session" },
   { name: "chat", description: "Chat: answers and looks things up, changes nothing", argumentHint: "[question]", category: "mode" },
   { name: "work", description: "Work: does the job and asks before it changes anything", argumentHint: "[request]", category: "mode" },
   { name: "vibe", description: "Vibe: keeps going in Mini, asks only before something leaves Mini or is deleted", argumentHint: "[request]", category: "mode" },

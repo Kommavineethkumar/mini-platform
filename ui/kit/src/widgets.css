@@ -14,6 +14,10 @@
   --wg-solid-ink: var(--wgl-solid-ink, var(--ink)); --wg-solid-ink-2: var(--wgl-solid-ink-2, var(--muted)); --wg-solid-hair: var(--wgl-solid-hair, var(--hair));
   --wg-radius: var(--wgl-radius, 24px); --wg-radius-s: var(--wgl-radius-s, 20px); --wg-radius-pane: var(--wgl-radius-pane, 15px);
 }
+/* Below a 2x screen the rims are a whole pixel, fainter: at half a pixel a card and its pills kept only two of their four sides. */
+@media (max-resolution: 1.99dppx) {
+  .wg, .wg-themed { --wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 1px var(--hair-0)); --wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 1px var(--hair-0)); }
+}
 .dark :is(.wg, .wg-themed)[data-wmode="auto"], :is(.wg, .wg-themed)[data-wmode="dark"] {
   --wg-fill: var(--wgd-fill, var(--mat-thin)); --wg-fill-solid: var(--wgd-fill-solid, var(--raised)); --wg-filter: var(--wgd-filter, var(--mat-thin-filter));
   --wg-rim: var(--wgd-rim, inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px var(--hair)); --wg-shadow: var(--wgd-shadow, var(--card-shadow));
@@ -59,9 +63,12 @@
 .wg[data-wsize="l"] .wg-solid, .wg[data-wsize="xl"] .wg-solid { padding: var(--sp-4) 18px var(--sp-35) 22px; }
 
 /* the pill header chip */
-.wg-hd { display: flex; align-items: center; min-width: 0; flex: none; margin: 0 0 var(--sp-2); padding-right: 52px; }
-.wg-solid ~ .wg-tools, .wg[data-split] .wg-hd { padding-right: 0; }
+.wg-hd { display: flex; align-items: center; min-width: 0; flex: none; margin: 0 0 var(--sp-2); }
+/* The tools show while the card is pointed at or holds focus, so only then does the title leave them room. */
+.wg:not([data-split]):has(> .wg-tools):is(:hover, :focus-within) .wg-hd { padding-right: 52px; }
 .wg-chip { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-width: 0; height: 24px; padding: 0 var(--sp-25) 0 3px; border-radius: var(--r-pill); background: var(--wg-chip); box-shadow: var(--wg-pane-rim); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--wg-ink); }
+/* A title with no icon before it keeps the same room on both sides. */
+.wg-chip > .wg-chip-t:first-child { padding-left: var(--sp-2); }
 .wg-chip-ic { width: 18px; height: 18px; flex: none; border-radius: var(--r-round); display: grid; place-items: center; overflow: hidden; color: var(--wg-ink-2); }
 .wg-chip-ic img { border-radius: var(--r-sm); }
 .wg-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -59,10 +59,10 @@ export function ThemePackSetting() {
         help="A pack recolours the sidebar, the top bar, Mini's own pages and the apps, in light and in dark. Your accent colour, Increase contrast and Liquid Glass still apply on top of a pack. Choosing a pack also sets the sidebar the way the pack was drawn, once; you can change it afterwards. To make your own, save a pack as a file, change its id, name and colours, and add it under Your packs, by dropping it there or choosing it."
         control={
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <Select<string> ariaLabel="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); switchPack(v === NO_PACK ? null : v); }}
+            <Select<string> ariaLabel="Theme pack" width={220} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); switchPack(v === NO_PACK ? null : v); }}
               options={[{ value: NO_PACK, label: "Mini" }, ...BUILTIN_PACKS.map((p) => ({ value: p.id, label: p.name })), ...installedPacks.value.filter((p) => !isUserPack(p.id)).map((p) => ({ value: p.id, label: `${p.name} (installed)` })), ...own.map((p) => ({ value: p.id, label: `${p.name} (yours)` }))]} />
-            <Button size="sm" onClick={() => openCore("themes")}>Open the gallery</Button>
-            {pack && labBackdrop.value && <Button size="sm" onClick={() => { setNote(""); setEditing(true); }}>Background…</Button>}
+            <Button onClick={() => openCore("themes")}>Open the gallery</Button>
+            {pack && labBackdrop.value && <Button onClick={() => { setNote(""); setEditing(true); }}>Background…</Button>}
             <input ref={input} type="file" accept=".json,application/json" aria-label="Add a theme file" style={{ display: "none" }}
               onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void open(el.files?.[0]); el.value = ""; }} />
           </div>

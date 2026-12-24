@@ -29,7 +29,8 @@ import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
 import { askGoToFor, askGoToPress } from "./tideAskGoTo";
 import { moreWaiting, moreWaitingText, requestToastOrder } from "./tideToastOrder";
-import { watchLapsedRequests } from "../state/requestLapsed";
+import { DONT_ALLOW } from "../pages/requests/logic";
+import { agentAskerName, watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
 import { restoreSettled } from "../state/tideSettledKeep";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
@@ -38,6 +39,8 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
 import { StainHint } from "../pages/common/StainHint";
+import { validateWorkspace } from "../pages/settings/workspacesLogic";
+import { current as environment } from "../state/environments";
 import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
@@ -160,9 +163,10 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
       const guarded = cells && !guardArmed(r.id, now);
       const approve = () => (cells && !guardArmed(r.id) ? undefined : decide("allow_once"));
-      const sub = seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
+      // The line under the title does not repeat a name the title starts with ("Claude Code wants to connect to Mini").
+      const sub = seen.reduced ? seen.sub : `${seen.text.startsWith(`${actorName(r.actor)} `) ? "" : `${actorName(r.actor)} · `}${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
       const answer: StackToast["actions"] = quick
-        ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve, disabled: guarded }]
+        ? [{ label: DONT_ALLOW, run: () => decide("deny") }, { label: "Allow once", kind: "primary", run: approve, disabled: guarded }]
         : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }];
       // Snooze only takes the toast away for a while: the request stays pending, in the island and on the Requests page.
       // It never runs past the request's own expiry, and is not offered when the request expires too soon for one.
@@ -409,7 +413,7 @@ const actorName = (a: Actor): string => {
   switch (a.kind) {
     case "user": return "You";
     case "app": return appById.value.get(a.appId)?.manifest.name ?? a.appId;
-    case "agent": return `Agent (${appById.value.get(a.appId)?.manifest.name ?? a.appId})`;
+    case "agent": return agentAskerName(appById.value.get(a.appId)?.manifest.name ?? a.appId);
     case "external": return a.name;
     default: return "Mini";
   }
@@ -648,7 +652,7 @@ export function MoveDialog({ id }: { id: string }) {
   const item = findItem(layout.value, id);
   const close = () => { moveDialogFor.value = null; };
   const targets: { id: string; name: string; sub: string }[] = [];
-  for (const w of t?.local ?? []) targets.push({ id: w.id, name: w.name, sub: "Local" });
+  for (const w of t?.local ?? []) targets.push({ id: w.id, name: w.name, sub: "Personal" });
   for (const a of t?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) targets.push({ id: w.id, name: w.name, sub: o.name });
   const here = t?.active?.workspace;
   return (
@@ -667,18 +671,23 @@ export function NewWorkspaceDialog() {
   const [folder, setFolder] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [errs, setErrs] = useState<ReturnType<typeof validateWorkspace>>({});
+  const at = environment.value;
   const close = () => { newWorkspaceOpen.value = false; };
   const go = async () => {
-    if (!name.trim()) { setErr("Give the workspace a name."); return; }
-    setBusy(true); setErr("");
+    // The same rules as Settings › Workspaces, said beside the field they are about.
+    const e = validateWorkspace({ name, folder }, contexts.value?.local.map((w) => w.name));
+    setErrs(e); setErr("");
+    if (Object.keys(e).length) return;
+    setBusy(true);
     try { await createWorkspace(name.trim(), folder.trim() || undefined); close(); }
     catch (e) { setErr(explain(e)); setBusy(false); }
   };
   return (
-    <Dialog title="New local workspace" sub="Local workspaces stay on this Mac." width={440} onClose={close}
+    <Dialog title="New personal workspace" sub={at.kind === "remote" ? `Only you use it. It stays on ${at.name.trim() || "the remote computer"}.` : "Only you use it. It stays on this computer."} width={440} onClose={close}
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={go}>Create</Button></>}>
-      <Field label="Name" value={name} onInput={setName} placeholder="Mini planning" autoFocus onEnter={go} />
-      <Field label="Folder (optional)" value={folder} onInput={setFolder} placeholder="~/projects/mini" mono hint="Apps that work with files start here." onEnter={go} />
+      <Field label="Name" value={name} onInput={setName} error={errs.name} placeholder="Mini planning" autoFocus onEnter={go} />
+      <Field label="Folder (optional)" value={folder} onInput={setFolder} error={errs.folder} placeholder="~/projects/mini" mono hint="Apps that work with files start here." onEnter={go} />
       <ErrorNote error={err} />
     </Dialog>
   );

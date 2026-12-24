@@ -795,7 +795,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "channels.read" => "See which chat channels are connected".into(),
         "channels.send" => "Send you messages through your connected chat channels".into(),
         "skills.write" => "Save and change skills in your skills folder after you approve it".into(),
-        "shell.launcher" => "See and arrange your launcher, and add commands to it (you are asked before you first use one it adds)".into(),
+        "shell.launcher" => "Arrange your launcher and add commands to it. You are asked before one first runs".into(),
         "shell.views" => "Open other apps and hand them what to do (for example, ask the Agent)".into(),
         "schedule" => "Run its own actions on a schedule while Mini is open".into(),
         "device.microphone" => "Use your microphone while you talk to it".into(),
@@ -2075,20 +2075,10 @@ pub fn put_app_settings(state: &HostState, app: &InstalledApp, patch: &Value) ->
             .iter()
             .find(|d| &d.key == k)
             .ok_or_else(|| bad(format!("Unknown setting {k}.")))?;
-        let ok = v.is_null()
-            || match def.kind.as_str() {
-                "string" | "secret" => v.is_string(),
-                "number" => v.is_number(),
-                "boolean" => v.is_boolean(),
-                "enum" => v.as_str().map(|s| def.options.iter().any(|o| o == s)).unwrap_or(false),
-                _ => true,
-            };
-        if !ok {
-            return Err(bad(format!("{} has the wrong type (expected {}).", def.title, def.kind)));
-        }
         if v.is_null() {
             stored.as_object_mut().map(|m| m.remove(k));
         } else {
+            def.check_value(v)?;
             stored[k] = v.clone();
         }
     }
