@@ -30,6 +30,7 @@ import { makeSurface } from "./oneSurface";
 import { type FrameRect, frameRect, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { makeAddOns } from "./addOns";
+import { makeLinks } from "./links";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
 import { makeActivities } from "./activities";
@@ -43,6 +44,7 @@ import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection, selectionPlace } from "./selection";
+import { installFirstFocus } from "./firstFocus";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
@@ -249,6 +251,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamLift: (() => void) | null = null;
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
+  let firstFocusOn = false;
   let stopGlideKeys: (() => void) | null = null;
   let stopDismissWatch: (() => void) | null = null;
   let stopChromeWatch: (() => void) | null = null;
@@ -966,6 +969,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow(), (how) => seam.sourceNow(how));
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
+      // The first key pressed in this frame reaches the field the app focused as it opened (WebKit refuses that call until then).
+      if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; installFirstFocus(e.document); }
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
       // "Change it by pointing" on touch: a two-finger hold here tells the shell, which sees no touches inside a frame (once per document).
@@ -1166,6 +1171,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
   };
   const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
+  const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
@@ -1384,6 +1390,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     sidebar,
     /** Hand content to other apps: `mini.intents.send({intent: "share.url", data: {url}})`. CONTRACT § 3.8. */
     intents,
+    /** Where this app's own items went with "Send to…" (labs): `mini.links.of(back)`, each with `open()`. Empty in an older Mini or with the lab off. CONTRACT § 3.8, "Went to". */
+    links,
     /** The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. */
     addOns,
     /** One small item in the top band: `mini.status.set({icon: "download", text: "2"})`. CONTRACT § 5. */

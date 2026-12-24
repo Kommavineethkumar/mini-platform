@@ -2,9 +2,10 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const send = vi.fn(async (_: unknown): Promise<unknown> => ({ ok: true, handler: "dev.mini.teamboard/teamboard.task.create.v1", output: { task: { id: "tsk_9" } }, status: "ok" })), here = { context: { workspace: "local:me" } as Record<string, string>, heard: [] as ((c: unknown) => void)[] };
 const openView = vi.fn(), release = vi.fn(), occlude = vi.fn(() => release);
 const cap = vi.fn(async (_c: string, _op: string, a: { action: string; input: { name?: string } }): Promise<unknown> => ({ status: "ok", output: a.action === "notes.create.v1" ? { id: "n_7" } : { path: `Pictures/${a.input.name}`, name: a.input.name, bytes: 3 } }));
-vi.mock("../mini", () => ({ mini: { cap, intents: { send: vi.fn() }, ui: { toastError: vi.fn(), openView }, kv: { get: vi.fn(), set: vi.fn() } }, standalone: false, viewInstance: () => "v1", viewParams: () => ({}), ready: async () => ({}) }));
+vi.mock("../mini", () => ({ mini: { cap, get context() { return here.context; }, on: (_: string, f: (c: unknown) => void) => { here.heard.push(f); return () => { here.heard = here.heard.filter((x) => x !== f); }; }, intents: { send }, ui: { toastError: vi.fn(), openView }, kv: { get: vi.fn(), set: vi.fn() } }, standalone: false, viewInstance: () => "v1", viewParams: () => ({}), ready: async () => ({}) }));
 vi.mock("../pages", async () => {
   const { signal } = await import("@preact/signals");
   return { capturePageRect: vi.fn(), evalIn: vi.fn(async () => null), pageContainerRect: vi.fn(), pages: signal({}), cover: signal(false), visible: signal(true), onPageClosed: vi.fn() };
@@ -43,7 +44,7 @@ const press = async (text: string) => { await act(async () => { named(text).clic
 const key = async (k: string, on: Element, init: KeyboardEventInit = {}) => { await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init })); }); await settle(); };
 const now = () => must(L.editing());
 const lines = () => [...root.querySelectorAll<HTMLTextAreaElement>(".gd-text")];
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); S.tabs.value = { tabs: [{ id: "t1", url: "https://hall.example/", title: "Hall", private: false, lastActive: 1 } as never, { id: "t2", url: "https://b.example/", title: "B", private: false, lastActive: 1 } as never], groups: [], activeId: "t1", rev: 0 }; cap.mockClear(); openView.mockClear(); });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); S.tabs.value = { tabs: [{ id: "t1", url: "https://hall.example/", title: "Hall", private: false, lastActive: 1 } as never, { id: "t2", url: "https://b.example/", title: "B", private: false, lastActive: 1 } as never], groups: [], activeId: "t1", rev: 0 }; cap.mockClear(); openView.mockClear(); send.mockClear(); here.context = { workspace: "local:me" }; });
 afterEach(async () => { await act(async () => { L.drop(); render(null, root); }); root.remove(); document.querySelectorAll("[data-mini-overlays],.mini-dialog").forEach((e) => { e.remove(); }); });
 
 describe("the bar", () => {
@@ -107,6 +108,45 @@ describe("the editor", () => {
     expect(root.querySelector(".gd-said")?.textContent).toBe("Saved in Notes");
     await press("Open the note"); expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.notes", params: { noteId: "n_7", mode: "preview" } }));
     await press("Whole view"); expect(named("Save to Notes")).toBeTruthy();
+  });
+  const dialog = () => must(document.querySelector<HTMLElement>(".mini-dialog"));
+  it("adds it as a task, once, from a dialog that shows what goes", async () => {
+    await show({});
+    await press("More ways to keep it"); await press("Add as a task…");
+    expect(send).not.toHaveBeenCalled(); expect(cap).not.toHaveBeenCalled();
+    expect([...dialog().querySelectorAll(".gd-ticks li > span")].map((x) => x.firstChild?.textContent)).toEqual(["Press “Book”", "Press “Send”"]);
+    expect(dialog().textContent).toContain("https://hall.example/"); expect(dialog().textContent).toContain("your board"); expect(dialog().textContent).not.toContain("Teammates");
+    const title = must(dialog().querySelector<HTMLInputElement>(".inp")), box = must(dialog().querySelector<HTMLInputElement>("input[type=checkbox]"));
+    expect(title.value).toBe("How to book a room"); expect(box.checked).toBe(true);
+    await act(async () => { title.value = "x".repeat(250); title.dispatchEvent(new Event("input", { bubbles: true })); }); await act(async () => { box.click(); });
+    await act(async () => { named("Add task").click(); named("Add task").click(); }); await settle();
+    expect(send.mock.calls).toEqual([[{ intent: "create.task", data: { title: "x".repeat(200), notes: "Page: Hall\nhttps://hall.example/\n\n- [ ] Press “Book”\n- [ ] Press “Send”" } }]]); expect(cap).not.toHaveBeenCalled();
+    expect(root.querySelector(".gd-said")?.textContent).toBe("Task addedOpen the task");
+    await press("Open the task"); expect(openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_9" } });
+    await press("Close"); expect(L.guide.peek()).toBeNull();
+  });
+  it("says who sees it in a team workspace, also when the person goes there while it is open", async () => {
+    await show({}); await press("More ways to keep it"); await press("Add as a task…");
+    await act(async () => { here.context = { account: "acct_1", workspace: "ws_1" }; for (const f of here.heard) f(here.context); }); await settle();
+    expect(dialog().textContent).toContain("Everyone who sees the board sees this."); expect(dialog().textContent).toContain("Teammates see the words and not the pictures.");
+    await press("Add task"); expect(send).not.toHaveBeenCalled(); expect(dialog().querySelector("[role=alert]")?.textContent).toContain("Look at who sees the board here");
+    await press("Add task"); expect(send).toHaveBeenCalledTimes(1);
+  });
+  it("a picture that is not kept, and a refusal, are said in the dialog and nowhere else", async () => {
+    await show({}); await press("More ways to keep it"); await press("Add as a task…");
+    cap.mockResolvedValueOnce({ status: "denied", error: { code: "request_denied" } }); await press("Add task");
+    expect(dialog().querySelector("[role=alert]")?.textContent).toContain("Couldn’t keep the pictures"); expect(root.querySelector(".gd-said")?.textContent).toBe("");
+    send.mockResolvedValueOnce({ ok: false, status: "denied", error: { message: "Not allowed." } }); await press("Add without the pictures");
+    expect(JSON.stringify(send.mock.calls)).not.toContain("Picture:"); expect(dialog().querySelector("[role=alert]")?.textContent).toBe("Not allowed. Your guide is still here.");
+    await press("Cancel"); expect(document.querySelector(".mini-dialog")).toBeNull(); expect(root.querySelector(".gd-said")?.textContent).toBe(""); expect(L.hasUnsaved(must(L.guide.peek()))).toBe(true);
+  });
+  it("a guide without pictures is not asked about them; one too long goes to Notes instead", async () => {
+    const plain = (n: number, text: string) => startHistory({ title: "Long", steps: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, text, part: null, doc: { marks: [], cut: null, shown: [] } })) });
+    await show({ history: plain(2, "Go") }); await press("More ways to keep it"); await press("Add as a task…"); expect(dialog().querySelector("input[type=checkbox]")).toBeNull(); await press("Cancel");
+    await show({ history: plain(60, "a".repeat(300)) }); await press("More ways to keep it"); await press("Add as a task…");
+    expect(dialog().textContent).toContain("too long for one task"); expect(all().some((b) => b.textContent === "Add task")).toBe(false);
+    await act(async () => { must([...dialog().querySelectorAll("button")].find((b) => b.textContent === "Save to Notes")).click(); }); await settle();
+    expect(send).not.toHaveBeenCalled(); expect(cap.mock.calls.map((c) => c[2].action)).toEqual(["notes.create.v1"]); expect(document.querySelector(".mini-dialog")).toBeNull();
   });
   it("Escape leaves the text first, then asks", async () => {
     await show({});

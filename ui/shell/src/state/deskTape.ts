@@ -220,7 +220,7 @@ export function parseTape(raw: unknown): TapeRecord {
 export function momentToSaved(m: TapeMoment): SavedLayout {
   const open = m.panes.filter((p) => !p.blank);
   return {
-    id: m.id, name: "Desk from the tape", kind: "bundle", pinned: false, mode: m.mode, weights: [...m.weights],
+    id: m.id, name: "Desk from earlier", kind: "bundle", pinned: false, mode: m.mode, weights: [...m.weights],
     panes: open.map((p) => ({ col: p.col, appId: p.appId, viewId: p.viewId, size: m.weights[p.col], ...(p.params ? { params: { ...p.params } } : {}) })),
     ...(m.dock && !m.dock.blank ? { dock: { size: m.dock.size, span: m.dock.span, appId: m.dock.appId, viewId: m.dock.viewId, ...(m.dock.params ? { params: { ...m.dock.params } } : {}) } } : {}),
     createdAt: m.at, updatedAt: m.until,

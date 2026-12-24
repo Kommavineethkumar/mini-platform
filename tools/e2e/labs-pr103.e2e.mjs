@@ -44,7 +44,7 @@ async function boot() {
   const quick = page.getByRole("button", { name: "Quick start" }).first();
   if (await quick.count()) {
     await quick.click();
-    await page.getByRole("button", { name: "Open Dashboard" }).click({ timeout: 60000 });
+    await page.getByRole("button", { name: "Just look around" }).click({ timeout: 60000 });
   }
   await page.getByRole("toolbar", { name: "Favourites and apps" }).waitFor({ timeout: 30000 });
 }
@@ -286,9 +286,9 @@ tasks`;
     }, 0));
   };
 
-  await step("Fork the moment says it waits on Tape, and with Tape alone Rewind has no Fork from here", async () => {
+  await step("Fork the moment says it waits on Tape, and with Tape alone Rewind has no Open this moment as a new room", async () => {
     await setLab("fork", true);
-    assert.match(flat(await page.locator('[data-setting="lab-fork"]').textContent()), /Needs Tape/);
+    assert.match(flat(await page.locator('[data-setting="lab-fork"]').textContent()), /Needs Rewind the desk/);
     await setLab("fork", false);
     await setLab("tape", true);
     await openApp("Canvas");
@@ -300,8 +300,8 @@ tasks`;
     assert.equal(await page.locator(".fk-branch").count(), 0);
     await snap("labs-pr103-fork-off");
     await shut();
-    const options = await palette("Fork from here");
-    assert.ok(!options.some((o) => /^Fork from here/.test(o)), `no Fork command while off: ${options.join(" | ")}`);
+    const options = await palette("Open this moment as a new room");
+    assert.ok(!options.some((o) => /^Open this moment as a new room/.test(o)), `no Fork command while off: ${options.join(" | ")}`);
     await shut();
   });
 
@@ -323,8 +323,8 @@ tasks`;
     await page.locator(".fk-branch").waitFor({ timeout: 15000 });
     const branch = flat(await page.locator(".fk-branch").textContent());
     assert.match(branch, /Nothing the Agent did was run again/);
-    assert.match(branch, /Keep fork/);
-    assert.match(branch, /Close fork/);
+    assert.match(branch, /Keep this copy/);
+    assert.match(branch, /Close this copy/);
     assert.equal(await rooms(), before + 1);
     assert.equal(await page.locator(".dt-dialog").count(), 0);
     await snap("labs-pr103-fork-on");
