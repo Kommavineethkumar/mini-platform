@@ -5,6 +5,7 @@ import { jobsBlock, keepJob, keepJobSpec, readBotJobs } from "./bot-jobs";
 import { looksOf } from "./bot-looks";
 import { bringUpdateSpec, broughtBlock, readBotUpdates } from "./bot-updates";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
+import { deepCopy } from "./copy";
 import { noteEasy, pickEasyModel, type EasyModel } from "./easy-steps";
 import { costPlatform, CostLimit, addCost, offCostLimit, onCostLimit, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
@@ -5617,14 +5618,12 @@ function wordCount(s: string): number {
 }
 
 function structuredCopy<T>(v: T): T {
-  if (typeof globalThis.structuredClone === "function") {
-    try {
-      return globalThis.structuredClone(v);
-    } catch {
-      // Values carrying optional function fields cannot be structured-cloned; fall back to JSON cloning.
-    }
+  try {
+    return deepCopy(v);
+  } catch {
+    // Values carrying optional function fields cannot be copied as they are; JSON leaves those out.
+    return JSON.parse(JSON.stringify(v)) as T;
   }
-  return JSON.parse(JSON.stringify(v)) as T;
 }
 
 /** From how long a result is worth pointing back to, against the words that say so. */

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.18.0",
+  "version": "0.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -969,6 +969,10 @@
                     "type": "string"
                   }
                 },
+                "guests": {
+                  "type": "integer",
+                  "description": "How many people from outside the workspace come along. Left out when nobody brings any"
+                },
                 "notThisTime": {
                   "type": "array",
                   "description": "Who said that they do not eat along",
@@ -1071,6 +1075,10 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "whoGets": {
+                  "type": "string",
+                  "description": "Who said they get it, if anyone"
                 }
               },
               "required": [

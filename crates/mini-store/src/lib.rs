@@ -7,6 +7,8 @@ pub use mini_contract;
 
 mod docs_index;
 mod history_index;
+#[cfg(test)]
+mod history_place_tests;
 mod kv_cache;
 pub mod protect;
 mod restore;
@@ -18,7 +20,7 @@ pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREF
 pub use protect::Protection;
 pub use restore::{RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RowState, WayBackSize};
 pub use restore_undo::{UndoDone, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES, UNDO_NS};
-pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource};
+pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource, UnplacedVisit};
 
 use mini_contract::{
     now_ms, ActivityEvent, Actor, ApprovalRequest, Context, ErrorCode, Grant, InstalledApp,
@@ -30,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 /// The destination and decision authority of a dispatched action.
@@ -713,6 +715,8 @@ pub struct Store {
     kv_leash_flagged_revision: AtomicU64,
     kv_mcp_revision: AtomicU64,
     leash_revision: AtomicU64,
+    /// `history` has its optional `workspace` column (sealed.rs `history_place_column`).
+    history_places: AtomicBool,
     kv_cache: kv_cache::KvCache,
 }
 
@@ -777,6 +781,7 @@ impl Store {
             kv_leash_flagged_revision: AtomicU64::new(0),
             kv_mcp_revision: AtomicU64::new(0),
             leash_revision: AtomicU64::new(0),
+            history_places: AtomicBool::new(false),
             kv_cache: kv_cache::KvCache::default(),
         }
     }
@@ -974,6 +979,8 @@ impl Store {
             tx.pragma_update(None, "user_version", v).map_err(db_err)?;
             tx.commit().map_err(db_err)?;
         }
+        let places = sealed::has_history_places(&conn)?;
+        self.history_places.store(places, Ordering::SeqCst);
         Ok(())
     }
 
@@ -4370,6 +4377,7 @@ mod tests {
                 app: None,
                 profile: None,
             },
+            workspace: None,
         };
         let titles = || -> Vec<(String, String)> {
             let q = HistoryQuery {
