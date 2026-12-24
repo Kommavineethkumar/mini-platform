@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -377,6 +377,57 @@
       "handler": "ui"
     },
     {
+      "id": "schedule.event.type.v1",
+      "title": "Add an event from one line",
+      "description": "Adds one event to the person's Schedule from one line they typed, such as \"Lunch with Sam tomorrow 1pm\" or \"Standup every weekday 9:30 15 min\". The line has to say what and at what time; English words are read. It is an Only me event: nobody else sees it, a name after with stays in the title, nobody is invited, and a team schedule is never touched. To add an event from fields, use schedule.event.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "string",
+            "description": "What and when, like \"Lunch with Sam tomorrow 1pm\"."
+          }
+        },
+        "required": [
+          "line"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          },
+          "reminders": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "schedule.event.undo.v1",
       "title": "Take back an event an app just added",
       "description": "Takes back the one Only me event the asking app added for one of its own tasks, only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
@@ -582,7 +633,7 @@
       {
         "id": "add",
         "title": "Add an event",
-        "subtitle": "Only you see it",
+        "subtitle": "Type what and when. Only you see it",
         "icon": "plus",
         "keywords": [
           "new event",
@@ -591,21 +642,11 @@
           "block time"
         ],
         "mode": "run",
-        "action": "schedule.event.create.v1",
+        "action": "schedule.event.type.v1",
         "arguments": [
           {
-            "name": "title",
-            "title": "Event",
-            "required": true
-          },
-          {
-            "name": "date",
-            "title": "Day, like 2026-12-31",
-            "required": true
-          },
-          {
-            "name": "time",
-            "title": "Time, like 14:30",
+            "name": "line",
+            "title": "Event, like lunch tomorrow 1pm",
             "required": true
           }
         ]
@@ -616,7 +657,7 @@
     {
       "id": "next",
       "title": "Up next",
-      "description": "What is running and what comes next on your schedule; with the River lab on, the next two islands of today and the free time between them. Titles of Only me events (and of a local workspace's events) stay hidden when Mini is locked.",
+      "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With the River lab on it shows the next two islands of today. Titles only you can see stay hidden while Mini is locked.",
       "action": "schedule.widget.next.v1",
       "sizes": [
         "s",
@@ -636,8 +677,10 @@
       "preview": {
         "kind": "timeline",
         "title": "Up next",
+        "value": 8,
+        "subtitle": "min to go",
         "glance": {
-          "text": "Next in 25 min",
+          "text": "Next in 8 min",
           "icon": "cal"
         },
         "items": [
@@ -656,7 +699,7 @@
           {
             "id": "1-1",
             "title": "Private appointment",
-            "subtitle": "Meeting",
+            "subtitle": "45 min gap",
             "time": 1700003600000,
             "icon": "users",
             "private": true,
@@ -666,12 +709,21 @@
             }
           }
         ],
-        "footer": {
-          "text": "Open Schedule",
-          "open": {
-            "app": "dev.mini.schedule",
-            "view": "main"
+        "actions": [
+          {
+            "id": "schedule.event.join.v1",
+            "label": "Join",
+            "icon": "present",
+            "input": {
+              "id": "design-review"
+            }
           }
+        ],
+        "add": {
+          "id": "schedule.event.type.v1",
+          "label": "Add an event",
+          "field": "line",
+          "placeholder": "Add: lunch tomorrow 1pm"
         }
       }
     }

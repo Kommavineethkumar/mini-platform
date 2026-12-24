@@ -140,8 +140,8 @@ Every workspace PDF you have open is a row in Mini's sidebar, with its title and
 * **Closing a row** goes back to the start screen, as Close PDF does. With a comment not sent yet, the PDF stays open and Reader says why.
 * **The plus** opens a Reader with nothing open, or uses this one when nothing is open in it.
 
-A pinned PDF keeps its pin's row and has no second one. *Back to where you were* in that row's menu still moves the view
-it is asked in. A PDF chosen from the computer and a review have no row, because they have
+A pinned PDF keeps its pin's row and has no second one. *Back to where you were* in that row's menu never takes
+the place of another PDF either: while the view shows one, the pinned PDF opens in a view of its own, on the kept spot. A PDF chosen from the computer and a review have no row, because they have
 no place in the workspace to open again. Rows belong to the workspace they were made in.
 
 ## Keyboard

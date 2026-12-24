@@ -1,7 +1,7 @@
 import { cardWish, openTabOfSite } from "./core/cardWish";
 import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { owners, pages, takePageCommitted } from "./pages";
-import { activate, openTab, switchableTabs } from "./tabActions";
+import { activate, openTab, reopenClosedTab, switchableTabs } from "./tabActions";
 import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
@@ -158,6 +158,11 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   }
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
     return applyElementPop(params.url, params.popElement, opts);
+  }
+  // The Open tabs widget's last line: open the Browser on the tab that was closed last, as Shift+Cmd+T does.
+  if (params.reopen === "last" && params.tabId === undefined && params.url === undefined) {
+    if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
+    return;
   }
   // Open beside requests an independent start page even when another pane owns the active tab.
   if (params.fresh === true && params.tabId === undefined && params.url === undefined) {

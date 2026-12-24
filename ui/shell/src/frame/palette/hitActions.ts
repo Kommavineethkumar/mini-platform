@@ -40,7 +40,7 @@ export interface HitContext { actions: readonly Pick<ActionInfo, "id">[]; instal
 const COPY = "Mod+Shift+C", DONE = "Mod+Shift+D", PIN = "Mod+Shift+P", BOOKMARK = "Mod+Shift+B", RUN = "Mod+Shift+R";
 const TASK_UPDATE = "teamboard.task.update.v1", NOTE_UPDATE = "notes.update.v1", NOTE_GET = "notes.get.v1", NOTE_CREATE = "notes.create.v1",
   BOOKMARK_ADD = "browser.bookmark.add.v1", FOCUS_START = "focus.session.start.v1", CHAT_READ = "agent.conversations.read.v1",
-  RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
+  EVENT_JOIN = "schedule.event.join.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 /** Columns offered at once; the menu has a field that finds one by name. */
 const COLUMNS_MAX = 60;
 
@@ -173,8 +173,17 @@ const bot: Rows = (h, c) => (h.blocked || !c.has(BOT_TRIGGER) ? [] : [{
   does: { do: "trigger", action: BOT_TRIGGER, said: (o) => (obj(o).fired === false ? `${named(h.title)} did not run. Open it to see why.` : `${named(h.title)} ran.`) },
 }]);
 
+/** From ten minutes before it starts until it ends, as the Schedule itself joins it. */
+const event: Rows = (h, c) => {
+  const call = h.facts?.call, name = named(h.title);
+  return call && c.now >= call.from && c.now < call.until && c.has(EVENT_JOIN) ? [{
+    id: "join", title: "Join it", icon: "present",
+    does: { do: "run", action: EVENT_JOIN, input: { id: h.ref }, question: `Join ${name}?`, said: (o) => (obj(o).joined === false ? line(str(obj(o).message)) || `Could not join ${name}.` : line(str(obj(o).message)) || `Joining ${name}.`) },
+  }] : [];
+};
+
 const BY_KIND: Partial<Record<CrossKind, Rows>> = {
-  task, note, tab, recent: file, file, chat, recipe, bot,
+  task, note, tab, event, recent: file, file, chat, recipe, bot,
   bookmark: (h, c) => [...copyAddress(h), ...saveAsNote(h, c)],
   history: (h, c) => [...copyAddress(h), ...saveAsNote(h, c), ...bookmark(h, c)],
 };

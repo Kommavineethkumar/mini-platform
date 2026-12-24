@@ -10,7 +10,7 @@ import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { useKeepFocus } from "./keepFocus";
-import { isPdfPath, openTarget, requirePdfPath } from "./policy";
+import { isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
 import { documentCapture, keptAboutView, passageSource, shareText } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
@@ -452,6 +452,8 @@ export function App() {
       if (ref) { void openReview(ref); return; }
       const target = openTarget(p);
       if (!target.path) return;
+      const place = placeTarget(p);
+      if (place && placesRef.current) { void placesRef.current.arrive(place.path, place.more).catch((e) => setNotice(explain(e))); return; }
       // Study (Labs): Canvas's "Open in Reader" names the excerpt a node of the map came from; it is lit once the study is read.
       const ex = (p as { excerpt?: unknown } | null)?.excerpt;
       if (typeof ex === "string" && /^x[a-z0-9]{10}$/.test(ex)) { try { studyRef.current?.arrive(requirePdfPath(target.path), ex); } catch { /* openPath says why */ } }
