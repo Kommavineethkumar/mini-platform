@@ -9,6 +9,7 @@ import { editOrigin, sourceLabel, usable } from "../core/skills";
 import { runbookWords } from "../core/skillSteps";
 import type { Controller, UiState } from "./controller";
 import { dragHasFiles } from "./images";
+import { firstControl, keepFocus } from "./keyFocus";
 import { SKILL_ACCEPT, takeSkillDrop } from "./skillDrop";
 import type { PackedSkill } from "../core/skillPackage";
 import type { SkillAddState, SkillEditState } from "./uiState";
@@ -46,6 +47,12 @@ function SkillEditor({ c, edit }: { c: Controller; edit: SkillEditState }) {
   const [body, setBody] = useState(edit.steps);
   useEffect(() => { setBody(edit.steps); }, [edit.steps]);
   const busy = edit.phase !== "editing";
+  // Edit goes as this opens, so the keyboard comes in with it once the boxes are there; not from where the person has moved on to.
+  const ready = edit.phase !== "loading";
+  useEffect(() => {
+    const at = document.activeElement;
+    if (ready && (!at || at === document.body || at.closest("li")?.contains(description.current))) description.current?.focus();
+  }, [ready]);
   const save = () => {
     if (!busy && !composing.current && description.current && steps.current) void c.saveSkillEdit(description.current.value, steps.current.value);
   };
@@ -187,6 +194,25 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     const on: [string, (e: DragEvent) => void][] = [["dragenter", enter], ["dragover", move], ["dragleave", leave], ["drop", drop]];
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
     return () => { for (const [name, fn] of on) el.removeEventListener(name, fn as EventListener); };
+  }, [c]);
+  // Cancel, Save, Reset to original, Keep my changes, Show all: each takes itself away. The keyboard stays on its skill (on the
+  // button that brings the same thing back, when there is one), and goes to Add a skill when the file under review is let go.
+  const adding = useRef(false);
+  adding.current = !!sheet.add;
+  useEffect(() => {
+    const el = area.current?.closest<HTMLElement>(".mini-sheet") ?? area.current?.parentElement;
+    if (!el) return;
+    return keepFocus(el, ({ gone, row, at }) => {
+      if (adding.current) return null; // the name box takes the keyboard when the file has been read
+      const said = gone.textContent?.trim() ?? "";
+      const named = (l: string) => [...(row ?? el).querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith(l));
+      if (row && said.startsWith("Reset to")) return firstControl([row.querySelector("fieldset"), row]);
+      if (row) return (/^Keep/.test(said) ? named("Reset /") : named("Edit /")) ?? firstControl([row]);
+      const rows = [...el.querySelectorAll<HTMLElement>(".skill-list > li")];
+      if (said.startsWith("Show all")) return firstControl([rows[FIRST_ROWS]]);
+      const add = [...el.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Add a skill");
+      return at < 0 && add ? add : firstControl([rows[Math.min(Math.max(0, at), rows.length - 1)], el]);
+    }, { rows: ".skill-list > li" });
   }, [c]);
   const q = filter.trim().replace(/^\//, "").toLowerCase();
   const found = q ? skills.filter((k) => k.name.toLowerCase().includes(q) || (k.description ?? "").toLowerCase().includes(q)) : skills;
