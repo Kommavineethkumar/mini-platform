@@ -315,7 +315,7 @@ textarea { resize: vertical; min-height: 64px; }
 .m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); }
 .m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); }
 /* The open tab: the readable accent, a heavier word and a bar over it, so it is not told by its colour alone. */
-.m-tabs button.on { color: var(--accent-text); font-weight: var(--fw-semibold); box-shadow: inset 0 2px 0 var(--accent); }
+.m-tabs button.on { color: var(--accent-text); font-weight: var(--fw-semibold); box-shadow: inset 0 2px 0 var(--accent); } /* style-ok: the bar over the open tab */
 .m-tab-ic { position: relative; display: inline-flex; }
 .m-badge { position: absolute; top: -5px; right: -10px; min-width: 16px; height: 16px; padding: 0 var(--sp-1); border-radius: var(--c-badge-r, var(--r-md)); background: var(--badge-red); color: var(--on-badge); font-size: 10px; line-height: 16px; text-align: center; }
 .m-forget { align-self: flex-start; }
@@ -391,7 +391,7 @@ textarea { resize: vertical; min-height: 64px; }
 .pocket-label { overflow: hidden; text-overflow: ellipsis; }
 .pocket-opts { display: flex; gap: var(--sp-15); white-space: nowrap; }
 .pocket-opt { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 36px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--sheet); color: var(--ink2); box-shadow: var(--pill-shadow); font-size: var(--fs-sm); }
-.pocket-opt[aria-pressed="true"] { color: var(--accent-text); font-weight: var(--fw-semibold); box-shadow: inset 0 0 0 1.5px currentColor; }
+.pocket-opt[aria-pressed="true"] { color: var(--accent-text); font-weight: var(--fw-semibold); box-shadow: inset 0 0 0 1.5px currentColor; } /* style-ok: the chosen option's edge */
 .pocket-sheet { display: flex; flex-direction: column; gap: var(--sp-2); max-height: min(70vh, 560px); }
 .pocket-sheet-head { display: flex; align-items: center; gap: var(--sp-2); }
 .pocket-field { flex: 1; min-width: 0; }
