@@ -3,7 +3,7 @@
 // "Glass on this machine" says what this machine really draws (glassCapability.ts); Fog and its meter keep chrome text readable over
 // the wallpaper (glassFog.ts), from docs/design/mini-vision/settings.html#looks.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Field, Segmented, Select, Toggle, Range, systemName } from "@mini/kit";
+import { Button, Field, Segmented, Select, Toggle, Range, platformKind, systemName } from "@mini/kit";
 import {
   batterySaver, GLASS_DEFAULTS, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassSupported, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, REFLECTION_MAX,
   REFLECTION_PRESETS, reflectionPreset, setGlassClarity, setGlassFog, setGlassMotion, setGlassReflection, setGlassStyle, setGlassTint, setGlassTintStrength, setGlassWallpaper, setLook,
@@ -19,7 +19,8 @@ const ROW = { display: "flex", alignItems: "center", gap: 8 };
 const FIELDSET = { border: 0, padding: 0, margin: 0, minWidth: 0 };
 
 function lookSub(): string {
-  if (!glassSupported.value) return "Liquid Glass needs macOS 26 or later.";
+  // On Windows "needs macOS 26" reads as an update to wait for.
+  if (!glassSupported.value) return platformKind() === "windows" ? "Liquid Glass is only on a Mac, so this PC shows Classic." : "Liquid Glass needs macOS 26 or later.";
   if (lookPref.value === "liquid" && reduceTransparency.value) return "Classic while Reduce transparency is on in macOS.";
   if (lookPref.value === "liquid" && transparencyReduced.value) return "Classic while Reduce transparency is on in Mini.";
   if (lookPref.value === "liquid" && lowPowerMode.value) return "Classic while Low Power Mode is on.";

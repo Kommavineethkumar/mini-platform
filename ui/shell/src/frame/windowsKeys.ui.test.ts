@@ -33,13 +33,13 @@ it("the command bar's footer", async () => {
   on("windows");
   await show(h(Palette, {}));
   const win = keys(".pal-foot");
-  expect(win).toEqual(expect.arrayContaining(["Enter", "Ctrl+1–9", "Alt+↑↓"]));
+  expect(win).toEqual(expect.arrayContaining(["Enter", "Ctrl+1–9", "Alt+↑↓", "Esc"]));
   expect(win.join(" ")).not.toMatch(/[⌘⌥⇧↵⇥]|Ctrl\d|CtrlZ/);
   expect(document.querySelector(".pal-reel")?.getAttribute("title")).toBe("Where to look · Alt+↑ Alt+↓");
   act(() => render(null, root));
   on("mac");
   await show(h(Palette, {}));
-  expect(keys(".pal-foot")).toEqual(expect.arrayContaining(["↵", "⌘1–9", "⌥↑↓"]));
+  expect(keys(".pal-foot")).toEqual(expect.arrayContaining(["↵", "⌘1–9", "⌥↑↓", "esc"]));
   expect(document.querySelector(".pal-reel")?.getAttribute("title")).toBe("Where to look · ⌥↑ ⌥↓");
 });
 
