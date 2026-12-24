@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { formatShortcut, applyMotion } from "@mini/kit";
+import { applyMotion, formatShortcut } from "@mini/kit";
 import { Panes } from "./Panes";
 import { COMMONS_COMMANDS, COMMONS_OPEN, COMMONS_PALETTE_COMMANDS, COMMONS_RESET, COMMONS_SHORTCUT, COMMONS_TOGGLE, isCommonsKey } from "./commonsCommands";
 import { labCommons, labPaper, labRemoteHand, labZoomOut } from "../state/labs";

@@ -1,5 +1,5 @@
 import { tableProblems } from "../src/core/app/records";
-import { ICONS } from "@mini/kit/src/icons";
+import { isGlyph } from "../src/core/appIcon";
 import { describe, expect, it } from "vitest";
 import { applyEdits } from "../src/core/app/edits";
 import { DEFAULT_STYLE } from "../src/core/app/look";
@@ -77,12 +77,12 @@ describe("systemPrompt", () => {
     expect(systemPrompt()).not.toContain('"schedule"');
   });
 
-  it("lists only icons the kit has", () => {
+  it("lists only symbols an app can have", () => {
     const list = /"icon":"<one of: ([^>]+)>"/.exec(systemPrompt());
     expect(list).not.toBeNull();
     const icons = (list?.[1] ?? "").split(",").map((name) => name.trim());
     expect(icons.length).toBeGreaterThan(5);
-    for (const icon of icons) expect(Object.keys(ICONS)).toContain(icon);
+    for (const icon of icons) expect(isGlyph(icon), icon).toBe(true);
   });
 });
 

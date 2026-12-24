@@ -725,6 +725,15 @@ pub fn kept_rect(at: (f64, f64), (w, h): (f64, f64), work_areas: &[MonitorRect])
 mod tests {
     use super::*;
 
+    /// Windows: the icon is in the taskbar at the bottom of a 1920 x 1080 screen, and what is left above it is 1032 high.
+    #[test]
+    fn the_popover_stays_above_a_taskbar_at_the_bottom() {
+        let icon = (1700.0, 1040.0, 24.0, 40.0);
+        let (x, y, w, h) = popover_rect(icon, (0.0, 0.0, 1920.0, 1032.0), 360.0, 480.0);
+        assert!(y + h <= 1032.0, "it would cover the icon that was pressed: {y} + {h}");
+        assert!(x + w <= 1920.0 && x > 1400.0, "near the icon: {x}");
+    }
+
     #[test]
     fn a_kept_window_comes_back_where_it_was_left_while_that_screen_is_there() {
         let screens: [MonitorRect; 2] = [(0.0, 25.0, 1440.0, 875.0), (1440.0, 0.0, 1920.0, 1080.0)];

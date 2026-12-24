@@ -1,0 +1,61 @@
+// @vitest-environment happy-dom
+// A request for approval over an app's message box rests above it (frame/toastLift.ts), one or several waiting, and goes back to
+// its corner when the box is gone. The test DOM lays nothing out, so the sizes a browser would measure are given here.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { ApprovalRequest } from "@mini/types";
+import { Toasts } from "./Overlays";
+import { setKeepClear } from "../state/keepClear";
+import { dismissedRequests, pendingRequests, toasts } from "../state/store";
+
+const TOAST_H = 118, REST = 804;
+let root: HTMLElement;
+const lift = () => Number.parseFloat(root.querySelector<HTMLElement>(".toasts")?.style.getPropertyValue("--toast-lift") || "0");
+const request = (id: string): ApprovalRequest => ({ id, status: "pending", kind: "action", risk: "low", summary: `Create a note ${id}`, createdAt: Date.now(), expiresAt: Date.now() + 600_000, actor: { kind: "app", id: "dev.mini.agent" } }) as unknown as ApprovalRequest;
+/** The Agent's message box: `top` to the bottom of its pane. */
+const messageBox = (top: number, x = 396, w = 760) => setKeepClear("chat", { rects: [{ x: x - 274, y: top, w, h: 802 - top }], frame: document.createElement("iframe"), shown: () => true, box: () => ({ left: 274, top: 0, width: 1006, height: 818, scale: 1 }) });
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(TOAST_H);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(420);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const bottom = REST - lift();
+    return (this.classList.contains("mini-toasts") ? { left: 844, right: 1264, width: 420, height: 0, top: bottom, bottom, x: 844, y: bottom } : { left: 0, right: 0, width: 0, height: 0, top: 0, bottom: 0, x: 0, y: 0 }) as DOMRect;
+  });
+  toasts.value = []; dismissedRequests.value = new Set(); pendingRequests.value = [];
+  root = document.createElement("div"); document.body.append(root);
+  act(() => { render(h(Toasts, {}), root); });
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); setKeepClear("chat", null); pendingRequests.value = []; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it("one request rests above the box, follows a draft that grows, and returns to its corner when the box is gone", () => {
+  act(() => { messageBox(712); pendingRequests.value = [request("a")]; });
+  expect(root.querySelectorAll(".mini-toast")).toHaveLength(1);
+  expect(REST - lift()).toBeLessThan(712);
+  const first = lift();
+  act(() => messageBox(560));
+  expect(REST - lift()).toBeLessThan(560);
+  expect(lift() - first).toBe(712 - 560);
+  act(() => setKeepClear("chat", null));
+  expect(lift()).toBe(0);
+});
+it("with several waiting, the cards behind stay off a box above them too, and all can still be answered", () => {
+  act(() => { setKeepClear("chat", { rects: [{ x: 0, y: 540, w: 900, h: 100 }, { x: 0, y: 780, w: 900, h: 22 }], frame: document.createElement("iframe"), shown: () => true, box: () => ({ left: 274, top: 0, width: 1006, height: 818, scale: 1 }) }); pendingRequests.value = [request("a")]; });
+  expect(REST - lift()).toBe(780 - 8); // one fits between the two boxes
+  act(() => { pendingRequests.value = [request("a"), request("b"), request("c")]; });
+  expect(REST - lift()).toBe(540 - 8); // three do not: their edges would touch the upper one
+  expect(root.querySelectorAll(".mini-toast")).toHaveLength(3);
+});
+it("leaves a request in its corner beside a box it does not touch", () => {
+  act(() => { messageBox(712, 290, 480); pendingRequests.value = [request("a")]; });
+  expect(lift()).toBe(0);
+});
+it("the shell's sheet moves the stack by that much, over the kit's own place", () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css"), "utf8");
+  expect(css).toContain(".toasts .mini-toasts { bottom: calc(var(--toast-bottom, 16px) + var(--toast-lift, 0px)); }");
+});

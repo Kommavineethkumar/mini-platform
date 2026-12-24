@@ -3,6 +3,7 @@
 // of the app it has open, and rows that are new, changed or gone in the kept list. So no view undoes what another just said.
 // Pure: no DOM, no host.
 import type { SidebarEntry } from "@mini/sdk";
+import { faceFrom, faceUrl } from "./appIcon";
 import type { ProjectInfo } from "./persist";
 
 /** Rows kept in the sidebar: the apps changed last. The rest are under Your apps. */
@@ -32,7 +33,7 @@ export interface ThisView {
   news: boolean;
 }
 
-type Row = Pick<SidebarEntry, "id" | "kind" | "title" | "subtitle" | "lastActiveAt" | "state" | "ownerInstance">;
+type Row = Pick<SidebarEntry, "id" | "kind" | "title" | "icon" | "subtitle" | "lastActiveAt" | "state" | "ownerInstance">;
 const titled = (name: string | undefined): string => (name?.trim() || "New app").slice(0, TITLE_MAX);
 
 /** The changes that bring `have` (this app's rows as Mini has them) in line with the kept apps and this view. */
@@ -51,8 +52,9 @@ export function rowChanges(have: readonly SidebarEntry[], projects: readonly Pro
     const theirs = others && !dead;
     const state = mine ? { active: true, ...(view.building ? { loading: true } : {}), ...(view.asks || view.news ? { unread: true } : {}) } : theirs ? old?.state ?? {} : {};
     const subtitle = mine ? (view.asks ? "Needs your answer" : view.building ? "Building" : undefined) : theirs ? old?.subtitle : undefined;
+    const title = titled(mine ? view.name ?? p.name : p.name || (theirs ? old?.title : undefined));
     const row: Row = {
-      id, kind: "item", title: titled(mine ? view.name ?? p.name : p.name || (theirs ? old?.title : undefined)), ...(subtitle ? { subtitle } : {}), state,
+      id, kind: "item", title, ...(p.mark ? { icon: faceUrl(faceFrom({ id: p.id, name: title, mark: p.mark })) } : {}), ...(subtitle ? { subtitle } : {}), state,
       lastActiveAt: mine && view.building ? now : Math.max(p.updatedAt, theirs ? old?.lastActiveAt ?? 0 : 0),
       // Mini keeps an owner it is not given, so letting go of a row is said out loud.
       ownerInstance: mine ? view.me : theirs ? old?.ownerInstance ?? "" : "",
@@ -64,6 +66,6 @@ export function rowChanges(have: readonly SidebarEntry[], projects: readonly Pro
 }
 
 function differs(old: SidebarEntry, row: Row, beat: boolean): boolean {
-  return beat || old.title !== row.title || (old.subtitle ?? "") !== (row.subtitle ?? "") || (old.ownerInstance ?? "") !== (row.ownerInstance ?? "")
+  return beat || old.title !== row.title || (old.icon ?? "") !== (row.icon ?? "") || (old.subtitle ?? "") !== (row.subtitle ?? "") || (old.ownerInstance ?? "") !== (row.ownerInstance ?? "")
     || (old.lastActiveAt ?? 0) !== (row.lastActiveAt ?? 0) || (["active", "loading", "unread"] as const).some((k) => !!old.state?.[k] !== !!row.state?.[k]);
 }

@@ -39,7 +39,8 @@ import { type Asked, askAbout, askOn } from "../core/askabout";
 import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
 import { afterTurn } from "../core/afterTurn";
-import { type AppMark, type AppPicture, markOf, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
+import { type AppMark, markOf } from "../core/appIcon";
+import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesSentence } from "../core/app/crossApp";
@@ -1229,7 +1230,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }, [host.store]);
   useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps]);
-  // Each app on Start shows its own icon and colour, and with App pictures (Labs) its first screen, drawn small in a sealed frame.
+  // Each app on Start shows its own icon, and with App pictures (Labs) its first screen, drawn small in a sealed frame.
   // Both come from the kept app, which is read again only when it has changed since (the list's `updatedAt`).
   const [marks, setMarks] = useState<Record<string, AppMark>>({});
   const [pictures, setPictures] = useState<Record<string, AppPicture>>({});
@@ -1251,8 +1252,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     let live = true;
     void Promise.all(want.map(async ({ a, at }) => {
       try {
-        const { app, id } = await host.store.project(a.id);
-        return { a, at, id, mark: markOf(app), pic: at.endsWith(" picture") ? pictureOf(app?.html) : undefined };
+        const kept = await host.store.project(a.id);
+        const { app, id } = kept;
+        return { a, at, id, mark: app ? markOf(kept) : undefined, pic: at.endsWith(" picture") ? pictureOf(app?.html) : undefined };
       } catch { return { a, at, id: undefined, mark: undefined, pic: undefined }; }
     })).then((got) => {
       if (!live) return;
@@ -1269,9 +1271,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setMarks(put((g) => g.mark));
       setAppIds(put((g) => g.id));
       setPictures(put((g) => g.pic));
+      // Apps kept before the list noted icons: note theirs once, so the sidebar's rows have them too.
+      const lacking = got.filter((g) => g.mark && !g.a.mark);
+      if (lacking.length) void host.store.noteMarks(Object.fromEntries(lacking.map((g) => [g.a.id, g.mark as AppMark]))).then(refreshApps, () => {});
     });
     return () => { live = false; };
-  }, [picturesLab, atStart, apps, host.store]);
+  }, [picturesLab, atStart, apps, host.store, refreshApps]);
   const openApp = async (id: string) => {
     const seq = ++switchSeq.current;
     setAppsNotice(undefined);

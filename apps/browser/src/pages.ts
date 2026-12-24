@@ -2629,7 +2629,7 @@ export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = 
   if (!answersScripts(tabId)) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
   const r =await evalIn<{ url: string; html: string; error?: string }>(tabId, opts.typeset ? TYPESET_FETCH_SCRIPT : READER_FETCH_SCRIPT);
   if (!r?.html) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
-  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true } : { tables: true }), url: r.url };
+  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true, links: r.url } : { tables: true, links: r.url }), url: r.url };
   if (!opts.typeset) return article;
   const want = figuresWanted(article);
   if (!want.length) return article;

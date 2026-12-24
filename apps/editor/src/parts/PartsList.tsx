@@ -7,7 +7,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { ensureSyntaxTree, language, syntaxTree } from "@codemirror/language";
 import type { Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { EmptyPanel, Icon, Kbd } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, formatShortcut } from "@mini/kit";
 import { fuzzy } from "../fuzzy";
 import { colLetter } from "../grid/csv";
 import { type Part, KIND_WORDS, parents, partAt, partRule, partsOf } from "./parts";
@@ -149,7 +149,7 @@ export function PartsList({ view, name, onClose }: { view: EditorView; name: str
           {!q.trim() && got.parts.length > MAX_ROWS && <EmptyPanel size="inline" icon={null} title={`The first ${MAX_ROWS} of ${got.parts.length.toLocaleString()}. Type to find the rest.`} />}
           {got.partial && <EmptyPanel size="inline" icon={null} title="This file is long, so only its first part could be read." />}
         </div>
-        <div class="qo-foot"><Kbd>↑↓</Kbd> look <Kbd>↵</Kbd> go there <Kbd>esc</Kbd> back to where you were</div>
+        <div class="qo-foot"><Kbd>↑↓</Kbd> look <Kbd>{formatShortcut("Enter")}</Kbd> go there <Kbd>esc</Kbd> back to where you were</div>
       </div>
     </>
   );

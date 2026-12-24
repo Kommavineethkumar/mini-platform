@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { IslandModeEvent } from "@mini/sdk";
 import { reducedMotion } from "@mini/kit";
-import { isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
+import { isDown, isUp, shortcutLabel, detectPlatform } from "@mini/sdk/shortcut";
 import { closingSeconds, type VoiceCall, type VoiceFace } from "@mini/sdk/voice-session";
 import { isEndKey, isMuteKey, keyLabels } from "../core/keys";
 import type { ModeClient } from "../core/modes";
@@ -106,6 +106,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
 
     const follow = (e: IslandModeEvent) => {
       sc.setSafeLeft(e.safeLeft);
+      els.root.style.setProperty("--safe-r", `${e.safeRight ?? 0}px`);
       sc.setChip(e.chip.right + e.chip.width);
       els.root.style.setProperty("--chip-r", `${e.chip.right + e.chip.width}px`);
       if (e.phase === "start") {
@@ -168,7 +169,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const statusText = closingIn === null ? s.status : `Closing in ${closingIn} s`;
   const said = useSaid(s.status, s.text, f === "listening");
   const stage = modes.state.target === "stage";
-  const label = shortcutLabel(s.shortcut.accelerator || "Mod+Shift+Space", isMac ? "mac" : "linux");
+  const label = shortcutLabel(s.shortcut.accelerator || "Mod+Shift+Space", detectPlatform());
   const words = s.text.split(/\s+/).filter(Boolean);
   const barMax = Math.max(14, Math.floor((window.innerWidth - 296 - 12 - 76) / (7.6 * textScale())));
   const start = tailStart(words, barMax);

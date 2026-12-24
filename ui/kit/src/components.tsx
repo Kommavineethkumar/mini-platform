@@ -15,7 +15,7 @@ import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
 import { FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops } from "./focusPlace";
-import { ariaKeyShortcuts, shortcutTitle, spokenKeys } from "./platform";
+import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
 
@@ -158,12 +158,14 @@ export function Badge({ children, kind = "neutral" }: { children?: ComponentChil
   return <span class="num mini-badge" data-kind={named ? kind : undefined} style={{ fontSize: "var(--fs-meta)", lineHeight: 1, padding: "3px var(--sp-15)", ...(named ? { background: bg, color: fg } : null), flex: "none" }}>{children}</span>;
 }
 
-/** A keycap. Glyphs ("⌘K", "↵") are read as symbols or skipped, so a cap that holds one is named by its words ("Command K").
- *  `silent` hides it: for a cap in a list row, whose name would end in "Return" on every row the person moves to. */
+/** A key cap. Glyphs ("⌘K", "↵") are read as symbols or skipped, so a cap that holds one is named by its words ("Command K").
+ *  `silent` hides it: for a cap in a list row, whose name would end in "Return" on every row the person moves to.
+ *  "esc" is written as a Mac keyboard prints it; on Windows it is "Esc", beside "Enter" and "Ctrl". */
 export function Kbd({ children, silent }: { children?: ComponentChildren; silent?: boolean }) {
-  if (silent) return <span class="kbd" aria-hidden="true">{children}</span>;
-  const words = spokenKeys(plainLabel(children));
-  return words ? <span class="kbd" role="img" aria-label={words}>{children}</span> : <span class="kbd">{children}</span>;
+  const cap = children === "esc" && platformKind() === "windows" ? "Esc" : children;
+  if (silent) return <span class="kbd" aria-hidden="true">{cap}</span>;
+  const words = spokenKeys(plainLabel(cap));
+  return words ? <span class="kbd" role="img" aria-label={words}>{cap}</span> : <span class="kbd">{cap}</span>;
 }
 
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange?: (v: boolean) => void; label: string; disabled?: boolean }) {
