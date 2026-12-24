@@ -127,7 +127,6 @@ export async function considerWatch(now = Date.now()): Promise<boolean> {
 /** The page watcher hands itself over, once per view. Answers a way to stop. */
 export function offerWatches(w: PageWatcher): () => void {
   watcher = w;
-  void load();
   let spot = "", since = 0, mark = "", timer: ReturnType<typeof setTimeout> | undefined;
   const left = () => { if (mark && Date.now() - since >= LONG_MS) { long.add(mark); if (long.size > 200) long.delete(long.values().next().value as string); } };
   const stop = effect(() => {

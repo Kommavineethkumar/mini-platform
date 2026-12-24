@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { NO_OFFERS, parseOffers, saidYes, withOffersOn } from "./cardOffer";
 import type { HistoryEntry } from "./types";
-import { WATCH_WORDS, checksOf, isFrontPage, isPastime, keepsChecking, mayAskWatch, mayWatchOffer, watchAsked, watchRefused, whyWatch, type PageFacts } from "./watchOffer";
+import { WATCH_WORDS, checksOf, isFrontPage, isPastime, mayAskWatch, mayWatchOffer, watchAsked, watchRefused, whyWatch, type PageFacts } from "./watchOffer";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const NOW = new Date(2026, 11, 24, 18).getTime();
