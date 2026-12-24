@@ -4,6 +4,7 @@ import { num, numbers, shares, text } from "./amounts";
 import { crate, drum, esc, face, sizeFor, glyph, led, lens, line } from "./art";
 import { C, type FACES, SHARE } from "./palette";
 import type { ObjectRef } from "./types";
+import { letters } from "./wrap";
 
 export interface ValueSpec {
   /** What the value is, in the words the guide uses: "number", "text", "0-100", "big | small", "2-6 numbers", "picture". */
@@ -13,6 +14,8 @@ export interface ValueSpec {
 }
 export interface ObjectSpec { for: string; values: Record<string, ValueSpec>; draw(o: ObjectRef, square: boolean): string }
 const P = (type: string, about: string, required = false): ValueSpec => ({ type, about, required });
+
+const dayOf = (o: ObjectRef): string => letters(text(o.day, "31")).slice(0, 3).join("");
 
 export const CATALOG: Record<string, ObjectSpec> = {
 
@@ -35,7 +38,7 @@ export const CATALOG: Record<string, ObjectSpec> = {
   tray: { for: "things set aside: retries, leftovers, a backlog, a waiting list", values: {count:P("0-4","how many wait")},draw: (o) => `<path d="M40 54h100l-8 28H48z" fill="${C.ink}"/>${line("M50 60h80",3,C.steelDark)}${Array.from({length:num(o.count,2,0,4)},(_,i)=>crate(50+i*21,i%2?35:31,19,...(i%2?[C.white,C.silverSide]:[C.tom,C.tomDark]))).join("")}${line("M152 62a14 14 0 1 0-3-17M149 34v12h11")}`},
   boxes: { for: "stock, packages, parts, files in bulk", values: {looking:P("true | false","adds a magnifier")},draw: (o) => crate(48,32,24)+crate(76,32,24,C.white,C.silverSide)+crate(104,32,24)+crate(62,58,24,C.white,C.silverSide)+crate(90,58,24)+(o.looking?lens(128,54,14):"")},
   clock: { for: "time taken, a delay or a deadline", values: {share:P("0-100","how much of the time is used, in %")},draw: (o) => {const s=num(o.share,35,1,99)/100*2*Math.PI,x=(90+24*Math.sin(s)).toFixed(1),y=(54-24*Math.cos(s)).toFixed(1);return`<rect x="84" y="16" width="12" height="10" rx="2" fill="${C.ink}"/><circle cx="90" cy="54" r="31" fill="${C.ink}"/><circle cx="90" cy="54" r="24" fill="${C.white}"/><path d="M90 54V30A24 24 0 ${s>Math.PI?1:0} 1 ${x} ${y}z" fill="${C.tom}"/><path d="M90 54L${(90+18*Math.sin(s)).toFixed(1)} ${(54-18*Math.cos(s)).toFixed(1)}" stroke="${C.ink}" stroke-width="4" stroke-linecap="round"/>`}},
-  calendar: { for: "a date, a schedule or an event", values: {day:P("text","up to 3 characters, like 14")},draw: (o) => `<rect x="60" y="22" width="62" height="62" rx="9" fill="${C.white}"/><path d="M60 40v-9a9 9 0 0 1 9-9h44a9 9 0 0 1 9 9v9z" fill="${C.tom}"/>${line("M76 16v11M106 16v11",5)}<text x="91" y="74" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="800" font-size="30" fill="${C.ink}">${esc(text(o.day, "31").slice(0, 3))}</text>`},
+  calendar: { for: "a date, a schedule or an event", values: {day:P("text","up to 3 characters, like 14")},draw: (o) => `<rect x="60" y="22" width="62" height="62" rx="9" fill="${C.white}"/><path d="M60 40v-9a9 9 0 0 1 9-9h44a9 9 0 0 1 9 9v9z" fill="${C.tom}"/>${line("M76 16v11M106 16v11",5)}<text x="91" y="74" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="800" font-size="${sizeFor(dayOf(o), 58, 30)}" fill="${C.ink}">${esc(dayOf(o))}</text>`},
   chart: { for: "results, sales or growth over time", values: {bars:P("2-6 numbers","the heights, biggest is full height")},draw: (o) => {const b=numbers(o.bars, [3, 5, 4, 8]).slice(0,6).map(v=>num(v,0)),m=Math.max(...b,1e-9),w=96/b.length;return`<rect x="38" y="20" width="112" height="66" rx="9" fill="${C.white}"/>${b.map((v,i)=>`<rect x="${46+i*w+w*.12}" y="${80-50*v/m}" width="${w*.76}" height="${Math.max(2,50*v/m)}" rx="3" fill="${i===b.length-1?C.tom:C.blue}"/>`).join("")}`}},
   globe: { for: "the internet, a region, the world", values: {},draw: () => `<circle cx="92" cy="52" r="33" fill="${C.white}"/><path d="M92 19a33 33 0 0 1 0 66c18-18 18-48 0-66z" fill="${C.black}" opacity=".1"/>${line("M59 52h66M92 19v66M92 19c-22 20-22 46 0 66M92 19c22 20 22 46 0 66",3.500,C.blue)}`},
   lock: { for: "a sign-in, a permission or a secret", values: {open:P("true | false","")},draw: (o) => `<rect x="62" y="46" width="58" height="40" rx="8" fill="${C.sun}"/><path d="M104 46h8a8 8 0 0 1 8 8v24a8 8 0 0 1-8 8h-8z" fill="${C.sunDark}"/>${line(o.open?"M74 46V34a17 17 0 0 1 32-8":"M74 46V35a17 17 0 0 1 34 0v11",7,C.white)}<circle cx="91" cy="63" r="5" fill="${C.ink}"/>${line("M91 65v9",5)}`},
@@ -50,7 +53,7 @@ export const CATALOG: Record<string, ObjectSpec> = {
   card: { for: "a payment or a member card", values: {},draw: () => `<rect x="48" y="30" width="84" height="52" rx="8" fill="${C.white}"/><rect x="48" y="42" width="84" height="11" fill="${C.ink}"/><rect x="58" y="64" width="26" height="8" rx="3" fill="${C.sun}"/>`},
   bug: { for: "an error, a crash or a fault", values: {},draw: () => `${line("M66 40l-14-8M62 56H46M66 70l-14 9M114 40l14-8M118 56h16M114 70l14 9",5)}<ellipse cx="90" cy="57" rx="25" ry="28" fill="${C.sun}"/><path d="M90 29a25 28 0 0 1 0 56z" fill="${C.sunDark}"/><path d="M70 40a22 20 0 0 1 40 0z" fill="${C.ink}"/>${line("M90 42v40",3.500)}<circle cx="80" cy="60" r="4" fill="${C.ink}"/><circle cx="101" cy="60" r="4" fill="${C.ink}"/>`},
   checklist: { for: "a review, a test list or requirements", values: {},draw: (_o, sq) => `<g transform="translate(${sq?0:46} 0)"><rect x="18" y="14" width="52" height="66" rx="7" fill="${C.white}"/><rect x="32" y="8" width="24" height="12" rx="4" fill="${C.ink}"/>${line("M27 36l4 4 6-7M27 58l4 4 6-7",4,C.leaf)}${line("M46 38h15M46 60h15")}</g>`},
-  sign: { for: "anything else: a lit sign with your own short word", values: {text:P("text","up to 8 characters", true)},draw: (o, sq) => {const t=text(o.text, "?").slice(0, 8);return sq?led(6,26,76,40,t,sizeFor(t,70,30)):led(26,34,132,46,t,sizeFor(t,120,36))}}
+  sign: { for: "anything else: a lit sign with your own short word", values: {text:P("text","up to 8 characters", true)},draw: (o, sq) => {const t=letters(text(o.text, "?")).slice(0, 8).join("");return sq?led(6,26,76,40,t,sizeFor(t,70,30)):led(26,34,132,46,t,sizeFor(t,120,36))}}
 };
 
 export interface KindSpec { face: keyof typeof FACES; tag: string; about: string }

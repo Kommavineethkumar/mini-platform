@@ -11,7 +11,11 @@ function links(have: unknown, sent: unknown[]): unknown[] {
   for (const l of sent) {
     if (!Array.isArray(l)) continue;
     const i = out.findIndex((x) => ends(x) === ends(l));
-    if (l[2] === "remove") { if (i >= 0) out.splice(i, 1); } else if (i >= 0) out[i] = l; else out.push(l);
+    if (l[2] === "remove") { if (i >= 0) out.splice(i, 1); continue; }
+    // Words that were not sent again stay. Sent empty they go, and the empty text says that they did.
+    const words = l.length > 3 ? l[3] : i >= 0 ? out[i][3] : undefined, had = i >= 0 && typeof out[i][3] === "string";
+    const next = words == null || (words === "" && !had) ? l.slice(0, 3) : [l[0], l[1], l[2] ?? "flow", words];
+    if (i >= 0) out[i] = next; else out.push(next);
   }
   return out;
 }
@@ -55,7 +59,7 @@ export function merge(board: BoardDoc, change: unknown): BoardDoc {
   // "Why" and new links mark the latest change only.
   const picture = isObj(out.picture) ? out.picture : {}, checks = isObj(out.checks) ? out.checks : undefined;
   for (const l of [picture.parts, checks?.items, out.steps, out.thinking, [out.decision]]) if (Array.isArray(l)) for (const x of l) if (isObj(x)) delete x.why;
-  if (Array.isArray(picture.links)) picture.links = (picture.links as Link[]).map((l) => (l[2] === "new" ? [l[0], l[1]] : l));
+  if (Array.isArray(picture.links)) picture.links = (picture.links as Link[]).map((l) => (l[2] !== "new" ? l : l[3] === undefined ? [l[0], l[1]] : [l[0], l[1], "flow", l[3]]));
 
   for (const k of ["title", "goal"] as const) if (typeof sent[k] === "string") out[k] = sent[k];
   if (sent.decision === null) delete out.decision; else if (isObj(sent.decision)) out.decision = fields(out.decision, sent.decision);
@@ -74,6 +78,8 @@ export function merge(board: BoardDoc, change: unknown): BoardDoc {
     c.items = cards(c.items, l); out.checks = c;
   }
   for (const k of ["steps", "thinking"] as const) if (sent[k] != null) out[k] = cards(out[k], items(sent[k]));
+  const gone = new Set(items(sent.steps).flatMap((s) => (isCard(s) && s.remove === true ? [s.id] : [])));
+  if (gone.size && isObj(out.checks) && Array.isArray(out.checks.items)) for (const c of out.checks.items) if (isObj(c) && gone.has(c.blocks as string)) delete c.blocks;
   if (order.length) {
     picture.parts = reorder(picture.parts, order);
     if (isObj(out.checks)) out.checks.items = reorder(out.checks.items, order);

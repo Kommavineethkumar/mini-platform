@@ -7,7 +7,7 @@ import { CHECK_WORDS, STEP_WORDS } from "./words";
 type Obj = Record<string, unknown>;
 const SAME: Readonly<Record<string, string>> = {
   name: "title", label: "title", heading: "title", description: "note", detail: "note", details: "note", text: "note", body: "note", status: "state", type: "kind",
-  due: "when", date: "when", deadline: "when", reason: "why", icon: "object", from: "by",
+  due: "when", date: "when", deadline: "when", reason: "why", icon: "object", from: "by", section: "group", area: "group", cluster: "group", holds: "blocks", gates: "blocks",
 };
 const STEP_SAME: Readonly<Record<string, string>> = {
   not_started: "todo", pending: "todo", planned: "todo", open: "todo", in_progress: "doing", active: "doing", working: "doing", completed: "done", complete: "done", finished: "done",
@@ -17,7 +17,7 @@ const CHECK_SAME: Readonly<Record<string, string>> = {
   not_started: "todo", pending: "todo", planned: "todo", open: "todo", in_progress: "run", active: "run", running: "run", doing: "run", passed: "pass", done: "pass", completed: "pass",
   ok: "pass", failed: "fail", blocked: "hold", paused: "hold",
 };
-const TEXTS = ["title", "note", "value", "why", "when", "source", "answer", "by", "tag"];
+const TEXTS = ["title", "note", "value", "why", "when", "source", "answer", "by", "tag", "group", "blocks"];
 const slug = (v: string): string => v.trim().toLowerCase().replace(/[\s-]+/g, "_");
 const copy = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
 
@@ -71,17 +71,22 @@ export function tidy(raw: unknown): { board: unknown; fixed: string[] } {
   const base = ["title", "note", "when", "why"], picture = board.picture;
   if (isObj(picture)) {
     rename(picture, "nodes", "parts"); rename(picture, "edges", "links"); rename(picture, "connections", "links");
-    cards(picture.parts, [...base, "state", "kind", "object", "by"], STEP_WORDS, STEP_SAME);
+    cards(picture.parts, [...base, "state", "kind", "object", "by", "group"], STEP_WORDS, STEP_SAME);
     if (Array.isArray(picture.links)) picture.links = picture.links.map((l: unknown) => {
-      if (Array.isArray(l)) return l.map((end) => (typeof end === "number" ? String(end) : end));
+      if (Array.isArray(l)) {
+        const [from, to, kind, words] = l.map((end) => (typeof end === "number" ? String(end) : end));
+        if (words == null && typeof kind === "string" && /\s/.test(kind.trim())) { fixed.add("the words on a link were put in the fourth place"); return [from, to, "flow", kind]; }
+        return words == null ? l.map((end) => (typeof end === "number" ? String(end) : end)) : [from, to, kind || "flow", words];
+      }
       if (!isObj(l)) return l;
-      const from = l.from ?? l.source, to = l.to ?? l.target, kind = l.kind ?? l.type;
+      const from = l.from ?? l.source, to = l.to ?? l.target, kind = l.kind ?? l.type, words = l.label ?? l.words ?? l.text;
       if (from == null || to == null) return l;
       fixed.add("links were read as lists");
+      if (words != null) return [String(from), String(to), kind ?? "flow", typeof words === "number" ? String(words) : words];
       return kind == null ? [String(from), String(to)] : [String(from), String(to), kind];
     });
   }
-  if (board.checks != null) cards(isObj(board.checks) ? board.checks.items : board.checks, [...base, "state", "object"], CHECK_WORDS, CHECK_SAME);
+  if (board.checks != null) cards(isObj(board.checks) ? board.checks.items : board.checks, [...base, "state", "object", "blocks"], CHECK_WORDS, CHECK_SAME);
   cards(board.steps, [...base, "state"], STEP_WORDS, STEP_SAME);
   cards(board.thinking, [...base, "kind"]);
   cards(board.decision, [...base, "object"]);

@@ -94,3 +94,40 @@ describe("how they are drawn", () => {
     expect(new Set([...out.matchAll(/clip-path="url\(#([^)]+)\)"/g)].map((m) => m[1])).size).toBe(3);
   });
 });
+
+describe("words on a cable, and the line round a named group", () => {
+  const f = (n: number, kids: (readonly [ShapeId, Shape])[]) => new Map<ShapeId, Shape>([
+    [id(n), { ...rect({ x: 0, y: 0, w: 1100, h: 900, text: "Task" }), kind: "frame" } as Shape],
+    ...kids.map(([k, s]): [ShapeId, Shape] => [k, { ...s, parent: { id: id(n), pos: "a1" } } as Shape]),
+  ]);
+  const worded = { ...cable(1, 2), text: "on the hour" } as Shape;
+  const texts = (doc: Doc, zoom = 1, more = {}): string[] => { const r = recorder(); draw(r.g, { ...sceneOf(new Layout(doc)), ...more }, { x: 0, y: 0, zoom }, { w: 1200, h: 1000, dpr: 1 }, FIXED_PALETTE); return r.calls.filter((c) => c.op === "fillText").map((c) => String(c.args[0])); };
+  const svg = (doc: Doc) => exportSvg(doc, { kind: "board" }, { palette: FIXED_PALETTE, text: FIXED_MEASURE }) ?? "";
+  const far = (more = {}) => new Map([...board(), [id(2), card(420, 0, { id: "b", title: "Second" })], [id(3), card(900, 0, { id: "c", title: "Third" })], [id(4), { ...worded, ...more } as Shape]] as [ShapeId, Shape][]);
+  it("draws the words where they cover no card, on the canvas and in an export", () => {
+    const doc = far(), l = new Layout(doc).path(id(4))?.label;
+    if (!l) throw new Error("no words");
+    for (const n of [1, 2, 3]) { const b = new Layout(doc).bounds(id(n)); if (b) expect(l.x < b.x + b.w && b.x < l.x + l.w && l.y < b.y + b.h && b.y < l.y + l.h).toBe(false); }
+    expect(texts(doc).join(" ")).toContain("on the hour");
+    expect(svg(doc)).toContain("on the hour");
+    expect(svg(far({ text: "<b>x</b>" }))).not.toContain("<b>");
+  });
+  it("leaves them out when too small to read, or while they are being written", () => {
+    expect(texts(far(), 0.2)).toEqual([]);
+    expect(texts(far(), 1, { editing: id(4) }).join(" ")).not.toContain("on the hour");
+  });
+  const grouped = (thirdAt: number) => f(9, [[id(1), card(40, 100, { id: "a", title: "First", group: "Old side" })], [id(2), card(40, 400, { id: "b", title: "Second", group: "Old side" })], [id(3), card(thirdAt, 260, { id: "c", title: "Third" }, 120)]]);
+  it("goes round the cards of a group with its name, on the canvas and in an export", () => {
+    const [ring] = new Layout(grouped(500)).rings(id(9));
+    expect(ring).toBeDefined();
+    expect(texts(grouped(500))).toContain("Old side");
+    expect(svg(grouped(500))).toContain("Old side");
+  });
+  it("is left out once another card stands among them, and comes back", () => {
+    const layout = new Layout(grouped(500));
+    expect(layout.rings(id(9))).toHaveLength(1);
+    layout.update(grouped(60)); expect(layout.rings(id(9))).toEqual([]);
+    layout.update(grouped(500)); expect(layout.rings(id(9))).toHaveLength(1);
+    expect(texts(grouped(60))).not.toContain("Old side");
+  });
+});

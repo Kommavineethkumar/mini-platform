@@ -1,6 +1,6 @@
 // Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
-import { cableOf, cardOf, drawCable, drawCard } from "./cards";
+import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards";
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
@@ -1059,7 +1059,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
     if (isConnector(s)) {
       const line = lineOf(id), kind = line?.d === undefined ? undefined : cableOf(s);
-      if (line && kind && drawCable(g, line, kind, zoom)) return;
+      if (line && kind && drawCable(g, line, kind, pal, zoom, id === editing)) return;
       if (line) drawConnector(g, s, line, pal, zoom, id === editing, !!scene.loops?.has(id));
       return;
     }
@@ -1083,6 +1083,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const alpha = (quiet ? hushAlpha : 1) * (faded ? focused.alpha : 1);
     if (alpha < 1) { g.save(); g.globalAlpha = alpha; }
     paintOne(id, p, s, alpha);
+    // The lines round named groups lie on the frame, under its cards. While something in it is in hand they follow the cards.
+    if (s.kind === "frame") { const kids = tree.children.get(id) ?? []; for (const r of hasMoved && kids.some((k) => moved.has(k)) ? ringsOf(doc, kids, boundsOf, lineOf) : layout.rings(id)) drawRing(g, r, pal); }
     if (alpha < 1) g.restore();
   }
   for (const ghost of scene.leaving ?? []) {

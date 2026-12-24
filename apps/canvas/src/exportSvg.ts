@@ -10,7 +10,7 @@
 //
 // ADDING A SHAPE KIND: write one `ShapeWriter` and add it to `SHAPE_WRITERS` under the kind's name. That is all for a
 // shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
-import { cableOf, cableMarkup, cardMarkup, cardOf } from "./cards";
+import { cableOf, cableMarkup, cardMarkup, cardOf, ringMarkup } from "./cards";
 import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
 import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
@@ -203,7 +203,7 @@ function connectorSvg(c: Connector, id: ShapeId, cx: SvgContext): string {
   const line = cx.layout.path(id), stroke = shown(cx.palette.fills[c.stroke]?.stroke);
   if (!line || !stroke) return "";
   const kind = line.d === undefined ? undefined : cableOf(c);
-  if (kind) return cableMarkup(line, kind);
+  if (kind) return cableMarkup(line, kind, cx.palette);
   const pts = line.points, at = (p: { x: number; y: number }) => `${num(p.x)},${num(p.y)}`;
   const width = 1.5 * lineWeight(c.line), dash = c.line === "dashed" ? ` stroke-dasharray="${LINE_DASH.map((n) => num(n * width)).join(" ")}"` : "";
   const out = [`<polyline points="${pts.map(at).join(" ")}" fill="none" ${paint("stroke", stroke)} stroke-width="${num(width)}"${dash} stroke-linejoin="round" stroke-linecap="round"/>`];
@@ -267,7 +267,7 @@ export function sceneSvg(scene: ExportScene, opts: SvgOptions): string {
     const el = shapeSvg(id, cx);
     if (!el) continue;
     under(layout.clipOf(id));
-    out.push(el);
+    out.push(el, ...layout.rings(id).map((r) => ringMarkup(r, cx.palette)));
   }
   under(NO_CLIP);
   out.push("</svg>");

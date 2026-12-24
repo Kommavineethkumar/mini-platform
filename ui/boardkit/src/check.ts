@@ -2,6 +2,7 @@
 import { amount, day, dayLike } from "./amounts";
 import { PICTURES } from "./art";
 import { CATALOG, isObject, KINDS } from "./catalog";
+import { letters } from "./wrap";
 import { CHECK_WORDS, LINK_WORDS, MAX, STEP_WORDS, THOUGHTS } from "./words";
 
 type Obj = Record<string, unknown>;
@@ -44,8 +45,8 @@ const CARD = ["title", "note", "why", "when", "source"];
 const FIELDS = {
   board: ["title", "goal", "decision", "picture", "checks", "steps", "thinking"],
   decision: [...CARD, "id", "object", "tag", "facts"],
-  part: [...CARD, "id", "kind", "tag", "value", "object", "by", "state", "facts"],
-  check: [...CARD, "id", "value", "state", "object", "facts"],
+  part: [...CARD, "id", "kind", "tag", "value", "object", "by", "state", "facts", "group"],
+  check: [...CARD, "id", "value", "state", "object", "facts", "blocks"],
   step: [...CARD, "id", "state", "asks"],
   thought: [...CARD, "id", "kind", "answer"],
 } as const;
@@ -90,7 +91,7 @@ export function check(board: unknown): string[] {
       else if (spec.type === "picture") { if (!PICTURES.includes(String(v))) say(`${at} is "${v}". Use one of: ${PICTURES.join(", ")}.`); }
       else if (spec.type.includes(" | ")) { if (!spec.type.split(" | ").includes(String(v))) say(`${at} is "${v}". Use ${spec.type.replace(/ \| /g, " or ")}.`); }
       else if (spec.type.includes("numbers")) { if (!Array.isArray(v) || !v.every((n) => typeof n === "number")) say(`${at} must be a list of numbers.`); }
-      else if (most && String(v).length > Number(most[1])) say(`${at} is too long. Keep it to ${most[1]} characters.`);
+      else if (most && letters(String(v)).length > Number(most[1])) say(`${at} is too long. Keep it to ${most[1]} characters.`);
     }
     known(o, ["is", ...Object.keys(values)], `${where}: ${o.is}`);
   };
@@ -109,7 +110,7 @@ export function check(board: unknown): string[] {
   const card = (x: Obj, where: string, fields: readonly string[]): void => {
     known(x, fields, where);
     if (!x.title) say(`${where} needs a title.`);
-    for (const k of ["title", "note", "value", "why", "when", "source", "tag", "by"] as const) text(x[k], MAX[k], `${where} ${k}`);
+    for (const k of ["title", "note", "value", "why", "when", "source", "tag", "by", "group"] as const) text(x[k], MAX[k], `${where} ${k}`);
     if (dayLike(x.when) && !day(x.when)) say(`${where} when is "${x.when}". Use a real date like "2027-03-14" or "2027-03-14 14:00".`);
     object(x.object, where);
     facts(x, where);
@@ -148,6 +149,7 @@ export function check(board: unknown): string[] {
     if (!Array.isArray(l) || l.length < 2) { say('A link is a list: ["from", "to"].'); continue; }
     for (const end of l.slice(0, 2)) if (!partIds.has(end)) say(`A link names "${end}", and no part has that id.`);
     if (l[2] != null) oneOf(l[2], LINK_WORDS, "A link", "kind");
+    text(l[3], MAX.link, `The words on the link from "${l[0]}" to "${l[1]}"`);
   }
   const options = parts.map(([p]) => p).filter((p) => (p.kind === "option" || p.kind === "pick") && isObj(p.facts));
   if (options.length > 1) {
@@ -159,7 +161,13 @@ export function check(board: unknown): string[] {
   const checks = isObj(board.checks) ? board.checks : {};
   known(checks, ["title", "items"], "The checks");
   text(checks.title, MAX.boardTitle, "The checks' title");
-  for (const [c, where] of cards(checks.items, MAX.checks, "checks", "Check")) { card(c, where, FIELDS.check); oneOf(c.state, Object.keys(CHECK_WORDS), where, "state"); }
+  for (const [c, where] of cards(checks.items, MAX.checks, "checks", "Check")) {
+    card(c, where, FIELDS.check);
+    oneOf(c.state, Object.keys(CHECK_WORDS), where, "state");
+    // Mini may keep the steps itself, and then nobody here can say which there are.
+    if (c.blocks != null && !isId(c.blocks)) say(`${where} blocks must be the id of a step.`);
+    else if (c.blocks != null && Array.isArray(board.steps) && board.steps.length && !board.steps.some((s) => isObj(s) && s.id === c.blocks)) say(`${where} blocks "${c.blocks}", and no step has that id.`);
+  }
   for (const [s, where] of cards(board.steps, MAX.steps, "steps", "Step")) { card(s, where, FIELDS.step); oneOf(s.state, Object.keys(STEP_WORDS), where, "state"); }
   for (const [t, where] of cards(board.thinking, MAX.thinking, "thoughts", "Thought")) {
     card(t, where, FIELDS.thought);
