@@ -145,3 +145,24 @@ it("offers the same from Month and Agenda", async () => {
     await click(rowOf("Open in Trips"), "Open in Trips");
   }
 });
+
+const FOR = { app: "dev.mini.trips", id: "t1", title: "Tuscany", day: "2024-02-07", open: { view: "main", params: { trip: "t1" } } };
+it("opens the form for a date asked for from its own app, though its dates are not shown here", async () => {
+  lab.kv.set("schedule:dates-from", []);
+  await start();
+  await act(async () => { lab.onParams?.({ dateFor: FOR, at: Date.now() }); });
+  await settle();
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Tuscany");
+  await press("Create event");
+  await settle();
+  expect(only()).toMatchObject({ title: "Tuscany", start: on(5, 12), about: ABOUT, from: { app: "dev.mini.trips", back: { view: "main", params: { trip: "t1" } } } });
+  expect(lab.shared.update).not.toHaveBeenCalled();
+});
+
+it("asks nothing of a date with the switch off", async () => {
+  lab.settings = { labsAppDates: true };
+  await start();
+  await act(async () => { lab.onParams?.({ dateFor: FOR, at: Date.now() }); });
+  await settle();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

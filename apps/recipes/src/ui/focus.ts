@@ -8,6 +8,12 @@ export function focusFell(): boolean {
   return document.hasFocus() && (!at || at === document.body);
 }
 
+/** A press takes its own button away: focus goes to the first button left there, `where`. `offers`: what can be pressed now. */
+export function useFocusStays(offers: string, where: string): void {
+  const was = useRef(offers);
+  useLayoutEffect(() => { if (was.current && was.current !== offers && focusFell()) document.querySelector<HTMLElement>(where)?.focus({ preventScroll: true }); was.current = offers; }, [offers]);
+}
+
 /** Scroll what just arrived to the top of what it scrolls in, or only as far as it needs. Still where the person asks for less motion. */
 export function bringIntoView(el: Element | null | undefined): void {
   el?.scrollIntoView?.({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
