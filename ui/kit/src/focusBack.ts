@@ -39,4 +39,4 @@ export function keepFocusOver(win: Window = window): () => void {
   return () => { stop.abort(); left = null; };
 }
 
-if (typeof window !== "undefined" && typeof document !== "undefined" && window.parent !== window) keepFocusOver();
+if (typeof window !== "undefined" && window.document && window.parent !== window) keepFocusOver();
