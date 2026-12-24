@@ -13,7 +13,7 @@ import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
 import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
-import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
+import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
@@ -113,6 +113,8 @@ export function grantedFrameSrc(entryUrl: unknown, appId: string, viewId: string
   return `${hostUrl()}${entryUrl}?view=${enc(viewId)}&instance=${enc(instance)}`;
 }
 
+/** How long after the shell last moved a page the app's own word on where it goes is taken again. Past the 120 ms in which it teaches no inset. */
+const BOUNDS_SETTLE_MS = 130;
 // Reuse a live file-grant path for the same immutable package (`appId + version + sha256`) within a shell session
 // (TTL 6h < host's 8h GRANT_IDLE_MS). Reopens, split panes and pop-outs then start loading the iframe at t=0ms without
 // waiting for `POST /token` AND hit 100% of the browser's HTTP + V8/JSC bytecode cache instead of a cold random URL.
@@ -403,6 +405,19 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let lastPredictedAt = 0;
     let lastRectAt = 0;
     let skippedRect = false;
+    // The page's own bounds that came while the shell was moving it by prediction. They may be old by a frame, so they are not used
+    // at once, but the app sends each change once: what it said last is applied when the move is over (`applyHeldBounds`).
+    let heldBounds: Extract<AppMessage, { type: "webview.bounds" }> | null = null;
+    let heldTimer: ReturnType<typeof setTimeout> | undefined;
+    const moving = (ms: number) => skippedRect || staging !== null || performance.now() - lastPredictedAt < ms;
+    const applyHeldBounds = () => {
+      heldTimer = undefined;
+      if (!heldBounds) return;
+      if (moving(BOUNDS_SETTLE_MS)) { heldTimer = setTimeout(applyHeldBounds, BOUNDS_SETTLE_MS); return; }
+      const last = heldBounds;
+      heldBounds = null;
+      if (activePageInset?.pageId === last.pageId) void handler(last);
+    };
     type Placement = "prepare" | "slide" | "commit";
     let lastPostedBounds: { phase: Placement; id: string; x: number; y: number; w: number; h: number; radius?: number } | null = null;
     const sendWebviewBounds = (id: string, b: { x: number; y: number; w: number; h: number }, radius?: number, phase: Placement = "commit") => {
@@ -518,7 +533,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     releaseHold.current = dropHold;
 
     // The document the handoff controller last started (`hello.doc`), and the init it got (state/popHandoff.ts).
-    let handoffDoc: { doc?: string; start?: HandoffInit; settings?: ReturnType<typeof readSettings> } | undefined;
+    let handoffDoc: { doc?: string; start?: HandoffInit; given?: { params: unknown }; settings?: ReturnType<typeof readSettings> } | undefined;
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
     /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
@@ -568,7 +583,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (gone || thisDoc !== handoffDoc) break;
             const ho = live.current.handoff;
             // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.
-            const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : { params: live.current.item.params };
+            const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : (thisDoc.given ??= { params: live.current.item.params });
             const scopes = scopePayload();
             const collab = scopes?.scope;
             scopeSent = scopes && !scopes.teamScope ? JSON.stringify(scopes) : "";
@@ -601,6 +616,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             });
             reg.ctx.bundledInit = bundled;
             markReady(reg.ctx);
+            // The frame has its params: a question in them is asked once, not again each time this pane starts (state/agentHandoff.ts).
+            if (thisDoc.given) handoffTaken(it.id, thisDoc.given.params);
             if (scopes?.teamScope) pushScope();
             if (!bundled) post(reg.ctx, { type: "events.status", connected: connectedNow });
             ho?.ready(reg.ctx);
@@ -740,9 +757,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // While 0-hop prediction is actively driving this page's bounds during a sidebar/pane/window resize,
           // ignore stale echoes from the iframe (whose internal container layout can lag 1 frame behind) so
           // the native WKWebView never flickers backwards or poisons `activePageInset.right` (white strip on expand).
-          if (activePageInset && activePageInset.pageId === msg.pageId && (skippedRect || staging !== null || now - lastPredictedAt < 80)) {
+          if (activePageInset && activePageInset.pageId === msg.pageId && moving(80)) {
+            heldBounds = msg;
+            heldTimer ??= setTimeout(applyHeldBounds, BOUNDS_SETTLE_MS);
             break;
           }
+          heldBounds = null;
           // Full-width pages have no horizontal inset, even when the child
           // reports a width from a previous layout after the echo guard expires.
           // Use this pane's edges (also in split view), never the window width.
@@ -773,6 +793,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // page's staged commit or return it to iframe-driven resizing.
           if (msg.pageId && msg.pageId !== (activePageInset?.pageId ?? lastPostedBounds?.id)) break;
           staging = null;
+          heldBounds = null;
           activePageInset = null;
           lastPredictedAt = 0;
           lastPostedBounds = null;
@@ -992,6 +1013,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         document.removeEventListener("fullscreenchange", onResize);
       }
       document.removeEventListener("visibilitychange", onVis);
+      clearTimeout(heldTimer);
       reg.unregister();
       viewForgot(item.id);
     };

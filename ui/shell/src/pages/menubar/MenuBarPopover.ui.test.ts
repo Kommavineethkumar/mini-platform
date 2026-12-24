@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import type { GlanceModel } from "../../state/glanceModel";
 import * as presenter from "../../state/glancePresenter";
 import * as bridge from "../../state/desktopBridge";
+import { picturePending } from "../../state/screenPicture";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { platformKind } from "@mini/kit";
 import { formatChord, osOf } from "../../state/shortcutsModel";
@@ -280,6 +281,24 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.notes" } });
   });
 
+  it("says a running focus session once: its row on home, its line where there is no row", async () => {
+    const entry = { key: "dev.mini.focus/@island", appId: "dev.mini.focus", appName: "Focus", title: "Focus · 25m left", actions: [] };
+    const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left" };
+    const counts = { requests: 0, urgent: 0, activities: 1 };
+    await show(model({ ...ASK, activities: [entry], widgets: [row], counts }));
+    expect(root.querySelector("[aria-label='Working now']")).toBeNull();
+    expect(root.querySelector("[aria-label='Status']")?.textContent).toBe("Focus12 min left");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 running");
+    expect(root.querySelector("[aria-label='Try one of these']")).toBeNull();
+    await tap(named("Control panel"));
+    expect(text()).toContain("Focus · 25m left");
+    await tap(named("Back"));
+    // Without the row, or once the session has ended, its own line is what there is.
+    await show(model({ ...ASK, activities: [entry], counts }));
+    expect(text()).toContain("Focus · 25m left");
+    await show(model({ ...ASK, activities: [{ ...entry, title: "Focus block complete", ended: true }], widgets: [row], counts }));
+    expect(text()).toContain("Focus block complete");
+  });
 
   it("announces a request that arrives while it is open, once", async () => {
     const live = () => root.querySelector("[aria-live=polite]")?.textContent;
@@ -366,6 +385,10 @@ describe("the menu bar popover", () => {
     expect(named("Copy the answer")).toBeNull();
     await press("Try again");
     expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "Hi" });
+    // The picture that went with it is not kept here: the words alone would ask something else.
+    await open({ at: Date.now(), turns: [{ id: "q", who: "you", text: "What is this?", files: [{ name: "Copied picture", kind: "image" }] }, { id: "a", who: "mini", text: "No model is set up", state: "error" }] });
+    expect(root.querySelector(".mb-you-files")?.textContent).toBe("Copied picture");
+    expect(button("Try again")).toBeUndefined();
     if (own) Object.defineProperty(navigator, "clipboard", own); else Reflect.deleteProperty(navigator, "clipboard");
   });
 
@@ -459,6 +482,18 @@ describe("the menu bar popover", () => {
     expect(box().placeholder).toBe("Describe an app to make");
   });
 
+  it("opens a pinned app and All apps from the control panel", async () => {
+    await show(model({ ...ASK, apps: [{ appId: "dev.mini.browser", name: "Browser" }, { appId: "com.example.later", name: "later" }] }));
+    await tap(root.querySelector<HTMLElement>('[aria-label="Control panel"]')!);
+    const app = (name: string) => root.querySelector<HTMLElement>(`.mb-app[aria-label="${name}"]`)!;
+    expect(app("Open Browser").querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/svg/);
+    expect(app("Open later").querySelector(".mb-app-letter")?.textContent).toBe("L");
+    await tap(app("Open Browser"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.browser" } });
+    await tap(app("All apps"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "apps" });
+  });
+
   it("leaves no tile alone on a row", () => {
     for (let n = 5; n <= 12; n++) expect(n % tileColumns(n), `${n} tiles`).not.toBe(1);
     expect([1, 3, 4, 5, 7, 8].map(tileColumns)).toEqual([1, 3, 4, 3, 4, 4]);
@@ -487,6 +522,24 @@ describe("the menu bar popover", () => {
     expect(asks()).toEqual([{ kind: "ask", to: "agent", text: "And tomorrow?" }]);
     await act(async () => { answer({ ok: true }); await Promise.resolve(); });
     expect(box().value).toBe("");
+  });
+
+  it("sends held words into the run at once when asked, and keeps them held when it is too late", async () => {
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+    await show(model({ ...ASK, chat: turns(true) }));
+    await type("Shorter, please");
+    await act(() => { box().focus(); });
+    await key("Enter");
+    const now = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Send now")!;
+    await tap(now());
+    expect(send).toHaveBeenLastCalledWith({ kind: "steer", text: "Shorter, please" });
+    await act(async () => { answer({ ok: false, message: "Mini is just finishing. This goes next." }); await Promise.resolve(); });
+    expect(text()).toContain("This goes next");
+    expect(text()).toContain("Sends when Mini is done");
+    await tap(now());
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    expect(box().value).toBe("");
+    expect(text()).not.toContain("Sends when Mini is done");
   });
 
   it("says a run once in the conversation; the head adds only other work", async () => {
@@ -572,6 +625,23 @@ describe("the menu bar popover", () => {
     expect(who()?.textContent).toBe("Invoices");
     await key("Escape");
     expect(view()).toBe("home");
+  });
+
+  it("comes back from taking a picture to the view and the words the person left", async () => {
+    const m = model({ ...ASK, chat: turns() });
+    await show(m);
+    await type("About this");
+    expect(view()).toBe("home");
+    // A plain close and open would go back to the conversation, which just moved.
+    picturePending.value = true;
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    picturePending.value = false;
+    await show(m);
+    expect(view()).toBe("home");
+    expect(box().value).toBe("About this");
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    await show(m);
+    expect(view()).toBe("chat");
   });
 
   it("Escape goes one step back, then closes", async () => {

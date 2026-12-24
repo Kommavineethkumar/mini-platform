@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.21.0",
+    "version": "1.22.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.12.0",
+    "version": "1.14.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -67,7 +67,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.2.0",
+    "version": "1.3.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -78,18 +78,23 @@
       },
       "model": {},
       "portal.api": {},
+      "shell.sidebar": {
+        "create": "New app"
+      },
       "shell.views": {},
       "storage.kv": {}
     }
   },
   "dev.mini.canvas": {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
       "model": {},
       "portal.api": {},
-      "shell.sidebar": {},
+      "shell.sidebar": {
+        "create": "New board"
+      },
       "shell.views": {},
       "storage.kv": {}
     }
@@ -114,19 +119,22 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.live.upcoming.v1"
         ]
       },
+      "shell.sidebar": {
+        "create": "New session"
+      },
       "shell.views": {},
       "storage.kv": {}
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.5.0",
+    "version": "1.6.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -135,7 +143,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.3.0",
+    "version": "1.4.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -151,7 +159,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.2.0",
+    "version": "1.3.0",
     "permissions": {
       "host.fs": {
         "mode": "rw",
@@ -159,11 +167,15 @@
           "${workspace}"
         ]
       },
+      "shell.sidebar": {
+        "create": "Open another folder",
+        "privacy": "private"
+      },
       "storage.kv": {}
     }
   },
   "dev.mini.focus": {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -177,7 +189,7 @@
     "permissions": {}
   },
   "dev.mini.moldable": {
-    "version": "0.3.2",
+    "version": "0.4.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -185,11 +197,15 @@
           "${workspace}"
         ]
       },
+      "shell.sidebar": {
+        "create": "New page",
+        "privacy": "private"
+      },
       "storage.kv": {}
     }
   },
   "dev.mini.notes": {
-    "version": "1.9.0",
+    "version": "1.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -202,10 +218,13 @@
           "moldable.notebook.run.v1",
           "moldable.notebook.stop.v1",
           "moldable.notebook.runs.v1",
-          "recipes.note.schedule.v1"
+          "recipes.note.schedule.v1",
+          "portal.page.publish.v1",
+          "portal.page.takeDown.v1"
         ]
       },
       "shell.sidebar": {
+        "create": "New note",
         "privacy": "private"
       },
       "shell.views": {},
@@ -214,7 +233,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -256,6 +275,7 @@
       },
       "notify": {},
       "schedule": {},
+      "shell.launcher": {},
       "storage.kv": {}
     }
   },
@@ -271,7 +291,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.2.1",
+    "version": "1.3.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -281,6 +301,7 @@
       },
       "portal.api": {},
       "shell.sidebar": {
+        "create": "Open a PDF",
         "privacy": "private"
       },
       "shell.views": {},
@@ -288,13 +309,14 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.5.0",
+    "version": "1.6.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
       "notify": {},
       "schedule": {},
       "shell.sidebar": {
+        "create": "New recipe",
         "privacy": "private"
       },
       "shell.views": {},
@@ -312,7 +334,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.4.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -330,21 +352,25 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.2.0",
+    "version": "1.3.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
       "portal.api": {},
-      "shell.sidebar": {},
+      "shell.sidebar": {
+        "create": "New task",
+        "privacy": "private"
+      },
       "shell.views": {},
       "storage.kv": {}
     }
   },
   "dev.mini.terminal": {
-    "version": "1.4.1",
+    "version": "1.5.0",
     "permissions": {
       "host.pty": {},
       "shell.sidebar": {
+        "create": "New session",
         "privacy": "private"
       },
       "shell.views": {},

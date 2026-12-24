@@ -33,8 +33,10 @@ describe("what the sheet says", () => {
   });
 
   it("offers only what the app does not do yet", () => {
-    expect(inMini(plain).offers.map((o) => o.key)).toEqual(["records", "widget", "add", "reminders"]);
-    expect(inMini(rich).offers.map((o) => o.key)).toEqual(["add", "reminders"]);
+    expect(inMini(plain).offers.map((o) => o.key)).toEqual(["records", "widget", "add", "reminders", "jobs"]);
+    expect(inMini(rich).offers.map((o) => o.key)).toEqual(["add", "reminders", "jobs"]);
+    const job = `<script type="text/mini-job" id="digest" data-title="Write the morning digest" data-daily="08:30">return "Done";</script>`;
+    expect(inMini(app(page(job, "document.title"))).offers.map((o) => o.key)).not.toContain("jobs");
     expect(inMini(rich).now.join(" ")).toMatch(/widget.*look up its deals/);
   });
 

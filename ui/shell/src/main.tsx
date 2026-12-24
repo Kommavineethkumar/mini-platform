@@ -40,6 +40,7 @@ import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
+import { receiveMenubarPicture, receiveMenubarPictures } from "./state/screenPicture";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
   receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps, setPaletteDispatchHandler,
@@ -80,6 +81,8 @@ function bootShell() {
       systemApps(m: unknown): boolean;
       systemAppFailed(m: unknown): boolean;
       menubarShown(m: unknown): boolean;
+      menubarPictures(m: unknown): boolean;
+      menubarPicture(m: unknown): boolean;
       appMenuCommand(id: unknown): boolean;
       shortcutResult(m: unknown): boolean;
       glanceDispatch(m: unknown): boolean;
@@ -111,7 +114,7 @@ function bootShell() {
     // A run key (a workspace jump, Make a stack, F11) pressed in a native page, by name, as an app frame's would arrive.
     shellRun(key: unknown) {
       if (!windowModule.peek() || !isRunKey(key)) return false;
-      void import("./frame/runKeys").then((m) => { m.runRunKey(key); }, () => {});
+      void import("./frame/runKeys").then((m) => { m.runPageRunKey(key); }, () => {});
       return true;
     },
     // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
@@ -137,6 +140,9 @@ function bootShell() {
     systemApps: receiveSystemApps,
     systemAppFailed: (m) => receiveSystemAppFailed(m, (text) => toast(text)),
     menubarShown: receiveMenubarShown,
+    // A picture of the screen for its box (state/screenPicture.ts): what this computer can take, and the one that was asked for.
+    menubarPictures: receiveMenubarPictures,
+    menubarPicture: receiveMenubarPicture,
     appMenuCommand: receiveAppMenuCommand,
     // The desktop's answer to a system-wide key asked for by name (state/menubarKey.ts; the voice island adds its own).
     shortcutResult: receiveShortcutResult,

@@ -80,6 +80,22 @@ describe("exporting the open note from More", () => {
     expect(sdk.toast).toHaveBeenCalledWith("Saving as Plan scriptx()script.html");
   });
 
+  it("Export as slides saves each heading as a slide, and is offered only for a note with sections or a table", async () => {
+    const got = downloads();
+    await mount();
+    await press(more());
+    expect(menuRow("More", "Export as slides")).toBeUndefined();
+    await act(async () => { render(null, host); });
+    await mount([{ ...NOTE, text: "# Plan\n\nWhat we do.\n\n## First\n\n- one <b>\n\n## Then\n\nmore", title: "Plan" }]);
+    await pickRow("Export as slides");
+    await vi.waitFor(() => expect(got).toHaveLength(1));
+    expect(got[0]?.name).toBe("Plan.pptx");
+    const file = await got[0]?.text;
+    for (const part of ["ppt/slides/slide3.xml", "<a:t>First</a:t>", "<a:t>one &lt;b&gt;</a:t>"]) expect(file).toContain(part);
+    expect(file).not.toContain("ppt/slides/slide4.xml");
+    expect(sdk.toast).toHaveBeenCalledWith("Saving as Plan.pptx");
+  });
+
   it("says so when this frame cannot save a file, and points at the copy", async () => {
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => { throw new Error("refused"); });
     await mount();

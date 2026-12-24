@@ -22,6 +22,8 @@ document.body.append(host);
 afterEach(() => { render(null, host); vi.clearAllMocks(); });
 const tick = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
 const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+/** The hand-off button, whose words follow how many open items there are. */
+const handOff = () => button("Hand off item") ?? button("Hand off items");
 /** A row of the note toolbar's More menu, opened first (portalled: looked up in `document`). */
 const moreRow = async (name: string) => {
   await act(async () => { must(host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]'), "More").click(); });
@@ -34,10 +36,12 @@ describe("Notes handoff", () => {
     await act(async () => { render(<App />, host); });
     await tick();
     expect(host.textContent).toContain("1 open item");
+    expect(button("Hand off item")).toBeTruthy();
     const textarea = must(host.querySelector("textarea"));
     await act(async () => { textarea.value = "Meeting\n- [ ] Follow up\n* [ ] Send notes"; textarea.dispatchEvent(new Event("input", { bubbles: true })); });
     await vi.waitFor(() => { expect(host.textContent).toContain("2 open items"); });
-    await act(async () => { must(button("Hand off items")).click(); });
+    expect(button("Hand off items")).toBeTruthy();
+    await act(async () => { must(handOff()).click(); });
     expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: expect.stringContaining("- Follow up\n- Send notes"), send: false, source: "notes" } });
     expect(mocks.toast).toHaveBeenCalledWith("Sent action items to the Agent. Review the prompt, then send it.");
     const board = must(await moreRow("Open Team board"), "Open Team board");
@@ -53,7 +57,7 @@ describe("Notes handoff", () => {
       field.value = "Meeting\n- [ ] unfinished";
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(() => { must(button("Hand off items")).click(); });
+    await act(() => { must(handOff()).click(); });
     expect(mocks.openView).not.toHaveBeenCalled();
     expect(mocks.toast).not.toHaveBeenCalled();
     await act(() => {
@@ -61,7 +65,7 @@ describe("Notes handoff", () => {
       field.dispatchEvent(new Event("compositionend", { bubbles: true }));
     });
     expect(mocks.openView).not.toHaveBeenCalled();
-    await act(() => { must(button("Hand off items")).click(); });
+    await act(() => { must(handOff()).click(); });
     expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel",
       params: { prompt: expect.stringContaining("- 完成した項目"), send: false, source: "notes" } });
   });
@@ -69,7 +73,7 @@ describe("Notes handoff", () => {
   it("does not hand off an old checklist when its last item was just completed", async () => {
     await act(async () => { render(<App />, host); });
     await tick();
-    const old = must(button("Hand off items"));
+    const old = must(handOff());
     const field = must(host.querySelector("textarea"));
     await act(() => {
       field.value = "Meeting\n- [x] Follow up";
@@ -78,14 +82,14 @@ describe("Notes handoff", () => {
     });
     expect(mocks.openView).not.toHaveBeenCalled();
     expect(mocks.toast).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(button("Hand off items")).toBeUndefined());
+    await vi.waitFor(() => expect(handOff()).toBeUndefined());
 
     await act(() => {
       field.value = "Meeting\n- [x] Follow up\n- [ ] Review the new plan";
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await vi.waitFor(() => expect(button("Hand off items")).toBeTruthy());
-    await act(() => must(button("Hand off items")).click());
+    await vi.waitFor(() => expect(handOff()).toBeTruthy());
+    await act(() => must(handOff()).click());
     expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel",
       params: { prompt: expect.stringContaining("- Review the new plan"), send: false, source: "notes" } });
     expect(mocks.openView.mock.calls[0]?.[0]?.params?.prompt).not.toContain("- Follow up");
@@ -98,7 +102,7 @@ describe("Notes handoff", () => {
     await tick();
     // no open items: no hand-off bar, and the board is in More
     expect(host.querySelector(".collaboration")).toBeNull();
-    expect(button("Hand off items")).toBeUndefined();
+    expect(handOff()).toBeUndefined();
     expect(await moreRow("Open Team board")).toBeTruthy();
     mocks.context.account = undefined;
     mocks.list.mockReset();

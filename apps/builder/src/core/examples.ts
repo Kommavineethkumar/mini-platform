@@ -11,17 +11,17 @@ export const EXAMPLES: readonly { label: string; text: string }[] = [
 /**
  * The starters on Builder's Start screen: tools for work, each a brief for the box that is full enough for an app with several
  * screens (what it keeps, its screens, search and filter, editing, and a widget or a reminder where one helps). `gives` is the
- * card's one line of what you get. Each copy of an app keeps its own data, so these are true for one person using it for work
- * and never promise something a team fills in together. Kept apart from EXAMPLES, which the describe bar and From sentence to
+ * card's one line of what you get. Every one works for one person alone. An app's records can be shared with a workspace
+ * (docs/design/builder-team-data.md), so a starter may be for a team, but never needs others to be of use. Kept apart from EXAMPLES, which the describe bar and From sentence to
  * app share with the hub.
  */
 export const WORK_STARTERS: readonly { label: string; icon: string; gives: string; text: string }[] = [
   { label: "Project tracker", icon: "kanban", gives: "Projects and what is due",
     text: "A project tracker for the work I look after. Keep each project with its owner, status, due date and notes, and a list of tasks inside it. Give me a board by status, a list I can search and filter by owner, and a page for each project where I can edit everything. Show how many tasks are due this week in a widget." },
-  { label: "Request desk", icon: "list", gives: "What people ask you for",
-    text: "A request desk for what people ask me to do. Keep each request with who asked, what they need, how urgent it is, its status and a due date. Show open requests with the most urgent first, let me search and filter by person or status, and open one to edit it and add notes. Keep finished requests on their own page, and remind me when one is due." },
+  { label: "Request desk", icon: "list", gives: "Requests and who has them",
+    text: "A request desk my team can use together. Keep each request with who asked, what they need, how urgent it is, who is on it, its status and a due date. Show open requests with the most urgent first, a view of mine, search and filters by person or status, and open one to edit it and add notes. Keep finished requests on their own page, and remind me when one is due." },
   { label: "Team leave", icon: "cal", gives: "Who is away and when",
-    text: "A team leave calendar that I keep up to date. Keep each person with their days for the year, and each time off with its dates and kind. Show who is away this week, a month calendar, and a page for each person with the days they have left. Let me filter by person and edit or remove a booking, and show who is away today in a widget." },
+    text: "A team leave calendar we keep up to date together. Keep each person with their days for the year, and each time off with its dates and whether it is agreed. Show who is away this week, a month calendar, and a page for each person with the days they have left. Let me filter by person and edit or remove a booking, and show who is away today in a widget." },
   { label: "Meeting follow-ups", icon: "check", gives: "Who does what by when",
     text: "A place for meeting follow-ups. Keep each meeting with its date, people and notes, and what was agreed with who does it and by when. Show everything still open across all meetings with late ones first, and a page for each meeting. Let me search the notes, edit a follow-up and tick it off, and remind me on the day one is due." },
   { label: "Customer list", icon: "users", gives: "Contacts and next steps",

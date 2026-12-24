@@ -27,7 +27,7 @@ function privateStores(seed: Record<string, RecordRow[]> = {}) {
 function office() {
   const rooms = new Map<string, ReturnType<typeof fakePortal>>();
   const people: { host: ReturnType<typeof fakeCollabHost>; id: string }[] = [];
-  const state = { up: true, wait: null as Promise<void> | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: { op: string; id: string; value?: unknown }) => { code: string; current?: unknown } | null) };
+  const state = { up: true, full: false, wait: null as Promise<void> | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: { op: string; id: string; value?: unknown }) => { code: string; current?: unknown } | null) };
   const roomOf = (path: string) => {
     const name = decodeURIComponent(path.split("?")[0]?.split("/")[6] ?? "");
     let r = rooms.get(name);
@@ -44,6 +44,7 @@ function office() {
         if (state.wait) await state.wait;
         if (!state.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
         const { name, room } = roomOf(path);
+        if (state.full && method === "POST" && name.includes(".t-")) throw new MiniApiError("invalid_input", "This room is full (2000 entries, 4 MB).", 413, { entries: 2001, maxEntries: 2000 });
         room.reject = (op) => state.refuse?.(name, op) ?? null;
         if (method === "DELETE") { room.drop(); announce(name, { deleted: true, head: 0, roomGeneration: room.roomGeneration }); return { ok: true, deleted: true }; }
         const res = await room.request(method, path, body);
@@ -135,6 +136,99 @@ describe("off until someone turns it on", () => {
     await expect(t.share({ copy: true })).rejects.toThrow();
     expect(t.state()).toMatchObject({ shared: false, using: "mine" });
     expect(Object.values(o.room("t-deals")?.entries ?? {}).filter((e) => !(e as { tomb?: boolean }).tomb)).toEqual([]);
+  });
+});
+
+describe("who uses the shared records", () => {
+  it("names the people who joined and may change them, to each other only, and forgets one who goes back to their own", async () => {
+    const o = office(), sam = await o.person("sam").open(), kim = await o.person("kim").open(), vi1 = await o.person("vi", "viewer").open();
+    expect(sam.people()).toEqual([]);
+    await sam.share({ copy: false }); await settle();
+    expect(kim.people()).toEqual([]);
+    await kim.join(); await vi1.join(); await settle();
+    for (const t of [sam, kim, vi1]) expect(t.people()).toEqual([{ id: "kim", name: "Kim" }, { id: "sam", name: "Sam" }]);
+    await kim.leave(); await settle();
+    expect(kim.people()).toEqual([]);
+    expect(sam.people()).toEqual([{ id: "sam", name: "Sam" }]);
+    // Sharing again asks everyone again, so nobody is named until they join.
+    await kim.join(); await settle(); await sam.stop({}); await settle();
+    await sam.share({ copy: false }); await settle();
+    expect(sam.people().map((p) => p.name)).toEqual(["Sam"]);
+  });
+  it("the app hears of someone new, and opening the app again writes nothing", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open();
+    await s.share({ copy: false }); await settle();
+    let heard = 0;
+    s.store("deals").subscribe(() => { heard++; });
+    const kim = await o.person("kim").open();
+    await kim.join(); await settle();
+    expect(heard).toBeGreaterThan(0);
+    const before = sam.host.requests.filter((r) => r.method === "POST").length;
+    s.close();
+    const again = await sam.open(); await settle();
+    expect(again.people().map((p) => p.name)).toEqual(["Kim", "Sam"]);
+    expect(sam.host.requests.filter((r) => r.method === "POST")).toHaveLength(before);
+  });
+});
+
+describe("limits, and changes that could not be sent", () => {
+  it("more records than a shared table holds: it says so before anything is sent", async () => {
+    const many = Array.from({ length: 2001 }, (_, i) => ({ id: `r${i}`, value: { name: `Deal ${i}` } }));
+    const o = office(), sam = o.person("sam", "member", { mine: { deals: many } }), t = await sam.open();
+    await expect(t.share({ copy: true })).rejects.toThrow("A shared table holds 2,000 records, and this app has 2,001 in one. Remove some, or share without them.");
+    expect(t.state()).toMatchObject({ shared: false, using: "mine" });
+    expect(o.room("t-deals")?.opsPosted() ?? []).toEqual([]);
+  });
+
+  it("a full table is called full, not the record too large", async () => {
+    const o = office(), sam = await o.person("sam").open();
+    await sam.share({ copy: false });
+    o.state.full = true;
+    await expect(sam.store("deals").set("a", { name: "Acme" })).rejects.toThrow("There is no more room in this shared table.");
+  });
+
+  it("changes the Portal lost can be sent again, or let go, and are never dropped by reading the message", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open(), lee = await o.person("lee").open();
+    await s.share({ copy: false }); await settle(); await lee.join();
+    await s.store("deals").set("a", { name: "Acme", stage: "new" });
+    o.state.up = false;
+    await s.store("deals").set("a", { name: "Acme", stage: "won" });
+    await s.store("deals").set("b", { name: "Beta" });
+    const room = o.room("t-deals"); room?.drop();
+    o.state.up = true;
+    sam.host.hostEmit("hello", {});
+    await expect.poll(() => s.state().unsent, { timeout: 3000 }).toBeGreaterThan(0);
+    const waiting = s.state().unsent;
+    expect(s.state().notice).toMatch(/could not be saved/);
+    s.dismiss();
+    expect(s.state().unsent).toBe(waiting);
+    await s.resend();
+    expect(s.state()).toMatchObject({ unsent: 0 });
+    expect(s.state().notice).toBeUndefined();
+    await settle();
+    expect((await rowsOf(lee)).map((r) => r.value.name)).toContain("Beta");
+  });
+
+  it("a lost change does not go over what someone wrote in the same record since", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open(), lee = await o.person("lee").open();
+    await s.share({ copy: false }); await settle(); await lee.join();
+    await s.store("deals").set("a", { name: "Acme" });
+    o.state.up = false;
+    await s.store("deals").set("a", { name: "Sam's" });
+    o.room("t-deals")?.drop();
+    o.state.up = true;
+    sam.host.hostEmit("hello", {});
+    await expect.poll(() => s.state().unsent, { timeout: 3000 }).toBe(1);
+    // The pretend Portal's own clock is far behind this one.
+    const room = o.room("t-deals"); if (room) room.clock = Date.now() + 60_000;
+    room?.set("a", { name: "Lee's" });
+    sam.host.hostEmit("portal.resync", {}); await settle();
+    await s.resend();
+    expect(s.state()).toMatchObject({ unsent: 1, notice: "1 change was not sent, because someone changed the same record since." });
+    expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Lee's" });
+    await s.letGo();
+    expect(s.state().unsent).toBe(0);
+    expect(await rowsOf(s)).toMatchObject([{ id: "a", value: { name: "Lee's" } }]);
   });
 });
 

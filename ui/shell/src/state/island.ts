@@ -122,7 +122,7 @@ export const BAND_H = 48;
 /** px at the bar's left that the window's traffic lights cover (desktop, when the sidebar does not sit under them). */
 export const TRAFFIC_LIGHTS_W = 80;
 /** The shell's own "Mic in use" chip sits this far from the bar's right edge; the app keeps `[right, right + width]` free. */
-export const MIC_CHIP = { right: 196, width: 100 } as const;
+export const MIC_CHIP = { right: 206, width: 100 } as const;
 
 export const FOLD_MS = 540;
 export const ENTER_MS = 300;

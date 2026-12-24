@@ -48,7 +48,9 @@ impl Store {
         drop(conn);
         if kv_count > 0 {
             // A restore can bring back any number of notes in any namespace: rebuild rather than track them.
+            // The same goes for cached values and for everything keyed on a kv revision.
             self.docs_clear_prefix("");
+            self.note_kv_prefix_mutation("");
         }
         if workspace_count > 0 {
             self.workspace_revision.fetch_add(1, Ordering::SeqCst);

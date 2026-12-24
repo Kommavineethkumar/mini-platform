@@ -9,7 +9,7 @@ import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
-import { hasMenubarWidget, menubarPrefs, menubarWidgetsFull } from "../../state/menubarPrefs";
+import { hasMenubarWidget, menubarChoices, menubarWidgetsFull } from "../../state/menubarPrefs";
 import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
 import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
 import { useContexts } from "../common/data";
@@ -66,7 +66,7 @@ export function PreviewCard({ w, size, width = 272, look = "glass" }: { w: Galle
   );
 }
 
-function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: GalleryWidget, t: Target, size: WidgetSize) => void }) {
+function Card({ w, busy, quiet, onAdd }: { w: GalleryWidget; busy: boolean; quiet?: boolean; onAdd: (w: GalleryWidget, t: Target, size: WidgetSize) => void }) {
   const [size, setSize] = useState<WidgetSize>(w.defaultSize);
   const [look, setLook] = useState<PreviewLook>("glass");
   const team = teamTarget.value;
@@ -75,8 +75,8 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
     alreadyInSidebar: sidebarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
     topbarFull: topbarFull.value,
     alreadyInTopbar: topbarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
-    menubarFull: menubarWidgetsFull(menubarPrefs.value),
-    alreadyInMenubar: hasMenubarWidget(menubarPrefs.value, { app: w.appId, widget: w.widget }),
+    menubarFull: menubarWidgetsFull(menubarChoices.value),
+    alreadyInMenubar: hasMenubarWidget(menubarChoices.value, { app: w.appId, widget: w.widget }),
   });
   const inTopbar = topbarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const pre = prerequisite(w);
@@ -125,7 +125,7 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
         {targets.map((t) => { const id = whyId(t); return id && <div key={t.target} id={id} class="wg-note">{t.why}</div>; })}
         <div class="wg-actions">
           {targets.map((t) => (
-            <Button key={t.target} size="sm" kind={t.target === "dashboard" && t.enabled ? "primary" : ""} disabled={!t.enabled || busy} describedBy={whyId(t)}
+            <Button key={t.target} size="sm" kind={t.target === "dashboard" && t.enabled && !quiet ? "primary" : ""} disabled={!t.enabled || busy} describedBy={whyId(t)}
               onClick={() => onAdd(w, t.target, size)}>{t.label}</Button>
           ))}
           {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
@@ -136,7 +136,9 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
 }
 
 /** A grid of cards with the install-then-place flow. `onPlaced` fires after a widget was added (the page refreshes). */
-export function GalleryGrid({ widgets, tree, toast, onPlaced, empty }: {
+export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet }: {
+  /** The page around the cards has its own main button (an app's details: Install, Open), so the cards' buttons stay plain. */
+  quiet?: boolean;
   widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string, action?: undefined, tone?: "error") => void; onPlaced?: () => void; empty?: { title: string; sub?: string };
 }) {
   const [busy, setBusy] = useState(false);
@@ -163,7 +165,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty }: {
   if (!widgets.length) return <Empty icon="layers" title={empty?.title ?? "No widgets here"} sub={empty?.sub} />;
   return (
     <>
-      <div class="wg-grid">{widgets.map((w) => <Card key={w.key} w={w} busy={busy} onAdd={(x, t, s) => void add(x, t, s)} />)}</div>
+      <div class="wg-grid">{widgets.map((w) => <Card key={w.key} w={w} busy={busy} quiet={quiet} onAdd={(x, t, s) => void add(x, t, s)} />)}</div>
       {flow && (
         <InstallFlow target={flow.target} tree={tree} toast={toast} onClose={() => setFlow(null)}
           onDone={() => { const then = flow.then; setFlow(null); void then(); }} />
@@ -178,5 +180,5 @@ export function AppWidgets({ appId, tree }: { appId: string; tree: ContextsTree 
   const g = useGallery();
   const mine = g.widgets.filter((w) => w.appId === appId);
   if (!mine.length) return null;
-  return <GalleryGrid widgets={mine} tree={tree} toast={shellToast} onPlaced={() => void g.reload()} />;
+  return <GalleryGrid quiet widgets={mine} tree={tree} toast={shellToast} onPlaced={() => void g.reload()} />;
 }

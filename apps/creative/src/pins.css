@@ -23,7 +23,8 @@
 .creative-app .pin .pin-face { pointer-events: none; letter-spacing: 0; }
 .creative-app .pin.draft { animation: creative-pin-drop var(--dur-slow) var(--ease-pop) both; }
 .creative-app .pin.draft .pin-face { opacity: .9; }
-.creative-app .pin.done { opacity: .6; filter: saturate(.4); }
+/* Resolved: an outlined pin in its author's colour, so the initials keep their full ink and the shape says it without the colour. */
+.creative-app .pin.done { border: 2px dashed var(--peer, var(--accent)); background: var(--raised); color: var(--ink); }
 
 /* A small dot when something in it is new to you; a ring that breathes when it mentions you. */
 .creative-app .pin-dot { position: absolute; top: -2px; inset-inline-end: -2px; width: 9px; height: 9px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a cut-out ring so the dot reads on any colour */ }
@@ -109,8 +110,8 @@
 .pin-msg-who { margin: 0; font-size: var(--fs-sm); }
 .pin-msg-who > .muted { font-size: var(--fs-meta); }
 .pin-msg-text { margin: 0; font-size: var(--fs-body); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
-.pin-mention { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: var(--info-wash, var(--wash)); color: var(--accent); font-weight: var(--fw-medium); }
-.pin-mention.me { background: var(--accent); color: var(--on-accent); }
+.pin-mention { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: var(--info-wash, var(--wash)); color: var(--info-ink); font-weight: var(--fw-medium); }
+.pin-mention.me { background: var(--accent-fill); color: var(--on-accent); }
 .pin-avatar { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs); background: var(--peer, var(--accent)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
 .pin-avatar.sm { width: 20px; height: 20px; }
 .pin-writing { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
@@ -123,7 +124,7 @@
 .pin-delete { color: var(--muted); }
 .pin-people { position: absolute; inset-inline: 0; bottom: calc(100% + var(--sp-05)); margin: 0; padding: var(--sp-05); list-style: none; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--menu-shadow); }
 .pin-people > [role="option"] { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
-.pin-people > [role="option"][aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+.pin-people > [role="option"][aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
 
 /* -------------------------------------------------------------- the list of every comment */
 .pin-list { display: grid; gap: var(--sp-1); padding: var(--sp-15); }
@@ -134,10 +135,10 @@
 .pin-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-15); align-items: start; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .pin-row:hover { background: var(--wash); }
 .pin-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.pin-row.done { opacity: .65; }
 .pin-row-text { display: grid; gap: var(--sp-05); min-width: 0; font-size: var(--fs-sm); }
 .pin-row-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin-row-first { color: var(--ink); font-size: var(--fs-body); }
+.pin-row.done .pin-row-first { color: var(--muted); }
 .pin-row.fresh .pin-row-first { font-weight: var(--fw-semibold); }
 .pin-list-more { justify-self: start; }
 
@@ -160,3 +161,12 @@
 :root[data-motion="reduced"] .creative-app .pin, :root[data-motion="reduced"] .creative-app .pin-bubble, :root[data-motion="reduced"] .creative-app .pin-dock, :root[data-motion="reduced"] .pin-msg, :root[data-motion="reduced"] .creative-app .pin-typing > i, :root[data-motion="reduced"] .creative-app .pin.for-me::after, :root[data-motion="reduced"] .creative-app .pin.arrived::before { animation: none; transition: none; }
 :root[data-motion="reduced"] .creative-app .pin.for-me::after { opacity: .7; }
 :root[data-motion="reduced"] .creative-app .pin-burst { display: none; }
+/* Forced colours drop fills and shadows, which are all a pin, a bubble and the chosen person are made of: each takes an edge or the highlight. */
+@media (forced-colors: active) {
+  .creative-app .pin, .creative-app .pin-bubble { border: 1px solid ButtonText; }
+  .creative-app .pin.open { border: 2px solid Highlight; }
+  .creative-app .pin.done { border: 2px dashed ButtonText; }
+  .creative-app .pin-dot, .creative-app .pin-bubble.fresh::after { forced-color-adjust: none; background: Highlight; box-shadow: none; }
+  .pin-people { border: 1px solid CanvasText; }
+  .pin-people > [role="option"][aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

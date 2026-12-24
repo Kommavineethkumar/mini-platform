@@ -33,7 +33,14 @@ async function relay(from, raw) {
   if (from === "main" && m.type === "glance.result") await run(menu, "glanceResult", { id: m.id, ok: m.ok, message: m.message });
   if (from !== "menubar") return;
   sent.push(m);
-  if (m.type === "menubar.ready") { await push(); if (latest) await run(menu, "glance", latest); else await run(main, "glanceWatch", { open: true, resend: true }); }
+  if (m.type === "menubar.ready") { await push(); await run(menu, "menubarPictures", ["window", "area", "screen"]); if (latest) await run(menu, "glance", latest); else await run(main, "glanceWatch", { open: true, resend: true }); }
+  if (m.type === "menubar.picture") {
+    // The desktop steps aside, takes it (crates/mini-desktop/src/screen_picture.rs) and comes back with it: here, a picture of Mini itself.
+    shown = false; await push();
+    const data = (await main.screenshot({ type: "jpeg" })).toString("base64");
+    shown = true; await push();
+    await run(menu, "menubarPicture", { ok: true, what: m.what, mime: "image/jpeg", data });
+  }
   if (m.type === "menubar.size") sizes.push(m.height);
   if (m.type === "menubar.keep") { kept = true; await push(); }
   if (m.type === "menubar.close") { kept = false; shown = false; await push(); }
@@ -113,6 +120,25 @@ try {
     assert.match(await answers().last().textContent(), /last words\.$/);
   });
 
+  await check("chat: held words go into the run at once when asked", async () => {
+    await box().fill("Tell me slowly again");
+    await box().press("Enter");
+    await menu.locator('.mb-mini[data-state="working"] .mb-answer').waitFor({ timeout: 10000 });
+    await box().fill("Just say hello instead");
+    await box().press("Enter");
+    await menu.getByRole("button", { name: "Send now" }).waitFor();
+    await shot("menubar-send-now");
+    const gap = () => menu.locator(".mb-body").evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight);
+    await until(async () => (await gap()) < 4, "the end of the answer is in view", 3000);
+    await menu.getByRole("button", { name: "Send now" }).click();
+    await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === 6, "what was written and the changed answer", 20000);
+    await menu.waitForTimeout(300);
+    await shot("menubar-steered");
+    const said = await answers().last().textContent();
+    assert.match(said, /^Hello! I'm Mini's agent/);
+    assert.doesNotMatch(await answers().nth(-2).textContent(), /last words/);
+  });
+
   await check("chat: a step that needs a yes is answered in the window, and the run goes on", async () => {
     await box().fill("Make a note: buy oat milk");
     await box().press("Enter");
@@ -124,12 +150,30 @@ try {
     if ((await allow.textContent())?.trim() === "Allow once") {
       await until(async () => allow.isEnabled(), "Allow once wakes");
       await allow.click();
-      await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === 5, "the answer after the yes", 30000);
+      await until(async () => /Saved it/.test(await menu.locator('.mb-mini[data-state="done"]').last().textContent()), "the answer after the yes", 30000);
       assert.match(await answers().last().textContent(), /Saved it as a new note/);
     } else {
       await menu.getByRole("button", { name: "Stop", exact: true }).first().click();
       await until(async () => (await menu.locator(".mb-going").count()) === 0, "stopped");
     }
+  });
+
+  await check("chat: a picture of the screen is taken on a press, shown before it goes, and sent with the words", async () => {
+    await menu.getByRole("button", { name: "Add to your message" }).click();
+    await menu.waitForTimeout(250);
+    await snap(menu, "menubar-add");
+    const asked = model.calls.length;
+    await menu.getByRole("menuitem", { name: "Picture of a window" }).click();
+    await menu.getByAltText("The picture that goes with your message").waitFor({ timeout: 10000 });
+    assert.equal(model.calls.length, asked, "nothing is sent by taking it");
+    await box().fill("What is on my screen?");
+    await shot("menubar-picture");
+    await box().press("Enter");
+    await until(async () => (await menu.locator(".mb-file").count()) === 0, "the picture left the box with the message");
+    await until(() => model.calls.some((c) => /What is on my screen\?/.test(JSON.stringify(c.messages)) && /"image_url"/.test(JSON.stringify(c.messages))), "the model was given the picture", 30000);
+    await menu.getByText("Your screen").waitFor();
+    await until(async () => (await menu.locator(".mb-going").count()) === 0, "answered", 30000);
+    assert.doesNotMatch(JSON.stringify(latest), /[A-Za-z0-9+/]{400}/, "the picture is not in what Mini publishes");
   });
 
   await check("note: saved to Notes without leaving home", async () => {
@@ -147,7 +191,7 @@ try {
     await menu.getByRole("radio", { name: "Build" }).click();
     await box().fill("A habit tracker with a name and a done date");
     await box().press("Enter");
-    await menu.locator(".mb-made", { hasText: /Draft ready/ }).waitFor({ timeout: 30000 });
+    await menu.locator(".mb-made", { hasText: "press Make it" }).waitFor({ timeout: 30000 });
     await shot("menubar-build");
     await menu.locator(".mb-made").getByRole("button", { name: "Open" }).click();
     await until(() => main.frames().some((f) => f.url().includes("/apps/dev.mini.builder/")), "Builder opens in Mini");
@@ -174,6 +218,14 @@ try {
     await menu.locator(".mb-tile", { hasText: "Pause work" }).click();
   });
 
+  await check("control panel: a pinned app opens in Mini", async () => {
+    await menu.getByRole("region", { name: "Your apps" }).waitFor();
+    await shot("menubar-apps");
+    await menu.getByRole("button", { name: "Open Notes" }).click();
+    await until(async () => sent.some((m) => m.type === "glance.act" && m.act.target?.appId === "dev.mini.notes"), "the press");
+    await main.locator('iframe[title*="Notes"], [data-app="dev.mini.notes"]').first().waitFor({ timeout: 10000 });
+  });
+
   await check("pick up: a recent chat goes on in the window, in the same chat", async () => {
     await menu.getByRole("button", { name: "Back", exact: true }).click();
     if (await menu.locator(".mb-row.is-held").count()) {
@@ -184,12 +236,12 @@ try {
     await row.waitFor({ timeout: 10000 });
     await row.click();
     await menu.locator(".mb-head.is-chat").waitFor({ timeout: 10000 });
-    assert.match(await menu.locator(".mb-chat").textContent(), /Hello there/);
+    assert.match(await menu.locator(".mb-chat").textContent(), /And once more/);
     await shot("menubar-pick-up");
-    const before = await answers().count();
     await box().fill("Still with me?");
     await box().press("Enter");
-    await until(async () => (await answers().count()) === before + 1, "an answer in the chat that was picked up", 30000);
+    // The window shows the newest twelve messages, so it is the last answer that tells, not how many there are.
+    await until(async () => /Still with me\?.*Hello! I'm Mini's agent/s.test(await menu.locator(".mb-chat").textContent()) && !(await menu.locator(".mb-going").count()), "an answer in the chat that was picked up", 30000);
     const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Still with me?")));
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
   });

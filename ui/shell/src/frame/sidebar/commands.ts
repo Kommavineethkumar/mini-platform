@@ -21,6 +21,10 @@ import { putPeekAway } from "../../state/sidebarPeek";
 import { BROWSER_APP } from "../../state/intentTile";
 import { tabAdoptParams } from "../../state/tabDrop";
 import { paneInUse, viewRows } from "../../state/viewRows";
+import { windowOfTab } from "../../state/tabWindow";
+import { findPopInstance } from "../../state/popWindows";
+import { runtimeBus } from "../../state/runtimeBus";
+import { announce } from "../../state/announce";
 
 export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
 
@@ -117,6 +121,15 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   if (cmd === "close") hideOptimistically(e);
   if (cmd === "snooze" && typeof extra.until === "number") snoozeOptimistically(e, extra.until);
 
+  // A tab in a window of its own stays there: that window comes forward, on that tab.
+  const away = cmd === "activate" && !into ? windowOfTab(e) : null;
+  if (away && e.ownerInstance) {
+    putPeekAway();
+    if (findPopInstance(e.ownerInstance, e.appId, mainView ?? "")) openView({ appId: e.appId, viewId: mainView, instance: e.ownerInstance, params: { tabId: e.id } });
+    else runtimeBus().focus(away);
+    announce(`${e.title} is in another window. That window is in front now.`);
+    return { ok: true };
+  }
   // Showing a row: the pane that shows it, else the pane of its app in use. A tab whose page waits in another view moves there.
   const shown = cmd === "activate" && !into ? showing(e) : undefined;
   const inUse = cmd === "activate" && !into && !shown ? layout.value.items.find((i) => i.id === paneInUse(e.appId, mainView)) : undefined;
@@ -146,6 +159,8 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     const placed = !owner && labGravity.value && placeOf(e) ? placePaneOf(e, mainView) : undefined;
     const main = owner ?? target ?? placed ?? inUse ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
+    // A view that waits hidden comes back in its app's own pane, never over another app the person is in.
+    if (hiddenHome && inUse) focusView(inUse.id);
     if (hiddenHome) openView({ appId: e.appId, viewId: hiddenHome.viewId, back: hiddenHome.id });
     else if (main) focusView(main.id);
     else {

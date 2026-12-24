@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner, listStep, useHoverCard } from "@mini/kit";
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { TabCardBody, tabCardOf } from "./tabCard";
+import { ARROW_LISTS, LISTS, stopAt, stopsOf } from "./listStops";
 import { api, hostUrl } from "../../api/client";
 import { folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
@@ -20,6 +21,7 @@ import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, key
 import { labPair, labTabCards } from "../../state/labSignals";
 import { tapPairTab } from "../../state/pair";
 import { BROWSER_APP, labKin } from "../../state/labs";
+import { windowOfTab } from "../../state/tabWindow";
 import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, dropPicksOutside, makeStackAsk, pickedRows, stackKeyShown, stackMenuLabel, togglePicked } from "../../state/makeStack";
@@ -57,6 +59,12 @@ export function PaneGlyph({ pane }: { pane: PaneName }) {
       </svg>
     </span>
   );
+}
+
+/** The same place on a row says when its tab is in a window of its own (state/tabWindow.ts): a press brings that window forward. */
+const WINDOW_LABEL = "In another window";
+function WindowGlyph() {
+  return <span class="th-pane" role="img" aria-label={WINDOW_LABEL} title={WINDOW_LABEL}><Icon name="popout" size={12} /></span>;
 }
 
 const KIND_ICON: Record<string, string> = { tab: "globe", task: "check", session: "term", chat: "agent", run: "zap", item: "note" };
@@ -139,11 +147,12 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   const show = rowShow.value;
   // A live Agent run under the row is work under way, the same mark as the row's own spinner, in the Agent's colour.
   const view = rowView(f, show, pane);
+  const away = !pane && show.pane && windowOfTab(e) !== null;
   const v = run && !live?.needs && !view.spinner && show.activity ? { ...view, spinner: true, spinnerAgent: true } : view;
   const sub = f.detail;
   const marks = otherMarks(v);
   const extra = [metaLabel, run ? live?.line : "", live?.needs ? "needs you" : ""].filter(Boolean).join(", ");
-  const label = rowLabel(f, show, { pane: pane ? PANE_LABEL[pane].toLowerCase() : undefined, meta: extra || undefined });
+  const label = rowLabel(f, show, { pane: pane ? PANE_LABEL[pane].toLowerCase() : away ? WINDOW_LABEL.toLowerCase() : undefined, meta: extra || undefined });
   const btn = useRef<HTMLButtonElement>(null);
   // Preview card (Labs: Preview cards for tabs): a tab at rest shows its title, site and picture; none while the row is hidden
   // from other eyes or the shell is dragging, lifting or picking.
@@ -196,7 +205,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
           <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} />
           {live ? <span class="sb-two"><span class="t sb-head">{live.head}</span><span class="sb-live">{live.line}</span></span> : <span class="t">{e.title}</span>}
           {v.detail !== "" && !(live && !run) && <span class="sb-sub">{v.detail}</span>}
-          <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{v.engine && <Chip size="sm" class="sb-engine-badge" title={v.engine}>{v.engine}</Chip>}<Meta v={v} /></span>
+          <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{away && <WindowGlyph />}{v.engine && <Chip size="sm" class="sb-engine-badge" title={v.engine}>{v.engine}</Chip>}<Meta v={v} /></span>
         </button>
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" data-rest="hover" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
@@ -280,18 +289,16 @@ export function tileLabel(e: SbEntry, show: RowShow, o: { asking?: string | null
   return rowLabel({ ...rowFacts(e, { asking: o.asking }), detail: "" }, show, { meta: o.meta });
 }
 
-/** The buttons the arrows walk through in a sidebar list, in screen order: rows, section and site headings, stacks and sites. */
-const LIST_STOPS = ".sb-r, .sb-sechead, .sb-sites-heading, .sb-site, .sb-pilerow, .sb-inbox-open";
-
 /**
- * The arrow keys over a whole sidebar list (Browser, Day, Stacks, Inbox and Sites; Thread, Rooms and Lanes walk their own),
- * as a source list does: Up and Down move between the rows, Home and End go to the ends, Left folds an open row and Right
- * unfolds a folded one. A key a row has already used (a lifted row moving, a site heading folding) and every chord (Alt with
- * the arrows reorders) are left alone.
+ * The arrow keys over a sidebar's lists (every layout but Rooms, Journal and Tape, which walk their own), as a source list does: Up
+ * and Down move between the rows, from the open apps into the list below them too, Home and End go to the ends of the list they are in, Left folds an open
+ * row and Right unfolds a folded one. From a row's own small button (Close, Snooze, its triangle) they leave from that row. A key a
+ * row has already used (a lifted row moving, a site heading folding) and every chord (Alt with the arrows reorders) are left alone.
  */
 export function onListKey(ev: KeyboardEvent): void {
   if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.isComposing) return;
-  const at = ev.target instanceof HTMLElement && ev.target.matches(LIST_STOPS) ? ev.target : null;
+  const t = ev.target instanceof HTMLElement ? ev.target : null;
+  const at = t && stopAt(t);
   if (!at) return;
   if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
     // A row folds itself (a folder, "Earlier today", a section) or through the triangle beside it (a row with children).
@@ -301,9 +308,10 @@ export function onListKey(ev: KeyboardEvent): void {
     fold.click();
     return;
   }
-  const list = ev.currentTarget as HTMLElement;
-  const rows = [...list.querySelectorAll<HTMLElement>(LIST_STOPS)].filter((el) => !el.closest("[hidden], [inert]") && !(el as HTMLButtonElement).disabled);
-  const to = listStep(ev.key, rows.indexOf(at), rows.length);
+  const ends = ev.key === "Home" || ev.key === "End";
+  const rows = stopsOf(at.closest(".sidebar") ?? document, ARROW_LISTS).filter((el) => !ends || el.closest(LISTS) === at.closest(LISTS));
+  const from = rows.indexOf(at);
+  const to = from < 0 ? null : listStep(ev.key, from, rows.length);
   if (to === null) return;
   ev.preventDefault(); // the list must not scroll by itself as well
   rows[to]?.focus();
@@ -427,11 +435,13 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
     && !(stackLabel && browserTab && a.id === "group:new")
     && !(dialogOnly(a.id) && !renameAsk(a.id)) && !GROUP_MENU_HEADER_ONLY.includes(a.id)
     && !repeatsShellRow(a, canSnooze, canClose, beside));
-  const appActs = shownActs.filter((a) => !a.destructive);
+  // A pinned tab's tile has little else to be done with it, so Unpin does not wait behind More….
+  const unpin = e.pinned ? shownActs.find((a) => a.id === "unpin") : undefined;
+  const appActs = shownActs.filter((a) => !a.destructive && a !== unpin);
   const runAppActs = run ? runActs.filter((a) => !a.destructive) : [];
   const dangerActs = shownActs.filter((a) => a.destructive);
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
-  const core = [true, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, canSnooze, canClose].filter(Boolean).length
+  const core = [true, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, canSnooze, canClose].filter(Boolean).length
     + dangerActs.length + runDangerActs.length;
   // The app's own rows wait behind More… when the menu would run long (frame/menuFold.ts); Close and destructive rows stay last.
   const [more, showMore] = useMoreFold();
@@ -463,6 +473,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       }}>{askWords(e)}</MenuItem>}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
+      {unpin && <MenuItem icon="pin" onClick={() => runAct(unpin)}>{unpin.label}</MenuItem>}
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
         {appActs.length > 0 && <MenuSep />}
