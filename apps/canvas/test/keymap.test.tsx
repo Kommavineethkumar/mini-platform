@@ -50,7 +50,7 @@ const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && 
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), dateStep: vi.fn(() => true), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), walk: vi.fn(), voteKey: vi.fn(() => false), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), putToolDown: vi.fn(() => false), mindKey: vi.fn(() => false), stays: vi.fn(), flag: vi.fn(), focusKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), dateStep: vi.fn(() => true), duplicateSelection: vi.fn(), frame: vi.fn(), textStep: vi.fn(() => false), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), walk: vi.fn(), voteKey: vi.fn(() => false), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), putToolDown: vi.fn(() => false), mindKey: vi.fn(() => false), stays: vi.fn(), flag: vi.fn(), focusKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -218,6 +218,23 @@ describe("the board's keys", () => {
     press({ key: "c", code: "KeyC", alt: true });
     press({ key: "v", code: "KeyV", mod: true });
     expect(did().filter((c) => c.startsWith("borrowKey("))).toHaveLength(2);
+  });
+  it("> and < make the words of the selection larger and smaller, before a mind map node types them", () => {
+    const { textStep } = acts;
+    textStep.mockReturnValue(true);
+    press({ key: ">", code: "Period", shift: true });
+    expect(textStep).not.toHaveBeenCalled();
+    host.selRef.current = [A];
+    expect(press({ key: ">", code: "Period", shift: true })).toBe(true);
+    expect(press({ key: "<", code: "IntlBackslash" })).toBe(true);
+    expect(textStep.mock.calls).toEqual([[1], [-1]]);
+    expect(called().filter((c) => c.startsWith("mindKey("))).toHaveLength(1);
+    // Nothing with words: the key goes on.
+    textStep.mockReturnValue(false);
+    expect(press({ key: ">", shift: true })).toBe(false);
+    room.readOnly = true;
+    press({ key: ">", shift: true });
+    expect(textStep).toHaveBeenCalledTimes(3);
   });
   it("Mod+d duplicates the selection, when there is one and the board can be written", () => {
     expect(press({ key: "d", mod: true })).toBe(true);

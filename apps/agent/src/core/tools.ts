@@ -2,6 +2,7 @@
 // read-mode filtering, and the agent's own actions excluded.
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
 import { COMING_UP, SOURCES } from "./coming-up";
+import { RECEIPT_REVIEW } from "./receipt";
 import { RECIPES_APP, RECIPE_LOOKUPS } from "./recipeOffer";
 import { isTableRead } from "./tableAsks";
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
@@ -55,6 +56,8 @@ export const RECALL_TOOLS = new Set(["agent.conversations.search.v1", "agent.con
  * exposes (ask, cancel, lists, widgets) is for other callers and stays out of the model's tools.
  */
 export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1", COMING_UP, ...RECALL_TOOLS]);
+/** Offered like an app's action: found and loaded when a job needs it, and only in a chat, where the person can see the card it makes. */
+const CARD_TOOLS = new Set([RECEIPT_REVIEW]);
 export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 /** The reserved tool name the host gives to the connect action (`mini_connect` in `mcp_client.rs`). */
 export const CONNECT_TOOL = "mini_connect";
@@ -76,6 +79,8 @@ export interface ToolFilter {
   memory?: boolean;
   /** Leave out the earlier-chat search and read (`RECALL_TOOLS`): they are for the person's own chats, not a bot's or a mail chat's run. */
   recall?: boolean;
+  /** Offer what answers with a card in the chat (`CARD_TOOLS`). Not to a helper, whose steps are not in it, nor in a Room: it reads three apps in one call. */
+  cards?: boolean;
   /**
    * Leave out the look at the days ahead (`COMING_UP`). It reads several apps in one call, so what is held back app by app would
    * not be: a run in a Room (Customs) reads the apps themselves, whose results are walled one by one.
@@ -229,7 +234,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
       const memoryOk = f.memory !== false || !a.id.startsWith("agent.memory.");
       const recallOk = (f.memory !== false && f.recall !== false) || !RECALL_TOOLS.has(a.id);
       const aheadOk = a.id !== COMING_UP || (joins && (f.allowedActions === undefined || matchesAllowedAction(a, f.allowedActions)));
-      const ownTool = a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && memoryOk && recallOk && aheadOk;
+      const ownTool = a.appId === AGENT_APP_ID && ((OWN_TOOLS.has(a.id) && memoryOk && recallOk && aheadOk) || (CARD_TOOLS.has(a.id) && f.cards === true));
       if (!ownTool) return false;
     }
     // A run draws on its own board with its own tools (core/liveboard/). These are how the apps carry that, how agents from outside draw, and how a person keeps their kits.

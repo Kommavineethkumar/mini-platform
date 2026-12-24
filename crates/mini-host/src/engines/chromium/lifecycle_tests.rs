@@ -1776,6 +1776,26 @@ async fn reap_idle_keeps_the_personal_browser_only_while_in_the_foreground() {
     assert!(a.stopping());
 }
 
+/// A private browser has nothing to keep warm: it goes half a minute after its last page, while the others wait out the idle time.
+#[tokio::test]
+async fn reap_idle_stops_a_private_browser_sooner() {
+    let f = Fixture::new().await;
+    *f.cr.idle.lock().unwrap() = Some(IDLE_DEFAULT);
+    let (private, private_done) = controlled_browser(&f, Store::Private, false);
+    let (agent, _agent_done) = controlled_browser(&f, Store::Agent, false);
+    private_done.send(true).unwrap();
+    let used = |ago: Duration| {
+        for b in [&private, &agent] {
+            *b.last_used.lock().unwrap() = Instant::now().checked_sub(ago).expect("a clock that has run for a minute");
+        }
+    };
+    used(IDLE_PRIVATE / 2);
+    assert_eq!(f.cr.reap_idle().await, 0, "a page closed a moment ago may be followed by another");
+    used(IDLE_PRIVATE);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), f.cr.reap_idle()).await.expect("the private stop ends on exit"), 1);
+    assert!(private.stopping() && !agent.stopping());
+}
+
 #[tokio::test]
 async fn clear_store_deletes_only_that_project_profile() {
     let dir = tempfile::tempdir().unwrap();
@@ -1948,6 +1968,23 @@ async fn live_resize_and_fast_bounds_update_in_place_without_stopping_screencast
     let metrics = sent_on(&f, start, &session, "Emulation.setDeviceMetricsOverride").await;
     assert_eq!(metrics.len(), 7, "every distinct resize step sent device metrics");
     f.lifecycle("close", &id, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_page_at_rest_that_gets_a_new_size_is_pictured_again_though_chrome_sends_no_frame() {
+    // A bar above the page comes or goes, and the page itself has nothing new to draw: the old picture must not stay up, stretched.
+    let f = Fixture::new().await;
+    let id = resting_page(&f, "page").await;
+    let session = f.cr.tab_of(&id, "app").unwrap().session.clone();
+    let start = f.commands.lock().unwrap().len();
+    f.cr.set_bounds_fast(&id, "app", None, (400, 260), None).unwrap();
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if !sent_on(&f, start, &session, "Page.captureScreenshot").await.is_empty() {
+            return;
+        }
+    }
+    panic!("no picture of the page in its new size");
 }
 
 #[tokio::test]

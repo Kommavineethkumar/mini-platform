@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { workOf, type Goal } from "./goals";
+import { chosen, latestRecap, likelyWeek, linesFor, mergeLines, oldRecaps, parseRecap, recapId, recapValue, recapsOf, saysNothing, startOff, weekChoices, weekKey, weekStart, type Lines } from "./weekRecap";
+
+/** Thursday 24 December 2026, noon. Its Monday is the 21st. */
+const NOW = new Date(2026, 11, 24, 12).getTime(), at = (d: number, h = 10) => new Date(2026, 11, d, h).getTime();
+const NONE: Lines = { goals: [], done: [], decided: [], open: [] };
+const entry = (week: string, value: unknown, seq = 1) => ({ id: recapId(week), value, seq, by: "u_x", at: NOW });
+const task = (id: string, title: string, column: string, updatedAt: number, more: object = {}) => ({ id, title, column, updatedAt, assignee: "user:u_asha", assigneeLabel: "Asha", ...more });
+const goal = (title: string, more: Partial<Goal> = {}): Goal => ({ id: title, title, tasks: [], milestones: [], shelf: [], pos: 1, at: 1, seq: 1, value: {}, ...more });
+const day = (d: number) => new Date(2026, 11, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+const offer = (tasks: object[], more: { milestones?: object[]; open?: Goal[]; reached?: Goal[]; items?: { title: string; decided?: { text: string; at: number }[] }[] } = {}) => {
+  const board = { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks }, milestones = { milestones: more.milestones ?? [] };
+  return { board, milestones, work: workOf(board, milestones), goals: { open: more.open ?? [], reached: more.reached ?? [] }, items: (more.items ?? []) as never };
+};
+
+describe("what a recap holds", () => {
+  it("is read back as it was kept, and cut to what may be shown", () => {
+    const got = parseRecap(entry("2026-12-21", recapValue({ words: " A good\r\nweek\u0007 ", lines: { ...NONE, done: ["Copy", "Copy", "  Pictures "] } }, "Asha")));
+    expect(got).toMatchObject({ week: "2026-12-21", by: "Asha", words: "A good\nweek", lines: { ...NONE, done: ["Copy", "Pictures"] } });
+    const long = parseRecap(entry("2026-12-21", { v: 1, words: "x".repeat(5000), done: Array.from({ length: 200 }, (_, i) => `t${i}`), open: "no list", decided: [7, null, "b".repeat(999)] }));
+    expect([long?.words.length, long?.lines.done.length, long?.lines.open, long?.lines.decided[0].length]).toEqual([1000, 30, [], 240]);
+  });
+  it("is no recap when it says nothing, stands for no Monday, or is something else", () => {
+    for (const e of [entry("2026-12-21", { v: 1, words: " ", done: [] }), entry("2026-12-22", { v: 1, words: "Hi" }), entry("nonsense", { v: 1, words: "Hi" }), entry("2026-12-21", { v: 2, words: "Hi" }), entry("2026-12-21", null), { ...entry("2026-12-21", { v: 1, words: "Hi" }), id: "goal-a" }])
+      expect(parseRecap(e)).toBeNull();
+    expect(saysNothing({ words: "", lines: NONE })).toBe(true);
+  });
+});
+
+describe("which week", () => {
+  it("means the one that is over on a Monday or Tuesday, and this one after", () => {
+    expect([21, 22, 23, 24, 27].map((d) => likelyWeek(at(d)))).toEqual(["2026-12-14", "2026-12-14", "2026-12-21", "2026-12-21", "2026-12-21"]);
+    expect(weekKey(at(27, 23))).toBe("2026-12-21");
+    expect(weekStart("2026-12-21")).toBe(new Date(2026, 11, 21).getTime());
+  });
+  it("offers this week, the last, and earlier ones that have a recap", () => {
+    const all = recapsOf(["2026-11-30", "2026-12-14", "2026-12-07"].map((w) => entry(w, { v: 1, words: "Hi" })));
+    expect(weekChoices(all, NOW).map((c) => c.value)).toEqual(["2026-12-21", "2026-12-14", "2026-12-07", "2026-11-30"]);
+    expect(weekChoices(all, NOW).slice(0, 2).map((c) => c.label)).toEqual(["This week", "Last week"]);
+  });
+  it("is news on Home while it is this week's or the last one's, and is thrown out after half a year", () => {
+    const of = (...w: string[]) => recapsOf(w.map((x) => entry(x, { v: 1, words: "Hi" })));
+    expect(latestRecap(of("2026-12-07", "2026-12-14"), NOW)?.week).toBe("2026-12-14");
+    expect(latestRecap(of("2026-12-07"), NOW)).toBeNull();
+    // Written by a clock that is ahead: not before that week has begun.
+    expect(latestRecap(of("2026-12-28"), NOW)).toBeNull();
+    expect(oldRecaps(["2026-05-04", "2026-12-14"].map((w) => entry(w, { v: 1, words: "Hi" })), NOW).map((r) => r.week)).toEqual(["2026-05-04"]);
+  });
+});
+
+describe("the lines Mini offers", () => {
+  it("says what was finished that week and nobody's name", () => {
+    const o = offer([task("a", "Write the copy", "done", at(22)), task("b", "Take the pictures", "done", at(23)), task("c", "Old one", "done", at(16)), task("d", "Check phones", "todo", at(23))], { milestones: [{ id: "m", title: "Beta", status: "closed", updatedAt: at(22) }] });
+    const now = linesFor(o, "2026-12-21", NOW);
+    expect(now.done).toEqual(["Milestone: Beta", "Take the pictures", "Write the copy"]);
+    expect(linesFor(o, "2026-12-14", NOW).done).toEqual(["Old one"]);
+    expect(JSON.stringify(now)).not.toContain("Asha");
+  });
+  it("says what is late or due soon by its day, and the rest as a number", () => {
+    const o = offer([task("a", "Late", "todo", at(1), { due: "2026-12-22" }), task("b", "Soon", "todo", at(1), { due: "2026-12-25" }), task("c", "Far", "todo", at(1), { due: "2027-03-01" }), task("d", "No day", "todo", at(1))], { milestones: [{ id: "m", title: "Beta", status: "open", dueDate: "2026-12-28" }] });
+    expect(linesFor(o, "2026-12-21", NOW).open).toEqual([`Milestone: Beta, due ${day(28)}`, `Late, was due ${day(22)}`, `Soon, due ${day(25)}`, "2 more open tasks on the board"]);
+    expect(linesFor(offer([task("d", "No day", "todo", at(1))]), "2026-12-21", NOW).open).toEqual(["1 open task on the board"]);
+    expect(linesFor(offer([]), "2026-12-21", NOW)).toEqual(NONE);
+  });
+  it("says what was decided that week, with what it is about", () => {
+    const o = offer([], { items: [{ title: "Pricing note", decided: [{ text: "Yearly plans only", at: at(23) }, { text: "Old", at: at(9) }] }, { title: "Launch", decided: [{ text: "We go in January", at: at(21) }] }, { title: "Quiet" }] });
+    expect(linesFor(o, "2026-12-21", NOW).decided).toEqual(["Launch: We go in January", "Pricing note: Yearly plans only"]);
+  });
+  it("says how far each goal is, and which one was reached", () => {
+    const o = offer([task("a", "A", "done", at(22)), task("b", "B", "todo", at(22))], { open: [goal("Open the beta", { tasks: ["a", "b"], day: "2026-12-23" }), goal("Learn")], reached: [goal("Hire", { reached: at(22) }), goal("Old", { reached: at(2) })] });
+    expect(linesFor(o, "2026-12-21", NOW).goals).toEqual(["Hire: reached", `Open the beta: 1 of 2 done, was due ${day(23)}`, "Learn"]);
+  });
+});
+
+it("a recap that is there keeps its lines, and what is new beside it waits for a tick", () => {
+  const kept = { ...NONE, done: ["Copy"] }, offered = { ...NONE, done: ["Pictures", "Copy"], open: ["Phones"] };
+  const all = mergeLines(kept, offered);
+  expect(all.done).toEqual(["Copy", "Pictures"]);
+  expect(chosen(all, startOff(kept, offered))).toEqual(kept);
+  expect(chosen(mergeLines(null, offered), startOff(null, offered))).toEqual(offered);
+});
