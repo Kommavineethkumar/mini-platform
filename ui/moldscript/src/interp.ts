@@ -139,8 +139,9 @@ export class Interpreter {
     const run = this.newRun(signal);
     const ctx: Ctx = { run, stack: [{ name: "(top level)", src, p: 0, scope: this.top, base: this.builtins }] };
     try {
-      await this.drive(this.block(parse(src), this.top), ctx);
-      return { ok: true, value: run.lastValue, steps: this.steps };
+      const end = await this.drive(this.block(parse(src), this.top), ctx);
+      // A `return` at the top ends the script with its value; without one it is the last expression's.
+      return { ok: true, value: end instanceof Return ? end.value : run.lastValue, steps: this.steps };
     } catch (e) {
       return { ok: false, error: this.toScriptError(e, src, ctx), steps: this.steps };
     }

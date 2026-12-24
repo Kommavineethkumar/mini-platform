@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@mini/kit": "workspace:*",
+    "@mini/moldscript": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*",
     "preact": "10.29.8"

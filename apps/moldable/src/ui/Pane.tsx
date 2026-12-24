@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, ErrorNote, Icon, IconButton, MenuItem, SETTLE_SM, Skeleton, useSettle } from "@mini/kit";
 import { COUNTS_ID, LINE_ID, RAW_ID, TABLE_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
-import { errorText } from "../core/lang/errors";
+import { errorText } from "@mini/moldscript";
 import { tableText } from "../core/tableText";
 import type { Services } from "../services";
 import type { Inspect } from "./BasicViews";

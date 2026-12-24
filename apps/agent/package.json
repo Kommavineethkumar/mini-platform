@@ -24,6 +24,7 @@
     "@mini/genui": "workspace:*",
     "@mini/draw": "workspace:*",
     "@mini/kit": "workspace:*",
+    "@mini/moldscript": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*"
   },

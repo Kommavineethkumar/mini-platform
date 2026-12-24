@@ -26,7 +26,7 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
 
 - **No `eval`.** Mini forbids string evaluation (the worker prelude deletes `eval`, the CSP has no `unsafe-eval`), so scripts run
   in **MoldScript**, a JavaScript subset (no classes, getters, labels, generators, modules) with its own interpreter in
-  `src/core/lang/`. It is generator-based: `await`, a step budget (5 M steps), cancellation and debugger frames come from the same
+  `ui/moldscript` (the Agent's scripts run on it too). It is generator-based: `await`, a step budget (5 M steps), cancellation and debugger frames come from the same
   evaluator. A stop stays a stop, also where something of the app's caught it, and what promises or an opened drawing call after a run
   shares one budget for each turn of the event loop, so no script can keep the window from its turn for good. Property access to `constructor`, `__proto__` and `prototype` is refused, `Object` is a facade, and scripts see no
   `Function`, `Reflect`, `Symbol` or timers.

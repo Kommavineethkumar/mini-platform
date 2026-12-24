@@ -4,9 +4,7 @@
 // The playground interpreter gets the host's data sources (files, git, ...). A tool never does: each tool runs in an interpreter
 // of its own with only the standard globals and the view builders, so a saved view can reshape the object it is given and
 // cannot reach out to anything else, nor see another tool's variables.
-import { stdlib } from "./lang/builtins";
-import { safeString, type RunResult } from "./lang/errors";
-import { Interpreter } from "./lang/interp";
+import { Interpreter, safeString, stdlib, type RunResult } from "@mini/moldscript";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
 import { variableFor } from "./dataFile";

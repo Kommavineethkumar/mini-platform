@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { stdlib } from "../src/core/lang/builtins";
-import { Interpreter } from "../src/core/lang/interp";
+import { stdlib } from "../src/builtins";
+import { Interpreter } from "../src/interp";
 
 const make = (extra: Record<string, unknown> = {}, limits = {}) => new Interpreter({ ...stdlib(), ...extra }, limits);
 async function val(src: string, extra: Record<string, unknown> = {}): Promise<unknown> {
