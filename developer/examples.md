@@ -93,11 +93,11 @@ import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
+import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 const MANY_BATCH = 16;
-/** `getMany` batches in flight once the first has shown the host has it. */
 ```
 
 Each note is a key `note:<id>`. Writes are small and independent, `list` finds the family by prefix, and nothing ever approaches the 1 MB value limit.
@@ -105,6 +105,7 @@ Each note is a key `note:<id>`. Writes are small and independent, `list` finds t
 ### 4. An action, start to finish
 
 ```ts file=../apps/notes/src/worker.ts lines=25-34
+ * text if each note is full length and uses two bytes per character.
  */
 const SEARCH_WINDOW = MANY_BATCH * MANY_CONCURRENCY;
 /** Times a search or a list reads the library before giving up on notes that keep changing under it. */
@@ -114,7 +115,6 @@ const SEARCH_ATTEMPTS = 2;
 const unsupported = (e: unknown) => /has no operation|unknown op/i.test(String((e as Error)?.message ?? e));
 
 /** Run `fn` over `items` with at most `limit` in flight; the first failure stops new work and rejects. */
-async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
 ```
 
 `requireText` and the other validators come from `core.ts`; they throw errors whose message is a plain sentence. The action logs an id, never the text, and only touches the sidebar when it matters.
@@ -122,10 +122,10 @@ async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>
 ### 5. The sidebar, without ever failing the action
 
 ```ts file=../apps/notes/src/worker.ts lines=20-23
+const MANY_CONCURRENCY = 2;
 /** One-key `get`s in flight on hosts without `getMany`. */
 const GET_CONCURRENCY = 8;
 /**
- * Notes a search reads at once, and a list, a widget or the sidebar while the index cannot answer: about 13 MB of
 ```
 
 Publishing the pinned notes is a courtesy to the person, so a failure is logged and swallowed. The sidebar is a view of the data, not the data. Note that it runs in the **worker**, so the sidebar is right even if Notes has never been opened this session.
@@ -133,12 +133,12 @@ Publishing the pinned notes is a courtesy to the person, so a failure is logged 
 ### 6. Autosave and being a good frame
 
 ```ts file=../apps/notes/src/App.tsx lines=80-85
+    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
+    if (ws) inWord = false;
     else if (!inWord) { inWord = true; count++; }
   }
   return count;
 }
-export const APP_NAME = "Notes";
-
 ```
 
 The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
@@ -146,8 +146,8 @@ The editor saves 700 ms after typing stops. When the view is hidden or the works
 The same component reacts to the workspace changing and to visibility:
 
 ```ts file=../apps/notes/src/App.tsx lines=93-94
-  if (!ta) return Promise.reject(new Error("nothing to copy"));
-  ta.select();
+
+function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
 ```
 
 ### 7. Errors in plain words

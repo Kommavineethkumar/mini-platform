@@ -505,7 +505,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `title` | `string` | The first line. |
 | `subtitle?` | `string` | A second line. |
 | `accent?` | `string` | Pinned tab: the site's colour as `#rrggbb`, drawn as a soft tint and thin ring on the selected tile. Anything else is dropped; hidden on private rows. |
-| `badge?` | `string` | Engine label shown beside the row status. |
+| `badge?` | `string` | The Browser: the engine that draws this tab, only when it is not the one new tabs open in. Drawn as a dot while open tabs use two engines, and named in the row's tooltip. |
 | `ownerInstance?` | `string` | Mounted view instance that owns this entry. |
 | `icon?` | `string` | `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. |
 | `url?` | `string` | Tabs: the page URL (shown as the domain). |
