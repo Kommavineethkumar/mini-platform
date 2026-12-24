@@ -98,7 +98,8 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const tips = useRef(new Map<string, SuggestDraft>());
   /** The row the list goes back to. */
   const cameFrom = useRef<string | null>(null);
-  const undo = useRef<(() => Promise<void>) | null>(null);
+  /** One for each "Undo" that may still be on the screen (Mini shows four notices at most), the newest last. */
+  const undo = useRef<(() => Promise<void>)[]>([]);
   /** The room while it opens, for a share that is pressed before it has. */
   const opening = useRef<Promise<ShareRoom | null>>(Promise.resolve(null));
   const now = useRef(d);
@@ -128,7 +129,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     opening.current = wait.catch(() => { if (live) setFailed(true); return null; });
     return () => { live = false; for (const off of offs) off(); mine?.close(); setRoom(null); };
   }, [key, tries]);
-  useEffect(() => () => { setOpen(false); setDraft(null); setSnippet(null); setReading(null); setBookAt(null); setWritingBook(null); undo.current = null; }, [key]);
+  useEffect(() => () => { setOpen(false); setDraft(null); setSnippet(null); setReading(null); setBookAt(null); setWritingBook(null); undo.current = []; }, [key]);
   useEffect(() => {
     const kept = key ? unsent.current.get(key) : undefined;
     let live = true;
@@ -140,6 +141,9 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const snippets = useMemo(() => room?.snippets() ?? [], [room, turn]);
   const books = useMemo(() => room?.runbooks() ?? [], [room, turn]);
   const last = key && looked ? looked[key] ?? 0 : Number.POSITIVE_INFINITY;
+  /** What came since this is marked as new for as long as the list is open, also when a runbook stood in its place for a while. */
+  const lookedAt = useRef(last);
+  if (!open || lookedAt.current === Number.POSITIVE_INFINITY) lookedAt.current = last;
   /** When what teammates added came. */
   const news = [...shares.map(newsAt), ...books.filter((b) => !b.mine).map((b) => b.got)];
   const seen = Math.max(0, ...news);
@@ -163,7 +167,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const toasts = useRef<Record<string, () => void>>({});
   toasts.current = {
     Show: () => { if (key) { setBookAt(null); show(); } },
-    Undo: () => { const back = undo.current; undo.current = null; back?.().catch((e: Error) => mini.ui.toastError(e.message)); },
+    Undo: () => { undo.current.pop()?.().catch((e: Error) => mini.ui.toastError(e.message)); },
   };
   useEffect(() => key ? mini.on("command", (c: { name?: string; args?: unknown }) => {
     const a = (c.args as { action?: unknown } | undefined)?.action;
@@ -225,11 +229,14 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     mini.ui.toast(sent(waits, sending?.key ? `Changed for ${name}` : undefined));
   };
   const changing = async (f: () => Promise<unknown>) => { try { await f(); } catch (e) { mini.ui.toastError((e as Error).message); } };
-  const stop = (s: Pick<TeamShare, "key">) => changing(async () => {
-    undo.current = await room?.stop(s.key) ?? null;
-    setReading(null); setBookAt((k) => (k === s.key ? null : k));
-    mini.ui.toast("Stopped sharing", "Undo");
+  /** `f` answers with what takes it back. */
+  const undoable = (f: () => Promise<() => Promise<void>> | undefined, said: string) => changing(async () => {
+    const back = await f();
+    if (back) { undo.current = [...undo.current.slice(-3), back]; mini.ui.toast(said, "Undo"); }
   });
+  const takeBack = (s: Pick<TeamShare, "key">) => undoable(() => room?.stop(s.key), "Stopped sharing");
+  /** One that is open closes at the press: it is gone from the room before the answer comes. */
+  const stop = (s: Pick<TeamShare, "key">) => { setReading(null); setBookAt((k) => (k === s.key ? null : k)); void takeBack(s); };
   const suggest = async (to: string, what: SuggestDraft) => {
     const waits = await (await reach()).suggest(to, what);
     if (!waits) sharedApi()?.did?.("suggested a command");
@@ -263,7 +270,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     canShare: !!key && canShare, open: open && !!key && !!V, hide: () => setOpen(false),
     shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), put,
     snippets: key ? {
-      name, list: snippets, canShare, onStop: (s) => void stop(s), onRetry: failed ? retry : undefined,
+      name, list: snippets, canShare, onStop: (s) => void takeBack(s), onRetry: failed ? retry : undefined,
       onShare: (s) => inDialog(() => setSnippet(draftOfSnippet(s))), onChange: ({ key: at, name: called, text }) => inDialog(() => setSnippet({ key: at, name: called, text, covered: 0 })),
     } : undefined,
     // Someone who may only look has no use for it before there is something to see.
@@ -274,18 +281,18 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     ) : null,
     panel: !open || !key || !V || !looked ? null : bookAt ? <V.RunbookPanel key={bookAt} book={book} state={state} canShare={canShare} over={d.over} focus={takeFocus.current} discuss={talk}
       onTick={(s, on) => void changing(async () => { await room?.tick(bookAt, s.id, on); })}
-      onStartOver={() => void changing(async () => { undo.current = await room?.startOver(bookAt) ?? null; mini.ui.toast("Started over", "Undo"); })}
+      onStartOver={() => void undoable(() => room?.startOver(bookAt), "Started over")}
       onPut={d.activeId ? (command) => void put(command, () => {}) : undefined}
       onChange={(b) => setWritingBook({ key: b.key, title: b.title, steps: b.steps.map(({ id, text, command }) => ({ id, text, command })) })}
-      onStop={(b) => void stop(b)} onRetry={retry} onBack={() => openBook(null)} onClose={close} />
-      : <V.SharedPanel key={key} shares={shares} books={books} from={cameFrom.current} state={state} canShare={canShare} lookedAt={last} over={d.over} focus={takeFocus.current}
+      onStop={stop} onRetry={retry} onBack={() => openBook(null)} onClose={close} />
+      : <V.SharedPanel key={key} shares={shares} books={books} from={cameFrom.current} state={state} canShare={canShare} lookedAt={lookedAt.current} over={d.over} focus={takeFocus.current}
       onRead={(s) => setReading(s.key)} onOpenBook={(b) => openBook(b.key)} onNewBook={() => setWritingBook({ title: "", steps: [newStep()] })} onShareLast={shareLast} onRetry={retry} onClose={close} />,
     dialog: !key || !V ? null
       : draft ? <V.ShareDialog draft={draft} team={name} offline={room?.status === "offline"} makesWay={room?.makesWay ?? none} onShare={send} onClose={() => setDraft(null)} />
       : snippet ? <V.ShareSnippetDialog draft={snippet} team={name} offline={room?.status === "offline"} mine={snippets.filter((s) => s.mine)} onShare={sendSnippet} onClose={() => setSnippet(null)} />
       : writingBook ? <V.RunbookDialog key={key} draft={writingBook} kept={unsent.current.get(key) === writingBook} team={name} offline={room?.status === "offline"} onWrite={(b) => unsent.current.set(key, b)} onShare={sendBook} onClose={doneWriting} />
       : reading ? <V.ReadShare key={reading} share={read} state={state} discuss={talk}
-          onRetry={retry} onStop={(s) => void stop(s)} onClose={() => setReading(null)}
+          onRetry={retry} onStop={stop} onClose={() => setReading(null)}
           onCopy={(text, said) => { void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast(said) : mini.ui.toastError("Could not copy"))); }}
           onPut={d.activeId ? (command) => void put(command) : undefined}
           suggest={canShare ? {
@@ -293,7 +300,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
             onWrite: (words) => { if (words) tips.current.set(reading, words); else tips.current.delete(reading); },
             onShare: (what) => suggest(reading, what),
             onWorked: (s) => void changing(async () => { await room?.setWorked(reading, s); if (s && room?.status === "live") sharedApi()?.did?.("marked what worked"); }),
-            onStop: (s) => void changing(async () => { undo.current = await room?.stop(s.key) ?? null; mini.ui.toast("Stopped sharing", "Undo"); }),
+            onStop: (s) => void takeBack(s),
           } : undefined} />
       : null,
   };

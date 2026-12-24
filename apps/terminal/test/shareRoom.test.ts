@@ -1,7 +1,7 @@
 // Two people, each on their own device, in the room of one workspace.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stored } from "../src/commandShare";
-import { LIST_MOST, MINE_MOST, MY_SNIPPETS_MOST, ROOM_MOST, openShareRoom, type Outgoing, type ShareRoom } from "../src/shareRoom";
+import { LIST_MOST, MINE_MOST, MY_SNIPPETS_MOST, ROOM_MOST, latest, openShareRoom, type Outgoing, type ShareRoom } from "../src/shareRoom";
 import { device, personalScope, portal, teamScope } from "./teamNet";
 
 const SAM = { id: "usr_sam", name: "Sam" }, KIM = { id: "usr_kim", name: "Kim" }, LEE = { id: "usr_lee", name: "Lee" };
@@ -126,6 +126,32 @@ describe("who and how much", () => {
     expect(ROOM_MOST).toBeLessThan(4 * 1024 * 1024);
     expect(kim.list().length).toBeLessThanOrEqual(LIST_MOST);
     sam.close();
+  });
+
+  it("takes nothing of mine away when the new one is refused", async () => {
+    const net = portal(), sam = await join(net, SAM);
+    for (let i = 0; i < MINE_MOST; i++) await sam.share(what(`c${i}`));
+    net.fill(true);
+    await expect(sam.share(what("new"))).rejects.toThrow("There is no room left for this. Stop sharing something first");
+    expect(sam.list().map((s) => s.command)).toContain("c0");
+    expect([...net.entries.values()].filter((e) => !("tomb" in e))).toHaveLength(MINE_MOST);
+  });
+
+  it("stays its sharer's to take back, and a link's to open, however many come after it", async () => {
+    const net = portal(), at = Date.now() - 1000, people = LIST_MOST / MINE_MOST + 1;
+    const put = (id: string, i: number, value: object) => net.entries.set(id, { value, seq: i + 1, by: id.split("~")[2] ?? "", at: at + i });
+    const id = (kind: string, i: number, who: string) => `${kind}~${String(i).padStart(10, "0")}~${who}`;
+    const shared = (i: number) => ({ v: 1, kind: "command", by: "O", at: at + i, ...what(`c${i}`) });
+    put(id("s", 0, SAM.id), 0, shared(0));
+    for (let i = 1; i <= people * MINE_MOST; i++) put(id("s", i, `usr_${i % people}`), i, shared(i));
+    for (let i = 0; i < 350; i++) put(id("p", i, i ? `usr_${i % 10}` : SAM.id), 500 + i, { v: 1, kind: "snippet", by: "O", at: at + i, name: `n${i}`, text: "x" });
+    const sam = await join(net, SAM), kim = await join(net, KIM);
+    expect(sam.list().some((s) => s.mine)).toBe(true);
+    expect(kim.list().some((s) => s.command === "c0")).toBe(true);
+    expect(latest(kim.list()).map((s) => s.command)).not.toContain("c0");
+    expect(latest(sam.list())).toHaveLength(LIST_MOST + 1);
+    expect(sam.snippets()[0]).toMatchObject({ mine: true, name: "n0" });
+    expect(kim.snippets().at(-1)?.name).toBe("n349"); // a new one is never the one left out
   });
 
   it("ignores the replies of an older Terminal, and removes my own when I share again", async () => {

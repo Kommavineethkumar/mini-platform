@@ -3,11 +3,11 @@
 // and arrives cleaned (runbook.ts `readRunbook`).
 import { Button, Checkbox, Icon, IconButton, LinkButton, ProgressLine, useKeepFocus } from "@mini/kit";
 import { useRef } from "preact/hooks";
-import { placeholders } from "./profiles";
 import { doneWord } from "./runbook";
 import type { TeamRunbook, TeamStep, Tick } from "./runbookRoom";
 import { Discuss, missing, useNow, type RoomState, type Talk } from "./SharedPanel";
 import { SidePanel, since } from "./SidePanel";
+import { OwnParts } from "./Suggestions";
 import "./teamShare.css";
 
 export interface RunbookPanelProps {
@@ -37,8 +37,7 @@ export function RunbookPanel(p: RunbookPanelProps) {
   const when = (t: Tick) => (t.waiting ? "not sent yet" : since(t.at, now));
 
   const step = (s: TeamStep, n: number) => {
-    const mine = s.ticks.some((t) => t.mine), who = s.ticks.map((t) => `${t.by}, ${when(t)}`).join(" · ") || undefined;
-    const parts = placeholders(s.command);
+    const mine = s.ticks.some((t) => t.mine), who = s.ticks.length > 0 && s.ticks.map((t, i) => <>{i > 0 && " · "}<bdi>{t.by}</bdi>, {when(t)}</>);
     return (
       <li key={s.id} class="bookstep">
         {/* A teammate's tick is theirs to take off. */}
@@ -50,7 +49,7 @@ export function RunbookPanel(p: RunbookPanelProps) {
             </div>}
         {s.command && <div class="bookcmd">
           <pre class="sharepre">{s.command}</pre>
-          {parts.length > 0 && <p class="shareleft">Put your own in place of {parts.map((x) => `{{${x}}}`).join(", ")} before you press Enter.</p>}
+          <OwnParts command={s.command} />
           {p.onPut && <Button size="sm" icon="term" label={`Put at the prompt: step ${n}`} onClick={() => p.onPut?.(s.command)}>Put at the prompt</Button>}
         </div>}
       </li>
@@ -68,7 +67,7 @@ export function RunbookPanel(p: RunbookPanelProps) {
         {!b ? missing(p.state, p.onRetry) : <>
           {p.state === "offline" && <p class="bookfacts" role="status">You are offline, so the latest may be missing.</p>}
           <div class="bookfacts">
-            <span>By {b.mine ? "you" : b.by}, {b.waiting ? "not sent yet" : since(b.at, now)}</span>
+            <span>By <bdi>{b.mine ? "you" : b.by}</bdi>, {b.waiting ? "not sent yet" : since(b.at, now)}</span>
             {b.mine && p.canShare && <>
               <LinkButton onClick={() => p.onChange(b)}>Change</LinkButton>
               <LinkButton tone="danger" onClick={() => p.onStop(b)}>Stop sharing</LinkButton>
@@ -80,7 +79,7 @@ export function RunbookPanel(p: RunbookPanelProps) {
               {p.canShare && b.done > 0 && <LinkButton onClick={p.onStartOver}>Start over</LinkButton>}
             </div>
             <ProgressLine value={b.done / b.steps.length} color="var(--accent)" label="Steps done" />
-            {b.started && <p>Started over by {b.started.mine ? "you" : b.started.by}, {when(b.started)}</p>}
+            {b.started && <p>Started over by <bdi>{b.started.mine ? "you" : b.started.by}</bdi>, {when(b.started)}</p>}
           </div>
           <ol class="booksteps">{b.steps.map((s, i) => step(s, i + 1))}</ol>
           {p.onPut && b.steps.some((s) => s.command) && <p class="bookfacts">A command goes to your own prompt. It does not run until you press Enter.</p>}

@@ -239,6 +239,13 @@ describe("sharing", () => {
     expect(go().disabled).toBe(false);
     await write("Command", "env PASSWORD=not-a-secret2");
     expect(go().disabled).toBe(true);
+    await write("Command", "env");
+    expect(go().disabled).toBe(false);
+    await write("What should they look at?", "Log in with PASSWORD=hunter22");
+    expect(go().disabled).toBe(true);
+    await press("button", "Cover it");
+    expect(field("What should they look at?")?.value).toBe("Log in with PASSWORD=<covered>");
+    expect(go().disabled).toBe(false);
     await press("button", "Cancel");
     expect(net.sent).toEqual([]);
   });
@@ -452,6 +459,28 @@ describe("what a teammate shared", () => {
     await toastPress("Undo");
     await until(() => expect(kim.list()).toHaveLength(1));
     expect(rows()).toHaveLength(1);
+  });
+
+  it("closes at the press, and each of two that were stopped has its Undo", async () => {
+    await boot();
+    await feed(ran("alpha"));
+    await shareLast(); await press("button", "Share with Design");
+    await until(() => expect(kim.list()).toHaveLength(1));
+    await feed(ran("beta"));
+    await shareLast(); await press("button", "Share with Design");
+    await until(() => expect(kim.list()).toHaveLength(2));
+    await openTeam();
+    net.delay(150);
+    await press("[data-prow]", "alpha");
+    await press("button", "Stop sharing");
+    expect(dialog()).toBeNull(); // not "This is no longer shared" while it is on its way
+    await until(() => expect(f.toast).toHaveBeenLastCalledWith("Stopped sharing", "Undo"));
+    net.delay(0);
+    await press("[data-prow]", "beta");
+    await press("button", "Stop sharing");
+    await until(() => expect(kim.list()).toEqual([]));
+    await toastPress("Undo"); await toastPress("Undo");
+    await until(() => expect(kim.list()).toHaveLength(2));
   });
 });
 
@@ -933,6 +962,34 @@ describe("a runbook", () => {
     expect(rows()[0]).toContain("Kim · All done, 3 steps");
     expect(document.activeElement?.textContent).toContain(QUEUE.title);
     expect(named()).toBeNull();
+  });
+
+  it("leaves the marks of what is new on the list when one was opened", async () => {
+    await kim.shareRunbook(QUEUE);
+    await kim.share(what());
+    f.stored.set("shared-looked/v1", { [teamScope("member", SAM).key]: 1 });
+    await boot();
+    await open();
+    await press("button", "Back to the list");
+    expect(rows()).toHaveLength(2);
+    expect(rows().every((r) => r.endsWith("New"))).toBe(true);
+    await press("button", "Close shared by your team");
+    await openTeam();
+    expect(rows().some((r) => r.endsWith("New"))).toBe(false);
+  });
+
+  it("keeps a name written from right to left apart from the time after it", async () => {
+    const dana = await openShareRoom(device(teamScope("member", { id: "usr_dana", name: "דנה" }), net).collab) as ShareRoom;
+    const { key } = await dana.shareRunbook(QUEUE);
+    await dana.tick(key, dana.runbooks()[0]?.steps[0]?.id ?? "", true);
+    dana.close();
+    await boot();
+    await openTeam();
+    await until(() => expect(rows().join()).toContain("Restart the staging queue"));
+    const names = () => [...(panel()?.querySelectorAll("bdi") ?? [])].map((e) => e.textContent);
+    expect(names()).toEqual(["דנה"]);
+    await press("[data-prow]", "Restart the staging queue");
+    await until(() => expect(names()).toEqual(["דנה", "דנה"]));
   });
 
   it("does not put a command where a program runs", async () => {
