@@ -59,7 +59,7 @@ describe("Library · calm", () => {
       vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
       apps.value = [installed("Notes"), installed("Timer", { enabled: false })] as never;
       await show("installed");
-      expect(heads()).toEqual(["App", "Installed for", "Enabled", "Open or remove"]);
+      expect(heads()).toEqual(["App", "Installed for", "On", "Open or remove"]);
       const notes = must([...env.root.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("Notes")));
       expect(notes.textContent).toContain(" · 1.0.0");
       expect(notes.querySelector(".pill")).toBeNull();
@@ -69,7 +69,7 @@ describe("Library · calm", () => {
       vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
       apps.value = [installed("Notes"), installed("Timer", { required: true })] as never;
       await show("installed");
-      expect(heads()).toEqual(["App", "Installed for", "Status", "Enabled", "Open or remove"]);
+      expect(heads()).toEqual(["App", "Installed for", "Status", "On", "Open or remove"]);
       expect(env.root.querySelector("tbody")?.textContent).toContain("Required");
     });
   });
@@ -264,7 +264,7 @@ describe("Library · grid", () => {
       await act(async () => button!.click());
     };
 
-    it.each(["apps", "updates"] as const)("keeps an unavailable organisation selected in Library %s until another scope is chosen", async (tab) => {
+    it.each(["apps", "updates"] as const)("keeps an unavailable organization selected in Library %s until another scope is chosen", async (tab) => {
       const prior = contexts.peek();
       const orgA = { id: "fixture-alpha", name: "Alpha", role: "member", workspaces: [] };
       const orgB = { id: "fixture-beta", name: "Beta", role: "member", workspaces: [] };
@@ -304,10 +304,10 @@ describe("Library · grid", () => {
         const readCount = catalogue.mock.calls.length;
 
         await act(async () => activate([orgB]));
-        expect(env.root.textContent).toContain("Selected organisation is unavailable");
+        expect(env.root.textContent).toContain("Selected organization is unavailable");
         expect(control().getAttribute("aria-label")).toBe("Library scope");
         expect(control().value).toBe(`org:${orgA.id}`);
-        expect(control().selectedOptions[0]?.textContent).toBe("Organisation unavailable");
+        expect(control().selectedOptions[0]?.textContent).toBe("Organization unavailable");
         expect(env.root.textContent).not.toContain(tab === "apps" ? "Nothing matches" : "No updates match");
         expect(shown(first)).toBe(false);
         expect(shown(second)).toBe(false);
@@ -316,7 +316,7 @@ describe("Library · grid", () => {
         await choose(orgB.id);
         expect(control().selectedOptions[0]?.textContent).toBe("Scope: Beta");
         expect([...control().options].some(o => o.value === `org:${orgA.id}`)).toBe(false);
-        expect(env.root.textContent).not.toContain("Selected organisation is unavailable");
+        expect(env.root.textContent).not.toContain("Selected organization is unavailable");
         expect(shown(second)).toBe(true);
         expect(shown(filteredOut)).toBe(false);
         expect(query.value).toBe("plan");
@@ -1253,7 +1253,7 @@ describe("Library · street", () => {
     category: "productivity", scopeKind: "org", scopeId: "org_h", availability: "available", installed: false, updateAvailable: false, source: "portal:prt_1", ...o,
   } as RichEntry);
   const ENTRIES = [
-    entry({ name: "Board", capabilities: [{ id: "storage.kv", reason: "Keep the board" }] as never }),
+    entry({ name: "Team board", capabilities: [{ id: "storage.kv", reason: "Keep the board" }] as never }),
     entry({ name: "Focus", installed: true }),
     entry({ name: "Terminal Buddy", publisher: "Lumen Labs", scopeKind: "public", scopeId: undefined }),
     entry({ name: "Pie-O-Matic", publisher: "Gradient Co", scopeKind: "public", scopeId: undefined, installed: true, blocked: { version: "1.0.0", blockedAt: Date.UTC(2026, 10, 3, 12) } }),
@@ -1284,7 +1284,7 @@ describe("Library · street", () => {
       mount();
       expect(env.root.querySelector(".st-title")?.textContent).toBe("Halcyon Works high street");
       const high = [...env.root.querySelectorAll(".st-high .st-name")].map((n) => n.textContent);
-      expect(high).toEqual(["Focus", "Board"]);
+      expect(high).toEqual(["Focus", "Team board"]);
       expect([...env.root.querySelectorAll(".st-high .st-plaque")].map((p) => p.textContent)).toEqual(["Approved by Halcyon Works", "Approved by Halcyon Works"]);
       expect([...env.root.querySelectorAll(".st-lane-name")].map((n) => n.textContent)).toEqual(["Gradient Co", "Lumen Labs"]);
       expect(env.root.querySelectorAll(".st-lane .st-plaque")).toHaveLength(0);
@@ -1311,7 +1311,7 @@ describe("Library · street", () => {
     it("walks the shops in order with the arrow keys, one tab stop at a time", () => {
       mount();
       const order = shops().map((b) => b.querySelector(".st-name")?.textContent);
-      expect(order).toEqual(["Focus", "Board", "Pie-O-Matic", "Terminal Buddy"]);
+      expect(order).toEqual(["Focus", "Team board", "Pie-O-Matic", "Terminal Buddy"]);
       expect(shops().filter((b) => b.tabIndex === 0)).toHaveLength(1);
       nth(0).focus();
       key(nth(0), "ArrowRight");
@@ -1330,12 +1330,12 @@ describe("Library · street", () => {
 
     it("walks up to a door on Enter, shows what it can touch, and Esc steps back to the same shop", async () => {
       const calls = mount();
-      const board = shop("Board");
+      const board = shop("Team board");
       board.focus();
       key(board, "Enter");
       const d = door();
       expect(board.getAttribute("aria-expanded")).toBe("true");
-      expect(d.querySelector(".st-door-name")?.textContent).toContain("Board");
+      expect(d.querySelector(".st-door-name")?.textContent).toContain("Team board");
       expect(document.activeElement).toBe(d.querySelector(".st-door-name"));
       expect(d.querySelector(".st-touch")?.textContent).toContain("Its own storage");
       expect(d.textContent).toContain("On your high street: approved by Halcyon Works.");
@@ -1343,8 +1343,8 @@ describe("Library · street", () => {
       expect(calls.details).toHaveBeenCalledWith(ENTRIES[0]);
       await act(async () => { must(d.querySelector(".st-door-name")).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await Promise.resolve(); });
       expect(env.root.querySelector(".st-door")).toBeNull();
-      expect(shop("Board").getAttribute("aria-expanded")).toBe("false");
-      expect(document.activeElement).toBe(shop("Board"));
+      expect(shop("Team board").getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(shop("Team board"));
     });
 
     it("keeps the walked-to shop as the tab stop across a catalogue refresh", async () => {
@@ -1385,7 +1385,7 @@ describe("Library · street", () => {
 
     it("adds only through the Library's own Install", () => {
       const calls = mount();
-      act(() => shop("Board").click());
+      act(() => shop("Team board").click());
       act(() => must(button("Install…", door())).click());
       expect(calls.get).toHaveBeenCalledWith(ENTRIES[0]);
       expect(calls.get).toHaveBeenCalledTimes(1);
@@ -1433,7 +1433,7 @@ describe("Library · street", () => {
     it("Install opens the usual install review and installs nothing by itself", async () => {
       labStreet.value = true;
       const install = await show();
-      act(() => shop("Board").click());
+      act(() => shop("Team board").click());
       act(() => must(button("Install…", door())).click());
       expect(document.body.textContent).toContain("Who is this for?");
       expect(install).not.toHaveBeenCalled();
