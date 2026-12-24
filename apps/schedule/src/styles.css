@@ -150,6 +150,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .repeat-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.event-form .kind-row .when-said { margin: 0; }
+/* The unit ("week") stands where the browser would draw its up and down arrows. */
+.event-form .repeat-row input::-webkit-inner-spin-button { appearance: none; margin: 0; }
 .audience { display: inline-flex; align-items: center; gap: 5px; }
 .mini-dialog .confirm { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .mini-dialog .grow { flex: 1; }
@@ -344,6 +347,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .row-time { width: auto; }
   .event-form .when-row { grid-template-columns: 1fr 1fr; }
   .event-form .when-row > :first-child { grid-column: 1 / -1; }
+  /* The four kinds fit side by side by their words alone. */
+  .event-form .kind-row .mini-seg .kind-item svg { display: none; }
   .event-form .repeat-row { grid-template-columns: 1fr; }
   /* The River in a pane: the tasks and free list sit above the river, and the banks pull in less. */
   .schedule-app .river-view { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
