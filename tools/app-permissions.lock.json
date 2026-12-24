@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.79.0",
+    "version": "1.80.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -379,7 +379,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.64.1",
+    "version": "1.65.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -561,7 +561,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.31.1",
+    "version": "1.32.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -592,7 +592,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.75.0",
+    "version": "0.76.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -737,7 +737,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -747,7 +747,13 @@
           "schedule.origin.events.v1",
           "schedule.about.list.v1",
           "sharedcosts.groups.list.v1",
-          "sharedcosts.costs.list.v1"
+          "sharedcosts.costs.list.v1",
+          "browser.watch.plan.v1",
+          "browser.watch.create.v1",
+          "browser.watch.edit.v1",
+          "browser.watch.pause.v1",
+          "browser.watch.remove.v1",
+          "browser.watch.state.v1"
         ]
       },
       "notify": {},

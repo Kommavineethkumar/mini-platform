@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.64.1",
+  "version": "1.65.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1174,13 +1174,17 @@
     {
       "id": "notes.meeting.team.v1",
       "title": "Find a team's shared notes of a meeting",
-      "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. Never a note's words. The note opens with the view's params, like any other.",
+      "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. No word of the note but its open to-dos, and those only when asked for. The note opens with the view's params, like any other.",
       "input": {
         "type": "object",
         "properties": {
           "key": {
             "type": "string",
             "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+          },
+          "todos": {
+            "type": "boolean",
+            "description": "Also answer with the note's open to-dos, for the event's next steps"
           }
         },
         "required": [
@@ -1196,6 +1200,25 @@
           "noteId": {
             "type": "string",
             "description": "The shared note. Left out when there is none yet"
+          },
+          "todos": {
+            "type": "array",
+            "description": "Only when asked for: the first 20 open to-dos of that note, in the order written",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "string",
+                  "description": "The day the words name, as YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
           }
         },
         "required": [
