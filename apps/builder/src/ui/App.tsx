@@ -72,6 +72,7 @@ import { changeRequest, type HomeNote } from "../core/feedback";
 import { movedTo } from "../core/naming";
 import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
 import { failedWords } from "../core/app/failedWords";
+import { noAnswerWords } from "../core/app/noAnswer";
 import { withAnswer } from "../core/app/planread";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
@@ -966,6 +967,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // The finished app is read once against the plan's "done when" list.
         review: true,
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
+        onQuiet: (quiet) => { if (live()) setRunning((r) => r && { ...r, quiet }); },
         // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams. A session's turn always
         // asks for them, so the stage has the steps; Builder's own stage shows them only with that lab on.
         ...(stepsLab || tgRun ? { steps: (read) => {
@@ -1079,7 +1081,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       outcome.current = "unsent";
       tgEnd = "failed";
       if (e instanceof engine.ModelAccessError) setModelStatus({ access: "denied", message: e.message });
-      else setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
+      else setUnsent({ ask, message: noAnswerWords(e) });
     } finally {
       clearInterval(beat);
       if (live()) {
@@ -2120,10 +2122,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(sketchBeside ? { beside: sketchBeside } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => { markActed(); setPins((now) => pinNext(now, p, add)); } } } : {})}
                     // The docked box says how far a change is, so the app under it need not move down for a second line.
-                    busy={running && !running.approval && !running.uses && (!docked || watchLab || stepsLab) ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
+                    busy={running && !running.approval && !running.uses && (!docked || watchLab || stepsLab) ? <StageBusy step={running.step} quiet={narrow && running.quiet === true} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
-                ? <BuildStage step={running.step} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
+                ? <BuildStage step={running.step} quiet={narrow && running.quiet === true} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
                       edit={() => fillBox(splitPointed(unsent.ask).said)} />
