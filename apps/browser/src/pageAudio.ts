@@ -111,6 +111,10 @@ function setAudible(tabId: string, hears: boolean) {
   if (hears) next.add(tabId); else next.delete(tabId);
   audible.value = next;
 }
+/** What a script saw in a page of an engine that sends no `audible` events: it plays sound, or not. */
+export function noteSound(tabId: string, playing: boolean, tabMuted: boolean | undefined) {
+  setAudible(tabId, playing && !(tabMuted && muteSettled(tabId)));
+}
 const current = (id: string, op: MuteOp) => ops.get(id)?.seq === op.seq;
 /** Update the page's op (same request) and stop its confirmation timer. */
 function settle(id: string, op: MuteOp, patch: Partial<MuteOp>) {
@@ -338,8 +342,7 @@ export async function pollPageAudio(getPages: () => Record<string, PageInfo>, ge
       const currentPage = getPages()[id];
       if (authoritativeAudio.has(info.wvId) || currentPage?.wvId !== info.wvId || currentPage.loading
         || currentPage.loadStart !== info.loadStart || currentPage.loadCompletion !== info.loadCompletion) continue;
-      const hears = !!playing && !(getTabs().find((t) => t.id === id)?.muted && muteSettled(id));
-      setAudible(id, hears);
+      noteSound(id, !!playing, getTabs().find((t) => t.id === id)?.muted);
     } catch { /* keep the last known state */ }
   }
 }

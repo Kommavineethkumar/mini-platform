@@ -245,3 +245,102 @@ describe("the listing being read", () => {
     expect(disabled("Approve")).toBe(false);
   });
 });
+
+describe("deciding from the keyboard", () => {
+  const key = async (k: string, target: EventTarget = document.body, over: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over });
+    await act(async () => { target.dispatchEvent(e); });
+    await settle();
+    return e;
+  };
+  const dialog = () => root.querySelector('[role="dialog"]') ?? document.querySelector('[role="dialog"]');
+  const reason = () => { const f = root.querySelector<HTMLInputElement>(".adm-queue-main input"); if (!f) throw new Error("Missing the reason"); return f; };
+  const type = (words: string) => act(async () => { reason().value = words; reason().dispatchEvent(new Event("input", { bubbles: true })); });
+
+  describe("for an agent's request", () => {
+    beforeEach(() => { state.listings = []; state.devices = []; state.agent = [ask("a", 50), ask("b", 60), ask("c", 70)]; });
+    const open = async () => { mount(); await findText("Ask a"); await settle(); };
+
+    it("walks the queue with the arrows and stops at its ends", async () => {
+      await open();
+      expect(root.querySelector(".pt-queue-keys")?.textContent).toContain("Allow once");
+      await key("ArrowDown");
+      expect(shown()).toBe("Ask b");
+      expect(document.activeElement?.textContent).toContain("Ask b");
+      await key("ArrowDown"); await key("ArrowDown");
+      expect(shown()).toBe("Ask c");
+      await key("ArrowUp");
+      expect(shown()).toBe("Ask b");
+    });
+
+    it("asks once on A, allows it, and brings the next one", async () => {
+      await open();
+      // Not before the half second that guards the button, and never while a key is held.
+      await key("a");
+      expect(dialog()).toBeNull();
+      await guard();
+      await key("a", document.body, { repeat: true });
+      expect(dialog()).toBeNull();
+      await key("a");
+      expect(dialog()?.textContent).toContain("Allow this once?");
+      expect(state.posts).toHaveLength(0);
+      // While it asks, the keys belong to the question.
+      await key("ArrowDown");
+      expect(shown()).toBe("Ask a");
+      await act(async () => { [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === "Allow once")?.click(); });
+      await settle();
+      expect(state.posts).toEqual([{ path: "/agent-requests/a/decide", body: { decision: "allow" } }]);
+      await vi.waitFor(() => expect(shown()).toBe("Ask b"));
+    });
+
+    it("goes to the reason on D, where Enter sends it and Esc goes back", async () => {
+      await open();
+      await key("d");
+      expect(document.activeElement).toBe(reason());
+      expect(root.textContent).toContain("Press Enter to send it");
+      await key("Enter", reason());
+      expect(state.posts).toHaveLength(0);
+      await key("Escape", reason());
+      expect(document.activeElement).not.toBe(reason());
+      expect(root.textContent).not.toContain("Press Enter to send it");
+      await key("d");
+      // A letter typed in the reason is a letter.
+      await key("a", reason());
+      expect(dialog()).toBeNull();
+      await type("Not this week");
+      await key("Enter", reason());
+      expect(state.posts).toEqual([{ path: "/agent-requests/a/decide", body: { decision: "deny", note: "Not this week" } }]);
+      await vi.waitFor(() => expect(shown()).toBe("Ask b"));
+      expect(reason().value).toBe("");
+    });
+
+    it("leaves Enter in the reason alone unless D brought the person there", async () => {
+      await open();
+      await act(async () => { reason().focus(); });
+      await type("Fine by me");
+      await key("Enter", reason());
+      expect(state.posts).toHaveLength(0);
+    });
+  });
+
+  it("does the same for a listing: arrows, A with a question, D with a reason", async () => {
+    state.devices = []; state.agent = [];
+    mount();
+    await findText("Focus timer 0.1.0"); await settle();
+    const title = () => root.querySelector(".pt-queue-detail")?.textContent ?? "";
+    await key("ArrowDown");
+    expect(title()).toContain("Notes");
+    expect(document.activeElement?.textContent).toContain("Notes");
+    await key("D");
+    await type("Name the hosts it needs");
+    await key("Enter", reason());
+    expect(state.posts).toEqual([{ path: "/listings/l2/decide", body: { decision: "reject", note: "Name the hosts it needs" } }]);
+    await vi.waitFor(() => expect(title()).toContain("Focus timer"));
+    await guard();
+    await key("a");
+    expect(dialog()?.textContent).toContain("Approve Focus timer");
+    await act(async () => { [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === "Cancel")?.click(); });
+    await settle();
+    expect(state.posts).toHaveLength(1);
+  });
+});
