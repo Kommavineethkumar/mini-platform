@@ -75,6 +75,18 @@ Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where mo
 
 The percentage in the message box is how full the chat's memory is. Press it to see what fills it, and to summarize older messages. `See details` (or ⌘K, Inspect context) lists everything with its size, and `Ways to save`: the same page kept twice, old results that go out again with every message, a chat read again at full price after a break, answers that failed. Each says whether its size was measured or estimated and has one button. `Shorten` makes an old result short in what the model is sent; the chat still shows it in full. No model is called to find any of this. More: [What fills a chat's memory](../design/agent-ways-to-save.md).
 
+## What a run sends, and what it costs
+
+Every step of a run sends the whole request again: the tools, the system prompt, the conversation. A provider reads the start that did not change from its cache at a fraction of the price, so the order is kept strictly:
+
+- **Nothing that changes stands before something that stays.** The checklist, a bot's notes, the goal, a reminder to check the work and the corrections go in `tail`, after the conversation and after the cache mark (`crates/mini-caps/src/model/wire.rs`). Put inside the last message they made the provider's cache useless for the whole history. The list of apps with more tools is part of the system prompt and always names every app.
+- **The tool list stays the same during a run.** `todo_update` and `read_output` are offered from the first step. A new tool of the loop should be too: one that joins later changes the start of every request that follows.
+- **Only the tools that fit are loaded.** With more than 48 actions installed, `find_tools` takes a few words ("add an event to the calendar") and loads up to five tools (`core/find-tools.ts`, on this device, no model call). `activate_tools` still loads all of an app's. A tool the model calls by name before it is loaded is loaded on the spot, and nothing runs until it calls again.
+- **Results are short to read.** A list has one line per item. A file's or note's text comes as it is, after the other fields, not as an escaped string. A web page's result stays JSON, which the marking of page text relies on.
+- **Nothing long is sent twice.** The same result word for word is answered with a line that points to the first. An older result that is cut to save room is kept whole (`core/old-results.ts`), and the cut says how to read it back with `read_output`, which is offered from the first step.
+
+`EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts` prices six jobs with the provider's published cache rules. Tests: `test/cheaper-runs.test.ts`, `test/find-tools.test.ts`.
+
 ## A bot that introduces itself
 
 When a task you type again and again also happens at about the same time on three different days, the card that offers a skill offers a bot too. `Meet the bot` shows its name, what it would be asked, when, which actions it would use and what each time has cost. `Add this bot` makes it; until then nothing exists. It may use only the actions those runs used, asking first, and it runs on its own only after `Turn on schedule` in its chat. If one of your bots already does this work, the card names that bot instead. No model call is made. The code is `apps/agent/src/core/bot-offer.ts`; the tests are `test/bot-offer.test.ts` and `test/bot-offer-card.test.tsx`.
