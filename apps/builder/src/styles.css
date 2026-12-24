@@ -370,7 +370,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-about-kept > div { padding: var(--sp-2) var(--sp-3); }
 .bd-about-kept > div + div { border-top: 1px solid var(--hair); }
 .bd-about-kept dt { font-weight: 600; }
-.bd-about-kept dd { margin: 0; color: var(--muted); }
+.bd-about-kept dd { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); margin: 0; color: var(--muted); }
+.bd-about-kept .btn { flex: none; margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-15)) calc(-1 * var(--sp-05)) 0; }
 .bd-about-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .bd-about-rows li { display: flex; gap: var(--sp-2); }
 .bd-about-rows svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }

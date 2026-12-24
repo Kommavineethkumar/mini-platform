@@ -80,6 +80,20 @@ describe("what the sheet does", () => {
     expect(p.onAsk).toHaveBeenCalledWith("Remind me with a notification when something in this app is due.");
   });
 
+  it("a screen, a new screen and a list each start a sentence for the person to finish", async () => {
+    const by = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    let p = await show();
+    await act(async () => { by("Change the Report screen")?.click(); });
+    expect(p.onClose).toHaveBeenCalledOnce();
+    expect(p.onAsk).toHaveBeenCalledWith("On the Report screen, ");
+    p = await show();
+    await press("Add a screen");
+    expect(p.onAsk).toHaveBeenCalledWith("Add a screen that shows ");
+    p = await show();
+    await act(async () => { by("Keep one more detail in Deals")?.click(); });
+    expect(p.onAsk).toHaveBeenCalledWith("In Deals, also keep ");
+  });
+
   it("says when the check finds nothing", async () => {
     await show();
     await press("Check");
