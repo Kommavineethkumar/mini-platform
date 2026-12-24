@@ -48,6 +48,10 @@ export function createTeam() {
           return e;
         },
         remove: async (id: string, o: { ifSeq?: number } = {}) => { check(id, o.ifSeq); drop(id); },
+        batch: async (ops: { op: "set" | "del"; id: string; value?: Value; ifSeq?: number }[], o: { onApplied?: (i: number, seq: number) => void } = {}) => {
+          for (const op of ops) if (op.op === "set") { const wrong = opts.validate(op.id, op.value); if (wrong) throw new Error(wrong); }
+          for (const [i, op] of ops.entries()) { check(op.id, op.ifSeq); if (op.op === "set") set(op.id, op.value, me); else drop(op.id); o.onApplied?.(i, seq); }
+        },
         discardUnsent: async () => {},
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },
         close: () => { if (closed) return; closed = true; rooms.delete(emit); emit("status", { status: "closed" }); },
