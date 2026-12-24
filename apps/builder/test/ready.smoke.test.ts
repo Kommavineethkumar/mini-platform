@@ -29,7 +29,7 @@ describe.each(SPECS.map((s) => [s.id, composeApp(s).html, s] as const))("%s in t
   it("runs with everything hidden that may be, and with a field of every kind added", { timeout: 40_000 }, async () => {
     const tables = readFields(html)?.tables ?? [];
     const kinds = ["text", "number", "date", "choice", "yesno", "email", "url", "long", "file"] as const;
-    const got = applyFields(html, tables.map((t) => ({ ...t, rows: [...t.rows.filter((r) => r.stays), ...kinds.map((k) => newRow(`Extra ${k}`, k, ["One", "Two"]))] })));
+    const got = applyFields(html, tables.map((t) => ({ ...t, rows: [...t.rows.filter((r) => r.stays), ...((extra) => [...extra, { ...newRow("Twice"), type: "worked" as const, work: { a: { field: extra[1]?.id ?? "" }, op: "times" as const, b: { typed: "2" } } }])(kinds.map((k) => newRow(`Extra ${k}`, k, ["One", "Two"])))] })));
     if (!("html" in got)) throw new Error(got.problem);
     const pass = await runApp(got.html, {});
     expect(pass.syntax).toBeUndefined();

@@ -17,6 +17,7 @@ import { askTeamPage, laterSide, teamPagesStatus, teamPlace } from "../teamPages
 import { teamNewsCount } from "../teamPassages";
 import { TeamPages } from "./TeamPages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
+import { useStepSettle } from "./rowMotion";
 import { focusFell } from "./focusFell";
 import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
 import { LaterReading, type LaterReader } from "./LaterReading";
@@ -47,17 +48,21 @@ export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: 
   const { viewerId, reader } = props, readingId = viewerId && reader ? laterReading.value[viewerId] : undefined;
   const reading = readingId ? readLater.value.items.find((x) => x.id === readingId) : undefined;
   const cameFrom = useRef<string>();
+  // A saved copy opened from the list, and the way back, settle; so does the other list, under the choice that names it.
+  const page = useRef<HTMLDivElement>(null), whose = useRef<HTMLDivElement>(null);
+  useStepSettle(reading?.id ?? "", () => (page.current ? [page.current] : null));
+  useStepSettle(side, () => { const all = [...whose.current?.parentElement?.children ?? []]; return whose.current && all.slice(all.indexOf(whose.current) + 1); });
   if (reading && viewerId && reader) {
     cameFrom.current = reading.id;
-    return <LaterReading key={`${viewerId}\u0001${reading.id}`} item={reading} reader={reader} keepPlace={!props.viewerPrivate} onBack={() => setLaterReading(viewerId, null)} onOpen={(url) => props.onOpen({ ...reading, url })}
+    return <LaterReading key={`${viewerId}\u0001${reading.id}`} box={page} item={reading} reader={reader} keepPlace={!props.viewerPrivate} onBack={() => setLaterReading(viewerId, null)} onOpen={(url) => props.onOpen({ ...reading, url })}
       onMark={(to) => changeReadLater((s) => setLaterRead(s, reading.id, to ? Date.now() : null)).then(() => true, () => { mini.ui.toastError("Couldn’t save that. Check Read later before trying again."); return false; })} />;
   }
   const waiting = side === "team" ? teamNewsCount.value : readLaterStatus.value === "ready" ? readLater.value.items.filter(isWaiting).length : 0;
   return (
-    <div class="int"><div class="int-in rl-page" data-testid="read-later">
+    <div ref={page} class="int"><div class="int-in rl-page" data-testid="read-later">
       <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={waiting || undefined}
         right={side === "mine" ? <Checkbox checked={laterPrefs.value.closeTab} onChange={(v) => setLaterPrefs({ closeTab: v })} label="Close the tab when I save a page" /> : undefined} />
-      {hasTeam && <div><Segmented label="Whose list" value={side} onChange={(v) => { laterSide.value = v; }} items={[{ value: "mine", label: "Mine" }, { value: "team", label: "Team" }]} /></div>}
+      {hasTeam && <div ref={whose}><Segmented label="Whose list" value={side} onChange={(v) => { laterSide.value = v; }} items={[{ value: "mine", label: "Mine" }, { value: "team", label: "Team" }]} /></div>}
       {side === "team"
         ? <TeamPages heading={heading} viewerId={props.viewerId} onOpen={(url) => props.onOpenTeam(url)} onOpenBackground={(url) => props.onOpenTeam(url, true)} onOpenBeside={props.onOpenBeside} />
         : <MyPages {...props} heading={heading} cameFrom={cameFrom} />}

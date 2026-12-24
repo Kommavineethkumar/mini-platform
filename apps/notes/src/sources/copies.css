@@ -1,0 +1,13 @@
+/* The tools over the list of a note's sources, the line under a page that says whether there is a copy, and the list to pick from. */
+.sources-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-4); }
+.sources-working { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.sources-result { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); }
+.sources-result:empty { display: none; }
+.sources-yours { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.sources-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); padding-left: calc(2 * var(--sp-4)); font-size: var(--fs-sm); color: var(--muted); }
+.sources-copy > .btn:first-child { margin-left: calc(-1 * var(--sp-2)); }
+.sources-why { margin: 0 0 var(--sp-1); padding-left: calc(2 * var(--sp-4)); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.sources-why.mind { color: var(--ink); }
+.sources-quote > .sources-found { display: block; margin-top: var(--sp-1); font-size: var(--fs-micro); color: var(--ink2); }
+.sources-pick > ul { list-style: none; margin: var(--sp-3) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.sources-pick-head { margin: 0; line-height: var(--lh); color: var(--ink2); }

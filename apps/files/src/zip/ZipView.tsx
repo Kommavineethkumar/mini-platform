@@ -2,7 +2,7 @@
 // for it; under it, what is inside.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Disclosure, EmptyPanel, Icon, IconButton, ProgressLine } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Icon, IconButton, ProgressLine, useMakesRoom } from "@mini/kit";
 import { explain } from "../api";
 import { nextFreeName, type FileEntry } from "../core";
 import { failedWords, progressWords, type JobResult } from "../pick/job";
@@ -101,6 +101,9 @@ export function ZipView(p: ZipViewProps) {
     const at = document.activeElement;
     if (!shown && (!at || at === document.body)) card.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
   }, [step]);
+
+  // Files ticked, the work, how it went: the card says something else, and the list under it follows when it is taller. More files ticked is the same.
+  useMakesRoom(card, step === "rest" && ticked.size ? "ticked" : step, ":scope > .zip-card > *");
 
   if (failed) return <EmptyPanel fill kind="error" title="This zip can’t be opened" body={failed} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn(turn + 1) }} />;
   if (!open || !layout) return <EmptyPanel fill kind="loading" title="Looking inside" />;

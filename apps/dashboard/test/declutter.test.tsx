@@ -195,6 +195,35 @@ describe("app lists", () => {
     expect(root.querySelector('[aria-label="Search widgets"]')).not.toBeNull();
     s.dispose();
   });
+
+  it("gallery: a search previews and adds what it found, and Escape empties it before it closes the window", async () => {
+    const s = await withDecls([decl("dev.mini.notes", "pinned"), decl("dev.mini.agent", "runs")], "gallery");
+    modal.value = { t: "gallery" };
+    const search = () => root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]') as HTMLInputElement;
+    const look = async (words: string) => { await act(async () => { search().value = words; search().dispatchEvent(new Event("input", { bubbles: true })); }); };
+    const rest = () => act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    const preview = () => root.querySelector('[aria-label="Preview"] .pv-head b')?.textContent;
+    const first = preview();
+    expect(first).toBeTruthy();
+    await look("runs widget");
+    expect(btn("Add to dashboard")?.disabled).toBe(true); // what was previewed is not in the list any more
+    await rest();
+    expect(preview()).toBe("runs widget");
+    expect(btn("Add to dashboard")?.disabled).toBe(false);
+    await look("runs");
+    expect(preview()).toBe("runs widget");
+    await look("no such thing"); await rest();
+    expect(btn("Add to dashboard")?.disabled).toBe(true);
+    search().focus();
+    await act(async () => { search().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(search().value).toBe("");
+    await rest();
+    expect(preview()).toBe(first);
+    expect(modal.value).toBeTruthy();
+    await act(async () => { search().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(modal.value).toBeNull();
+    s.dispose();
+  });
 });
 
 describe("the builder's form", () => {

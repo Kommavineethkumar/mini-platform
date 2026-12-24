@@ -1,8 +1,8 @@
 // Amounts of the team's subscriptions: each in the currency it was written down in, which need not be the one of this person's bills.
 import { RollingTally } from "@mini/kit";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { cashOf, type YearSum } from "./teamSubs";
-import { type Money, moneyIn } from "./viewMoney";
+import { type Money, moneyIn } from "@mini/sdk/view-money";
 
 const made = new Map<string, Money>();
 export function moneyOf(currency: string): Money {

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), the links on a page: which links are looked up, the words, and the read-only script that reads them.
+// Look again, the links on a page: which links are looked up, the words, and the read-only script that reads them.
 import { describe, expect, it } from "vitest";
 import { snapshotKey } from "./lookAgain";
 import {

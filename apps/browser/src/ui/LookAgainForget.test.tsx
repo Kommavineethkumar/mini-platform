@@ -1,4 +1,4 @@
-// Look again (Labs): "Forget what Mini saw" on the History page. Hidden with the switch off; on, it says how many pages are kept
+// Look again: "Forget what Mini saw" on the History page. Hidden with the switch off; on, it says how many pages are kept
 // and forgets them all after a confirmation that it can't be undone.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";

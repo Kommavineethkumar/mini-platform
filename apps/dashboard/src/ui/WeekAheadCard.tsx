@@ -23,10 +23,11 @@ const veiled = (i: WeekInput): WeekInput => {
 };
 type Go = (t: OpenTarget) => void;
 
-export function WeekAheadCard({ store, waits }: { store: Store; waits: boolean }) {
+export function WeekAheadCard({ store, waits, onAsk }: { store: Store; waits: boolean; /** Asked for while something else stands above it. */ onAsk?: () => void }) {
   const week = useMemo(() => new WeekAhead(store), [store]);
   useEffect(() => () => week.dispose(), [week]);
   const [anyway, setAnyway] = useState(false); // opened by hand while something else stands above it
+  useEffect(() => { setAnyway(false); }, [waits]);
   void audience.value; // subscribe: `redact` reads the current audience
   const now = store.minute.value, scope = store.boardScope(), away = store.hiddenSince.value !== null, working = week.working.value;
   const { monday, last } = weekFor(now, working), kept = week.hidden.value, hidden = kept === monday;
@@ -46,7 +47,7 @@ export function WeekAheadCard({ store, waits }: { store: Store; waits: boolean }
   const input = week.input.value;
   const w = useMemo(() => (input && open ? buildWeek(veiled(input), now) : null), [input, open, now, audience.value]);
   if (!here) return null;
-  if (!open) return <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setAnyway(true)}>Show The week ahead</Button></div>;
+  if (!open) return <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => { setAnyway(true); onAsk?.(); }}>Show The week ahead</Button></div>;
   // What is opened from here may change what stands here, so it is read again on the way back.
   const go: Go = (t) => { week.stale(); store.open(t); };
   const hide = () => { week.hide(monday); store.say("Hidden until next week.", "check", undefined, () => week.hide("")); toBar(); };

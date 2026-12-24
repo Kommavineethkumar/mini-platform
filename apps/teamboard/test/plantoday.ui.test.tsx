@@ -5,6 +5,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import type { Ctx, Task } from "../src/core";
 import { personalKey, type PersonalState } from "../src/personal";
 import type { Kept } from "../src/todayPicks";
@@ -228,7 +229,7 @@ describe("on a personal board", () => {
     await mount(); await open();
     expect(h.call).toHaveBeenCalledWith("schedule.hours.read.v1", { from: DAY, to: DAY });
     expect(sentence()).toBe("1 task, 30 min. You have 4 hr free before 7 PM.");
-    const again = async (next: unknown) => { hours = next; await act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((r) => setTimeout(r, 0)); }); };
+    const again = async (next: unknown) => { hours = next; vi.setSystemTime(Date.now() + 1000); await act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((r) => setTimeout(r, 0)); }); };
     await again({ own: true, days: [{ day: DAY, off: true, hours: [] }] });
     expect(sentence()).toBe("1 task, 30 min.");
     await again(new Error("Refused"));
@@ -271,6 +272,7 @@ describe("on a personal board", () => {
     await press(named("Put it in my schedule"));
     expect(plan()?.querySelector(".pt-foot .pt-said")?.textContent).toBe("It waits for your approval in Mini.");
     expect(h.invoke.mock.calls.filter(([id]) => id === "schedule.event.create.v1")).toHaveLength(1);
+    moment();
     await act(async () => { for (const fn of h.on.get("visibility") ?? []) { h.actions = ["schedule.events.list.v1"]; fn(true); } }); await settle();
     expect([named("Put it in my schedule"), !!named("Open my schedule")]).toEqual([undefined, true]);
   });

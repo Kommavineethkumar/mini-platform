@@ -42,7 +42,7 @@ import { bills, explain, useBills, useWide } from "./useBills";
 import { usePrices } from "./usePrices";
 import { useSpending } from "./useSpending";
 import { type Back, useTeamSubs } from "./useTeamSubs";
-import { moneyIn } from "./viewMoney";
+import { moneyIn } from "@mini/sdk/view-money";
 import type { Undo } from "./worker";
 
 const TITLE = "Bills";
@@ -357,7 +357,7 @@ export function App() {
     <AmountsProvider value={money}>
     <main class="mini-root bills" data-beside={wide && shown ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
-      {!list ? (error ? <EmptyPanel kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+      {!list ? (error ? <EmptyPanel fill kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton width="40%" height={24} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>)
         : <div ref={main} class="bi-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {/* The tabs stay where they were pressed: on top while there are no bills of one's own, below the sum when there are. */}
@@ -375,8 +375,10 @@ export function App() {
                 <p class="bi-to-come">{running ? <RollingFigures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
                 {running && <p class="muted"><RollingFigures text={averageText(list, inWords)} /></p>}
               </div>
-              <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => add()}>Add bill</Button>
-              <IconButton icon="more" label="More" haspopup="menu" onClick={openMore} />
+              <span class="bi-head-acts">
+                <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => add()}>Add bill</Button>
+                <IconButton icon="more" label="More" haspopup="menu" onClick={openMore} />
+              </span>
             </header>
             {lined && <BillLine today={list.today} asked={0} onAdd={addLine} onClose={() => setLined(false)} />}
             {tabs}

@@ -29,8 +29,8 @@ const LEAST_FREE = 15;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown, max = 160): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const listWords = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const listWords = (a: readonly string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 /** "45 min", "1 hr 30 min": down to five minutes, so what is left of today does not read "3 hr 23 min". */
 export function hours(minutes: number): string {
   const total = Math.floor(minutes / 5) * 5, h = Math.floor(total / 60), m = total % 60;
@@ -40,13 +40,13 @@ export function hours(minutes: number): string {
 // ---------------------------------------------------------------- which week
 
 export interface WeekSpan { kind: "rest" | "next"; /** The Monday it belongs to: what "hide until next week" goes by. */ monday: string; first: string; last: string }
-const onDay = (day: string, by: number): string => { const d = noon(day); return dayOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + by, 12).getTime()); };
-const daysOf = (from: string, to: string): string[] => { const out: string[] = []; for (let d = from; d <= to && out.length < 15; d = dayAfter(noon(d).getTime())) out.push(d); return out; };
+export const onDay = (day: string, by: number): string => { const d = noon(day); return dayOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + by, 12).getTime()); };
+export const daysOf = (from: string, to: string): string[] => { const out: string[] = []; for (let d = from; d <= to && out.length < 15; d = dayAfter(noon(d).getTime())) out.push(d); return out; };
 
 interface Span { start: number; end: number }
 const atMinute = (day: string, minute: number): number => { const [y = 0, m = 1, d = 1] = day.split("-").map(Number); return new Date(y, m - 1, d, 0, minute).getTime(); };
 /** The stretches worked on a day; none on a day off. */
-function workOn(day: string, working: WorkingDays, off: readonly number[]): Span[] {
+export function workOn(day: string, working: WorkingDays, off: readonly number[]): Span[] {
   const own = working.get(day);
   const parts = own ? own.parts : off.includes(noon(day).getDay() || 7) ? [] : [COMMON];
   return parts.map((p) => ({ start: atMinute(day, p.from), end: atMinute(day, p.to) }));
@@ -167,7 +167,7 @@ export interface Week {
 }
 
 const weekdayOf = (day: string) => noon(day).toLocaleDateString(undefined, { weekday: "long" });
-const shortDate = (day: string) => noon(day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+export const shortDate = (day: string) => noon(day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const taskOpen = (id: string): OpenTarget => ({ app: BOARD_APP, view: "main", params: { task: id } });
 const lineOf = (t: Task): DueTask => ({ id: t.id, title: t.title, open: taskOpen(t.id) });
 /** Schedule's own ask for one day; `at` keeps a restored window from going there again. */
@@ -178,15 +178,19 @@ export function openFit(tasks: readonly { id: string; title: string; minutes?: n
   return { app: SCHEDULE_APP, view: "main", params: { fit: JSON.stringify({ tasks: list }), at: now } };
 }
 
+/** Whether an app's answer is there to be read. */
+export const usable = (s: WrapSource): boolean => s.installed && !s.hidden && !s.waiting && !s.error;
+/** Why an app's part is not there, in one sentence; empty when it is, or when the app is not installed. `bad`: its answer made no sense. */
+export function missingWords(s: WrapSource, name: string, bad: boolean, why = ""): string {
+  if (!s.installed) return "";
+  if (s.hidden) return `${name} is not shown while you are presenting.`;
+  if (s.waiting) return `${name} has not answered yet.`;
+  return s.error || bad ? `${name} could not be read, so its part is missing.${why ? ` ${why}` : ""}` : "";
+}
+
 export function buildWeek(input: WeekInput, now: number, off: readonly number[] = daysOff()): Week {
   const { working } = input, span = weekFor(now, working, off), today = dayOf(now);
-  const notes: string[] = [], silent = (s: WrapSource, name: string, bad: boolean, why = "") => {
-    if (!s.installed) return;
-    if (s.hidden) notes.push(`${name} is not shown while you are presenting.`);
-    else if (s.waiting) notes.push(`${name} has not answered yet.`);
-    else if (s.error || bad) notes.push(`${name} could not be read, so its part is missing.${why ? ` ${why}` : ""}`);
-  };
-  const usable = (s: WrapSource) => s.installed && !s.hidden && !s.waiting && !s.error;
+  const notes: string[] = [], silent = (s: WrapSource, name: string, bad: boolean, why = "") => { const said = missingWords(s, name, bad, why); if (said) notes.push(said); };
   const problem = problemOf(input.schedule.out);
   const events = usable(input.schedule) && !problem ? eventsOf(input.schedule.out) : null;
   silent(input.schedule, "Schedule", events === null, problem);

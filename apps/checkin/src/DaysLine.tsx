@@ -2,7 +2,7 @@
 // do and who has checked in; on others, when the next one is. It opens to the names, who agreed on the days, and the change of
 // them. See useCheckinDays.ts.
 import { useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, ChipGroup, ErrorNote, Field, Icon, LinkButton, useFieldId } from "@mini/kit";
+import { Button, Checkbox, Chip, ChipGroup, ErrorNote, Field, Icon, LinkButton, useFieldId, useMakesRoom } from "@mini/kit";
 import { todayHere, untilWords, type Off } from "./away";
 import { dayName, daysWords, isTime, nextWords, planIn, REMIND_BEFORE, samePlan, timeWords, zoneName, type Plan } from "./checkinDays";
 import { dayLine } from "./dayStatus";
@@ -29,6 +29,7 @@ export function DaysLine({ days, told, onWrite }: { days: CheckinDays; told?: bo
   const { focus, focusOn } = useFocusNext(root);
   const latest = useRef(0);
   latest.current = plan?.seq ?? 0;
+  useMakesRoom(root, draft ? "edit" : undo ? "undo" : open && plan ? "open" : "", ":scope > :is(.who-body, .days-edit, .days-undo)");
   if (!days.ready || (!plan && !canWrite)) return null;
 
   const run = async (go: () => Promise<string | null>): Promise<boolean> => {

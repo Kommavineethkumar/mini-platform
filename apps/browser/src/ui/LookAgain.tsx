@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again): the change chip in the address bar and its compact diff panel.
+// Look again (browse.html#look-again): the change chip in the address bar and its compact diff panel.
 // Nothing renders with the switch (`labsLookAgain`) off or on a page with no unseen changes. The chip is a button whose name is
 // the whole label ("Changed since Tue: 2 paragraphs added, 1 removed"); pressing it opens the panel, a named region that takes
 // focus, lists the added paragraphs (marked), the removed ones (struck) and the paragraphs whose price or fare changed (the new
@@ -361,7 +361,7 @@ function Changed({ entry }: { entry: ChangedEntry }) {
   );
 }
 
-export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: () => number }) {
+export function LookAgainPanel({ tab, watch, now = Date.now }: { tab: PageTab; /** Have Mini check this page by itself from now on (../watchPages.ts), where it can. */ watch?: { label: string; open(): void }; now?: () => number }) {
   const note = noteFor(tab);
   const open = !!note && !!tab && changePanel.value === tab.id;
   const ref = useRef<HTMLElement>(null);
@@ -479,6 +479,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
       {more > 0 && <p class="la-more">And {more} more {more === 1 ? "change" : "changes"}.</p>}
       <div class="la-foot">
         <p class="la-foot-t">Timestamps, dates, counters and very short lines are left out. Text is kept on this device only.</p>
+        {watch && <Button size="sm" kind="ghost" icon="bell" class="la-watch" title="Mini checks this page by itself and tells you" onClick={watch.open}>{watch.label}</Button>}
         {unseen > 0 && <Button size="sm" kind="ghost" icon="check" class="la-all" title="Count every change as seen, so Mini remembers this version of the page" onClick={allSeen}>Mark all as seen</Button>}
         {site && <Button size="sm" kind="ghost" icon="eyeoff" class="la-never" title={`Mini stops keeping the text of pages from ${site} and forgets what it kept`} onClick={() => void never()}>Never keep this site</Button>}
       </div>
