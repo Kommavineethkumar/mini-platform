@@ -32,7 +32,7 @@ export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRe
     <>
       <header class="head">
         <IconButton icon="left" label="All groups" onClick={onBack} />
-        <div class="head-text"><h1 class="t-head" tabIndex={-1}>{g.name}</h1><p class="muted"><span aria-hidden="true"><Figures text={state} /></span><span class="sr-only" aria-live="polite">{state}</span></p></div>
+        <div class="head-text"><h1 class="t-head" tabIndex={-1}>{g.name}</h1><p class="muted" aria-hidden="true"><Figures text={state} /></p><p class="sr-only" aria-live="polite">{state}</p></div>
         <div class="head-acts">
           {g.archived ? <Button onClick={() => onAsk("unarchive")}>Take out of archive</Button>
             : !blank && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAsk("add")}>Add a cost</Button>}
@@ -45,7 +45,7 @@ export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRe
       ) : (
         <div class="group" data-tab={tab}>
           <div class="tabs"><Segmented label="Show" value={tab} onChange={setTab} items={[{ value: "costs", label: "Costs" }, { value: "balances", label: "Who owes whom" }]} /></div>
-          <div ref={list} class="costs"><EntryList key={g.id} desk={desk} group={g} newest={newest} onOpen={onEntry} onRemove={onRemove} onSpend={onSpend} /></div>
+          <div ref={list} class="costs"><h2 class="sr-only">Costs</h2><EntryList key={g.id} desk={desk} group={g} newest={newest} onOpen={onEntry} onRemove={onRemove} onSpend={onSpend} /></div>
           <aside ref={side} class="side" aria-label="Who owes whom">
             <Settle desk={desk} group={g} onPaid={onPaid} onAsk={onAsk} />
             <Balances desk={desk} group={g} onExplain={onExplain} />

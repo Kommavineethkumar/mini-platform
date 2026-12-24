@@ -33,7 +33,7 @@ type Open = { kind: "new"; name?: string } | { kind: "add" | "payment" | "people
 
 export function App() {
   const { lists, group, openId, open, error, today, refresh } = useCosts();
-  const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null), [made, setMade] = useState("");
   const messages = useRef(0), root = useRef<HTMLElement>(null), focus = useRef<string[]>([]), busy = useRef(false);
   const spending = useSpending(group?.id);
   const say = useMemo(() => moneyIn(group?.currency ?? "USD"), [group?.currency]);
@@ -106,7 +106,7 @@ export function App() {
   }
 
   const dialogs = dialog && (dialog.kind === "new" ? (
-    <NewGroupDialog name={dialog.name} currency={lists?.groups.length ? lists.currency : firstCurrency()} onClose={close} onSave={async (v) => { const r = await costs.call("sharedcosts.group.add.v1", v); close(); show(r.group.id, ".mini-empty-panel .btn.primary"); }} />
+    <NewGroupDialog name={dialog.name} currency={lists?.groups.length ? lists.currency : firstCurrency()} onClose={close} onSave={async (v) => { const r = await costs.call("sharedcosts.group.add.v1", v); close(); setMade(`Made the group ${r.group.name}.`); show(r.group.id, ".mini-empty-panel .btn.primary"); }} />
   ) : group && (
     dialog.kind === "entry" ? (dialog.entry.kind === "payment"
       ? <PaymentForm desk={desk} group={group} entry={dialog.entry} onClose={close} onDelete={() => void remove(group, dialog.entry)} onSave={(f) => kept(group, "Saved:", costs.call("sharedcosts.payment.update.v1", { id: dialog.entry.id, ...f }))} />
@@ -137,6 +137,7 @@ export function App() {
           </>
         )}
       </div>
+      <p class="sr-only" role="status">{made}</p>
       {dialogs}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
         id: told.id, text: told.text, ...(told.sub ? { sub: told.sub } : {}), duration: UNDO_WINDOW_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : { icon: "check" }),

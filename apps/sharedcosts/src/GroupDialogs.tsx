@@ -17,9 +17,9 @@ export function NewGroupDialog({ name: given = "", currency: usual, onSave, onCl
   return (
     <Dialog title="New group" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Make group</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <ErrorNote error={error} />
-        <Field label="Name" value={name} placeholder="Weekend at the lake" onInput={(v) => { setError(null); setName(v); }} />
-        <Field label="Who else is in it" value={typed} placeholder="Ana, Ben, Carla" onInput={(v) => { setError(null); setTyped(v); }}
+        <ErrorNote id="group-says" error={error} />
+        <Field label="Name" value={name} placeholder="Weekend at the lake" invalid={!!error && !name.trim()} describedBy="group-says" onInput={(v) => { setError(null); setName(v); }} />
+        <Field label="Who else is in it" value={typed} placeholder="Ana, Ben, Carla" invalid={!!error && !!name.trim() && !people.length} describedBy="group-says" onInput={(v) => { setError(null); setTyped(v); }}
           hint={people.length ? `${andWords(["You", ...people])}: ${countWord(people.length + 1, "person", "people")}` : "Their names, with commas between. You are in it already."} />
         <Select label="Currency" value={currency} options={currencyOptions} onChange={setCurrency} />
         <button type="submit" hidden>Save</button>
@@ -38,8 +38,8 @@ export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFul
   return (
     <Dialog title="Name and currency" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <ErrorNote error={error} />
-        <Field label="Name" value={name} onInput={(v) => { setError(null); setName(v); }} />
+        <ErrorNote id="group-says" error={error} />
+        <Field label="Name" value={name} invalid={!!error && !name.trim()} describedBy="group-says" onInput={(v) => { setError(null); setName(v); }} />
         <Select label="Currency" value={currency} options={currencyOptions} onChange={setCurrency} disabled={fixed} hint={fixed ? "It stays as it is once there are costs. One cost can have its own currency, under More details." : undefined} />
         <button type="submit" hidden>Save</button>
       </form>
@@ -79,7 +79,8 @@ export function PeopleDialog({ desk, group: g, onClose }: { desk: Desk; group: G
         <Button onClick={() => void add()} disabled={!fresh.trim()}>Add</Button>
         <p id="person-says" class={error?.id === "new" ? "problem" : "hint"} role={error?.id === "new" ? "alert" : "status"}>{error?.id === "new" ? error.help : said}</p>
       </div>
-      <ul ref={list} class="people">
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul ref={list} class="people" role="list">
         <li class="person"><span class="person-me">Me</span><span class="muted">You keep this group</span></li>
         {others.map((p) => (
           <li key={p.id} class="person" data-flip-key={p.id} onFocusOut={(e) => { if ((e.target as HTMLElement).tagName === "INPUT") void rename(p.id, p.name); }}>
