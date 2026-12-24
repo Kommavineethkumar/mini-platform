@@ -202,6 +202,21 @@ describe("a PDF that was renamed", () => {
     expect(fx.toasts).toHaveLength(1);
     expect(quotesAt("papers/final.pdf")).toEqual([]);
   });
+  it("keeps its bookmarks, listed at once, and gives them back on Undo", async () => {
+    fx.records = [];
+    await open({ path: "papers/paper.pdf" });
+    await settled(() => expect(keptHome().pdfs[0]?.print).toBeTruthy());
+    await more("Bookmark this page");
+    await settled(() => expect(fx.toasts.join()).toContain("Bookmarked page 1"));
+    await open({ path: "plants.pdf" });
+    rename("papers/paper.pdf", "papers/final.pdf");
+    fx.toasts.length = 0;
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect(fx.toasts).toEqual(["Your bookmark from paper.pdf is here now."]));
+    await settled(() => expect(host.textContent).toContain("Bookmarked"));
+    await undo();
+    await settled(() => expect(host.textContent).not.toContain("Bookmarked"));
+  });
   it("leaves Undo to the message that is on screen: a PDF taken off the start screen's list comes back, and the excerpts stay", async () => {
     await known();
     rename("papers/paper.pdf", "papers/final.pdf");

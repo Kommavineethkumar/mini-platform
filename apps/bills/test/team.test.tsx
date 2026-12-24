@@ -186,6 +186,9 @@ describe("when it cannot be changed", () => {
     expect(has("Add a subscription")).toBe(false);
     await press("Keep or cancel Hosting");
     for (const no of ["I use it", "Keep it", "More for Hosting"]) expect(has(no)).toBe(false);
+    // A viewer without bills of their own can still be reminded.
+    await press("Remind me in the morning");
+    expect(text()).toContain("also for a team subscription you look after");
   });
   it("shows the last list while offline", async () => {
     team.put("u1", "s:1", hosting);

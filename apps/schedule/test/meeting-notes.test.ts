@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { comesAlong, findNotes, lastSaid, meetingFacts, meetingId, occurrenceOn, othersOn, readFound, refusedSaid, startNotes, timesSaid, type NotesClient } from "../src/meetingNotes";
+import { bringSaid, comesAlong, findNotes, lastSaid, meetingFacts, meetingId, occurrenceOn, othersOn, readFound, refusedSaid, startNotes, timesSaid, type NotesClient } from "../src/meetingNotes";
 import { atMinute, startOfDay, type ScheduleEvent } from "../src/model";
 
 const at = (day: string, time = "10:00") => new Date(`${day}T${time}:00`).getTime();
@@ -57,6 +57,13 @@ describe("what Notes answers", () => {
       .toEqual({ note: { noteId: "n_a", openTodos: 2 }, last: { noteId: "n_b", day: "2026-12-17", openTodos: 1, stays: true } });
     expect(readFound({ note: { noteId: "../x" }, last: { noteId: "n_b", day: "2026-02-31", openTodos: -4 } })).toEqual({});
     for (const bad of [null, undefined, "x", []]) expect(readFound(bad)).toBeNull();
+    expect(readFound({ bring: 2, lines: ["secret"] })).toEqual({ bring: 2 });
+    for (const bring of [0, -1, "2", 1.5]) expect(readFound({ bring })).toEqual({});
+  });
+  it("says how many things to bring up until the meeting is over", () => {
+    expect(bringSaid({ bring: 2 }, 10, 5)).toBe("2 things to bring up");
+    expect(bringSaid({ bring: 1 }, 10, 5)).toBe("1 thing to bring up");
+    expect([bringSaid({ bring: 2 }, 10, 10), bringSaid({}, 10, 5)]).toEqual(["", ""]);
   });
   const both = [{ id: "notes.meeting.find.v1" }, { id: "notes.meeting.start.v1" }];
   const client = (actions: unknown, answer: unknown = {}): NotesClient => ({ actions: async () => (Array.isArray(actions) ? { actions } : actions), invoke: vi.fn(async () => { if (answer instanceof Error) throw answer; return answer; }) });

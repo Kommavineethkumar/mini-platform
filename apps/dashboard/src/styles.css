@@ -592,8 +592,9 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .wu-head { display: flex; align-items: center; gap: var(--sp-2); }
 .wu-title { margin: 0; flex: 1; min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .wu-busy { display: inline-flex; color: var(--muted); }
-.wu-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: var(--sp-3) var(--sp-5); }
-.wu-part { min-width: 0; }
+.wu-parts { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); }
+.wu-part { flex: 1 1 220px; min-width: 0; }
+.wu-part[data-part="open"] { flex: 2 1 340px; }
 .wu-h { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .wu-lines, .wu-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .wu-line { width: calc(100% + 2 * var(--sp-15)); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15); margin: 0 calc(-1 * var(--sp-15)); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font-size: var(--fs-body); text-align: left; transition: background-color var(--dur-fast) var(--ease); }
@@ -604,6 +605,18 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .wu-tomorrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 .wu-tomorrow > :first-child { flex: 1 1 260px; min-width: 0; }
 .wu-again { display: inline-flex; }
+.wu-end { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* A line with something to press beside it: the task's words give way first, and what went wrong goes under them. */
+.wu-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); }
+.wu-row .wu-line { flex: 1 1 0; width: auto; margin-inline-end: 0; }
+.wu-row[data-moved] .wu-line-t { color: var(--muted); }
+.wu-row > .mini-linkbtn { margin-inline-end: var(--sp-2); }
+.wu-all { margin-inline-start: auto; }
+.wu-said { flex: 1 0 100%; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.wu-row .wu-said { padding-inline-start: calc(var(--sp-35) + var(--sp-2)); }
+.wu-said[role="alert"] { color: var(--ink); }
+.wu-closed { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.wu-clear { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
 .wu-folded { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .wu-note-t { overflow-wrap: anywhere; margin-inline-end: var(--sp-2); }
 .wu-notes [data-off] .wu-note-t { text-decoration: line-through; color: var(--muted); }

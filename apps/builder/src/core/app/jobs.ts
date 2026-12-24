@@ -19,6 +19,7 @@
 // `jobKit`, `jobWorkerTable` and `bootJobs` are serialised with `toString()`: none may reference anything outside its body.
 // Pure: no DOM at module level, no Preact.
 import { attrsOf } from "./look";
+import type { PageSaving } from "./runtime";
 import { type AppRecord, kvRecordStore, RECORD_LIMITS, RECORD_PREFIX, recordTools, TABLE_USE, type TableSpec, tablesOf } from "./records";
 
 /** The `type` of a job's script block. */
@@ -665,7 +666,7 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const rows = new Map<string, AppRecord[]>();
       let shared: Awaited<ReturnType<ReturnType<typeof kvRecordStore>["shared"]>> = null;
       if (records) {
-        const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records, () => undefined);
+        const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records);
         shared = await store.shared();
         for (const t of cfg.tables) rows.set(t.name, (await (shared ?? store.load)(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
       }
@@ -768,9 +769,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
   type Host = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump?: unknown; watch?(fn: (keys: string[] | null) => void): void; moveTime?(trigger: string, at: string | null): Promise<unknown> } | null;
   type Local = Store & { length: number; key(i: number): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
   type Plug = (host: Host, local: Local, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
-  const mb = win.__mb as { plug?: (plug: Plug) => void; refresh?: (keys: string[]) => Promise<void>; flush?: () => Promise<void> } | undefined;
+  const mb = win.__mb as { plug?: (plug: Plug) => void; refresh?: (keys: string[]) => Promise<void>; flush?: () => Promise<void>; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const doc = win.document;
+  const { queue } = mb.saving;
   const bodies = new Map<string, JobFn>();
   Object.defineProperty(win, "__mbJob", { value: (id: string, fn: JobFn) => bodies.set(id, fn) });
 
@@ -806,10 +808,13 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         for (const row of res?.entries ?? []) {
           if (typeof row?.key !== "string") continue;
           if (row.key.startsWith(cfg.offPrefix)) {
+            if (queue.has(row.key)) continue;
             if (row.value === true) off.add(row.key.slice(cfg.offPrefix.length));
           } else if (row.key.startsWith(cfg.atPrefix)) moved.set(row.key.slice(cfg.atPrefix.length), row.value);
           else if (row.key.startsWith(cfg.prefix)) states.set(row.key.slice(cfg.prefix.length), kit.readState(row.value));
         }
+        // Switched off here, and not stored yet.
+        for (const [key] of queue.held(cfg.offPrefix)) off.add(key.slice(cfg.offPrefix.length));
       } catch {
         return;
       }
@@ -868,7 +873,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
         const text = kit.clean(await body(over.storage, calls));
         // By time, everyone's Mini runs it: each would add its own copy. When a person asks, it is their change.
-        if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "", () => undefined).shared())) throw new Error(kit.sharedText(""));
+        if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "").shared())) throw new Error(kit.sharedText(""));
         const changes = over.changes();
         for (const [k, v] of changes) {
           if (v === null) local.removeItem(k);
@@ -880,6 +885,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           else to.restore(c.record);
         }
         await mb.flush?.();
+        if (queue.state().unsaved > 0) throw new Error("It ran, but what it made isn't saved yet.");
         for (const said of box.notes) await Promise.resolve((mini.notify as ((text: string) => unknown) | undefined)?.(said)).catch(() => undefined);
         run = { at: now, ok: true, text, ...asked, keys: changes.map(([k]) => k).slice(0, 20) };
       } catch (err) {
@@ -1015,7 +1021,8 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           const key = cfg.offPrefix + job.id;
           if (box2.checked) off.delete(job.id);
           else off.add(job.id);
-          void host?.cap("storage.kv", box2.checked ? "deleteMany" : "setMany", box2.checked ? { keys: [key] } : { entries: { [key]: true } });
+          if (box2.checked) queue.drop(key);
+          else queue.put(key, true);
           draw();
         });
         label.append(box2, "On");
