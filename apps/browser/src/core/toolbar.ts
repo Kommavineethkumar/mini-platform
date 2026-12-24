@@ -91,6 +91,8 @@ export const PACK_CHECKS_ITEM = "menu:packChecks";
 export const LAYOUT_ITEM = "menu:layout";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
 export const PLACE_ITEM = "pinPlace";
+/** Open the code for this part (Labs): the bar's button, only on a page served from this computer. */
+export const PART_CODE_ITEM = "partCode";
 
 export interface ToolbarInput {
   tabId?: string | null;
@@ -137,6 +139,12 @@ export interface ToolbarInput {
   walkthroughOn: boolean;
   /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
   designPick?: boolean;
+  /** Labs, Open the code for this part: this tab's page is served from this computer (partcode/door.ts). */
+  partCode?: boolean;
+  /** Labs, Change the words on your page: this page is one of theirs. */
+  pageWords?: boolean;
+  /** Labs, Change how it looks: the same. */
+  pageLook?: boolean;
   /** Labs, Live cards for websites: this page can have a card (siteCards.ts `mayHaveCard`). */
   liveCard?: boolean;
   /** Labs, Live pieces: the row that takes a part of the page offers every place for it, not only a window. */
@@ -273,6 +281,9 @@ const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice 
 const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page checks", icon: "list" };
 const MENU_PAGE_CALLS: ToolbarMenuEntry = { id: "menu:pageCalls", label: "Calls this page makes", icon: "server" };
 const MENU_RECORD_CHECK: ToolbarMenuEntry = { id: "menu:recordCheck", label: "Record a page check", icon: "play" };
+const MENU_PART_CODE: ToolbarMenuEntry = { id: "menu:partCode", label: "Open the code for a part…", icon: "code" };
+const MENU_PAGE_WORDS: ToolbarMenuEntry = { id: "menu:pageWords", label: "Change words on this page…", icon: "edit" };
+const MENU_PAGE_LOOK: ToolbarMenuEntry = { id: "menu:pageLook", label: "Change how a part looks…", icon: "sliders" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_TRANSLATE: ToolbarMenuEntry = { id: "menu:translate", label: "Translate page", icon: "globe" };
@@ -349,6 +360,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
     if (i.place.active) placeItem.active = true;
     list.push(placeItem);
   }
+  if (i.partCode && i.web && !i.standalone) list.push({ id: PART_CODE_ITEM, name: "Code for a part", title: "Open the code for a part of this page", icon: "code", default: "band" });
   const bookmark: ToolbarItem = { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", shortcut: "Mod+D" };
   if (i.bookmarked) bookmark.active = true;
   if (!i.web) bookmark.disabled = true;
@@ -446,6 +458,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
     snooze: when(i.canSnooze, ...MENU_SNOOZE, ...when(i.canWait, MENU_SNOOZE_CHANGE), MENU_SNOOZE_PICK, ...when(i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats })),
     tabs: [MENU_FIND_TABS, ...when(i.comparePages, MENU_COMPARE), ...when(i.canCloseUnpinned, MENU_CLOSE_UNPINNED), ...when(i.canCloseDuplicates, MENU_CLOSE_DUPLICATES)],
     dev: [
+      ...when(own && i.partCode, MENU_PART_CODE), ...when(own && i.pageWords, MENU_PAGE_WORDS), ...when(own && i.pageLook, MENU_PAGE_LOOK),
       ...when(i.inspectable, MENU_INSPECT, MENU_INSPECT_PICK), ...when(!i.standalone && i.pageChecks, MENU_PAGE_CHECKS),
       ...when(own && i.pageChecks === "record", MENU_RECORD_CHECK), ...when(own && i.pageCalls, MENU_PAGE_CALLS),
     ],
