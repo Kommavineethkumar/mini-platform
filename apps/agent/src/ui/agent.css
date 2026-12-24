@@ -1195,6 +1195,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .diff-hunk-act { margin-inline-start: var(--sp-2); font-family: var(--sans); color: var(--link); }
 /* A hunk's header stays in sight while its lines scroll sideways, and its long context shortens before its buttons do. */
 .diff-scroll { container-type: inline-size; }
+.diff-scroll:focus-visible { outline-offset: -2px; } /* the card clips what is drawn outside it */
 .diff-hunk-bar { position: sticky; left: var(--sp-25); display: inline-flex; align-items: center; max-width: calc(100cqw - 2 * var(--sp-25)); vertical-align: top; }
 .diff-hunk-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .diff-hunk-bar > button { flex: none; }
@@ -1955,7 +1956,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .ag-change-row { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; border-radius: var(--c-row-r, var(--r-sm)); padding: 1px var(--sp-05); }
 .ag-change-row:hover { background: var(--c-row-hov-c, var(--hover)); }
-.ag-change-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); border: 0; background: transparent; padding: 3px var(--sp-05); text-align: left; color: var(--ink); cursor: pointer; font: inherit; }
+.ag-change-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; padding: 3px var(--sp-05); text-align: left; color: var(--ink); cursor: pointer; font: inherit; }
 .ag-change-name .p { font-family: var(--mono); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-change-letter { flex: none; width: 15px; height: 15px; border-radius: var(--c-badge-r, var(--r-xs)); display: inline-flex; align-items: center; justify-content: center; font: 600 10px/1 var(--mono); background: var(--c-badge-c, var(--fill2)); color: var(--muted); }
 .ag-change-letter.k-ok { color: var(--ok-ink, var(--ok)); }
@@ -2019,6 +2020,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-timeline-ev.k-error .ag-timeline-dot { color: var(--danger-ink); }
 .ag-timeline-ev.k-approval .ag-timeline-dot, .ag-timeline-ev.k-question .ag-timeline-dot, .ag-timeline-ev.k-run .ag-timeline-dot { color: var(--agent); }
 .ag-timeline-ev.live .ag-timeline-dot { border-color: var(--agent); }
+.trace-step:focus-visible, .plan-risks-toggle:focus-visible { border-radius: var(--r-xs); }
 .ag-timeline-body { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 0; background: transparent; padding: 1px var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
 .ag-timeline-body:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
 .ag-timeline-body:disabled { cursor: default; }
@@ -2027,6 +2029,12 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-timeline-body .mini-chip { align-self: flex-start; margin: var(--sp-05) 0; }
 .ag-timeline-body .d { font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .ag-timeline-ev time { flex: none; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; padding-top: var(--sp-05); }
+/* Under a finger the rows of the details panel and a run's page are as tall as the kit's other rows. */
+:root[data-pointer="coarse"] :is(.ag-change-name, .ag-timeline-body, .diff-more, .plan-risks-toggle, .explore-head, .out-match, .ag-strip-open, .ag-strip-chip, .hs-work-head, .ag-fold > summary, .ag-agent-tech > summary, .rp-wake button, .stain-chip) { min-height: var(--hit-sm); }
+:root[data-pointer="coarse"] .ag-timeline-body { justify-content: center; }
+:root[data-pointer="coarse"] .ag-timeline-dot { margin-top: var(--sp-2); }
+:root[data-pointer="coarse"] .ag-timeline-ev time { padding-top: var(--sp-25); }
+:root[data-pointer="coarse"] .trace-step { line-height: var(--hit-sm); }
 .ag-flash { animation: ag-flash 1.2s ease-out; }
 @keyframes ag-flash { from { box-shadow: 0 0 0 3px var(--focus-ring); } to { box-shadow: 0 0 0 3px transparent; } }
 @media (prefers-reduced-motion: reduce) { .ag-flash { animation: none; outline: 2px solid var(--focus-ring); } }
