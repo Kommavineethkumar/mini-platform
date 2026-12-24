@@ -50,7 +50,7 @@ it("offers a CSV file to Tables in its More menu, and says where to get Tables w
 // The host gives a file to every app whose types or extensions fit (crates/mini-host/src/intents.rs `accepts`); with two, Mini asks.
 it.each(["a.csv", "a.tsv"])("sends %s so that Tables fits and the Editor does not, so Mini asks nothing", async (name) => {
   const takes = (app: { intents: { intent: string; types?: string[]; extensions?: string[] }[] }) => {
-    const of = app.intents.find((i) => i.intent === "open.file"), { mime } = (h.send.mock.calls[0]?.[0] as { data: { mime: string } }).data;
+    const of = app.intents.find((i) => i.intent === "open.file"), mime: string = h.send.mock.calls[0]?.[0].data.mime;
     return !!of?.extensions?.includes(name.split(".")[1] ?? "") || !!of?.types?.some((t) => (t.endsWith("/*") ? mime.startsWith(t.slice(0, -1)) : t === mime));
   };
   h.send.mockResolvedValue({ ok: true, handler: "dev.mini.tables", status: "opened" });
