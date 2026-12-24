@@ -6,6 +6,7 @@ import { arrivedTrail, keepTrail, readTrailBook, type TrailBackCheck, type Trail
 import { workHereOf, type CollabRoom, type WorkHere } from "@mini/sdk";
 import { BOARD_LIMITS, HANDOFF_KEY, readBack } from "./handoff";
 import { LINK_RULES } from "./links";
+import { isTeamBoard } from "./teamBoards";
 
 /** The Canvas's own Labs switch (manifest setting `labsTrail`, off by default). */
 export const TRAIL_SETTING = "labsTrail";
@@ -63,14 +64,15 @@ export type HereRoom = Pick<CollabRoom<unknown, unknown>, "status" | "presence" 
  * Who else has this stop's board open now (`work.here.canvas`, docs/design/trail.md "Who is there now"), from the presence of
  * the room this Canvas already has open: the shared canvas of its workspace or project. The stop's way back is read again by
  * Canvas's own rule first. Null (nobody, as far as anyone asking can tell) for a way back Canvas would not open, for a copy
- * board (it lives on one device, so nobody else is ever on it), and while the shared canvas is not the board open here.
+ * board (it lives on one device, so nobody else is ever on it), and while that board is not the one open here.
  * The person asking is never counted.
  */
 export function boardHere(back: unknown, open: { room: HereRoom | null; board: string | null | undefined }, now: number): WorkHere | null {
   const b = checkBack("canvas", back);
-  if (!b || b.board !== undefined) return null;
+  const board = b?.board ?? null;
+  if (!b || (board !== null && !isTeamBoard(board))) return null;
   const r = open.room;
   // An explicitly offline room can still hold cached peers; that is not a "now" answer.
-  if (!r || open.board !== null || r.status !== "live") return null;
+  if (!r || open.board !== board || r.status !== "live") return null;
   return workHereOf(r.freshPresence?.() ?? r.presence(), r.scope.self?.id, now);
 }

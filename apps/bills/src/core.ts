@@ -145,7 +145,7 @@ export function paymentsIn(b: Bill, from: string, to: string): Payment[] {
   walk(b, from, (p) => { if (p.date <= to) out.push(p); return p.date >= to; });
   return out;
 }
-function firstWhere(b: Bill, from: string, fits: (p: Payment) => boolean = () => true): Payment | undefined {
+export function firstWhere(b: Bill, from: string, fits: (p: Payment) => boolean = () => true): Payment | undefined {
   let found: Payment | undefined;
   walk(b, from, (p) => { if (fits(p)) found = p; return !!found; });
   return found;

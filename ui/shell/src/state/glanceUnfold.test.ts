@@ -16,7 +16,7 @@ describe("what is under a widget's row", () => {
       add: { id: "b.add.v1", label: "Add a task", field: "title", input: { list: "secret-list" }, done: "Added" },
     }));
     expect(u.rows).toHaveLength(4);
-    expect(u.rows[0]).toEqual({ key: "a", title: "Task a", sub: "Due today", badge: "2", tint: "warn", button: { id: "b.done.v1", label: "Done", icon: "check" } });
+    expect(u.rows[0]).toEqual({ key: "a", title: "Task a", sub: "Due today", badge: "2", tint: "warn", button: { id: "b.done.v1", label: "Done", icon: "check" }, opens: true });
     expect(u).toMatchObject({ appName: "Board", more: 2, actions: [{ id: "b.plan.v1", label: "Plan my day", icon: "wand" }], add: { id: "b.add.v1", label: "Add a task" } });
     expect(JSON.stringify(u)).not.toMatch(/secret|field/);
   });

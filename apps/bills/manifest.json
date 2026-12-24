@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.11.0",
+  "version": "0.15.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it and what to keep.",
+  "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it, what to keep and what somebody asks for.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -41,7 +41,7 @@
     },
     {
       "id": "notify",
-      "reason": "Show the morning reminder"
+      "reason": "Show the morning reminder, and what a teammate did that is for you"
     },
     {
       "id": "actions.invoke",
@@ -78,6 +78,13 @@
       "title": "Time of the reminder",
       "description": "On a 24-hour clock, like 09:00.",
       "default": "09:00"
+    },
+    {
+      "key": "tellAtOnce",
+      "type": "boolean",
+      "title": "Tell me at once what is for me",
+      "description": "A notice when a teammate asks the team to pay for something and you look after the workspace, answers what you asked for, or decides about a subscription you look after or use. Only while Bills is open behind another app.",
+      "default": true
     }
   ],
   "actions": [
@@ -2995,6 +3002,399 @@
       }
     },
     {
+      "id": "bills.export.v1",
+      "title": "Export the bills",
+      "description": "Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. Saves nothing by itself.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "ics"
+            ],
+            "description": "csv without it"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "A name for the file"
+          },
+          "text": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "description": "Bills, or events in the calendar file"
+          }
+        },
+        "required": [
+          "name",
+          "text",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.import.preview.v1",
+      "title": "Check a list of bills before importing",
+      "description": "Says what importing a CSV file would add, which bills are already here and which rows are left out and why. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the CSV file.",
+            "maxLength": 1000000
+          },
+          "columns": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The column with the name, the first is 0; -1 is none"
+              },
+              "amount": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The amount"
+              },
+              "due": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The next payment, as a day or a day of the month"
+              },
+              "often": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "How often it is paid"
+              }
+            },
+            "description": "Which column holds what. Left out, it is guessed from the column names."
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "adds": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "The first of what would be added"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What is already here and what does not come along"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "leftReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leftRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "reason"
+              ]
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "used": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "due": {
+                "type": "integer"
+              },
+              "often": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "amount",
+              "due",
+              "often"
+            ],
+            "description": "The column each was read from, -1 for none"
+          },
+          "dayFirst": {
+            "type": "boolean"
+          },
+          "dayExample": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "date"
+            ],
+            "description": "A date that fits both ways, and how it was read"
+          }
+        },
+        "required": [
+          "adds",
+          "message",
+          "sample",
+          "notes",
+          "leftOut",
+          "leftReasons",
+          "leftRows",
+          "columns",
+          "used",
+          "dayFirst"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.import.v1",
+      "title": "Import a list of bills",
+      "description": "Adds the bills of a CSV file that Bills made, or of any list with a name and an amount, and a day and how often when it has them. Bills that are already here with that amount are not added again. Check it first with bills.import.preview.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the CSV file.",
+            "maxLength": 1000000
+          },
+          "columns": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The column with the name, the first is 0; -1 is none"
+              },
+              "amount": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The amount"
+              },
+              "due": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The next payment, as a day or a day of the month"
+              },
+              "often": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "How often it is paid"
+              }
+            },
+            "description": "Which column holds what. Left out, it is guessed from the column names."
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name, to show the person.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "alreadyHere": {
+            "type": "integer"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Bills's own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "added",
+          "alreadyHere",
+          "leftOut",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the bills in {name} that are not here yet; Undo takes them back"
+      }
+    },
+    {
+      "id": "bills.import.undo.v1",
+      "title": "Take back an import",
+      "description": "Removes the bills one import added. Bills the person changed since then stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The import's id, from bills.import.v1 or bills.import.last.v1."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the bills that import added, except the ones changed since"
+      }
+    },
+    {
+      "id": "bills.import.last.v1",
+      "title": "See the last import",
+      "description": "The last file that was imported and can still be taken back, or null.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "at": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "last"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "bills.launcher.upcoming.v1",
       "title": "Show the bills in the launcher",
       "description": "The bills as a screen of Mini's launcher, the next ones first. To read them, use bills.upcoming.v1.",
@@ -3019,7 +3419,7 @@
     {
       "id": "bills.team.v1",
       "title": "See the team's subscriptions",
-      "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it. Use this when the person asks what the team pays for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+      "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3142,6 +3542,61 @@
                 "lookedAfterBy",
                 "state"
               ]
+            }
+          },
+          "askedFor": {
+            "type": "array",
+            "description": "What somebody asks the team to pay for; nobody pays for these yet",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "The entry in the team's list"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "cost": {
+                  "type": "number",
+                  "description": "What it would cost each time"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "howOften": {
+                  "type": "string"
+                },
+                "askedBy": {
+                  "type": "string",
+                  "description": "“You”, or a teammate's name"
+                },
+                "askedOn": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "whatFor": {
+                  "type": "string"
+                },
+                "wouldUse": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Who said they would use it"
+                },
+                "notNeededBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Who said they do not need it"
+                },
+                "notNow": {
+                  "type": "string",
+                  "description": "Who said not now, when somebody did"
+                }
+              }
             }
           },
           "count": {
@@ -3325,7 +3780,6 @@
       "preview": {
         "kind": "list",
         "title": "Bills",
-        
         "unit": "bills",
         "glance": {
           "text": "1 to pay",
@@ -3370,7 +3824,14 @@
             "subtitle": "14 Apr · $240",
             "icon": "cal"
           }
-        ], "footer": {"text": "About $84.99 still to come in March", "open": {"app": "dev.mini.bills", "view": "main"}}
+        ],
+        "footer": {
+          "text": "About $84.99 still to come in March",
+          "open": {
+            "app": "dev.mini.bills",
+            "view": "main"
+          }
+        }
       }
     }
   ],

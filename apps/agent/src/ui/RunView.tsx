@@ -632,7 +632,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const reversible = runReversibility(run, reach);
   const receipt = receiptRows({ started: fmtTime(run.startedAt),
     finished: finishedAt === undefined ? undefined : fmtTime(finishedAt), lastRecorded,
-    cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
+    cost: costLabel(run.cost, run.costBudgetUsd), t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
     <div class="run"><div class="run-body">
@@ -714,6 +714,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
 
         <section style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <div style={{ display: "flex", alignItems: "center" }}>
+            {/* The one place the run's tokens are counted; the receipt says what it cost. */}
             <span class="cap">Trace</span>
             <span style={{ flex: 1 }} />
             <span class="muted num" style={{ fontSize: textPx(12.5) }}>{elapsed || "Duration unavailable"} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
