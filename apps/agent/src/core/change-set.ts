@@ -27,13 +27,15 @@ const MAX_WAIT_ROUNDS = 1000;
  * (`core/loop.ts`): an approval with its result is that result; an approval the host says has not run (`not_run`) is
  * used by invoking it once more; an approval that may already have run is never invoked again (it throws, so the caller
  * re-reads the file rather than assume); a denial or expiry comes back as `denied`. Without `waitRequest`, unchanged.
+ * `onAsk` hears of each call that waits.
  */
-function waiting(p: Platform): Platform {
+export function waiting(p: Platform, onAsk?: () => void): Platform {
   if (!p.waitRequest) return p;
   const wait = p.waitRequest.bind(p);
   const call = p.invoke.bind(p);
   const invoke: AgentPlatform["invoke"] = async (action, input, task, mode, ctx) => {
     let res = await call(action, input, task, mode, ctx);
+    if (res.status === "pending") onAsk?.();
     for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
       const w = await wait(res.request);
       if (w.status === "pending") continue; // long-poll timed out; keep waiting
