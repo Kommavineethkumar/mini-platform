@@ -390,7 +390,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
           own={together && picked && { [together.name]: <PickedList ticks={ticks} left={picked.left} disabled={busy !== null || practice.running} onChange={(on) => editValues({ ...draft.current, [together.name]: linesOf(on) })} /> }} />}
       </>}
       {!picked && <RunListEntry list={list} disabled={busy !== null || review !== null || practice.running || inputComposing} />}
-      <LastListLine list={list} recipeId={recipe.id} place={place} />
+      <LastListLine list={list} recipeId={recipe.id} place={place} disabled={busy !== null || review !== null || practice.running || missing.length > 0} />
 
       {preview && (
         <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
