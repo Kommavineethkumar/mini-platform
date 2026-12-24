@@ -47204,14 +47204,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.49.0",
+    "version": "1.50.0",
     "sha256": "dcef7029a3dfd1875ac17a02f2e2886058ff694156bebf088fd013a3977189ba",
     "size": 878638,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
