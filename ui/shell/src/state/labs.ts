@@ -340,6 +340,7 @@ export type LabId =
   | "scripts"
   | "runerrors"
   | "codeleftoff"
+  | "branchwork"
   | "noteconnections"
   | "asknotes"
   | "notetemplates"
@@ -2281,6 +2282,13 @@ export const LABS: readonly Lab[] = [
     sentence: "After a few hours away or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button prepares a question for the Agent to catch you up. At most once a day.",
     where: "Editor, when you come back to it after a break",
     switch: { kind: "app", app: EDITOR_APP, key: "labsCodeLeftOff" },
+  },
+  {
+    id: "branchwork",
+    name: "Files for each branch",
+    sentence: "When you change branch, the Editor offers the files you had open on it. Files with unsaved changes stay open. The branch in the status bar lists the others: choose one and the command waits in Terminal for you to start.",
+    where: "Editor, when the branch of your folder changes, and the branch in the status bar",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsBranchWork" },
   },
   {
     id: "runerrors",
