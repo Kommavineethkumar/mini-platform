@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.46.0",
+    "version": "1.47.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -506,7 +506,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.36.0",
+    "version": "0.37.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -516,7 +516,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.9.1",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
