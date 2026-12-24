@@ -196,7 +196,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
       <PageHead title="Knowledge" sub={s.org.name} />
       {connected && (
         <div ref={searchBar} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-          <SearchBox value={q} onInput={(v) => { setEntryPath(null); setQ(v.slice(0, SEARCH_MAX)); }} placeholder="Search knowledge" />
+          <SearchBox value={q} onInput={(v) => { setEntryPath(null); setQ(v.slice(0, SEARCH_MAX)); }} placeholder="Search knowledge" page />
           <Button icon="refresh" onClick={refreshNow}>Refresh</Button>
         </div>
       )}

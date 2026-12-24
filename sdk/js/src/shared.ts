@@ -1,0 +1,98 @@
+// Shared items: an app says which item its view shows, and Mini gives that item who else has it open, a discussion with @mentions
+// and handing it to a teammate (CONTRACT § 5, "Shared items"; docs/design/collaboration-framework.md § Shared items).
+//
+//   mini.shared.onOpen((key) => openBoard(key));                    // a teammate's link to an item, from Mini
+//   mini.shared.show({ key: board.id, title: board.name });         // this view shows it now; null for none
+//
+// That is all an app has to do. Name only what the rest of the workspace can open too: the title is seen by all of them. A key
+// that arrives in `onOpen` was sent by a teammate, so look it up as you would anything typed by somebody else.
+import {
+  NO_SHARED_INFO, parseSharedInfo, parseSharedItem,
+  type SharedAsk, type SharedInfo, type SharedItem,
+} from "@mini/types/sharedItem";
+
+export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type SharedInfo, type SharedItem } from "@mini/types/sharedItem";
+
+export interface MiniShared {
+  /** This view shows `item` now, or no shared item (`null`). Safe to call on every render: it is sent only when it changed. */
+  show(item: SharedItem | null): void;
+  /**
+   * Show the item `key` names: called when the view was opened for it and on every later hand-off. It may be gone, or not be the
+   * person's to see; say so in the app then. Returns the stop function.
+   */
+  onOpen(fn: (key: string) => unknown): () => void;
+  /** Open the item's discussion beside the app. Nothing happens while `info().available` is false. */
+  discuss(): void;
+  /** Open "Hand to a teammate" for the item. Nothing happens while `info().available` is false. */
+  handOver(): void;
+  /** The last thing Mini said about the item this view shows. */
+  info(): SharedInfo;
+  /** `cb(info)` now and whenever it changes, for a count beside the app's own button. Returns the stop function. */
+  onInfo(cb: (info: SharedInfo) => void): () => void;
+}
+
+export interface SharedHost {
+  /** Posts to the shell; false while there is no shell to hear it yet. */
+  post(type: string, payload: Record<string, unknown>): boolean;
+}
+
+export interface SharedRuntime {
+  api: MiniShared;
+  /** `shared.info` from the shell. */
+  heard(raw: unknown): void;
+  /** The shell answered `hello`: it knows nothing of this document yet. */
+  connected(): void;
+  /** Mini asks this view to show an item. Kept, the newest one, until the app listens. */
+  open(key: string): void;
+}
+
+export function makeShared(host: SharedHost): SharedRuntime {
+  let item: SharedItem | null = null;
+  let sent = "null";
+  let info: SharedInfo = NO_SHARED_INFO;
+  let waiting: string | null = null;
+  const subs = new Set<(info: SharedInfo) => void>();
+  const openers = new Set<(key: string) => unknown>();
+
+  const say = () => {
+    const next = JSON.stringify(item);
+    if (next !== sent && host.post("shared.show", { item })) sent = next;
+  };
+  const tell = (cb: (info: SharedInfo) => void) => { try { cb(info); } catch (e) { console.error("[mini] shared.onInfo listener failed", e); } };
+  const run = (fn: (key: string) => unknown, key: string) => { void (async () => fn(key))().catch((e) => console.error("[mini] shared.onOpen listener failed", e)); };
+  const setInfo = (next: SharedInfo) => {
+    if (JSON.stringify(next) === JSON.stringify(info)) return;
+    info = next;
+    for (const cb of [...subs]) tell(cb);
+  };
+  const ask = (act: SharedAsk) => { if (info.available && item) host.post("shared.ask", { act }); };
+
+  return {
+    api: {
+      show(next) {
+        const clean = next === null ? null : parseSharedItem(next);
+        if (next !== null && !clean) console.warn("[mini] shared.show: left out (needs a key of 1 to 120 characters and a title)");
+        // Until Mini answers for the new item, what it said about the last one does not hold.
+        if (clean?.key !== item?.key) setInfo(NO_SHARED_INFO);
+        item = clean;
+        say();
+      },
+      onOpen(fn) {
+        openers.add(fn);
+        if (waiting !== null) { const key = waiting; waiting = null; run(fn, key); }
+        return () => { openers.delete(fn); };
+      },
+      discuss: () => ask("discuss"),
+      handOver: () => ask("handOver"),
+      info: () => info,
+      onInfo(cb) { subs.add(cb); tell(cb); return () => { subs.delete(cb); }; },
+    },
+    heard(raw) {
+      // Said for another item, before the shell heard of this one.
+      const key = (raw as { key?: unknown } | null)?.key;
+      if (item && key === item.key) setInfo(parseSharedInfo(raw));
+    },
+    connected() { sent = "null"; say(); },
+    open(key) { if (openers.size) for (const fn of [...openers]) run(fn, key); else waiting = key; },
+  };
+}

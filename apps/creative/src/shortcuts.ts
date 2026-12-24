@@ -99,6 +99,7 @@ export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: [shown(KEYS.create)], what: "Go to New session, to name one", writes: true },
       { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
+      { keys: ["F2"], what: "Rename the session, on its row", writes: true },
       { keys: ["Escape"], what: "Clear the search" },
       { keys: ["Arrow keys"], what: "Choose another kind of session" },
       { keys: ["Enter"], what: "Open the session named in New session", writes: true },

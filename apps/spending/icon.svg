@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Spending</title>
+<g>
+<rect x="12" y="4" width="40" height="32" rx="8" fill="#00717A"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="spending-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="14" x2="38" y2="60">
+    <stop offset="0" stop-color="#73EDFA"/>
+    <stop offset="1" stop-color="#00BAC9"/>
+  </linearGradient>
+</defs>
+<rect x="4" y="16" width="56" height="44" rx="14" fill="url(#spending-body-2)"/>
+</g>
+<g>
+<path d="M60 30V46H44A8 8 0 0 1 44 30Z" fill="#00717A"/>
+<circle cx="45" cy="38" r="3" fill="#FFFFFF"/>
+</g>
+</svg>

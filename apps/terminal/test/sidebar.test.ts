@@ -24,4 +24,10 @@ describe("sidebar entries", () => {
     // Words that only look alike, and a name the person gave, stay.
     expect(titles([{ title: "npm run build: done" }, { title: "ana@laptop: ~/site", customName: "ana@laptop: ~/site" }])).toEqual(["npm run build: done", "ana@laptop: ~/site"]);
   });
+
+  it("reads as the tab does: its name and number, and the pane when the tab is split", () => {
+    const list = orderSessions(["a", "b", "c", "d"].map((id, i) => ({ id, title: "ana@laptop: ~", cwd: "/home/ana", shell: "/bin/zsh", status: "running", startedAt: i + 1 })) as PtySession[]);
+    const at: Record<string, { name: string; dup: number; pane?: number }> = { a: { name: "~", dup: 1 }, b: { name: "~", dup: 2, pane: 1 }, c: { name: "~", dup: 2, pane: 2 }, d: { name: "Server", dup: 0 } };
+    expect(sidebarEntries(list, null, new Set(), undefined, (id) => at[id]).map((e) => e.title)).toEqual(["~ 1", "~ 2 · Pane 1", "~ 2 · Pane 2", "Server"]);
+  });
 });

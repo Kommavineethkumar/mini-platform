@@ -416,6 +416,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .suit-slots { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .event-form .suit-slots .btn { font-variant-numeric: tabular-nums; }
 .event-form .suit-by { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* On its own (the lab is off), an empty one gives back the form's gap too. */
+.event-form .suit-then:has(.suit-clash:empty) { margin-bottom: calc(-1 * var(--sp-3)); }
+.event-form .suit-then .suit-clash:empty { margin-bottom: 0; }
+
+/* ---------------------------------------------------------------- share when I'm busy (busy.ts), under Only me in the event dialog */
+.event-form .busy-choice { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-1); }
+.event-form .busy-other { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.event-form .busy-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- hold focus time (Labs: labsHoldFocus), above Week and Day */
 .schedule-app .hold-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
@@ -538,6 +546,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .together-col .ev .ev-body { touch-action: auto; }
 .schedule-app .together-col .ev.faint { opacity: var(--op-disabled); }
 .schedule-app .together-busy { --k: var(--muted); --k-wash: var(--fill2); --k-ink: var(--ink2); }
+/* Time someone shares as busy: nothing is behind it, so it neither points nor answers to a press. */
+.schedule-app .together-col .together-held .ev-body { cursor: default; border-left-style: dashed; }
 .schedule-app .together-open { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
 .schedule-app .together-open li { position: absolute; left: 0; right: 0; background: var(--ok-wash); }
 .schedule-app .together-open button { display: flex; align-items: flex-start; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

@@ -191,6 +191,9 @@ export const UNGROUP_ACTION = "ungroup";
 export const BOOKMARK_TABS_GROUP = "bookmarkTabs:group";
 export const BOOKMARK_TABS_WINDOW = "bookmarkTabs:window";
 
+/** "Read later" in a tab's menu: the tab's page goes on the list (../readLater.ts). */
+export const READ_LATER_ACTION = "readLater";
+
 const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 /** What the sidebar says about an unsettled mute, next to any other subtitle. */
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
@@ -227,6 +230,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
   else for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
   if (!t.private) {
+    if (isWebUrl(t.url)) out.push({ id: READ_LATER_ACTION, label: "Read later" });
     out.push({ id: "group:new", label: "Add to new group" });
     for (const g of s.groups.filter((x) => x.id !== t.group).slice(0, 5)) out.push({ id: `group:${g.id}`, label: `Move to ${cut(g.name, 24)}` });
     if (t.group) out.push({ id: "group:none", label: "Remove from group" });
@@ -1075,6 +1079,8 @@ export type Effect =
   | { kind: "tidyInactive"; id: string }
   /** Close every tab of a group in one step (`closeGroupTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
   | { kind: "bookmarkTabs"; id: string; groupId?: string }
+  /** Save this tab's page to Read later (../readLater.ts). */
+  | { kind: "readLater"; id: string }
   | { kind: "closeGroup"; id: string; groupId: string }
   /** A group was taken apart (`ungroup`): its tabs stay open. Only the words for the toast. */
   | { kind: "ungrouped"; id: string; name: string; count: number }
@@ -1418,6 +1424,10 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       if (t.private) throw new CommandError("conflict", "Private tabs can't be copied as a link.");
       if (!canMarkdownLink(t.url)) throw new CommandError("conflict", "This page can't be copied as a Markdown link.");
       return { actions: [], effects: [{ kind: "copyLink", id: t.id, markdown: true }] };
+    case READ_LATER_ACTION:
+      if (t.private) throw new CommandError("conflict", "Pages in private tabs are not saved to Read later.");
+      if (!isWebUrl(t.url)) throw new CommandError("conflict", "Only web pages can be saved to Read later.");
+      return { actions: [], effects: [{ kind: "readLater", id: t.id }] };
     case COPY_LINKS_GROUP: case COPY_LINKS_WINDOW: {
       if (t.private) throw new CommandError("conflict", "Private tabs can't copy other tabs' links.");
       if (t.agent) throw new CommandError("conflict", "Agent tabs can't copy other tabs' links.");

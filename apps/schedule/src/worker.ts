@@ -3,11 +3,13 @@
 // `storage.kv` keys the app writes through its collab rooms (see widgets.ts). It never reads or writes a team's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { READ_CAP, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
+import { READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
 import { riverLab } from "./river";
-import { chatReadsPrivate, listEvents, type EventList } from "./agentEvents";
+import { chatReadsPrivate, listEvents } from "./agentEvents";
+import { withText } from "./eventsText";
 import type { Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
+import { BUSY_DEVICE_KEY, readBusy, readDevice, type BusyEntry, type SharedBusy } from "./busy";
 import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
@@ -19,7 +21,7 @@ export type ScheduleActions = {
   "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
-  "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string } | undefined; output: EventList };
+  "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string } | undefined; output: ReturnType<typeof withText> };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
@@ -123,6 +125,23 @@ async function personHere(ctx: WorkerCtx): Promise<Person | null> {
   }))));
 }
 
+/** When other people here share that they are busy, from this device's copy. This person's own computers are left out: their Only me events are already in the list. */
+async function readOthersBusy(ctx: WorkerCtx, keys: string[], events: Stored[], now: number): Promise<SharedBusy[]> {
+  const prefix = busyRoom(keys, scheduleRooms(keys, ctx.context));
+  const wanted = prefix ? keys.filter((k) => k.startsWith(`${prefix}/e/`)).slice(0, READ_CAP) : [];
+  if (!prefix || wanted.length === 0) return [];
+  const [device, told, ...read] = await Promise.all([readKv(ctx, BUSY_DEVICE_KEY), readMe(ctx), ...wanted.map((k) => readKv(ctx, k))]);
+  const entries = wanted.flatMap((k, i): BusyEntry[] => {
+    const r = read[i] as { value?: unknown; by?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
+    return r && r.tomb !== true && typeof r.by === "string" ? [{ id: k.slice(prefix.length + 3), value: r.value, by: r.by, ...(typeof r.at === "number" ? { at: r.at } : {}) }] : [];
+  });
+  // Who this person is: whoever this computer shares as, and the ids kept for reminders.
+  const own = readDevice(device);
+  const mine = new Set([...told, ...entries.filter((e) => own && e.id === `${own}~${e.by}`).map((e) => e.by)]);
+  const names = new Map(events.filter((s) => !s.private).flatMap((s) => [s.value.host, ...s.value.attendees]).map((p) => [p.id, p.name]));
+  return readBusy(entries.filter((e) => !mine.has(e.by)), { own: null, me: null, names, now });
+}
+
 export default defineWorker<ScheduleActions>({
   async "schedule.widget.next.v1"(_input, ctx) {
     // With the River lab on, the widget is the river's compact form: the next two islands and the water between them.
@@ -144,15 +163,18 @@ export default defineWorker<ScheduleActions>({
       const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
       const [now, opts] = [Date.now(), { includePrivate: person || chatReadsPrivate(ctx.settings), incomplete: capped, me }];
       const list = listEvents(events, input, now, opts);
-      // Only the answers to what is listed are read. An unreadable answer room never takes the events with it.
+      // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));
       const ids = [...new Set(list.events.flatMap((e) => (e.id && shared.has(e.id) ? [e.id] : [])))];
-      const replies = await readAnswers(ctx, keys, ids).catch(() => undefined);
-      return replies ? listEvents(events, input, now, { ...opts, replies }) : list;
+      const [replies, busy] = await Promise.all([
+        readAnswers(ctx, keys, ids).catch(() => undefined),
+        readOthersBusy(ctx, keys, events, now).catch(() => []),
+      ]);
+      return withText(replies || busy.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy }) : list);
     } catch (e) {
       // A locked Mini refuses the read (`sealed_locked`): say so, so the person unlocks instead of retrying. Nothing is shown from before the lock.
       const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
-      return { ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again." };
+      return withText({ ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again." });
     }
   },
 

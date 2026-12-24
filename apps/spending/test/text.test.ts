@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import { CURRENCIES, guessCurrency } from "../src/currencies";
+import { addDays, addMonths, dayInWords, dayOf, daysInMonth, dayTitle, isDay, isMonth, makeDay, monthName } from "../src/days";
+import { readEntry, readMoney, takeDay } from "../src/entryText";
+import { type Cash, decimalsToShow, fromDecimal, plainMoney, readDigits, toDecimal } from "../src/money";
+import { roughly } from "../src/month";
+
+const INR: Cash = { code: "INR", scale: 2 }, EUR: Cash = { code: "EUR", scale: 2 }, JPY: Cash = { code: "JPY", scale: 0 }, KWD: Cash = { code: "KWD", scale: 3 }, USD: Cash = { code: "USD", scale: 2 };
+const TODAY = "2026-12-24";
+const digits = (text: string, cash: Cash = EUR): number | string => { const r = readDigits(text, cash); return "minor" in r ? r.minor : r.problem; };
+/** What the entry line understands, in one line: amount, words and day; or what it says. */
+const line = (text: string, cash: Cash = EUR, today = TODAY): string => { const r = readEntry(text, cash, today); return r.ok ? `${toDecimal(r.minor, cash)}|${r.what}|${r.date}` : r.help; };
+
+describe("days", () => {
+  it("counts by calendar day through month ends, leap days and clock changes", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDays("2026-03-29", 1)).toBe("2026-03-30");
+    expect(addDays("2026-10-25", -1)).toBe("2026-10-24");
+    expect([daysInMonth("2028-02"), daysInMonth("2026-02"), daysInMonth("2026-12")]).toEqual([29, 28, 31]);
+    expect([addMonths("2026-01", -1), addMonths("2026-12", 1), addMonths("2026-12", -24)]).toEqual(["2025-12", "2027-01", "2024-12"]);
+  });
+  it("takes the day from the computer's clock, not from UTC", () => {
+    expect(dayOf(new Date(2026, 11, 3, 0, 5))).toBe("2026-12-03");
+    expect(dayOf(new Date(2026, 11, 3, 23, 55))).toBe("2026-12-03");
+  });
+  it("knows a real day and month", () => {
+    expect([isDay("2026-02-29"), isDay("2028-02-29"), isDay("2026-13-01"), isDay("26-1-1"), isDay(5), isDay("1666-01-01")]).toEqual([false, true, false, false, false, false]);
+    expect([isMonth("2026-12"), isMonth("2026-13"), isMonth("2026-1")]).toEqual([true, false, false]);
+    expect(makeDay(2026, 4, 31)).toBeNull();
+  });
+  it("names days, with the year only when it is another one", () => {
+    expect([TODAY, "2026-12-23", "2026-12-03", "2025-11-03"].map((d) => dayTitle(d, TODAY))).toEqual(["Today", "Yesterday", "Thursday 3 December", "Monday 3 November 2025"]);
+    expect(dayInWords("2026-12-03", TODAY)).toBe("3 December");
+    expect(monthName("2025-12", TODAY)).toBe("December 2025");
+  });
+});
+
+describe("reading an amount", () => {
+  it.each([
+    ["12", 1200], ["12.5", 1250], ["12.50", 1250], ["12,50", 1250], [".5", 50], ["0.05", 5], ["007", 700],
+    ["1,234.50", 123450], ["1.234,50", 123450], ["1'234.50", 123450], ["1’234,50", 123450], ["1,23,456.78", 12345678], ["1.234.567", 123456700], ["12,345,678", 1234567800],
+  ])("%s", (text, minor) => expect(digits(text)).toBe(minor));
+
+  it("reads one separator before three digits as thousands, because no such currency writes three decimals", () => {
+    expect([digits("1.234"), digits("1,234"), digits("120,000")]).toEqual([123400, 123400, 12000000]);
+    expect([digits("1.234", JPY), digits("1,234", JPY)]).toEqual([1234, 1234]);
+  });
+  it("reads a point as decimals and a comma as thousands in a currency with three decimals", () => {
+    expect([digits("1.234", KWD), digits("1,234", KWD), digits("1,234.567", KWD), digits("0.250", KWD), digits("1.5", KWD)]).toEqual([1234, 1234000, 1234567, 250, 1500]);
+  });
+  it("does not read what could be two things", () => {
+    for (const t of ["1,2,3", "12,34,56", "1234,567", "1.2.3", "1,234.5,6", "12.", "", "1''2", "1.234'5"]) expect(digits(t), t).toBe("unclear");
+    expect([digits("0.234"), digits("12.345,678"), digits("1.5", JPY), digits("12.3456")]).toEqual(["decimals", "decimals", "decimals", "decimals"]);
+    expect([digits("0"), digits("0.00"), digits("10000000000"), digits("9999999999.99")]).toEqual(["zero", "zero", "big", 999999999999]);
+  });
+  it("keeps every amount a safe whole number, both ways", () => {
+    for (const cash of [EUR, JPY, KWD]) for (const n of [1, 7, 99, 1234567, 9999999999]) expect(fromDecimal(toDecimal(n, cash), cash)).toBe(n);
+    expect(fromDecimal(0.1 + 0.2, EUR)).toBe(30);
+    expect([fromDecimal(0.125, EUR), fromDecimal(1.5, JPY), fromDecimal(Number.NaN, EUR), fromDecimal(1e12, EUR)]).toEqual([null, null, null, null]);
+    expect(fromDecimal(12.5, { code: "INR", scale: 3 })).toBe(12500);
+  });
+});
+
+describe("writing an amount without Intl", () => {
+  it("groups, and leaves out decimals only for whole amounts in words", () => {
+    expect([plainMoney(120000, USD), plainMoney(123450, USD), plainMoney(-500, USD), plainMoney(5, USD)]).toEqual(["$1,200", "$1,234.50", "-$5", "$0.05"]);
+    expect(plainMoney(1200, USD, decimalsToShow(1200, USD))).toBe("$12.00");
+    expect(plainMoney(123456750, INR)).toBe("₹12,34,567.50");
+    expect([plainMoney(1200, JPY), plainMoney(12500, KWD), plainMoney(1000, { code: "SEK", scale: 2 })]).toEqual(["¥1,200", "KWD 12.500", "kr 10"]);
+  });
+  it("shows all decimals that are kept when the currency has fewer", () => {
+    expect([plainMoney(12050, { code: "JPY", scale: 2 }), plainMoney(12000, { code: "JPY", scale: 2 }), plainMoney(1255, { code: "USD", scale: 3 })]).toEqual(["¥120.50", "¥120", "$1.255"]);
+  });
+  it("rounds an amount for “about”", () => {
+    expect([30909, 1234, 999, 1234567].map((n) => roughly(n, USD))).toEqual([31000, 1200, 999, 1230000]);
+  });
+});
+
+describe("the entry line", () => {
+  it.each([
+    ["12.50 lunch", "12.5|lunch|2026-12-24"],
+    ["lunch 12.50", "12.5|lunch|2026-12-24"],
+    ["12", "12||2026-12-24"],
+    ["€12.50 lunch", "12.5|lunch|2026-12-24"],
+    ["12,50 € lunch with Ana", "12.5|lunch with Ana|2026-12-24"],
+    ["lunch EUR 12", "12|lunch|2026-12-24"],
+    ["1.234,50 rent", "1234.5|rent|2026-12-24"],
+    ["  40   bus   pass ", "40|bus pass|2026-12-24"],
+    ["15 for flowers", "15|flowers|2026-12-24"],
+    ["12, lunch", "12|lunch|2026-12-24"],
+    ["12.50: lunch", "12.5|lunch|2026-12-24"],
+    ["2 coffees 8.40", "8.4|2 coffees|2026-12-24"],
+    ["12 bus 42", "12|bus 42|2026-12-24"],
+    ["3.20 7up", "3.2|7up|2026-12-24"],
+    ["vitamin B12 9.90", "9.9|vitamin B12|2026-12-24"],
+    ["5 try the new cafe", "5|try the new cafe|2026-12-24"],
+  ])("%s", (text, understood) => expect(line(text)).toBe(understood));
+
+  it("knows how rupees are written", () => {
+    for (const t of ["₹120 auto", "120 auto", "Rs 120 auto", "Rs.120 auto", "rs. 120 auto", "120rs auto", "120/- auto", "auto ₹120", "INR 120 auto", "₹ 120 auto"]) expect(line(t, INR), t).toBe("120|auto|2026-12-24");
+    expect(line("1,23,456 deposit", INR)).toBe("123456|deposit|2026-12-24");
+    expect(line("Rs 1,200.50 Bigbasket", INR)).toBe("1200.5|Bigbasket|2026-12-24");
+    expect(line("120 rsvp gift", INR)).toBe("120|rsvp gift|2026-12-24");
+  });
+  it("reads single letters only when they touch the number", () => {
+    const ZAR: Cash = { code: "ZAR", scale: 2 };
+    expect(line("R120 petrol", ZAR)).toBe("120|petrol|2026-12-24");
+    expect(line("vitamin R 120", ZAR)).toBe("120|vitamin R|2026-12-24");
+  });
+  it("never takes another currency for its own", () => {
+    expect(line("$12 lunch")).toBe("Amounts here are in euros. Type it in €, without $.");
+    expect(line("USD 12 lunch")).toContain("without USD");
+    expect(line("lunch 12 GBP")).toContain("without GBP");
+    expect(line("$5 lunch", { code: "CAD", scale: 2 })).toBe("5|lunch|2026-12-24");
+  });
+  it("says what to type when there is no certain amount", () => {
+    expect(line("lunch")).toBe("Start with the amount, like 12.50 lunch.");
+    expect(line("bus 42 home")).toBe("Start with the amount, like 12.50 lunch.");
+    expect(line("lunch", JPY)).toBe("Start with the amount, like 1200 lunch.");
+    expect(line("12.345,6789 x")).toBe("Type at most 2 decimals, as euros have.");
+    expect(line("12.50 ramen", JPY)).toBe("Type a whole number: Japanese yen have no smaller part.");
+    expect(line("0 lunch")).toBe("Type an amount above 0.");
+    expect(line("-12 lunch")).toContain("Leave out the plus or minus");
+    expect(line("1 234,50 loyer")).toBe("Write the amount without spaces, like 1234.50.");
+    expect(line("1/2 cake")).toContain("Start with the amount");
+    expect(line("50% off")).toContain("Start with the amount");
+    expect(line("10:30 train")).toContain("Start with the amount");
+  });
+  it("takes pasted text with no-break spaces, control characters and any length", () => {
+    expect(line("1\u202f234,50 €\u00a0loyer")).toBe("1234.5|loyer|2026-12-24");
+    expect(line("12\tlunch\n")).toBe("12|lunch|2026-12-24");
+    const long = readEntry(`12 ${"a".repeat(5000)}`, EUR, TODAY);
+    expect(long.ok && long.what.length).toBe(120);
+  });
+});
+
+describe("the day at the end of the line", () => {
+  it.each([
+    ["12 lunch yesterday", "12|lunch|2026-12-23"], ["12 lunch Today", "12|lunch|2026-12-24"], ["12 lunch the day before yesterday", "12|lunch|2026-12-22"],
+    ["12 lunch 3 dec", "12|lunch|2026-12-03"], ["12 lunch dec 3", "12|lunch|2026-12-03"], ["12 lunch 3rd December", "12|lunch|2026-12-03"], ["12 lunch on 3 dec.", "12|lunch|2026-12-03"],
+    ["12 lunch, 3 dec 2025", "12|lunch|2025-12-03"], ["12 lunch december 3, 2025", "12|lunch|2025-12-03"], ["12 lunch 2026-12-03", "12|lunch|2026-12-03"],
+    ["lunch 12 3 dec", "12|lunch|2026-12-03"], ["12.50 dec 3", "12.5||2026-12-03"], ["12 party 5 jan 2027", "12|party|2027-01-05"],
+  ])("%s", (text, understood) => expect(line(text)).toBe(understood));
+
+  it("stays in the text when it could mean something else", () => {
+    for (const t of ["parking until 3 dec", "milk for yesterday", "cake for today", "the best of yesterday", "ticket 28 dec", "tax 31 feb", "drinks friday", "lunch 3/12", "lunch 03.12.2026", "song: jan 2025", "book the 3rd december", "pass 3 dec 25"]) {
+      expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
+    }
+  });
+  it("never takes the only number there is", () => {
+    expect(line("3 dec")).toBe("3|dec|2026-12-24");
+    expect(line("5 may")).toBe("5|may|2026-12-24");
+  });
+  it("in January, takes a day of last December for last year's", () => {
+    expect(takeDay("lunch 28 dec", "2027-01-02")).toEqual({ rest: "lunch", date: "2026-12-28" });
+    expect(takeDay("lunch 3 march", "2027-01-02")).toBeNull();
+    expect(takeDay("lunch 29 feb", "2027-03-05")).toBeNull();
+    expect(takeDay("lunch 29 feb", "2028-03-05")).toEqual({ rest: "lunch", date: "2028-02-29" });
+  });
+});
+
+describe("an amount in a field of its own", () => {
+  it("takes the amount and nothing else", () => {
+    expect(readMoney("₹1,200", INR)).toEqual({ minor: 120000 });
+    expect(readMoney(" 1200.50 ", INR)).toEqual({ minor: 120050 });
+    expect(readMoney("12 lunch", INR)).toEqual({ help: "Type the amount as a number, like 12.50." });
+    expect(readMoney("", INR)).toHaveProperty("help");
+    expect(readMoney("3 dec", INR)).toHaveProperty("help");
+  });
+});
+
+describe("the first currency", () => {
+  it("goes by the country in the language, and by the time zone for computers left at English", () => {
+    expect(guessCurrency(["de-AT"], "Europe/Vienna")).toBe("EUR");
+    expect(guessCurrency(["en-US"], "America/New_York")).toBe("USD");
+    expect(guessCurrency(["en-US"], "Asia/Kolkata")).toBe("INR");
+    expect(guessCurrency(["en-GB"], "Europe/London")).toBe("GBP");
+    expect(guessCurrency(["en-GB", "hi-IN"], "Asia/Calcutta")).toBe("INR");
+    expect(guessCurrency(["ja"], "Asia/Tokyo")).toBe("JPY");
+    expect(guessCurrency(["en-IN"], "Europe/London")).toBe("INR");
+    expect(guessCurrency(["zh-Hans-CN"], undefined)).toBe("CNY");
+    expect(guessCurrency([], "Mars/Olympus")).toBe("USD");
+    expect(guessCurrency(["en-US"], "America/Toronto")).toBe("CAD");
+  });
+  it("has the decimals the real Intl has, where it knows them", () => {
+    expect(CURRENCIES.length).toBeGreaterThan(140);
+    // Intl shows some currencies without the decimals ISO 4217 gives them, because prices no longer use them.
+    const official = new Map(CURRENCIES.map((c) => [c.code, c.digits]));
+    for (const [code, n] of [["INR", 2], ["JPY", 0], ["KRW", 0], ["KWD", 3], ["BHD", 3], ["TND", 3], ["CLP", 0], ["ISK", 0], ["VND", 0], ["USD", 2]] as const) {
+      expect(official.get(code), code).toBe(n);
+      expect(new Intl.NumberFormat("en", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits, code).toBe(n);
+    }
+  });
+});

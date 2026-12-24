@@ -105,3 +105,120 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben answers, Asha sees it at once, a mo
     await t.end();
   }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shares when she is busy: Ben sees the time and nothing else, until she takes it back", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  const pages: { end: () => void }[] = [];
+  /** The app as one person, driven by what is on the screen. Pages share one document, so only one has a dialog or menu open. */
+  const show = async (mini: unknown) => {
+    vi.resetModules();
+    vi.doMock("@mini/sdk", async (load) => ({ ...await load<object>(), mini }));
+    const { render, h } = await import("preact");
+    const { App } = await import("../src/App");
+    const root = document.body.appendChild(document.createElement("div"));
+    render(h(App, {}), root);
+    pages.push({ end: () => { render(null, root); root.remove(); } });
+    await until("the page", () => [...root.querySelectorAll('[role="tab"]')].some((b) => b.textContent === "Day"));
+    return root;
+  };
+  const find = (text: string, within: ParentNode = document) =>
+    [...within.querySelectorAll<HTMLElement>('button, [role="tab"], [role="checkbox"], input[type="checkbox"]')].find((b) => b.getAttribute("aria-label") === text || (b.closest("label") ?? b).textContent?.trim().startsWith(text));
+  const press = async (text: string, within?: ParentNode) => (await until(`“${text}”`, () => find(text, within))).click();
+  const type = async (label: string, text: string) => {
+    const input = await until(label, () => document.getElementById([...document.querySelectorAll("label")].find((l) => l.textContent?.trim() === label)?.getAttribute("for") ?? "") as HTMLInputElement | null);
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const closed = () => until("the dialog to close", () => !document.querySelector('[role="dialog"]'));
+  const suit = () => document.querySelector(".suit")?.textContent ?? "";
+  const heldFor = (root: ParentNode, name: string) => [...root.querySelectorAll(".together-col")].find((c) => c.getAttribute("aria-label") === name)?.querySelectorAll(".together-held") ?? [];
+  try {
+    const [asha, ben, vic] = ["Asha", "Ben", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb, mv] = [await asha.mini(APP), await ben.mini(APP, { labsFindTime: true, labsEveryonesDay: true }), await vic.mini(APP)];
+    const HOUR = 3_600_000, start = new Date().setHours(22, 0, 0, 0), tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const noon = tomorrow.setHours(12, 0, 0, 0);
+    const people = { host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }] };
+    const events = await ma.collab.room<ScheduleEvent>("schedule");
+    await events.update("plan", { title: "Planning", kind: "meeting", start: noon, end: noon + HOUR, ...people });
+
+    const forBen = await mb.collab.room<{ to: number; spans: [number, number][] }>("schedule-busy");
+    const a = await show(ma);
+    // Asha keeps an event to herself, by its own form, and nobody hears of it.
+    await press("New event", a);
+    await press("Only me");
+    await type("Title", "Therapy");
+    await type("Starts", "22:05");
+    await type("Ends", "23:20");
+    await press("Create event");
+    await closed();
+    expect(forBen.entries()).toEqual([]);
+
+    // She lets them see when she is busy, from the same place.
+    await press("New event", a);
+    await press("Only me");
+    await press("Share when I’m busy");
+    const got = await until("Ben to hear of it", () => forBen.entries()[0]);
+    await until("the words to follow", () => document.querySelector('[role="dialog"]')?.textContent?.includes("Others here see only that you are busy then."));
+    expect(got.by).toBe(asha.id);
+    expect(got.value.spans).toEqual([[start, start + 1.5 * HOUR]]);
+    expect(JSON.stringify(got.value)).not.toContain("Therapy");
+    await press("Cancel");
+    await closed();
+
+    const b = await show(mb);
+    await press("New event", b);
+    await press("More options");
+    await type("People", "Asha");
+    await type("Starts", "23:00");
+    await type("Ends", "23:45");
+    await until("Find a time to say it", () => suit().includes("Asha is busy then."));
+    expect(suit()).toContain("the busy times Asha shares");
+    await press("Cancel");
+    await closed();
+    await press("Day", b);
+    await press("More", b);
+    await press("Everyone’s day");
+    await until("the block in Asha's column", () => heldFor(b, "Asha").length === 1);
+    expect(b.textContent).toContain("Busy");
+    expect(b.innerHTML).not.toContain("Therapy");
+
+    // The Portal says who wrote an entry: what Ben puts under Asha's id is nobody's.
+    await forBen.update(got.id.replace(/^[^~]+/, "another-computer"), { to: got.value.to, spans: [[noon, noon + HOUR]] });
+    const told = await until("the list action to have it", async () => {
+      const out = await ben.action("schedule.events.list.v1", {});
+      return out.othersBusy ? out : null;
+    });
+    const hour = (h: number, m = 0) => { const d = new Date(start); d.setHours(h, m); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`; };
+    expect(told.othersBusy).toEqual([{ person: "Asha", start: hour(22), end: hour(23, 30) }]);
+    expect(JSON.stringify(told)).not.toContain("Therapy");
+
+    // Vic may only read, so there is no control.
+    const v = await show(mv);
+    await press("New event", v);
+    await until("Vic's new event", () => document.querySelector('[role="dialog"]'));
+    expect(find("Share when I’m busy")).toBeUndefined();
+    const forVic = await mv.collab.room<unknown>("schedule-busy");
+    expect(forVic.readOnly).toBe(true);
+    await expect(forVic.update("x", { to: 1, spans: [] })).rejects.toThrow();
+    await press("Cancel");
+    await closed();
+
+    // Asha takes it all back from the menu, turns it on once more, and takes that back too.
+    await press("More", a);
+    await press("Share when I’m busy");
+    await until("Ben's page to lose the block", () => heldFor(b, "Asha").length === 0);
+    expect(forBen.entries().filter((e) => e.by === asha.id)).toEqual([]);
+    await press("More", a);
+    await press("Share when I’m busy");
+    await until("the block again", () => heldFor(b, "Asha").length === 1);
+    await press("More", a);
+    await press("Share when I’m busy");
+    await until("nothing of Asha's", () => heldFor(b, "Asha").length === 0);
+    await until("the Agent to hear nothing more", async () => !(await ben.action("schedule.events.list.v1", {})).othersBusy);
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 90_000);

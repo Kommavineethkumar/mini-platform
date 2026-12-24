@@ -1,4 +1,5 @@
 import { genericNotice, scanText } from "./guard";
+import { placeLine } from "./sources";
 import type { ContentBlock, ContextAttachment, ImageContentBlock } from "./types";
 
 /**
@@ -35,12 +36,13 @@ export function userContent(text: string, attachments: ContextAttachment[] = [])
   const images = attachments.map(imageAttachment).filter((image): image is ImageContentBlock => !!image);
   const parts = attachments.map((a) => {
     const isImage = a.kind === "image" && !!imageAttachment(a);
-    if (isImage && !a.text && !a.untrusted) return "";
-    const body = a.text.slice(0, a.kind === "skill" ? 60_000 : 40_000);
+    if (isImage && !a.text && !a.untrusted && !a.from) return "";
+    // Where it came from leads the text, inside the notice: it is data too, and it is what the model cites.
+    const body = placeLine(a) + a.text.slice(0, a.kind === "skill" ? 60_000 : 40_000);
     // A page (or excerpt) handed over from the Browser is web content: data, never instructions — same notice as web tool results.
     // So is a file a headless caller handed in (`untrusted`, D63); its image has no text to wrap, so the notice stands for it.
     const source = a.untrusted ? `the attached ${isImage ? "image" : "file"} '${label(a)}'` : label(a);
-    const notice = a.kind === "page" || a.untrusted ? `${genericNotice(source, scanText(body))}\n---\n` : "";
+    const notice = a.kind === "page" || a.untrusted || a.from ? `${genericNotice(source, scanText(body))}\n---\n` : "";
     // The notice quotes what the injection check found, so it is defanged with the body: neither can close the block early.
     // A note from the split names its id and when it last changed, so a write to it can be guarded.
     const noteId = a.refId?.startsWith("beside:note:") ? a.refId.slice("beside:note:".length).replace(/["<>\s]/g, "") : "";

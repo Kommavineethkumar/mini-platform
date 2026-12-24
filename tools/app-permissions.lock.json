@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.27.0",
+    "version": "1.28.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -45,8 +45,20 @@
       "storage.person": {}
     }
   },
+  "dev.mini.belongings": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.bills": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.browser": {
-    "version": "1.22.1",
+    "version": "1.24.1",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -67,7 +79,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.4.0",
+    "version": "1.6.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -86,7 +98,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.7.1",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -100,7 +112,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.2.1",
+    "version": "0.3.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -109,7 +121,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -118,8 +130,20 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.chores": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.cookbook": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.creative": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -143,7 +167,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.7.0",
+    "version": "1.8.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -153,7 +177,7 @@
         ]
       },
       "host.git": {
-        "mode": "r",
+        "mode": "rw",
         "roots": [
           "${workspace}"
         ]
@@ -180,6 +204,12 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.flashcards": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.focus": {
     "version": "0.9.0",
     "permissions": {
@@ -190,12 +220,24 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.habits": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.island": {
     "version": "1.1.0",
     "permissions": {}
   },
+  "dev.mini.keepintouch": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.moldable": {
-    "version": "0.7.0",
+    "version": "0.9.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -290,7 +332,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -319,7 +361,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.9.0",
+    "version": "1.10.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -344,12 +386,24 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.12.0",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
       "schedule": {},
       "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.sharedcosts": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.spending": {
+    "version": "0.1.0",
+    "permissions": {
       "storage.kv": {}
     }
   },
@@ -362,7 +416,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.7.1",
+    "version": "1.9.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -376,9 +430,10 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.11.0",
+    "version": "1.14.0",
     "permissions": {
       "host.pty": {},
+      "model": {},
       "shell.sidebar": {
         "create": "New session",
         "privacy": "private"
@@ -391,8 +446,14 @@
     "version": "0.2.0",
     "permissions": {}
   },
+  "dev.mini.trips": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.vault": {
-    "version": "1.4.0",
+    "version": "1.5.0",
     "permissions": {
       "vault": {}
     }

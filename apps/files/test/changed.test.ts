@@ -97,12 +97,13 @@ describe("Ask the Agent what changed here", () => {
   it("keeps within what the Agent takes, and says what is missing", () => {
     const big = "z".repeat(MAX_ASK_TEXT);
     const sent = askChanges(part("a.ts", "y") + part("big.ts", big) + part("c.ts", "y"), of("a.ts", "big.ts", "c.ts"), "");
-    const text = (sent?.data.attachments as { text: string }[])[0]?.text ?? "";
+    const attached = (s: typeof sent) => (s?.data.attachments as { text: string }[] | undefined)?.[0]?.text ?? "";
+    const text = attached(sent);
     expect(text.length).toBeLessThanOrEqual(MAX_ASK_TEXT);
     expect(text).toContain("b/c.ts");
     expect(sent?.data.prompt).toContain("1 more changed file is not attached: too long, or not text.");
     const only = askChanges(part("big.ts", big), of("big.ts"), "");
-    expect((only?.data.attachments as { text: string }[])[0]?.text.length).toBeLessThanOrEqual(MAX_ASK_TEXT);
+    expect(attached(only).length).toBeLessThanOrEqual(MAX_ASK_TEXT);
     expect(only?.data.prompt).toContain("Only the first part of `big.ts` is attached.");
   });
 });

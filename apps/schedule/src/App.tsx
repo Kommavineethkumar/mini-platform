@@ -13,7 +13,9 @@ import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River } from "./RiverView";
-import { FindTime } from "./FindTimeView";
+import { BusyThen, FindTime } from "./FindTimeView";
+import { BusyChoice, useBusy } from "./BusyView";
+import { WHAT_OTHERS_SEE, busyOf } from "./busy";
 import { HoldFocusLine } from "./HoldFocusLine";
 import { dayLoads, weekSaid } from "./dayLoad";
 import { endedEarly, type EndEarly } from "./endEarly";
@@ -703,6 +705,8 @@ export function App() {
   // Who is coming (replies.ts): a room beside the shared schedule. An event missing from a schedule that was fully read is gone.
   const replies = useReplies({ room, stored, known, gone: room && rs.status === "live" ? (id) => room.get(id) === undefined : null, owns: ownsOverlayRoom });
   const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
+  // Share when I'm busy (busy.ts): the times of the Only me events beside this schedule, once this person turns it on here.
+  const busy = useBusy({ room, onlyMe: privateRoom, changed: ps.entries, known, now, owns: ownsOverlayRoom });
 
   // "Type an event" (Labs) matches a "with" to these. The person themselves hosts what they make, so they are not among them.
   const otherNames = useMemo(() => known.filter((p) => p.id !== selfId).map((p) => p.name), [known, selfId]);
@@ -811,7 +815,9 @@ export function App() {
   const me: Person = { id: scope.self?.id ?? "me", name: scope.self?.name ?? "You" };
   const place = scope.label.project ?? scope.label.workspace;
   const everyone = scope.kind === "personal" ? "Only you, on this device" : `Everyone in ${place}`;
-  const audienceOf = (v: Visibility) => (v === "me" ? "Only you, on this device" : everyone);
+  /** This computer shares when they are busy: said wherever Only me is explained. */
+  const busyShown = busy.on && !busy.readOnly;
+  const audienceOf = (v: Visibility) => (v === "me" ? `Only you, on this device${busyShown ? ". Others here see that you are busy" : ""}` : everyone);
   const chooseVisibility = privateRoom !== null;
   const roomFor = (isPrivate: boolean): Room | null => {
     const reviewed = isPrivate ? privateRoom : room;
@@ -1371,7 +1377,18 @@ export function App() {
     const left = review.read.skipped.length + review.plan.same + review.plan.changed.length;
     setInfo(`Imported ${eventsSaid(done)}${review.private ? " as Only me events" : ""}.${left > 0 ? ` ${left} in the file ${left === 1 ? "was" : "were"} left out.` : ""}`);
   };
-  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day");
+  // The choice is made where an Only me event is; here it can always be found again, and one press takes back everything.
+  const sharesBusy = busy.on || busy.elsewhere;
+  const offersBusy = busy.state === "ready" && !busy.readOnly && (privateRoom !== null || sharesBusy);
+  const switchBusy = () => {
+    setNotice(null); setInfo(null);
+    const away = busy.offline;
+    (sharesBusy ? busy.stop() : busy.start()).then(() => {
+      if (!ownsOverlayRoom()) return;
+      setInfo(!sharesBusy ? WHAT_OTHERS_SEE : away ? "You are offline. Others stop seeing when you are busy once you are back online." : "Others here no longer see when you are busy.");
+    }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
+  };
+  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day");
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1420,7 +1437,6 @@ export function App() {
     return { days: all, said: holdShown ? null : weekSaid(all, occurrences, mine, now) };
   };
 
-  // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   /** "Take notes" on the event that is open: its own occurrence, from the event as it is stored. */
   const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
     const meeting = meetingId(s.id, s.private, s.value, day), source = s.private ? privateRoom : room;
@@ -1429,10 +1445,13 @@ export function App() {
       current={() => roomFor(s.private) === source}
       facts={() => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12)} />;
   };
+  // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
+  // Without it the form still says when someone on the event shares that they are busy then.
   const finderFor = (id: string): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
-    <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} offline={rs.status === "offline"}
-      now={now} hour12={hour12} onPick={onPick} />
-  ) : undefined;
+    <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} shared={busy.shared} sharedMissing={busy.state === "failed"}
+      offline={rs.status === "offline"} now={now} hour12={hour12} onPick={onPick} />
+  ) : busy.shared.length > 0 ? (value) => (busyOf(busy.shared, value.attendees).length > 0 ? <BusyThen value={value} shared={busy.shared} me={me} now={now} /> : null) : undefined;
+  const onlyMeNote = busy.state === "off" ? undefined : <BusyChoice busy={busy} />;
 
   // Who is coming, in the dialog of a shared event: read from the event as it is now, not from the copy that is being changed.
   const askedNow = (): { on: Asked; end: number } | null => {
@@ -1509,9 +1528,11 @@ export function App() {
             {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
           </>}
-          {(labs.shareFree || (labs.everyonesDay && view === "day")) && <>
+          {(offersBusy || labs.shareFree || (labs.everyonesDay && view === "day")) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
+            {offersBusy && <MenuItem icon="clock" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
+              sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
             {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
           </>}
         </Popover>
@@ -1572,6 +1593,7 @@ export function App() {
           hour12={hour12}
           cannotPlan={cannotPlan}
           onlyMe={planWhere === "private"}
+          othersSeeBusy={busyShown}
           planned={visiblePlan ? { title: visiblePlan.title, when: visiblePlan.when, taskId: confirmedTaskId } : null}
           onOpen={openOccurrence}
           onOpenTask={openTask}
@@ -1658,11 +1680,12 @@ export function App() {
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
-              now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} />
+              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} />
           )}
           {togetherShown ? (
             <DayTogether day={firstDay} stored={stored} entries={occurrences} faint={(o) => !!q && !matches(o.value, q)} me={me} allMine={scope.kind === "personal"}
-              read={rs.status !== "loading" && onlyMeRead !== "opening"} onlyMe={onlyMeRead} offline={rs.status === "offline"} now={now} hour12={hour12}
+              read={rs.status !== "loading" && onlyMeRead !== "opening"} onlyMe={onlyMeRead} shared={busy.shared} sharedMissing={busy.state === "failed"}
+              offline={rs.status === "offline"} now={now} hour12={hour12}
               canCreate={canCreate} secondClock={secondClock} turnout={whoOf} onOpen={openOccurrence}
               onCreate={(span, people) => openNew({ ...newDraft(now, span, defaultVisibility), people: people.map((p) => p.name).join(", ") })} />
           ) : <WeekGrid
@@ -1701,7 +1724,7 @@ export function App() {
           now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
       )}
       {importReview && (
-        <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private}
+        <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private} othersSeeBusy={busyShown}
           onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />
       )}
       {open?.mode === "line" && labs.typeEvent && (
@@ -1716,6 +1739,7 @@ export function App() {
           protectNewDraft={scope.kind !== "personal" && roomFor(false) === room && open.draft.visibility === "everyone"}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           openLinks={openMeetingLinks}
+          onlyMeNote={onlyMeNote}
           finder={finderFor(open.id)}
           early={labs.endEarly ? open.early : undefined}
           about={forTask(open.about)}
@@ -1738,6 +1762,7 @@ export function App() {
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
+          onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}
           notesFor={notesFor(editing, open.day)}
           about={forTask(shared && !editing.private ? undefined : editing.value.about)}

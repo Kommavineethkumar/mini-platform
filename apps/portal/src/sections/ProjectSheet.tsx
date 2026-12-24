@@ -95,7 +95,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
       <KV keyWidth={130} rows={[
         ...(countsKnown ? [
           ["Open", <span class="num">{row.open}</span>],
-          ["Overdue", <span class="num" style={{ color: row.overdue ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
+          ["Overdue", <span class="num" style={{ color: row.overdue && !isClosed(row) ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
         ] as [string, ComponentChildren][] : []),
         ...(tasks !== undefined ? [
           ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as [string, ComponentChildren]] : []),

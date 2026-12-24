@@ -160,6 +160,13 @@
       "title": "Labs: What changed since your last commit",
       "description": "For a folder kept in git, the list says which files are new or changed since your last commit and how many a folder holds. “Changed” shows them all together, a file opens at what changed, and its history is in its More menu. It only reads git. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsShelf",
+      "type": "boolean",
+      "title": "Labs: Shared files",
+      "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ]
 }

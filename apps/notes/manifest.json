@@ -1591,7 +1591,7 @@
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent and open Board"
+      "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it"
     },
     {
       "id": "storage.kv",

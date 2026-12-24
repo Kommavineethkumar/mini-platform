@@ -8,15 +8,16 @@ import { focusSoon } from "./focusSoon";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { MoreOptions } from "./MoreOptions";
 import { OtherDays } from "./OtherDays";
-import { dayAfter, dayInWords, freeTime } from "./planTimes";
-import { IntentionChips, NowCard, TodaySoFar } from "./TodayGlance";
+import { clockWord, dayAfter, dayInWords, freeTime } from "./planTimes";
+import { IntentionChips, NowCard, TodaySoFar, useMinute } from "./TodayGlance";
+import { nowIndex } from "./todayGlanceModel";
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
-/** Where the dry run's ghost hour sits among today's hours, which come latest first. */
+/** Where the dry run's ghost hour sits among today's hours, which come in time order. */
 const GHOST: Row = { id: "" };
 function withGhost(rows: Row[], mark: DryMark | null): Row[] {
  const time = mark?.ghost?.time;
  if (!time) return rows;
- const at = rows.findIndex(r => String(r.startTime ?? "") < time);
+ const at = rows.findIndex(r => String(r.startTime ?? "") > time);
  return at < 0 ? [...rows, GHOST] : [...rows.slice(0, at), GHOST, ...rows.slice(at)];
 }
 const label=(text:string, element:preact.ComponentChildren)=><label>{text}{element}</label>;
@@ -64,11 +65,13 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
  const ended = reminders && hours.some(h=>h.status==="planned" && typeof h.date==="string" && typeof h.startTime==="string" && clock >= new Date(`${h.date}T${h.startTime}:00`).getTime()+3600000);
  // One notice at a time: the Focus result when there is one, then where the last planned hour went when it is not in the list below, else the close-out reminder.
  const notice = focusMessage || planned || (ended ? "An hour has ended. When you’re ready, take a moment to close it out." : "");
- const day = today(), todays = hours.filter(h=>h.date===day);
+ const day = today(), todays = hours.filter(h=>h.date===day).sort((a,b)=>String(a.startTime ?? "").localeCompare(String(b.startTime ?? "")));
+ // The first hour still to come: a line with the time stands over it once earlier ones are behind.
+ const now = useMinute(), next = todays[nowIndex(todays, now) ?? -1];
  const plannedToday = todays.some(h=>h.status==="planned");
  const plan = async () => {
   if (!await act("hour.plan",{intention,category,workMode:mode,expectedOutput,date,startTime:time})) return;
-  setPlanned(date === day ? "" : `Planned “${intention.trim()}” for ${dayInWords(date, day)} at ${time}.`);
+  setPlanned(date === day ? "" : `Planned “${intention.trim()}” for ${dayInWords(date, day)} at ${clockWord(time)}.`);
   // Ready for the next one: the words go, and the time moves on by itself.
   setIntention(""); setExpected(""); setPickedTime(null); setDate(today());
   document.getElementById("intention")?.focus();
@@ -77,7 +80,7 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
  const rowGone = () => focusSoon(()=>document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention"));
  const move = async (h: Row, to: string, at: string) => {
   const { updatedAt } = h;
-  if (await act("hour.restore",{hour:{...h,date:to,startTime:at},expectedUpdatedAt:updatedAt},`Moved “${String(h.intention)}” to ${to === day ? "" : `${dayInWords(to, day)} at `}${at}`)) rowGone();
+  if (await act("hour.restore",{hour:{...h,date:to,startTime:at},expectedUpdatedAt:updatedAt},`Moved “${String(h.intention)}” to ${to === day ? "" : `${dayInWords(to, day)} at `}${clockWord(at)}`)) rowGone();
  };
  const remove = async (h: Row) => {
   if (!await act("hour.delete",{id:h.id},`Removed “${String(h.intention)}”`)) return;
@@ -90,7 +93,7 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
   const movable = typeof h.updatedAt === "string";
   const slot = freeTime(hours, next, now, h.id);
   return [
-   ...(movable && free && !(h.date === day && h.startTime === free) ? [{label:h.date === day ? `Move to ${free}` : `Move to today at ${free}`, onSelect:()=>void move(h, day, free)}] : []),
+   ...(movable && free && !(h.date === day && h.startTime === free) ? [{label:h.date === day ? `Move to ${clockWord(free)}` : `Move to today at ${clockWord(free)}`, onSelect:()=>void move(h, day, free)}] : []),
    ...(movable && slot && h.date !== next ? [{label:"Move to tomorrow", onSelect:()=>void move(h, next, slot)}] : []),
    {label:"Remove from plan", danger:true, onSelect:()=>void remove(h)},
   ];
@@ -98,7 +101,7 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
  return <><NowCard hours={hours}/>
   <section><h2>Plan an hour</h2>
    <IntentionChips hours={hours} intention={intention} onPick={p=>{setIntention(p.intention); if((categories as readonly string[]).includes(p.category)) setCategory(p.category); document.getElementById("intention")?.focus();}}/>
-   <form onSubmit={e=>{e.preventDefault();void plan();}}>
+   <form class="plan-form" onSubmit={e=>{e.preventDefault();void plan();}}>
     {label("Intention",<input id="intention" title={`Shortcut: ${formatShortcut("Mod+Shift+K")}`} aria-keyshortcuts="Control+Shift+K Meta+Shift+K" required value={intention} onInput={e=>{setPlanned("");setIntention(e.currentTarget.value);}}/>)}
     <TimeField label="Start time" required value={time} onInput={setPickedTime}/>
     <MoreOptions hasValue={expectedOutput !== "" || category !== categories[0] || mode !== "human" || date !== day}>
@@ -114,11 +117,11 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
    {(reminders || plannedToday) && <Checkbox checked={reminders} onChange={setReminders} label="Gentle close-out reminders"/>}
    <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
    {todays.length === 0 && !dryMark?.ghost && <p class="quiet">Nothing planned for today yet.</p>}
-   {withGhost(todays, dryMark).map(h=>h === GHOST ? (dryMark?.ghost && <DryGhost key="dry-ghost" ghost={dryMark.ghost}/>) : <article key={h.id} class={`cap-row${dryMark?.id === h.id ? " dry-mark" : ""}`}><div class="row-main">
-    <strong><span class="time">{String(h.startTime)}</span> · {String(h.intention)}</strong>
-    <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {String(h.category)}</p></div>
+   {withGhost(todays, dryMark).flatMap(h=>h === GHOST ? (dryMark?.ghost && <DryGhost key="dry-ghost" ghost={dryMark.ghost}/>) : [h === next && <p key="now" class="now-line"><span>Now, {new Date(now).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}</span></p>, <article key={h.id} class={`cap-row${h.status==="completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}><div class="row-main">
+    <strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>
+    <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {String(h.category)}{h.status==="completed" && typeof h.score==="number" && typeof h.focus==="number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
     {h.status!=="completed"&&<div class="row-acts"><button type="button" class="row-extra" aria-label={`Start Focus timer for ${String(h.intention)}`} disabled={startingFocus} onClick={() => void startFocus(h)}>Start Focus timer</button><button type="button" aria-label={`Close out ${String(h.intention)}`} data-close-out="" onClick={()=>setSelected(h.id)}>Close out</button><MoreMenu label={`More for ${String(h.intention)}`} items={hourItems(h)}/></div>}
-   </article>)}</section>
+   </article>])}</section>
   {selected&&<CloseOut key={selected} hour={hours.find(h=>h.id===selected)} energy={energy} setEnergy={setEnergy} onCancel={()=>{setSelected("");rowGone();}}
    onSave={answers=>{void act("hour.close",{id:selected,...answers}).then(ok=>{if(ok) {setSelected("");rowGone();}});}}/>}
   <OtherDays hours={hours} today={day} onClose={h=>setSelected(h.id)} items={hourItems}/></>;

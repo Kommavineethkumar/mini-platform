@@ -1,0 +1,186 @@
+// mini://readlater: the pages put aside to read. What is waiting first, about how long each takes when that is known, and three
+// things to do with a row: open it, mark it as read, remove it, the last two with an Undo that stands until the next change. The
+// list and its rules are in core/readLater.ts, the store in ../readLater.ts. Opening a page does not mark it as read: a glance is
+// not reading, and the page itself offers "Mark as read" in More.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed } from "@mini/kit";
+import { isWaiting, laterOrderOf, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
+import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
+import { mini } from "../mini";
+import { changeReadLater, laterPrefs, loadReadLater, readLater, readLaterStatus, setLaterPrefs, shownName } from "../readLater";
+import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
+import { focusFell } from "./focusFell";
+import { ListFilterField } from "./ListFilterField";
+import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
+import { useRowMotion } from "./rowMotion";
+import "./ReadLater.css";
+
+/** With more rows than this the list has a search. */
+export const LATER_SEARCH_FROM = 8;
+const ROWS_STEP = 100;
+const ORDERS: { value: LaterOrder; label: string }[] = [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }];
+
+/** The last change, and the way back. It belongs to the workspace it was made in. */
+interface Said { text: string; undo(s: LaterList): LaterList; workspace: string | undefined; undone(s: LaterList): boolean }
+
+export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside }: {
+  viewerId?: string; onOpen(x: LaterItem): void; onOpenBackground?(x: LaterItem): void; onOpenBeside?(url: string): void;
+}) {
+  const all = readLater.value.items, status = readLaterStatus.value, { closeTab, order } = laterPrefs.value;
+  const waiting = all.filter(isWaiting).length;
+  // The choice is there only while it is one: something still waits and something has been read.
+  const both = waiting > 0 && waiting < all.length;
+  const [picked, setPicked] = useState<"unread" | "all">("unread");
+  const view = both ? picked : "all";
+  const [search, setSearch] = useState("");
+  const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
+  const rows = useMemo(() => orderLater(all.filter((x) => {
+    if (view === "unread" && !isWaiting(x)) return false;
+    const text = words.length ? bookmarkSearchText(`${shownName(x)} ${x.url}`) : "";
+    return words.every((w) => text.includes(w));
+  }), order), [all, view, words, order]);
+  const [limit, setLimit] = useState(ROWS_STEP);
+  useEffect(() => { setLimit(ROWS_STEP); }, [view, search, order]);
+  const shown = rows.slice(0, limit);
+
+  const [said, setSaid] = useState<Said | null>(null);
+  const [problem, setProblem] = useState("");
+  useEffect(() => mini.on("context", () => { setSaid((s) => (s && s.workspace !== mini.context?.workspace ? null : s)); setProblem(""); }), []);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
+  const menuRow = menu ? all.find((x) => x.id === menu.id) : undefined;
+  const closeMenu = () => { const opener = menu?.opener; setMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+
+  // Shown in another tab, the list starts afresh.
+  useEffect(() => { setSaid(null); setProblem(""); setMenu(null); }, [viewerId]);
+
+  const heading = useRef<HTMLSpanElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order].join("\u0001") });
+
+  // A row that goes takes its own button with it: focus goes to the row now in its place, and to the heading after the last one.
+  const gone = useRef<{ at: number; button: "done" | "trash" }>();
+  useLayoutEffect(() => {
+    const was = gone.current;
+    if (!was) return;
+    gone.current = undefined;
+    if (!focusFell()) return;
+    const left = list.current?.querySelectorAll<HTMLElement>(`[data-later="${was.button}"] button`) ?? [];
+    const next = left[Math.min(was.at, left.length - 1)];
+    next?.focus({ preventScroll: true });
+    // In a narrow pane the bin is only in the row's menu, so there is none to land on.
+    if (!next || document.activeElement !== next) heading.current?.focus({ preventScroll: true });
+  }, [all]);
+  const busy = useRef(false);
+  const act = async (x: LaterItem, button: "done" | "trash", fn: (s: LaterList) => LaterList, done: (list: LaterList) => Said | null, sorry: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    setProblem("");
+    gone.current = { at: shown.indexOf(x), button };
+    try { setSaid(done(await changeReadLater(fn))); }
+    catch { gone.current = undefined; setProblem(sorry); }
+    finally { busy.current = false; }
+  };
+  const cut = (x: LaterItem) => { const n = shownName(x); return n.length > 60 ? `${n.slice(0, 59)}…` : n; };
+  const mark = (x: LaterItem) => {
+    const to = isWaiting(x) ? Date.now() : null;
+    void act(x, "done", (s) => setLaterRead(s, x.id, to), () => ({
+      text: `Marked “${cut(x)}” as ${to === null ? "unread" : "read"}.`, workspace: mini.context?.workspace,
+      undo: (s) => setLaterRead(s, x.id, x.readAt ?? null), undone: (s) => s.items.some((o) => o.id === x.id),
+    }), "Couldn’t save that. Check the list before trying again.");
+  };
+  const remove = (x: LaterItem) => {
+    const taken: { item?: LaterItem; index: number } = { index: 0 };
+    void act(x, "trash", (s) => {
+      taken.index = s.items.findIndex((o) => o.id === x.id);
+      taken.item = s.items[taken.index];
+      return removeLater(s, x.id);
+    }, () => {
+      const { item, index } = taken;
+      return item ? { text: `Removed “${cut(x)}”.`, workspace: mini.context?.workspace, undo: (s) => restoreLater(s, item, index), undone: (s) => s.items.some((o) => o.id === item.id) } : null;
+    }, "Couldn’t remove that page. Check that it’s still there before trying again.");
+  };
+  const undo = async (what: Said) => {
+    setProblem("");
+    if (what.workspace !== mini.context?.workspace) { setSaid(null); return; }
+    try {
+      const next = await changeReadLater(what.undo);
+      setSaid(null);
+      if (!what.undone(next)) setProblem("That page is already on the list again.");
+    } catch { setProblem("Couldn’t undo that. Check the list, then try Undo again."); return; }
+    // Undo goes with its own line: the list it changed is the next thing to read.
+    if (focusFell()) heading.current?.focus({ preventScroll: true });
+  };
+
+  // As in History and Bookmarks: plain Up and Down walk the pages, whose rows each hold several controls.
+  const rowKey = (e: KeyboardEvent) => {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const links = [...(list.current?.querySelectorAll<HTMLElement>(".lnk") ?? [])];
+    const at = links.indexOf(e.currentTarget as HTMLElement);
+    if (at < 0) return;
+    e.preventDefault();
+    links[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+  };
+  const waysFor = (x: LaterItem): OpenWays => ({ background: onOpenBackground && (() => onOpenBackground(x)), beside: onOpenBeside });
+  const now = Date.now();
+  const slow = useDelayed(status === "loading");
+  const isSearching = words.length > 0;
+  return (
+    <div class="int"><div class="int-in rl-page" data-testid="read-later">
+      <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={status === "ready" && waiting ? waiting : undefined}
+        right={<Checkbox checked={closeTab} onChange={(v) => setLaterPrefs({ closeTab: v })} label="Close the tab when I save a page" />} />
+      {slow && <p role="status">Loading your list…</p>}
+      {status === "unavailable" && <div><p role="alert">Couldn’t load your Read later list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadReadLater(); }}>Try again</Button></div>}
+      {(both || all.length > 1) && (
+        <div class="rl-tools">
+          {both && <Segmented label="Show" value={view} onChange={setPicked} items={[{ value: "unread", label: "Unread" }, { value: "all", label: "All" }]} />}
+          {(all.length > LATER_SEARCH_FROM || search) && <ListFilterField value={search} onInput={setSearch} label="Search Read later" placeholder="Search Read later" count={isSearching ? `${rows.length} found` : undefined} />}
+          {(rows.length > 1 || isSearching) && <div class="rl-order"><Select ariaLabel="Order of the pages" value={order} onChange={(v) => setLaterPrefs({ order: laterOrderOf(v) })} options={ORDERS} /></div>}
+        </div>
+      )}
+      <div class="rl-said" role="status">{said && <>{said.text}<Button size="sm" kind="ghost" onClick={() => void undo(said)}>Undo</Button></>}</div>
+      {problem && <p role="alert">{problem}</p>}
+      {status === "ready" && !waiting && all.length > 0 && !isSearching && <p class="muted">Nothing is waiting. These are the pages you have read.</p>}
+      {status === "ready" && !rows.length && (isSearching
+        ? <Empty icon="search" title="No matching pages" sub={view === "unread" ? "Only pages you haven’t read were searched." : "Try fewer words."}
+            action={<Button size="sm" onClick={() => { if (view === "unread") setPicked("all"); else setSearch(""); }}>{view === "unread" ? "Search all pages" : "Show all pages"}</Button>} />
+        : <Empty icon="book" title="Nothing to read later yet" sub={`Press ${formatShortcut(SAVE_LATER_KEY)} on a page, or choose “Read page later” in More. Then its tab need not stay open.`} />)}
+      {menu && menuRow && (
+        <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
+          {onOpenBackground && <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow); }}>Open in new tab</MenuItem>}
+          {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
+          <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
+          <MenuItem icon="trash" onClick={() => { closeMenu(); remove(menuRow); }}>Remove</MenuItem>
+        </Popup>
+      )}
+      {shown.length > 0 && (
+        <ul ref={list} class="hist-rows" aria-label={view === "unread" ? "Pages to read" : "Read later"}>
+          {shown.map((x) => {
+            const name = shownName(x), ways = waysFor(x), read = !isWaiting(x);
+            const about = [placeOf(x.url, name), minutesWords(x.minutes), read ? `Read ${lower(savedWords(x.readAt ?? now, now))}` : `Saved ${lower(savedWords(x.addedAt, now))}`].filter(Boolean).join(" · ");
+            return (
+              <li class={`hist-row rl-row${read ? " read" : ""}`} key={x.id} data-flip-key={x.id}>
+                <SiteTile url={x.url} title={name} />
+                <button type="button" class="lnk" onKeyDown={rowKey} title={pageRowTitle(x.url, undefined, now, ways)} {...middleOpens(ways.background, x.url)}
+                  onClick={(e) => openPage(x.url, undefined, e, () => onOpen(x), undefined, ways)}
+                  onContextMenu={(e) => { e.preventDefault(); setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}>
+                  <span class="ti" dir="auto"><Found text={name} words={words} /></span>
+                  <span class="ho">{about}</span>
+                </button>
+                <span class="row-acts">
+                  <IconButton icon="more" label={`More for ${name}`} size={13} haspopup="menu" expanded={menu?.id === x.id}
+                    onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu(menu?.id === x.id ? null : { id: x.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />
+                  <span class="rl-trash" data-later="trash"><IconButton icon="trash" label={`Remove ${name}`} size={13} onClick={() => remove(x)} /></span>
+                </span>
+                <span class="row-acts rl-done" data-later="done"><Button size="sm" kind="ghost" icon={read ? "rotate-left" : "check"} label={`${read ? "Mark as unread" : "Mark as read"}: ${name}`} title={read ? "Mark as unread" : "Mark as read"} onClick={() => mark(x)}><span class="rl-word">{read ? "Mark as unread" : "Mark as read"}</span></Button></span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {rows.length > shown.length && <div class="rl-more"><Button size="sm" kind="ghost" onClick={() => setLimit((n) => n + ROWS_STEP)}>{`Show more (${rows.length - shown.length} remaining)`}</Button></div>}
+    </div></div>
+  );
+}
+
+/** "Yesterday" inside a sentence. A date ("Nov 20") keeps its capital. */
+const lower = (s: string) => (/^(Today|Yesterday)$/.test(s) ? s.toLowerCase() : s);

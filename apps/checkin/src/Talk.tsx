@@ -1,8 +1,9 @@
 // Under one shared check-in: its blockers' tasks, a quiet row to reply or make a task, and the replies once opened. See useTalk.ts.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, RollingTally, TextArea, useListMotion } from "@mini/kit";
 import { explain, type Update } from "./core";
+import { useFocusNext } from "./keepFocus";
 import { timeAgo } from "./recent";
 import { blockersOf, isNew, REPLY_MAX, type Blocker, type ReplyValue } from "./replies";
 import { FULL, readTo, type Talk } from "./useTalk";
@@ -21,17 +22,7 @@ export function EntryTalk({ u, talk, visible, onNotice }: { u: Update; talk: Tal
   const root = useRef<HTMLDivElement>(null), list = useRef<HTMLOListElement>(null), busy = useRef(false), id = useId();
   useListMotion(list, replies.map(r => r.id));
 
-  // Where focus goes once what was just asked for is on the page. Never taken from somewhere the person has gone since.
-  const focus = useRef<{ to: string; always: boolean } | null>(null);
-  const focusOn = (to: string, always = false) => { focus.current = { to, always }; };
-  useLayoutEffect(() => {
-    const next = focus.current, now = document.activeElement;
-    if (!next) return;
-    const target = root.current?.querySelector<HTMLElement>(next.to);
-    if (!target) return;
-    focus.current = null;
-    if (next.always || !now || now === document.body || root.current?.contains(now)) target.focus();
-  });
+  const { focus, focusOn } = useFocusNext(root);
 
   const seen = talk.seenTo(u.id), to = readTo(replies), fresh = seen === undefined ? 0 : replies.filter(r => isNew(r, seen)).length;
   const show = () => { if (open) return; setFrom(seen ?? Infinity); setOpen(true); };

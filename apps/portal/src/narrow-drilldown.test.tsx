@@ -118,7 +118,7 @@ it("a section inside a nav item marks the item and shows its tabs; the bar names
   await mount(session(go, "devices", { badges: { approvals: 0, catalog: 0, devices: 2, members: 3, invited: 0 } } as Partial<Session>));
   expect(root.querySelector(".portal-topbar h1")?.textContent).toBe("People and access");
   expect(root.querySelector(".portal-navtabs [role='tablist']")?.getAttribute("aria-label")).toBe("People and access");
-  expect(tabs().map((t) => t.textContent)).toEqual(["Members3, 3 waiting", "Offboarding", "Groups and roles", "Devices2, 2 waiting"]);
+  expect(tabs().map((t) => t.textContent)).toEqual(["Members", "Offboarding", "Groups and roles", "Devices2, 2 waiting"]);
   expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toContain("Devices");
   expect(root.querySelector("main")?.getAttribute("aria-label")).toBe("Devices");
   expect(root.querySelector("main")?.textContent).toContain("devices body");
@@ -128,8 +128,16 @@ it("a section inside a nav item marks the item and shows its tabs; the bar names
   act(() => need(button("Back to all sections"), "Back").click());
   const current = need(root.querySelector("nav[aria-label='Portal sections'] [aria-current='page']"), "current row");
   expect(current.textContent).toContain("People and access");
-  expect(current.textContent).toContain("5");
+  expect(current.textContent).toContain("2");
   expect(root.querySelector(".portal-navtabs")?.closest("[hidden]")).toBeTruthy();
+});
+
+it("how many members there are is not something waiting: no count in the nav, and Admin stays closed", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", { badges: { approvals: 0, catalog: 0, devices: 0, members: 12, invited: 1 } } as Partial<Session>));
+  const admin = need([...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith("Admin")), "Admin row");
+  expect(admin.getAttribute("aria-expanded")).toBe("false");
+  expect(root.querySelector(".pt-count")).toBeNull();
 });
 
 it("a nav item with one section has no tab strip", async () => {

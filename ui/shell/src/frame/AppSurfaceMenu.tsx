@@ -13,7 +13,7 @@ import { layout, openCore, failToast, toast } from "../state/store";
 import { labPair } from "../state/labSignals";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
-import { canNameApp, nameAppInBuilder } from "../state/builderHook";
+import { canChangeApp, changeAppInBuilder, nameAppInBuilder } from "../state/builderHook";
 import { folds } from "./menuFold";
 import { MoreFold } from "./MoreFold";
 
@@ -31,8 +31,8 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   const beside = pairOn ? pairChoices(a.id) : [];
   const member = pairOn ? pairMenuFor(a.id) : null;
   // Open, Open beside, Fill or Restore, the apps to pair with, and Settings stay; the surfaces' rows are the rest.
-  const nameable = canNameApp(a);
-  const core = 2 + (nameable ? 1 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
+  const mine = canChangeApp(a);
+  const core = 2 + (mine ? 2 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
   const where = rows.length > 0 && (
     <>
       <MenuSep />
@@ -50,7 +50,8 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
       {beside.length > 0 && <div class="sb-mh">Side by side with</div>}
       {beside.map((b) => <MenuItem key={b.appId} icon="beside" onClick={() => { onClose(); pairApps(a.id, b.appId); }}>{b.name}</MenuItem>)}
       <MenuSep />
-      {nameable && <MenuItem icon="edit" onClick={() => { onClose(); nameAppInBuilder(a.id); }}>Name and icon…</MenuItem>}
+      {mine && <MenuItem icon="wand" onClick={() => { onClose(); changeAppInBuilder(a.id); }}>Change in Builder</MenuItem>}
+      {mine && <MenuItem icon="edit" onClick={() => { onClose(); nameAppInBuilder(a.id); }}>Name and icon…</MenuItem>}
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("library", "", { appId: a.id }); }}>Settings and permissions</MenuItem>
       {where && (folds(core, rows.length) ? <MoreFold>{where}</MoreFold> : where)}
     </Popover>

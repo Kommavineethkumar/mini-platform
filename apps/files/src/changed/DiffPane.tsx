@@ -49,7 +49,7 @@ export function DiffPane({ load, stamp, names, label, note, lead, facts, away = 
     go(step);
   };
   if (away) return <div class="git-diff away"><div class="git-bar">{lead}{facts && <span class="git-line">{facts}</span>}</div></div>;
-  return <div class="git-diff" onKeyDown={key}>
+  return <div class="git-diff">
     <div class="git-bar">
       {lead}
       {now?.rows && <Counts added={now.added} removed={now.removed} />}
@@ -61,7 +61,7 @@ export function DiffPane({ load, stamp, names, label, note, lead, facts, away = 
     {!got ? <EmptyPanel fill kind="loading" title="Reading what changed" />
       : "failed" in got ? <EmptyPanel fill kind="error" title="What changed could not be read" body={got.failed} action={{ label: "Try again", icon: "refresh", onClick: () => { setGot(undefined); setTries((x) => x + 1); } }} />
       : !got.now.rows ? <EmptyPanel fill icon="info" title={got.now.title} body={got.now.note} />
-      : <section ref={body} class="cmp-body" aria-label={label} /* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolled region has to be reachable with the keyboard */ tabIndex={0}><TextDiff rows={got.now.rows} names={names} {...views} /></section>}
+      : <section ref={body} class="cmp-body" aria-label={label} onKeyDown={key} /* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolled region has to be reachable with the keyboard */ tabIndex={0}><TextDiff rows={got.now.rows} names={names} {...views} /></section>}
   </div>;
 }
 const NONE: NonNullable<Compared["rows"]> = [];
