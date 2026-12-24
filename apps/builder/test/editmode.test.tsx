@@ -132,6 +132,6 @@ describe("Try it and Edit", () => {
     expect(root.querySelectorAll("iframe")).toHaveLength(1);
     await press("All");
     expect(picked("Try it")).toBe(true);
-    expect(picked("All")).toBe(true);
+    expect(button("All")?.getAttribute("aria-checked")).toBe("true");
   });
 });

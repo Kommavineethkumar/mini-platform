@@ -35,6 +35,7 @@ describe("ThemeMaker", () => {
     expect(root.querySelector("[data-testid=theme-preview]")?.textContent).toContain("Warm paper");
     const picture = root.querySelector<HTMLImageElement>("img.tm-preview");
     expect(picture?.alt).toBe("A small Mini window in Warm paper, light");
+    expect([...root.querySelectorAll('[role="radiogroup"][aria-label="Preview"] [role="radio"]')].map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     expect(decodeURIComponent(picture?.src ?? "")).toContain('fill="#c2410c"');
     await act(async () => { btn("Apply to Mini")!.click(); });
     expect(root.textContent).toContain("Open Builder inside Mini to apply it.");

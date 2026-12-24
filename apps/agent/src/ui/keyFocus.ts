@@ -11,6 +11,8 @@ export interface KeepFocusOptions {
   rows?: string;
   /** Only controls inside these are looked after; the others in `root` look after themselves. */
   only?: string;
+  /** The control can go while the keyboard is in the shell (its review dialog, over this view): focus is then placed once it is back here. */
+  whenBack?: boolean;
 }
 
 /**
@@ -30,7 +32,7 @@ export function keepFocus(root: HTMLElement, next: (left: LeftRow) => HTMLElemen
     const t = e.target as HTMLElement;
     owed = undefined;
     off = false;
-    last = !o.only || t.closest(o.only) ? t : undefined;
+    last = !o.only || t === root || t.closest(o.only) ? t : undefined;
     const rows = o.rows ? [...root.querySelectorAll<HTMLElement>(o.rows)] : [];
     at = rows.findIndex((r) => r.contains(t));
     row = rows[at];
@@ -51,6 +53,10 @@ export function keepFocus(root: HTMLElement, next: (left: LeftRow) => HTMLElemen
     last = undefined;
     if (!owed) return;
     const left = owed;
+    if (o.whenBack && !doc.hasFocus()) {
+      doc.defaultView?.addEventListener("focus", () => { if (owed === left) check(); }, { once: true });
+      return;
+    }
     const to = free() ? next({ gone: left.gone, row: left.row?.isConnected ? left.row : undefined, at: left.at }) : undefined;
     if (to?.matches(":disabled")) return; // asked again as soon as something in the list changes
     owed = undefined;
