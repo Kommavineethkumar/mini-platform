@@ -776,6 +776,8 @@ pub struct Native {
     /// The height last fitted to the popover's content, and where it hangs: the tray icon and the screen's work area.
     menubar_h: f64,
     menubar_state: auxiliary::Menubar,
+    /// Whether that window unfolds from its icon (lab `labs.unfold`).
+    unfold: crate::unfold_dock::Pref,
     /// A picture of the screen is being taken for the popover: one at a time, and its page (the words in the box) is kept meanwhile.
     picturing: bool,
     /// The notch island window (`island`): exists only while the setting is on.
@@ -1107,6 +1109,7 @@ impl Native {
             menubar: None,
             menubar_h: MENUBAR_H,
             menubar_state: auxiliary::Menubar::default(),
+            unfold: crate::unfold_dock::Pref::load(profile),
             picturing: false,
             island: None,
             island_on: false,

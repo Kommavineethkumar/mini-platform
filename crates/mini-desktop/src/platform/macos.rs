@@ -55,6 +55,15 @@ impl Backend for Mac {
     fn focus_os_window(window: &Window) {
         appkit::focus_window(window);
     }
+    fn set_alpha(window: &Window, alpha: f64) {
+        appkit::set_alpha(window, alpha);
+    }
+    fn reduces_motion() -> bool {
+        objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    }
+    fn saves_power() -> bool {
+        crate::engine_warmup::low_power_mode()
+    }
     fn occluded(window: &Window) -> bool {
         appkit::window_occluded(window)
     }

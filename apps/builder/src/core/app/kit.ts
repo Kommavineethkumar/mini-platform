@@ -102,10 +102,11 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
     "empty",
     [
       ".empty{display:grid;justify-items:center;gap:8px;padding:32px 16px;text-align:center;color:var(--muted)}",
-      ".empty>svg{box-sizing:content-box;width:40px;height:40px;padding:16px;border-radius:50%;background:var(--accent-soft);color:var(--accent)}",
+      ".empty>svg:not(.art){box-sizing:content-box;width:40px;height:40px;padding:16px;border-radius:50%;background:var(--accent-soft);color:var(--accent)}",
       ".empty h2{color:var(--text)}",
     ],
   ],
+  ["art", [".art{display:block;width:min(240px,100%);height:auto}"]],
   [
     "dialog",
     [
@@ -213,7 +214,7 @@ export const APP_KIT_CLASSES: ReadonlyArray<readonly [name: string, use: string]
   ["item", "a row of a .list"],
   ["sub", "small muted text"],
   ["tag", "a small pill"],
-  ["empty", "the empty state: a 40px inline SVG, an <h2>, a help line, the main action"],
+  ["empty", "the empty state: the .art picture, an <h2>, a help line, the main action"],
   ["dialog", "on a <dialog>"],
   ["toast", "a bottom message with an Undo button; data-open shows it"],
   ["view-tabs", "a <nav role=\"tablist\"> with one button per view"],
@@ -230,7 +231,7 @@ export const APP_KIT_PART_CLASSES = ["table-wrap", "cell-number", "whole", "menu
 export const APP_KIT_CLASS_TEXT = APP_KIT_CLASSES.map(([name, use]) => `.${name} (${use})`).join("; ");
 
 /** Classes the page structures use (look.ts `frameFor`), shown to the model in the selected structure's markup. */
-export const APP_KIT_FRAME_CLASSES = ["digits", "result", "big", "center", "fit", "panes", "pane-index", "pane-detail", "back", "lanes", "lane", "tile", "dash", "history", "plot", "workspace", "stage", "inspector"] as const;
+export const APP_KIT_FRAME_CLASSES = ["digits", "result", "big", "center", "fit", "panes", "pane-index", "pane-detail", "back", "lanes", "lane", "tile", "dash", "history", "plot", "workspace", "stage", "inspector", "art"] as const;
 
 // ---- apps made before styles ----------------------------------------------------------------------
 

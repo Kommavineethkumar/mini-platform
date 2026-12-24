@@ -2,7 +2,7 @@
 // name, so what the app keeps, what it may use, its schedules, its shared records and the links other apps hold all stay. What does
 // change is the package Mini has, so an app that is already in Mini is sent there again: the version Mini has now, with only the
 // new name and icon, never the changes the person has not published yet. Pure apart from `commit`, which hashes. No DOM, no Preact.
-import { faceOf, type FaceSource, glyphName, type IconChoice } from "./appIcon";
+import { faceOf, type FaceSource, glyphName, hashOf, type IconChoice } from "./appIcon";
 import { commit, withApp } from "./app/history";
 import { MAX_NAME } from "./draftCreate";
 import type { AppDraft, Draft, Turn } from "./types";
@@ -20,7 +20,7 @@ export function withNaming(d: Draft, to: Naming): Draft {
 /** The app's name and how its icon looks, as one line to compare: what a sent package was called and drawn as. */
 export function lookOf(d: FaceSource): string {
   const face = faceOf(d);
-  return JSON.stringify([d.name.trim() || d.app?.header.name || "", face.glyph || face.letters, face.colour]);
+  return JSON.stringify([d.name.trim() || d.app?.header.name || "", face.glyph || face.letters, face.colour, ...(face.drawn ? [hashOf(JSON.stringify(face.drawn))] : [])]);
 }
 
 const decoded = (text: string): string => text
@@ -53,7 +53,7 @@ const pageNames = (d: Pick<Draft, "name" | "app">): string[] => [d.name, d.app?.
 export function namingAsk(from: Draft, to: Draft): string {
   const renamed = from.name !== to.name ? `Rename it to “${to.name}”` : "";
   const [was, now] = [faceOf(from), faceOf(to)];
-  const drawn = was.glyph !== now.glyph ? `use ${now.glyph ? `the ${glyphName(now.glyph).toLowerCase()} icon` : "its initials as the icon"}` : was.colour !== now.colour ? "change the colour of its icon" : "";
+  const drawn = now.drawn && !was.drawn ? "use the icon Mini drew" : was.glyph !== now.glyph || (was.drawn && !now.drawn) ? `use ${now.glyph ? `the ${glyphName(now.glyph).toLowerCase()} icon` : "its initials as the icon"}` : was.colour !== now.colour ? "change the colour of its icon" : "";
   const said = [renamed, drawn].filter(Boolean).join(" and ");
   return said ? said.charAt(0).toUpperCase() + said.slice(1) : "Change its icon";
 }

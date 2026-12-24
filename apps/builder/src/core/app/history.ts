@@ -8,6 +8,7 @@
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON, and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
+import { readIcon } from "../draw/iconArt";
 import type { AppHeader, AppPermission } from "./format";
 import { reviveIcon } from "../appIcon";
 import { isTeamKey, newTeamKey } from "./team";
@@ -189,7 +190,8 @@ function reviveHeader(raw: unknown): AppHeader | undefined {
   if (!isRecord(raw) || !isString(raw.name) || !isString(raw.description) || !isString(raw.icon)) return undefined;
   const permissions = Array.isArray(raw.permissions) ? raw.permissions.filter((p): p is AppPermission => isString(p) && PERMISSIONS.has(p)) : [];
   const uses = reviveUses(raw.uses);
-  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)], ...(uses.length ? { uses } : {}) };
+  const drawn = raw.drawn === undefined ? undefined : readIcon(raw.drawn);
+  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)], ...(uses.length ? { uses } : {}), ...(drawn?.ok ? { drawn: drawn.art } : {}) };
 }
 
 /** A name change from storage; dropped whole when either side cannot be read, so an undo never sets half of it. */

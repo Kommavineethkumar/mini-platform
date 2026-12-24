@@ -2522,9 +2522,9 @@ export const LABS: readonly Lab[] = [
   // Mini's own flower does it, once a launch (state/unfold.ts, frame/unfold.css, index.html; docs/design/unfold.md).
   {
     id: "unfold",
-    name: "Opening animation",
-    get sentence() { return `When Mini starts, its glass flower ${isApplePlatform() ? "pops out of Mini's icon in the Dock" : "rises from the bottom of the window"}, shoots up to the middle of the screen like jelly, squashes, blinks, and melts into warm glass that spreads into the window as Mini appears. Your desktop stays in view behind it. Any key or click ends it at once. With reduced motion the flower simply shows and fades.`; },
-    where: "Each time Mini starts; turning it on here plays it once now",
+    name: "Opening and icon animation",
+    get sentence() { return `When Mini starts, its glass flower ${isApplePlatform() ? "pops out of Mini's icon in the Dock" : "rises from the bottom of the window"}, shoots up to the middle of the screen like jelly, squashes, blinks, and melts into warm glass that spreads into the window as Mini appears. Your desktop stays in view behind it. The small window of Mini's ${isApplePlatform() ? "menu bar" : "tray"} icon opens the same way, only quicker. ${isApplePlatform() ? "The" : "On Windows the"} icon moves too: it turns as work starts, hops when something needs you, blinks when work is done and closes its eyes while paused. Any key or click ends an opening at once. With reduced motion the flower simply shows and fades, and the icon stays still, as it does while the computer saves power.`; },
+    get where() { return `Each time Mini starts, and at its ${isApplePlatform() ? "menu bar" : "tray"} icon; turning it on here plays the opening once now`; },
     switch: { kind: "core", key: "labs.unfold" },
     place: "look",
   },

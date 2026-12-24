@@ -210,7 +210,7 @@ describe("labs", () => {
   it("Unfold is a core switch, off by default, just before the trail labs, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "unfold");
     if (!lab) throw new Error("no unfold lab");
-    expect(lab).toMatchObject({ name: "Opening animation", switch: { kind: "core", key: "labs.unfold" } });
+    expect(lab).toMatchObject({ name: "Opening and icon animation", switch: { kind: "core", key: "labs.unfold" } });
     expect(lab.defaultOn).toBeUndefined();
     // Preview cards for tabs (from the tab branch) sits between Unfold and the trail labs.
     expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "trailcanvas") - 2);
@@ -219,6 +219,7 @@ describe("labs", () => {
     expect(coreLabsFrom({}).unfold).toBe(false);
     expect(SECTION_KEYWORDS.labs).toContain("Unfold");
     expect(ROW_IDS.labs?.["opening animation"]).toBe(labRowId("unfold"));
+    expect(ROW_IDS.labs?.["opening and icon animation"]).toBe(labRowId("unfold"));
   });
 
   it("Fledge is a core switch, off by default, just before Tiles that lean, and found in Settings", () => {
