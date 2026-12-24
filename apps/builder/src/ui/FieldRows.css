@@ -1,0 +1,22 @@
+/* A list of fields to edit (FieldRows.tsx): a name and a kind on one line, what belongs to them under it. */
+.bd-rows { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; container: bd-rows / inline-size; }
+.bd-rows-list, .bd-words > ol { display: flex; flex-direction: column; width: 100%; margin: 0; padding: 0; list-style: none; }
+.bd-rows-list { gap: var(--sp-2); }
+.bd-row { min-width: 0; }
+.bd-row-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(104px, 34%) auto; align-items: center; gap: var(--sp-15); }
+.bd-row-line > .inp { min-width: 0; }
+.bd-row-line > .inp:first-child { text-overflow: ellipsis; }
+.bd-row-kind { padding: 0 var(--sp-25); font-size: var(--fs-sm); }
+.bd-row-words { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; margin-top: var(--sp-05); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--r-in); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.bd-row-words:hover { background: var(--hover); color: var(--ink); }
+.bd-row-words:focus-visible { outline: 2px solid var(--focus-ring); }
+.bd-row-words > svg { flex: none; }
+.bd-row-note, .bd-row-wrong { margin: var(--sp-05) 0 0; padding: 0 var(--sp-25); font-size: var(--fs-sm); line-height: var(--lh); }
+.bd-row-note { color: var(--muted); }
+.bd-row-wrong { color: var(--danger-ink); }
+.bd-words { margin: var(--sp-15) 0 var(--sp-1) var(--sp-25); padding-left: var(--sp-25); border-left: 2px solid var(--hair); }
+.bd-words > ol { gap: var(--sp-1); }
+.bd-words li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-05); }
+.bd-words-acts { display: flex; gap: var(--sp-1); margin-top: var(--sp-1); }
+.bd-words-acts > :last-child { margin-inline-start: auto; }
+@media (forced-colors: active) { .bd-words { border-color: CanvasText; } }
