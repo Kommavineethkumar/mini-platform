@@ -97,3 +97,23 @@
 .mdl-use > :is(p, ul) { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
 .mdl-use > ul { padding: 0 0 0 var(--sp-5); font-variant-numeric: tabular-nums; }
 .mdl-use > strong { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+
+/* What an agent can do, and the tools it gets: a name, and beside it what it is for, each starting on its own line. */
+.set-terms { margin: 0; padding: var(--sp-1) 0 var(--sp-3); list-style: none; font-size: var(--fs-sm); line-height: var(--lh); }
+.set-terms > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 5fr); gap: var(--sp-05) var(--sp-4); padding: var(--sp-1) 0; }
+.set-terms > li > * { min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 620px) { .set-terms > li { grid-template-columns: minmax(0, 1fr); padding: var(--sp-15) 0; } }
+
+/* Connect an agent: the tabs already end in a line, so the first row under them draws none of its own. */
+.set-client-tabs { padding: var(--sp-1) 0 0; }
+.set-client-tabs + .set-row { border-top: 0; }
+
+/* A path and the buttons that use it: as tall as the field, and level with it when an error stands under it. */
+.set-path { display: flex; align-items: flex-start; gap: var(--sp-2); padding: 0 0 var(--sp-35); }
+.set-path > .btn, .pm-add > .btn { min-height: var(--field-h); }
+
+/* A quiet button that ends a row ends where the row does: its words, not the padding it keeps for its hover. */
+.set-list .tbl td:last-child > .btn.ghost, .set-long-bulk > .btn.ghost:last-child, .rcpt-act > .btn.ghost { margin-inline-end: calc(-1 * var(--sp-2)); }
+
+/* Widgets: a name over its app, with air above and below, as in the servers' table. */
+.set-table .tbl td { height: 48px; } /* style-ok: two lines and their air, as .mcp-list */
