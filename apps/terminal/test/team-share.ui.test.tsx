@@ -545,6 +545,135 @@ describe("as an item of Mini's", () => {
   });
 });
 
+describe("snippets", () => {
+  const DEPLOY = { id: "s1", name: "Deploy", text: "make deploy --token abc123", run: true };
+  const options = () => [...document.querySelectorAll<HTMLElement>('.snippick [role="option"]')].map((e) => e.querySelector(".snipname")?.textContent ?? "");
+  const group = () => document.querySelector<HTMLElement>('.snippick [role="group"]');
+  const search = () => document.querySelector<HTMLInputElement>('[aria-label="Search snippets"]');
+  const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await pause(40); };
+  const inRow = async (row: string, label: string) => { const r = find('.snippick [role="option"]', row), b = [...(r?.querySelectorAll("button") ?? [])].find((x) => x.textContent === label); if (!b) throw new Error(`no ${label} in ${r?.textContent}`); await act(async () => { b.click(); }); await pause(40); };
+  const openSnippets = async () => { await pick("Snippets…"); await until(() => expect(search()).not.toBeNull()); };
+  const wrote = async (label: string, value: string) => { const e = field(label); await act(async () => { if (e) { e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); } }); };
+
+  it("are private, and one goes to the team after the press, as it stands in the dialog", async () => {
+    f.stored.set("snippets/v1", [DEPLOY, { id: "s2", name: "Private one", text: "ssh home", run: false }]);
+    await boot();
+    await openSnippets();
+    expect(options()).toEqual(["Deployruns", "Private one"]);
+    expect(group()).toBeNull();
+    await inRow("Deploy", "Share…");
+    await until(() => expect(dialog()?.textContent).toContain("Share this snippet"));
+    expect(field("Command")?.value).toBe("make deploy --token {{secret}}");
+    expect(dialog()?.textContent).toContain("1 value that looks like a secret is now a part to fill in.");
+    expect(dialog()?.textContent).toContain("It does not run until they press Enter.");
+    await wrote("Command", "make deploy --token xyz789");
+    expect((find("button", "Share with Design") as HTMLButtonElement).disabled).toBe(true);
+    await press("button", "Cover it");
+    await wrote("Name", "Deploy the site");
+    expect(net.sent).toEqual([]);
+    await press("button", "Share with Design");
+    await until(() => expect(kim.snippets()).toMatchObject([{ name: "Deploy the site", text: "make deploy --token {{secret}}", by: "Sam" }]));
+    expect(net.sent).toHaveLength(1);
+    expect(JSON.stringify(net.sent)).not.toMatch(/abc123|xyz789|run|ssh home/);
+    // Back in the list, with the keyboard where it was, and the person's own as it was.
+    expect(f.toast.mock.lastCall?.[0]).toBe("Shared with Design");
+    expect(document.activeElement).toBe(search());
+    expect(options()).toEqual(["Deployruns", "Private one", "Deploy the siteby you"]);
+    expect(group()?.getAttribute("aria-label")).toBe("Shared with Design");
+    expect(f.stored.get("snippets/v1")).toMatchObject([DEPLOY, { id: "s2" }]);
+  });
+
+  it("can be changed and taken back by who shared them, and one with the same name takes the first one's place", async () => {
+    f.stored.set("snippets/v1", [{ id: "s1", name: "Logs", text: "tail -f log", run: false }]);
+    await boot();
+    await openSnippets();
+    await inRow("Logs", "Share…");
+    await press("button", "Share with Design");
+    await until(() => expect(options()).toEqual(["Logs", "Logsby you"]));
+    expect(document.querySelector('.snippick [role="option"]')?.textContent).not.toContain("Share…"); // it is there already
+    await inRow("by you", "Change");
+    expect(dialog()?.textContent).toContain("Change this snippet");
+    await wrote("Command", "tail -F log");
+    await press("button", "Save for Design");
+    await until(() => expect(kim.snippets()).toMatchObject([{ text: "tail -F log" }]));
+    await inRow("Logs", "Share…");
+    expect(dialog()?.textContent).toContain("It takes the place of the one you shared with this name.");
+    await press("button", "Share with Design");
+    await until(() => expect(kim.snippets()).toMatchObject([{ text: "tail -f log" }]));
+    await inRow("by you", "Stop sharing");
+    await until(() => expect(kim.snippets()).toEqual([]));
+    expect(options()).toEqual(["Logs"]);
+    expect(f.toast).toHaveBeenLastCalledWith("Stopped sharing", "Undo");
+    await toastPress("Undo");
+    await until(() => expect(kim.snippets()).toHaveLength(1));
+  });
+
+  it("of a teammate go to the prompt by the same keys, and never run", async () => {
+    f.stored.set("snippets/v1", [{ id: "s1", name: "Mine", text: "true", run: true }]);
+    await kim.shareSnippet({ name: "Deploy", text: "make deploy ENV={{env}}\u001b[A" });
+    const p = [...net.entries].find(([k]) => k.startsWith("p~"));
+    if (p && "value" in p[1]) Object.assign(p[1].value as object, { run: true }); // a changed app that asks for more
+    await boot();
+    await openSnippets();
+    await until(() => expect(options()).toEqual(["Mineruns", "Deployby Kim"]));
+    expect(find('.snippick [role="option"]', "by Kim")?.textContent).not.toMatch(/Change|Stop sharing|Edit|Delete|Share/);
+    await key("ArrowDown");
+    expect(search()?.getAttribute("aria-activedescendant")).toBe("snip-o-1");
+    await key("Enter");
+    const form = document.querySelector<HTMLFormElement>(".snippick form"), env = form?.querySelector("input");
+    expect(form?.textContent).toContain("Insert");
+    await act(async () => { if (env) { env.value = "prod"; env.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await act(async () => { form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await until(() => expect(typed()).toBe("make deploy ENV=prod[A"));
+    await until(() => expect(search()).toBeNull());
+    expect(document.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true);
+    expect(typed()).not.toContain("\r");
+  });
+
+  it("of a teammate with several lines are not put where a shell would run them, and the list stays", async () => {
+    await kim.shareSnippet({ name: "Both", text: "cd x\nrm -rf y" });
+    await boot();
+    await openSnippets();
+    await until(() => expect(options()).toEqual(["Bothby Kimand 1 more line"]));
+    await key("Enter");
+    expect(f.toast.mock.lastCall?.[0]).toContain("this shell would run them at once");
+    expect(typed()).toBe("");
+    await feed("\u001b[?2004h");
+    await key("Enter");
+    await until(() => expect(typed()).toContain("cd x"));
+    expect(typed()).toBe("\u001b[200~cd x\rrm -rf y\u001b[201~");
+  });
+
+  it("are a viewer's to use and copy, through the form that shows the whole text", async () => {
+    await kim.shareSnippet({ name: "Logs", text: "tail -f log" });
+    await boot(teamScope("viewer", SAM));
+    await openSnippets();
+    await until(() => expect(options()).toEqual(["Logsby Kim"]));
+    await inRow("Logs", "Save a copy");
+    const form = document.querySelector<HTMLFormElement>(".snippick form");
+    expect(form?.querySelector("textarea")?.value).toBe("tail -f log");
+    await act(async () => { form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await until(() => expect(options()).toEqual(["Logs", "Logsby Kim"]));
+    expect(f.stored.get("snippets/v1")).toMatchObject([{ name: "Logs", text: "tail -f log", run: false }]);
+    expect(document.querySelector(".snippick")?.textContent).not.toMatch(/Share…|Save a copy/);
+    await act(async () => { const s = kim.snippets()[0]; if (s) await kim.stop(s.key); });
+    await until(() => expect(group()).toBeNull());
+  });
+
+  it("are the person's own alone in a personal workspace, and say when the team's cannot be reached", async () => {
+    f.stored.set("snippets/v1", [DEPLOY]);
+    await kim.shareSnippet({ name: "Logs", text: "tail -f log" });
+    await boot(personalScope());
+    await openSnippets();
+    expect(document.querySelector(".snippick")?.textContent).not.toMatch(/Share|Logs/);
+    await act(async () => { render(null, root); });
+    await boot(undefined, {}, { ...device(teamScope("member", SAM), net).collab, room: async () => { throw new Error("no"); } } as MiniCollab);
+    await openSnippets();
+    expect(document.querySelector(".snippick")?.textContent).toContain("Could not reach your team's snippets. Try again");
+    expect(options()).toEqual(["Deployruns"]);
+  });
+});
+
 it("keeps the keyboard in the list when the row it was on goes, and gives it back to the terminal on Escape", async () => {
   await kim.share(what({ command: "one" }));
   await pause(5);

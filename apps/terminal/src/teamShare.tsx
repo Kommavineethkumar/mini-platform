@@ -1,20 +1,20 @@
-// Sharing a command with the workspace, the app's part: App.tsx calls `useTeamShare` once and places what it returns. In a personal
-// workspace all of it is absent and no room is opened. The dialogs and the list are loaded when one is first opened.
+// Sharing a command or a snippet with the workspace, the app's part: App.tsx calls `useTeamShare` once and places what it returns.
+// In a personal workspace all of it is absent and no room is opened. The dialogs and the list are loaded when one is first opened.
 import { mini, type CollabScope, type MiniShared, type SharedInfo } from "@mini/sdk";
 import { IconButton } from "@mini/kit";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CmdEntry } from "./cmdLog";
-import { draftOfCommand, draftOfText, plainName, shareTitle, type Draft } from "./commandShare";
+import { draftOfCommand, draftOfSnippet, draftOfText, plainName, shareTitle, type Draft, type SnippetDraft } from "./commandShare";
 import { putAtPrompt } from "./commandLabs";
 import { copyToClipboard, type LiveSession } from "./live";
-import { openShareRoom, type ShareRoom, type TeamShare } from "./shareRoom";
+import { openShareRoom, type ShareRoom, type TeamShare, type TeamSnippet } from "./shareRoom";
 
-type Views = Pick<typeof import("./ShareDialog"), "ShareDialog"> & Pick<typeof import("./SharedPanel"), "SharedPanel" | "ReadShare">;
+type Views = Pick<typeof import("./ShareDialog"), "ShareDialog" | "ShareSnippetDialog"> & Pick<typeof import("./SharedPanel"), "SharedPanel" | "ReadShare">;
 let views: Views | null = null;
 const loadViews = async (): Promise<void> => {
   const [a, b] = await Promise.all([import("./ShareDialog"), import("./SharedPanel")]);
-  views = { ShareDialog: a.ShareDialog, SharedPanel: b.SharedPanel, ReadShare: b.ReadShare };
+  views = { ShareDialog: a.ShareDialog, ShareSnippetDialog: a.ShareSnippetDialog, SharedPanel: b.SharedPanel, ReadShare: b.ReadShare };
 };
 
 /** When this person last looked, by workspace: the time the newest thing they saw reached it, by the workspace's own clock. */
@@ -43,6 +43,21 @@ export interface TeamShareDeps {
   opening(): void;
 }
 
+/** The team's snippets, for the snippet list. */
+export interface TeamSnippets {
+  /** The workspace or project. */
+  name: string;
+  list: readonly TeamSnippet[];
+  /** This person may share too. */
+  canShare: boolean;
+  /** Opens the dialog that shows what would go. */
+  onShare(s: Pick<TeamSnippet, "name" | "text">): void;
+  onChange(s: TeamSnippet): void;
+  onStop(s: TeamSnippet): void;
+  /** Only when they could not be reached. */
+  onRetry?: (() => void) | undefined;
+}
+
 export interface TeamShareApp {
   /** Terminal is open in a team workspace where this person may share. */
   canShare: boolean;
@@ -52,6 +67,10 @@ export interface TeamShareApp {
   shareLast(): void;
   shareEntry(e: CmdEntry): void;
   shareText(text: string): void;
+  /** Absent in a personal workspace. */
+  snippets: TeamSnippets | undefined;
+  /** Put a teammate's command at the prompt, where it waits for Enter. False when it was not, and the person has been told why. */
+  put(command: string, before?: () => void): Promise<boolean>;
   /** "Shared by your team", for the tab bar: how the list is reached, and where it says that something is new. */
   button: JSX.Element | null;
   panel: JSX.Element | null;
@@ -67,6 +86,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const [looked, setLooked] = useState<Looked | null>(null);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [snippet, setSnippet] = useState<SnippetDraft | null>(null);
   const [reading, setReading] = useState<string | null>(null);
   const undo = useRef<(() => Promise<void>) | null>(null);
   /** The room while it opens, for a share that is pressed before it has. */
@@ -98,9 +118,10 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     opening.current = wait.catch(() => { if (live) setFailed(true); return null; });
     return () => { live = false; for (const off of offs) off(); mine?.close(); setRoom(null); };
   }, [key, tries]);
-  useEffect(() => () => { setOpen(false); setDraft(null); setReading(null); undo.current = null; }, [key]);
+  useEffect(() => () => { setOpen(false); setDraft(null); setSnippet(null); setReading(null); undo.current = null; }, [key]);
 
   const shares = useMemo(() => room?.list() ?? [], [room, turn]);
+  const snippets = useMemo(() => room?.snippets() ?? [], [room, turn]);
   const last = key && looked ? looked[key] ?? 0 : Number.POSITIVE_INFINITY;
   const seen = Math.max(0, ...theirs(shares));
   // While the list is open, what comes is seen.
@@ -129,7 +150,9 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     if (c.name === "toast.action" && (a === "Show" || a === "Undo")) toasts.current[a]?.();
   }) : undefined, [key]);
 
-  const compose = (next: Draft) => { void loadViews().then(() => setDraft(next), () => mini.ui.toastError("Could not open this. Try again.")); };
+  const retry = () => setTries((n) => n + 1);
+  const inDialog = (show: () => void) => { void loadViews().then(show, () => mini.ui.toastError("Could not open this. Try again.")); };
+  const compose = (next: Draft) => inDialog(() => setDraft(next));
   const shareEntry = (e: CmdEntry) => compose(draftOfCommand(e, d.session()?.log?.output(e) ?? null, Date.now()));
   const shareLast = () => {
     const last = d.session()?.last, e = last?.entry;
@@ -144,7 +167,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const read = reading ? shares.find((s) => s.key === reading) : undefined;
   const [looking, setLooking] = useState(true);
   useEffect(() => mini.onActive(setLooking), []);
-  const named = read && !read.waiting && !draft && looking && room?.scope === key ? read : undefined;
+  const named = read && !read.waiting && !draft && !snippet && looking && room?.scope === key ? read : undefined;
   const itemKey = named?.key, title = named && shareTitle(named, 80);
   useEffect(() => { sharedApi()?.show(itemKey && title ? { key: itemKey, title } : null); }, [itemKey, title]);
   useEffect(() => () => sharedApi()?.show(null), []);
@@ -152,20 +175,30 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   useEffect(() => sharedApi()?.onInfo(setInfo), []);
   // A teammate's link. It can come before the room has loaded: what opens says so until then. A share being written stays on top.
   const writing = useRef(false);
-  writing.current = !!draft;
+  writing.current = !!draft || !!snippet;
   useEffect(() => sharedApi()?.onOpen((k) => {
     if (!teamScope()) { mini.ui.toastError("That command is shared with a team. Switch to that workspace, then open it again."); return; }
     if (writing.current) mini.ui.toast("The shared command opens when you are done here");
-    void loadViews().then(() => setReading(k), () => mini.ui.toastError("Could not open this. Try again."));
+    inDialog(() => setReading(k));
   }), []);
-  const send = async (what: Parameters<ShareRoom["share"]>[0]) => {
-    const sending = draft, to = room ?? await opening.current;
-    if (!to) { setTries((n) => n + 1); throw new Error("Your team's list could not be reached. Check your connection and try again."); }
-    const waits = await to.share(what);
-    setDraft((d) => (d === sending ? null : d));
-    mini.ui.toast(waits ? `You are offline. It goes out to ${name} when you are back online` : `Shared with ${name}`, "Show");
+  const reach = async (): Promise<ShareRoom> => {
+    const to = room ?? await opening.current;
+    if (to) return to;
+    retry();
+    throw new Error("Your team's list could not be reached. Check your connection and try again.");
   };
-  const stop = async (s: TeamShare) => {
+  const sent = (waits: boolean, done = `Shared with ${name}`) => (waits ? `You are offline. It goes out to ${name} when you are back online` : done);
+  const send = async (what: Parameters<ShareRoom["share"]>[0]) => {
+    const sending = draft, waits = await (await reach()).share(what);
+    setDraft((d) => (d === sending ? null : d));
+    mini.ui.toast(sent(waits), "Show");
+  };
+  const sendSnippet = async (what: Parameters<ShareRoom["shareSnippet"]>[0], at?: string) => {
+    const sending = snippet, waits = await (await reach()).shareSnippet(what, at);
+    setSnippet((d) => (d === sending ? null : d));
+    mini.ui.toast(sent(waits, sending?.key ? `Changed for ${name}` : undefined));
+  };
+  const stop = async (s: Pick<TeamShare, "key">) => {
     try {
       undo.current = await room?.stop(s.key) ?? null;
       setReading(null);
@@ -174,18 +207,23 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   };
   const state = failed ? "failed" : room?.status ?? "loading";
   const unseen = open ? 0 : theirs(shares).filter((t) => t > last).length;
-  const put = async (command: string) => {
+  const put = async (command: string, before = () => setReading(null)) => {
     const pane = d.session();
     // A tab in a line would ask the shell to complete it.
-    if (!pane || !(await putAtPrompt(pane, command.includes("\n") ? command : command.replaceAll("\t", " "), d.broadcasting(), () => { setReading(null); if (d.activeId) d.showTerminal(d.activeId); }))) return;
+    if (!pane || !(await putAtPrompt(pane, command.includes("\n") ? command : command.replaceAll("\t", " "), d.broadcasting(), () => { before(); if (d.activeId) d.showTerminal(d.activeId); }))) return false;
     if (d.over) setOpen(false);
     // After the dialog has given the keyboard back to the row it came from.
     setTimeout(() => { if (now.current.session() === pane) pane.focus(); }, 0);
+    return true;
   };
 
   return {
     canShare: !!key && canShare, open: open && !!key && !!V, hide: () => setOpen(false),
-    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)),
+    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), put,
+    snippets: key ? {
+      name, list: snippets, canShare, onStop: (s) => void stop(s), onRetry: failed ? retry : undefined,
+      onShare: (s) => inDialog(() => setSnippet(draftOfSnippet(s))), onChange: ({ key: at, name: called, text }) => inDialog(() => setSnippet({ key: at, name: called, text, covered: 0 })),
+    } : undefined,
     // Someone who may only look has no use for it before there is something to see.
     button: key && (canShare || open || shares.length > 0) ? (
       <span class="teambtn" data-new={unseen ? "" : undefined}>
@@ -193,11 +231,12 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
       </span>
     ) : null,
     panel: open && key && V && looked ? <V.SharedPanel key={key} shares={shares} state={state} canShare={canShare} lookedAt={last} over={d.over} focus={takeFocus.current}
-      onRead={(s) => setReading(s.key)} onShareLast={shareLast} onRetry={() => setTries((n) => n + 1)} onClose={close} /> : null,
+      onRead={(s) => setReading(s.key)} onShareLast={shareLast} onRetry={retry} onClose={close} /> : null,
     dialog: !key || !V ? null
       : draft ? <V.ShareDialog draft={draft} team={name} offline={room?.status === "offline"} makesWay={room?.makesWay ?? none} onShare={send} onClose={() => setDraft(null)} />
+      : snippet ? <V.ShareSnippetDialog draft={snippet} team={name} offline={room?.status === "offline"} mine={snippets.filter((s) => s.mine)} onShare={sendSnippet} onClose={() => setSnippet(null)} />
       : reading ? <V.ReadShare key={reading} share={read} state={state} discuss={named && info?.available ? { count: info.comments, open: () => sharedApi()?.discuss() } : undefined}
-          onRetry={() => setTries((n) => n + 1)} onStop={(s) => void stop(s)} onClose={() => setReading(null)}
+          onRetry={retry} onStop={(s) => void stop(s)} onClose={() => setReading(null)}
           onCopy={(text, said) => { void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast(said) : mini.ui.toastError("Could not copy"))); }}
           onPut={d.activeId ? (command) => void put(command) : undefined} />
       : null,

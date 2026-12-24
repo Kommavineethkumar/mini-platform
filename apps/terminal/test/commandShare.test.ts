@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMMAND_MAX, COVERED, NOTE_MAX, OUTPUT_BYTES, OUTPUT_LINES, coverText, draftOfCommand, draftOfText, isShareKey, lastThatFits, plainName, plainText, problemWith,
-  readShared, runLine, secretsIn, shareKey, shareTitle, stored,
+  COMMAND_MAX, COVERED, NOTE_MAX, OUTPUT_BYTES, OUTPUT_LINES, coverSnippet, coverText, draftOfCommand, draftOfSnippet, draftOfText, isShareKey, lastThatFits, plainName, plainText, problemWith,
+  readShared, readSharedSnippet, runLine, secretsIn, secretsInSnippet, shareKey, shareTitle, stored,
 } from "../src/commandShare";
 
 const entry = { command: "npm test", untold: null, running: false, exit: 1, startedAt: 1000, endedAt: 4200 } as const;
@@ -117,5 +117,34 @@ describe("what comes in", () => {
     expect(shareTitle({ command: "make \\\n  all", output: "" })).toBe("make \\ …");
     expect(shareTitle({ command: "", output: "\nfirst\nsecond" })).toBe("first");
     expect(shareTitle({ command: "x".repeat(300), output: "" }, 80)).toBe(`${"x".repeat(80)}…`);
+  });
+});
+
+describe("a snippet", () => {
+  it("does not take a part to fill in for a secret, and makes a secret one", () => {
+    for (const fine of ["deploy --token {{token}}", "curl -H 'Authorization: Bearer {{ key }}' x", "API_KEY={{key}} make deploy", "> out", "psql postgres://me:{{password}}@h/db"]) {
+      expect(secretsInSnippet("Deploy", fine), fine).toBe(0);
+      expect(coverSnippet(fine)).toEqual({ text: fine, n: 0 });
+    }
+    expect(secretsInSnippet("Deploy", "deploy --token abc123")).toBe(1);
+    expect(coverSnippet("deploy --token abc123 --env {{env}}")).toEqual({ text: "deploy --token {{secret}} --env {{env}}", n: 1 });
+    expect(coverSnippet("cd x\nTOKEN=abc123 make deploy")).toEqual({ text: "cd x\nTOKEN={{secret}} make deploy", n: 1 });
+    const pem = `cat > k <<E\n-----BEGIN PRIVATE KEY-----\n${"MIIEvQ".repeat(10)}\n-----END PRIVATE KEY-----\nE`;
+    expect(coverSnippet(pem).text).not.toContain("MIIE");
+    // Two are two parts, and none takes the name of one that is there.
+    const two = coverSnippet("A_TOKEN=one B_TOKEN=two x {{secret}}");
+    expect(two).toEqual({ text: "A_TOKEN={{secret_2}} B_TOKEN={{secret_3}} x {{secret}}", n: 2 });
+    expect(secretsInSnippet("", two.text)).toBe(0);
+    expect(draftOfSnippet({ name: " Log\nin ", text: " login --password hunter22 " })).toEqual({ name: "Log in", text: "login --password {{secret}}", covered: 1 });
+  });
+
+  it("comes in cleaned, bounded, and with no word on running", () => {
+    const sent = { v: 1, kind: "snippet", by: "Kim", at: 5, name: "Deploy", text: "make deploy" };
+    expect(readSharedSnippet(sent)).toEqual(sent);
+    expect(readSharedSnippet({ ...sent, run: true, id: "x" })).toEqual(sent);
+    expect(readSharedSnippet({ ...sent, name: "De\u202eploy\nnow", text: "\u200bmake\u001b[A\u0003\r\nx\r\n" })).toMatchObject({ name: "Deploy now", text: "make[A\nx" });
+    expect(readSharedSnippet({ ...sent, name: "n".repeat(999) })?.name).toHaveLength(60);
+    for (const bad of [null, "x", { ...sent, v: 2 }, { ...sent, kind: "command" }, { ...sent, name: "" }, { ...sent, name: { toString: () => "x" } }, { ...sent, text: "\u200b\n" }, { ...sent, text: ["x"] }, { ...sent, text: "x".repeat(COMMAND_MAX + 1) }]) expect(readSharedSnippet(bad)).toBeNull();
+    expect(readShared(sent)).toBeNull();
   });
 });

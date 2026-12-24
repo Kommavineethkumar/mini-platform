@@ -142,6 +142,53 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await until("the Portal to hold it no more", () => !JSON.stringify(held.entries()).includes("echo again"));
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
+
+  it("Sam shares one of his snippets, and Vic, who may only look, has it at his own prompt without it running", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-snip-")), ran = join(dir, "ran");
+    const t = await team({ people: ["Sam", { name: "Vic", role: "viewer" }], apps: [APP] });
+    let watch: { close(): void } | undefined;
+    try {
+      const [ms, mv] = await Promise.all(["Sam", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini];
+      const held = await rawRoom(mv);
+      watch = held;
+      await ms.kv.set("snippets/v1", [{ id: "s1", name: "Mark it", text: `echo {{word}} > ${ran}`, run: true }, { id: "s2", name: "Mine alone", text: "ssh home", run: false }]);
+      const sam = await pageOf(ms), vic = await pageOf(mv);
+      for (const p of [sam, vic]) await p.shell();
+      const open = async (p: Page) => { await p.press("More"); await p.press(/^Snippets…/); await until("the list", () => p.root.querySelector(".snippick [role=option]")); };
+      const row = (p: Page, words: string) => [...p.root.querySelectorAll<HTMLElement>(".snippick [role=option]")].find((r) => r.textContent?.includes(words));
+
+      await open(sam);
+      expect(row(sam, "Mark it")?.textContent).toContain("runs");
+      await sam.press("Share…");
+      const box = await until("Sam's dialog", () => dialog("Share this snippet"));
+      expect(field(box, "Command").value).toBe(`echo {{word}} > ${ran}`);
+      await rest(500);
+      expect(held.entries()).toEqual([]);
+      await sam.press("Share with Studio");
+      await until("the snippet", () => held.entries().length === 1);
+      expect(held.entries()[0]?.value).toEqual({ v: 1, kind: "snippet", by: "Sam", at: expect.any(Number), name: "Mark it", text: `echo {{word}} > ${ran}` });
+
+      await open(vic);
+      const his = await until("Sam's snippet for Vic", () => row(vic, "by Sam"));
+      expect(his.textContent).not.toMatch(/runs|Share|Change/);
+      await acting(async () => { his.click(); });
+      const word = await until("the part to fill in", () => vic.root.querySelector<HTMLInputElement>(".snipform input"));
+      await acting(async () => { word.value = "hello"; word.dispatchEvent(new Event("input", { bubbles: true })); });
+      await vic.press("Insert");
+      await until("the command at Vic's prompt", async () => (await vic.screen()).includes("echo hello >"));
+      await rest(700);
+      expect(existsSync(ran)).toBe(false);
+      expect(await sam.screen()).not.toContain("echo hello");
+      await vic.type("\r"); // his own Enter
+      await until("it to run", () => existsSync(ran));
+
+      await sam.press("Stop sharing");
+      await until("the Portal to hold it no more", () => !JSON.stringify(held.entries()).includes("Mark it"));
+      await vic.press("More");
+      await vic.press(/^Snippets…/);
+      await until("Vic's empty list", () => vic.root.querySelector(".snippick")?.textContent?.includes("No snippets yet"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
 });
 
 // ---- the page

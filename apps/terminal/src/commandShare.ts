@@ -1,4 +1,4 @@
-// Sharing one command and what it printed with the workspace: what may go, and what is taken from what came. Pure: no DOM, no SDK.
+// Sharing one command and what it printed, or a saved snippet, with the workspace: what may go, and what is taken from what came. Pure: no DOM, no SDK.
 //
 // On the way out: plain text, with values that look like secrets replaced, and only the last part of a long output. The person sees
 // that text and may change it before it goes (ShareDialog.tsx). On the way in: a teammate wrote it, so every field is checked,
@@ -7,6 +7,7 @@
 import type { CmdEntry } from "./cmdLog";
 import { took } from "./cmdStatus";
 import { isSecretLine } from "./history";
+import { PLACE, placeholders } from "./profiles";
 import { coverLines, startsInKey } from "./secretCover";
 
 export const COMMAND_MAX = 4000;
@@ -14,12 +15,16 @@ export const COMMAND_MAX = 4000;
 export const OUTPUT_BYTES = 44 * 1024;
 export const OUTPUT_LINES = 1000;
 export const NOTE_MAX = 300;
+/** A person's name, and a snippet's. */
+export const NAME_MAX = 60;
 /** Stands where a covered value was. secretCover.ts reads "<…>" as a place for a value, so it is not covered twice. */
 export const COVERED = "<covered>";
 
 /** How a command ended: `exit` null means it was stopped, `took` null that the time is not known. */
 export interface Run { exit: number | null; took: number | null; running?: true }
 export interface SharedCommand { v: 1; kind: "command"; by: string; at: number; command: string; output: string; /** Earlier lines that were left out. */ left: number; run: Run | null; note: string }
+/** A saved command for everyone. Whether its owner has it run at once is left out: at a teammate's prompt it waits for Enter. */
+export interface SharedSnippet { v: 1; kind: "snippet"; by: string; at: number; name: string; text: string }
 
 // ---- text
 
@@ -33,8 +38,8 @@ const lineBreaks = (s: string) => s.replace(/\r\n?|[\u2028\u2029]/g, "\n");
 export const plainText = (s: string): string => lineBreaks(s).replace(UNSEEN, "");
 /** Words a person wrote, on several lines at most. */
 export const plainWords = (s: string, max: number): string => cut(lineBreaks(s).replace(UNSEEN_IN_WORDS, "").trim(), max);
-/** A person's name: one line. */
-export const plainName = (v: unknown): string => (typeof v === "string" ? plainWords(v.slice(0, 1000), 200).replace(/\s+/g, " ").slice(0, 60).trim() : "");
+/** A person's name, or a snippet's: one line. */
+export const plainName = (v: unknown): string => (typeof v === "string" ? plainWords(v.slice(0, 1000), 200).replace(/\s+/g, " ").slice(0, NAME_MAX).trim() : "");
 /** At most `max` UTF-16 units, never half a character. */
 const cut = (s: string, max: number) => (s.length > max ? s.slice(0, max).replace(/[\ud800-\udbff]$/, "").trimEnd() : s);
 
@@ -89,6 +94,19 @@ export const secretsIn = (command: string, output: string): number => {
   return (inCommand || (isSecretLine(command.replace(ALREADY, "")) ? 1 : 0)) + coverText(output).n;
 };
 
+/** secretCover.ts reads a line that begins with a name as a setting, whose value is all the rest. In a command it ends at the next space. */
+const asTyped = (text: string) => text.replace(/^/gm, "> ");
+/** A snippet's parts to fill in stand where a value goes, and are none. */
+export const secretsInSnippet = (name: string, text: string): number => secretsIn(asTyped(text.replace(PLACE, COVERED)), name);
+
+/** A snippet's values that look like secrets, each made a part to fill in: everyone puts their own there. */
+export function coverSnippet(text: string): { text: string; n: number } {
+  const parts: string[] = [], taken = placeholders(text);
+  const covered = coverText(asTyped(text.replace(PLACE, (part) => `<part-${parts.push(part) - 1}>`)));
+  const next = () => { let i = 1, name = "secret"; while (taken.includes(name)) name = `secret_${++i}`; taken.push(name); return `{{${name}}}`; };
+  return { text: covered.text.replace(/^> /gm, "").replaceAll(COVERED, next).replace(/<part-(\d+)>/g, (all, i: string) => parts[Number(i)] ?? all), n: covered.n };
+}
+
 // ---- going out
 
 /** What the dialog opens with. */
@@ -123,6 +141,12 @@ export function draftOfCommand(e: Pick<CmdEntry, "command" | "untold" | "running
   };
 }
 
+export interface SnippetDraft { /** The one of mine that this changes. */ key?: string; name: string; text: string; covered: number }
+export function draftOfSnippet(s: { name: string; text: string }): SnippetDraft {
+  const { text, n } = coverSnippet(plainText(s.text).trim());
+  return { name: plainName(s.name), text, covered: n };
+}
+
 export const draftOfText = (text: string): Draft => ({ command: null, run: null, ...tidyOutput(text.replace(/^\s*\n|\s+$/g, "")) });
 
 /** Why this cannot go as it stands, or null. */
@@ -139,16 +163,25 @@ export function problemWith(command: string, output: string): string | null {
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const whole = (v: unknown, max: number): number | null => (typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= max ? v : null);
 
+const readAt = (v: unknown): number => (typeof v === "number" && v > 0 && v < 1e14 ? v : 0);
+
 function readRun(v: unknown): Run | null {
   if (!isRec(v)) return null;
   const ms = typeof v.took === "number" && v.took >= 0 && v.took < 1e10 ? v.took : null;
   return { exit: whole(v.exit, 2 ** 31), took: ms, ...(v.running === true ? { running: true as const } : {}) };
 }
 
-/** What a room's entry says, made safe to show, or null when it is not one of ours. */
+/** The same for a snippet. */
+export function readSharedSnippet(v: unknown): SharedSnippet | null {
+  if (!isRec(v) || v.v !== 1 || v.kind !== "snippet" || typeof v.text !== "string") return null;
+  const name = plainName(v.name), text = plainText(v.text).trim();
+  return name && text && text.length <= COMMAND_MAX ? { v: 1, kind: "snippet", by: plainName(v.by), at: readAt(v.at), name, text } : null;
+}
+
+/** What a room's entry says, made safe to show, or null when it is not a shared command. */
 export function readShared(v: unknown): SharedCommand | null {
   if (!isRec(v) || v.v !== 1 || v.kind !== "command" || typeof v.command !== "string" || typeof v.output !== "string") return null;
-  const by = plainName(v.by), at = typeof v.at === "number" && v.at > 0 && v.at < 1e14 ? v.at : 0;
+  const by = plainName(v.by), at = readAt(v.at);
   const command = plainText(v.command).trim();
   // Half a command is not one to run: too long is not a command at all.
   if (command.length > COMMAND_MAX) return null;
@@ -164,7 +197,10 @@ export function readShared(v: unknown): SharedCommand | null {
 
 const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 export const shareKey = (me: string) => `s~${newId()}~${me}`;
-export const isShareKey = (key: string, by: string): boolean => /^s~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key)?.[1] === by;
+export const snippetKey = (me: string) => `p~${newId()}~${me}`;
+const wroteKey = (key: string, by: string) => /^.~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key)?.[1] === by;
+export const isShareKey = (key: string, by: string): boolean => key.startsWith("s~") && wroteKey(key, by);
+export const isSnippetKey = (key: string, by: string): boolean => key.startsWith("p~") && wroteKey(key, by);
 /** Terminal 1.16 kept replies beside the shares. Mini's discussion has their place; each writer's own go when they share again. */
 export const isOldReply = (key: string): boolean => key.startsWith("r~");
 
