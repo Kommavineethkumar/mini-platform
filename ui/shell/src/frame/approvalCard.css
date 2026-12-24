@@ -103,6 +103,7 @@
 .ac-chip:active:not(:disabled), .ac-choice:active:not(:disabled) { background-image: linear-gradient(var(--press), var(--press)); }
 /* Without colour the checked chip or choice still shows: every one gets a border, the checked one the system's Highlight. */
 @media (forced-colors: active) {
+  .approval-card { border: var(--bw) solid CanvasText; }
   .ac-chip, .ac-choice { border: var(--bw) solid ButtonText; }
   .ac-chip.on, .ac-choice.on { outline: var(--bw-strong) solid Highlight; outline-offset: var(--bw); }
 }

@@ -133,3 +133,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-look { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); overflow-wrap: anywhere; }
 /* Which things need somebody else to look after them: a long list scrolls in the form. */
 .bl-picks { display: grid; gap: var(--sp-1); }
+
+/* Forced colours drop shadows and fills: the cards keep an edge. */
+@media (forced-colors: active) {
+  .bl-card, .bl-beside-card { border: 1px solid CanvasText; }
+}

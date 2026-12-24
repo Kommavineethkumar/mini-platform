@@ -488,3 +488,9 @@ html:is([data-motion="reduced"], [data-motion="off"]) .ts-called { animation: no
 .ts[data-narrow] .ts-give-do { box-sizing: border-box; flex: 1 1 100%; flex-wrap: wrap; padding: var(--sp-2) var(--sp-4) var(--sp-3); }
 .ts[data-narrow] .ts-give-do > div { flex: 1 1 100px; width: auto; min-width: 0; }
 .ts[data-narrow] .ts-give-do > div:first-child { flex-basis: 100%; }
+
+/* Windows contrast themes take fills and shadows away: the cards get a drawn edge, and what is chosen or open an outline. */
+@media (forced-colors: active) {
+  .ts-line, .ts-panel, .ts-key, .ts-sheet, .ts-check[data-open], .ts-steps, .ts-grid-box, .ts-look, .ts-card, .ts-socket, .ts-calls-none { border: 1px solid CanvasText; }
+  .ts-req:has(> [aria-current="page"]), .ts-part[aria-expanded="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
