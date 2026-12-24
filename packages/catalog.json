@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.58.0",
-    "sha256": "487a4bcba7a8584a6f0747952efd549e4ecd93bc4dc2753cec1c7d92cadb20c3",
-    "size": 2237523,
+    "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
+    "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -5878,8 +5878,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.3.1",
-    "sha256": "30c23d88fca5fcfee5586bfec9c49f108fe01990395d69f8ea00809f70af6147",
-    "size": 329634,
+    "sha256": "c76159082536270597e804d4001187021d037bb2df43566b50d555351ece2b91",
+    "size": 322511,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7888,14 +7888,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.15.0",
-    "sha256": "ea7f54e741ed41ddff60cfdfdded06fbf451d7545a8969044bd36bd90f7b0a24",
-    "size": 296293,
+    "version": "0.14.0",
+    "sha256": "6e91e7b6c17dd326332e8b3e165686d775e195b3978948aca9db71b4e95e5085",
+    "size": 294002,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.15.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10735,7 +10735,7 @@
         {
           "id": "belongings.remind.v1",
           "title": "Morning reminder",
-          "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked or needs its regular care. Nobody else can call it.",
+          "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked. Nobody else can call it.",
           "input": {
             "type": "object",
             "properties": {}
@@ -10842,37 +10842,6 @@
                     "needsSomeoneToLookAfterIt": {
                       "type": "boolean",
                       "description": "Only when whoever looks after it wants somebody else to: any teammate who may change the list can take that over"
-                    },
-                    "regularCare": {
-                      "type": "object",
-                      "description": "What it needs every so often",
-                      "properties": {
-                        "what": {
-                          "type": "string"
-                        },
-                        "every": {
-                          "type": "string",
-                          "description": "Like “every 3 months”"
-                        },
-                        "lastDone": {
-                          "type": "string",
-                          "description": "YYYY-MM-DD"
-                        },
-                        "lastDoneBy": {
-                          "type": "string",
-                          "description": "“You” for the person; left out when nobody said who did it"
-                        },
-                        "dueOn": {
-                          "type": "string",
-                          "description": "The day it is due next, or was due, YYYY-MM-DD"
-                        }
-                      },
-                      "required": [
-                        "what",
-                        "every",
-                        "lastDone",
-                        "dueOn"
-                      ]
                     },
                     "askFirst": {
                       "type": "boolean",
@@ -11146,7 +11115,7 @@
           "key": "remind",
           "type": "boolean",
           "title": "Remind me in the morning",
-          "description": "One short notice on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed, booked or due for its regular care. Only while Mini is open. After a change here, open Belongings once.",
+          "description": "One short notice on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. Only while Mini is open. After a change here, open Belongings once.",
           "default": false
         },
         {
@@ -11174,8 +11143,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.17.0",
-    "sha256": "7372b398b545a0e568f827292b355d174dba95de50c6a099e6b28becf114d077",
-    "size": 299352,
+    "sha256": "ef698a375cefe8d50766824257efe94d606bbe1d75929cb853f89f0318033086",
+    "size": 299346,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -15047,14 +15016,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.45.0",
-    "sha256": "0d775017bd741686bca624fc9fc650d8c47f41f81303bfa000d95757f46eff40",
-    "size": 1305267,
+    "version": "1.46.0",
+    "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
+    "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.45.0",
+      "version": "1.46.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19677,13 +19646,6 @@
           "default": false
         },
         {
-          "key": "labsPageLinks",
-          "type": "boolean",
-          "title": "Labs: What links to this page",
-          "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsNotices",
           "type": "boolean",
           "title": "Labs: Say no to cookie notices",
@@ -19732,8 +19694,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.13.0",
-    "sha256": "0f1fca7bf6e7dcfd93f8b09a9ff1f515b753838b5c0cafb7bb6d2da1b79da8c9",
-    "size": 1208736,
+    "sha256": "557437067b4537c9b3e2e62ad56f89f509f59b863bbcf668f25fa9c65036f4db",
+    "size": 1156754,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -20244,162 +20206,6 @@
           },
           "sideEffect": "local",
           "handler": "worker"
-        },
-        {
-          "id": "builder.app.take.v1",
-          "title": "Keep a copy of an app from another workspace",
-          "description": "For Mini's own window only, after the person chose Copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already. Nothing is installed, shared or published.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "from": {
-                "type": "object",
-                "description": "The app it is copied from.",
-                "properties": {
-                  "workspace": {
-                    "type": "string",
-                    "maxLength": 200
-                  },
-                  "app": {
-                    "type": "string",
-                    "maxLength": 100
-                  },
-                  "number": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "version": {
-                    "type": "string",
-                    "maxLength": 64
-                  }
-                },
-                "required": [
-                  "workspace",
-                  "app",
-                  "number",
-                  "version"
-                ]
-              },
-              "name": {
-                "type": "string",
-                "maxLength": 80
-              },
-              "about": {
-                "type": "string",
-                "maxLength": 2000
-              },
-              "icon": {
-                "type": "object",
-                "description": "The symbol and the colour of its icon, when the person chose them."
-              },
-              "header": {
-                "type": "object",
-                "description": "What the app says of itself: its name, what it is for, its icon and what it uses."
-              },
-              "html": {
-                "type": "string",
-                "maxLength": 98304,
-                "description": "The app's page. It is checked and cleaned again before it is kept."
-              },
-              "onto": {
-                "type": "string",
-                "maxLength": 100,
-                "description": "The copy here that gets this as its next version. Left out: a new app."
-              }
-            },
-            "required": [
-              "from",
-              "name",
-              "header",
-              "html"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "project": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "number": {
-                "type": "integer",
-                "description": "The version that the copy is at now."
-              }
-            },
-            "required": [
-              "project",
-              "name",
-              "number"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker"
-        },
-        {
-          "id": "builder.app.copies.v1",
-          "title": "Find copies of an app from another workspace",
-          "description": "For Mini's own window only, while the person copies an app to another workspace: any other caller is refused. It says which apps here are copies of that app, from which version, and whether they were changed since.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "workspace": {
-                "type": "string",
-                "maxLength": 200,
-                "description": "The workspace that the app was made in."
-              },
-              "app": {
-                "type": "string",
-                "maxLength": 100,
-                "description": "Builder's id of the app there."
-              }
-            },
-            "required": [
-              "workspace",
-              "app"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "copies": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "project": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "number": {
-                      "type": "integer"
-                    },
-                    "version": {
-                      "type": "string"
-                    },
-                    "changed": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "project",
-                    "name",
-                    "number",
-                    "version",
-                    "changed"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "copies"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
         }
       ],
       "widgets": [
@@ -20589,13 +20395,6 @@
           "default": false
         },
         {
-          "key": "labsCarry",
-          "type": "boolean",
-          "title": "Labs: Copy an app to another workspace",
-          "description": "An app you made in one of your workspaces can be copied to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsAppPictures",
           "type": "boolean",
           "title": "Labs: App pictures",
@@ -20641,13 +20440,6 @@
           "type": "boolean",
           "title": "Labs: Open things in their own app",
           "description": "Ask for an app that shows your notes, tasks, events or files, and press one to open it in Notes, Board, Schedule or Files, beside the app. An app that can do this keeps it when you turn this off. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsSources",
-          "type": "boolean",
-          "title": "Labs: Choose what an app reads",
-          "description": "An app you made that reads your other apps gets a panel at its foot, From your other apps. There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Publish the app again to give it the panel. Your choices stay when you turn this off. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -20862,8 +20654,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.20.0",
-    "sha256": "11a25590080ffd7c4b0b34defcad581cf494df4d78c987f5810f82e5eebc43ec",
-    "size": 825439,
+    "sha256": "7b5ed8b3833923c6b818eea4d6b69917573f5b1e9171fb273c16b1ec0b5cada3",
+    "size": 787755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -20995,35 +20787,6 @@
             },
             "required": [
               "kind"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "canvas.page.links.v1",
-          "title": "Pages your boards link to",
-          "description": "Which of your boards name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
-          "input": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": false
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              },
-              "more": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "items"
             ]
           },
           "sideEffect": "none",
@@ -22771,11 +22534,6 @@
           ]
         },
         {
-          "id": "page.links",
-          "version": "1.0.0",
-          "features": []
-        },
-        {
           "id": "work.here.canvas",
           "version": "1.0.0"
         },
@@ -22821,14 +22579,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.12.0",
-    "sha256": "f81ac48d4a0b41e32c575b42cfef7afd44fb0bf85d43a010b13d499eb9f7d0d5",
-    "size": 259523,
+    "version": "0.10.0",
+    "sha256": "90d8fe07d974dd74f6ec0803b65c13b8fc8065411ebb88b8638ca85f28ff37c0",
+    "size": 250163,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.12.0",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22864,7 +22622,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
+          "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
         },
         {
           "id": "shell.views",
@@ -22891,13 +22649,6 @@
           "type": "boolean",
           "title": "Labs: Fill in hours from your day",
           "description": "A quiet line on Today says which hours of today are not here yet, and in the morning those of yesterday: your meetings from Schedule, your finished blocks from Focus and the tasks you finished on the Board. It opens a short list, one line for each hour, with its category guessed from what you chose before. Tick, change or leave out, give a value if you like, then add them with one press and one Undo. Private events come without their name and stay out unless you tick them. Nothing is added without your press, and the other apps are only read. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsHourTargets",
-          "type": "boolean",
-          "title": "Labs: Where you want your hours to go",
-          "description": "Set roughly how many hours a week you want for the categories you care about, filled in from your last weeks. 7-day patterns then shows this week beside it, a bar for each category with what went, what is planned and what you wanted, and the difference in words. When you plan an hour or the day, the category that is furthest from it is offered first, with its reason. Kept on this device; nothing is planned by itself. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -23863,8 +23614,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.18.0",
-    "sha256": "31cb64288c517a0a54a35e857bdc91b22f9b278899d77bf24a6c649b3451d2ab",
-    "size": 316901,
+    "sha256": "b64c10ad054680296408d30370215730f5a0553552d62ac198c3fb9d4e3a67fe",
+    "size": 307057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -24362,14 +24113,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.17.0",
-    "sha256": "ee4abc6f32148f71a2968bccaffa411fb2eb9bfc3b507a483ab4916a2d5632f6",
-    "size": 271920,
+    "version": "0.16.0",
+    "sha256": "c16a7fdc7a624759d4d9800421792f98aaae75c6f3e0a3d468c8b3e11f4ee704",
+    "size": 270813,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.17.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24642,27 +24393,6 @@
                     "doneFor": {
                       "type": "string",
                       "description": "Who asked, when “turn” does it for them this time"
-                    },
-                    "notesForNext": {
-                      "type": "array",
-                      "description": "What people left for whoever does it next",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "description": "Who wrote it, “You” for the person"
-                          },
-                          "note": {
-                            "type": "string",
-                            "description": "Their own words"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "note"
-                        ]
-                      }
                     },
                     "takeTurns": {
                       "type": "array",
@@ -27179,8 +26909,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.16.0",
-    "sha256": "02aeacd5a06cc8dd4aded42ec040b4974e44f28ae697e29b8871b654d99eb693",
-    "size": 326956,
+    "sha256": "e47e33dc6f688bf2423d1b9c029f2b258a8eb53b67f601acd3b8c3a4c4665fd8",
+    "size": 326873,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -30585,8 +30315,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.30.0",
-    "sha256": "9c4ba52fc3b802dd548a7909499da5a91431ee456388fee46f60ebcdbeb2abf9",
-    "size": 833118,
+    "sha256": "ea229bcbf4991629c8351f73b0d89209d8ef0f6f305345186e9d23fb9d754143",
+    "size": 832773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -31449,8 +31179,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.26.0",
-    "sha256": "e1232a1a84480910e8ef6d426d062e04e30bb0f756365a7ede9d9c347257399b",
-    "size": 461335,
+    "sha256": "ceb3972b3775499aed7454da86cddfbf31c743e7f268122aa5f0b29f81729193",
+    "size": 441158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -32001,8 +31731,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.18.0",
-    "sha256": "b93738232739e481c60b88b603a9a904381b515680e2d382b75fc8c33acc15a3",
-    "size": 1190900,
+    "sha256": "2d22db2ee9c6c222f72c78212cd897c494f9cfafbec9799aaf7457e03765ea1e",
+    "size": 1120557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -33015,7 +32745,7 @@
           "key": "labsGitChanges",
           "type": "boolean",
           "title": "Labs: Changes since your last commit",
-          "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change, or review them one after another, tick what looks fine and write notes for the Agent. Marks in the margin and Changes compare with that commit, and one button takes the changes to the Agent to review before you commit. Earlier versions in More compares the open file with an older commit and can put that text back into the editor. It only reads git. Off by default; also in Settings › Labs.",
+          "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change, or review them one after another, tick what looks fine and write notes for the Agent. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. Earlier versions in More compares the open file with an older commit and can put that text back into the editor. It only reads git. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -33166,8 +32896,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "0d54d0b5067d311a3ad5206dfa79f5122d6c9a457473d07e1e4953352a32e806",
-    "size": 180469,
+    "sha256": "bde2511717f2f1e59fc9fd1d9fd5acfbcaaf093bd96c92ad3214963bb5ac54c8",
+    "size": 176544,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -33259,8 +32989,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.20.0",
-    "sha256": "da2c3c33c95491e7b882940f0e96642a3de419dd6086133366ae06f08d705c82",
-    "size": 1214386,
+    "sha256": "e594d90f08439f1bf0ea1b8c55dd3d6428ee3d1bf4ae418b69cb66f58ca1f180",
+    "size": 1188738,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -36067,8 +35797,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.17.0",
-    "sha256": "f276961c6690115a1e2f86fb1d3ebcc24c952f327349766b498499fb09cd7712",
-    "size": 277352,
+    "sha256": "bfd29ec111c3a9bbe1c532880eab8a8d5f5fdb5489d59cda487f63e7023f8b2f",
+    "size": 277348,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -38935,8 +38665,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.22.0",
-    "sha256": "6860c7299b6796096ab50f0982b308db88e42376eb0a476c5b2d633d881d49cd",
-    "size": 281844,
+    "sha256": "0cd323e14bdb4249a7f6310545b9c4ea9b50cc8b04972726283b2782002ce4fc",
+    "size": 275759,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -39944,8 +39674,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.10.0",
-    "sha256": "1292a18fa6001f23f523401f5e8e4d4cb04877b823262db3655616d45b790425",
-    "size": 259919,
+    "sha256": "0bd183befbb9de9b44a73ecb71999728d9da46e93f66a945db0166eba8cf2f7d",
+    "size": 259888,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -43599,8 +43329,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.3.1",
-    "sha256": "d3aa5a7d4c3d620290d18ce0f808a0214438ad31b144bccc5f2fef2f9aad9af5",
-    "size": 197775,
+    "sha256": "3e7c15bef8e213a85e6370c9b162461fdcb3bcb699039fbfed26f3c364aaa1be",
+    "size": 193859,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -43691,8 +43421,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.6.0",
-    "sha256": "3e61f125395984e289af01fccf37cb8052c5d3d81ba16002d91711cfaff02fb4",
-    "size": 249421,
+    "sha256": "ccad874c8121e0f85b37a13c46b900a965de2816f44aee307f648d47217421fc",
+    "size": 249414,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -46838,19 +46568,19 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.22.0",
-    "sha256": "8fc835401a97075d690e99a34ad85beafe1fae190c3722e52e14293259c7bcee",
-    "size": 370351,
+    "version": "0.21.0",
+    "sha256": "c7e1f06734a4d95f0b37e27ddabacef177311c6a611e1ada5dcd23a1cdd0b3bc",
+    "size": 348295,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.22.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. In a team workspace, write pages together and share views.",
+      "description": "Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples. In a team workspace, write pages together and share views.",
       "icon": "icon.svg",
       "category": "developer",
       "kind": "app",
@@ -47475,8 +47205,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.49.0",
-    "sha256": "a467aafabc292029041382395c8cba655d1d19bc4e46501aed0fd8bfaec1e34e",
-    "size": 882342,
+    "sha256": "dcef7029a3dfd1875ac17a02f2e2886058ff694156bebf088fd013a3977189ba",
+    "size": 878638,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -48575,7 +48305,7 @@
         {
           "id": "notes.todos.about.v1",
           "title": "List to-dos for the people you meet",
-          "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides, or name them with an @ anywhere, like Send the slides to @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
+          "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides or @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
           "input": {
             "type": "object",
             "properties": {
@@ -49475,35 +49205,6 @@
             },
             "required": [
               "sections"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "notes.page.links.v1",
-          "title": "Pages your notes link to",
-          "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
-          "input": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": false
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              },
-              "more": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "items"
             ]
           },
           "sideEffect": "none",
@@ -50676,13 +50377,6 @@
         "server"
       ],
       "minHost": "0.1.1-beta.2",
-      "provides": [
-        {
-          "id": "page.links",
-          "version": "1.0.0",
-          "features": []
-        }
-      ],
       "consumes": [
         {
           "id": "kept.items",
@@ -50714,14 +50408,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.8.0",
-    "sha256": "51372cd19290e5cd5f299fb30b4179eeafac6256eee4013f34cfadf2a4c72fe8",
-    "size": 318521,
+    "version": "0.9.0",
+    "sha256": "b62aa27e5a0764028342555dcce3853b1ab483256498dd6a6fbc45ae1d969be5",
+    "size": 318640,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51933,6 +51627,7 @@
           "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there or take that back, or bring people in from it",
           "actions": [
             "schedule.events.list.v1",
+            "schedule.with.person.v1",
             "notes.search.v1",
             "notes.get.v1",
             "teamboard.tasks.list.v1",
@@ -51953,8 +51648,8 @@
   {
     "packageId": "dev.mini.platform",
     "version": "1.28.0",
-    "sha256": "fffd1636180bc0c74683718b93770fa2e23419b3bb99d8816580ca91f75a15a6",
-    "size": 83410,
+    "sha256": "c934abe4a379cd5057d256102db122f96ea61f56968b3a8fa9c05f5f98fb62af",
+    "size": 61208,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
@@ -51964,7 +51659,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. Every use goes through Mini's rules, and you are asked first where it matters.",
+      "description": "Lets your agents use what Mini itself can do: fetch a web address, run a program, look at git, keep small values, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. Every use goes through Mini's rules, and you are asked first where it matters.",
       "icon": "icon.svg",
       "category": "admin",
       "entry": {
@@ -52724,7 +52419,7 @@
         },
         {
           "id": "platform.git.diff.v1",
-          "title": "Show the changes git sees, line by line",
+          "title": "Show a git diff",
           "description": "The changes in the workspace's git repository as a patch, with per-file line counts. Use it to check your own edits or to see what a person changed. Set staged for what is about to be committed, stat for counts only.",
           "input": {
             "type": "object",
@@ -52907,7 +52602,7 @@
         },
         {
           "id": "platform.store.get.v1",
-          "title": "Read something it saved earlier",
+          "title": "Read a kept value",
           "description": "Reads one value you kept earlier with platform.store.set.v1, by key. Use it to pick up where an earlier step or run stopped.",
           "input": {
             "type": "object",
@@ -52944,7 +52639,7 @@
         },
         {
           "id": "platform.store.list.v1",
-          "title": "List what it saved",
+          "title": "List kept keys",
           "description": "The keys of the values you kept, optionally only those that start with a prefix.",
           "input": {
             "type": "object",
@@ -52976,7 +52671,7 @@
         },
         {
           "id": "platform.store.set.v1",
-          "title": "Save something for later",
+          "title": "Keep a value",
           "description": "Keeps a small JSON value under a key, for this workspace, so a later step or run can read it: a cursor, a list of seen ids, a draft. Up to 100 KB a key. Not for a person's notes or files (use Notes or Files) and not for facts about the person (use memory).",
           "input": {
             "type": "object",
@@ -53012,7 +52707,7 @@
         },
         {
           "id": "platform.store.delete.v1",
-          "title": "Delete something it saved",
+          "title": "Delete a kept value",
           "description": "Deletes one value you kept, by key.",
           "input": {
             "type": "object",
@@ -58157,7 +57852,7 @@
           "roots": [
             "${workspace}"
           ],
-          "reason": "Run a program from this fixed list, and no other, in your workspace folder when an agent asks. One that takes too long is stopped. It is kept to that folder, with no internet, unless you say yes to more"
+          "reason": "Run a program from this fixed list in your workspace folder when an agent asks, with no shell, bounded output and a timeout. It is kept to that folder, with no internet, unless you say yes to more"
         },
         {
           "id": "host.git",
@@ -58173,7 +57868,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep small notes an agent saves between steps, the text of your reminders and the cities on your World clock"
+          "reason": "Keep small values an agent saves between steps, the text of your reminders and the cities on your World clock"
         },
         {
           "id": "model",
@@ -58352,14 +58047,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.21.0",
-    "sha256": "160e9c1c9cd0e7c711cb124c8343bafc763e693af1cbad955308774512ef45b6",
-    "size": 881318,
+    "version": "0.20.0",
+    "sha256": "39c04719b16192026cce99843a53582c92ba4b73c85d6b5ea761582f816b6427",
+    "size": 831482,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.21.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58831,7 +58526,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule or a note to your Notes from a message when you ask, and show your team's coming events on a project's Home"
+          "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule or a note to your Notes from a message when you ask"
         },
         {
           "id": "collab.messages",
@@ -59175,8 +58870,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.17.0",
-    "sha256": "00b5157f845127de19ae386d659cc7b2cbc2ec2f75f99d1a240f16347e74d0b7",
-    "size": 1151704,
+    "sha256": "21f1dc0a529686cb0c9025ee74823b9a92724f1e6e000c7b2eff2dff2d5f6589",
+    "size": 1134136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -60297,19 +59992,19 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.24.0",
-    "sha256": "42f2088c085c478e1f8662e262b80d8f46cf5bd20a3cc5aaef40f6c8b59e53da",
-    "size": 496677,
+    "version": "1.23.0",
+    "sha256": "ae94dff7ac074354a44f24a31a653a7b6a8833a1625238f2d40753605e64b15c",
+    "size": 460348,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.24.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made, say who runs what and ask the team for their part before a run.",
+      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -60636,13 +60331,6 @@
                   "type": "integer"
                 },
                 "description": "Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view)"
-              },
-              "fromTeam": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Names of the inputs that hold what teammates answered. The agent is told that these are data, and its part runs no looser than Ask."
               }
             },
             "required": [
@@ -62274,35 +61962,6 @@
           "handler": "worker"
         },
         {
-          "id": "recipes.page.links.v1",
-          "title": "Pages your recipes link to",
-          "description": "Which of your recipes and routines name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
-          "input": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": false
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              },
-              "more": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "items"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "recipes.launcher.recipes.v1",
           "title": "Search recipes in the launcher",
           "description": "The recipes as a screen of Mini's launcher. To read them, use recipes.list.v1.",
@@ -62710,8 +62369,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.16.0",
-    "sha256": "da0131c11934f5999e16f3832a02f9143c491deb9c27b021e921a03df38f6909",
-    "size": 383445,
+    "sha256": "fe6dbcb3d81c0df9768b0c5b824be7a21d3dd4f9fd4c64ae7f64beb1c3896cfc",
+    "size": 371655,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -62948,12 +62607,12 @@
               {
                 "title": "New note",
                 "subtitle": "Notes",
-                "icon": "pin"
+                "icon": "star"
               },
               {
                 "title": "New tab",
                 "subtitle": "Terminal",
-                "icon": "pin"
+                "icon": "star"
               },
               {
                 "title": "1 needs you",
@@ -63054,14 +62713,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.56.0",
-    "sha256": "2f6fd2614812c56c3f2b18cedf5833b774564b6e6d8ba188c2e53e61c7b9a551",
-    "size": 487255,
+    "version": "0.57.0",
+    "sha256": "a77669c8121861f8a068d01f2d3c56f5f6e262c9a840d35d922449732051f693",
+    "size": 487996,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.56.0",
+      "version": "0.57.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -64432,6 +64091,62 @@
           "handler": "worker"
         },
         {
+          "id": "schedule.with.person.v1",
+          "title": "Private events with someone",
+          "description": "The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "who": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Full names and email addresses of one person, at most 6."
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 200 days."
+              }
+            },
+            "required": [
+              "who",
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "off": {
+                "type": "boolean",
+                "description": "true when the person keeps these titles in Schedule"
+              },
+              "incomplete": {
+                "type": "boolean"
+              },
+              "problem": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "events"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "schedule.day.v1",
           "title": "My day, for Mini's own screens",
           "description": "The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. Same days and limits as that action. Titles, times and kinds only: no notes, links or people.",
@@ -64960,7 +64675,7 @@
         {
           "key": "titlesInApps",
           "type": "boolean",
-          "title": "Show my event titles in Focus, Capital, Check-ins and the Dashboard",
+          "title": "Show my event titles in Focus, Capital, Check-ins, People and the Dashboard",
           "description": "They stay on this device. When this is off, only the Up next widget and the Dashboard's Today card still name your Only me events.",
           "default": true
         },
@@ -65016,14 +64731,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.15.0",
-    "sha256": "68148d7ba1aabd5ad2944961bb023ea16f2eeed66b88c32c2fb3ae18211c91b0",
-    "size": 328812,
+    "version": "0.14.0",
+    "sha256": "2ef5ea28827d3e530f86f35ebd183ea6da77fd232df2b18ecc357ce248d25008",
+    "size": 327170,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.15.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65241,10 +64956,6 @@
                       "type": "string",
                       "description": "The id of the trip in the Trips app that these costs are for"
                     },
-                    "settleBy": {
-                      "type": "string",
-                      "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                    },
                     "shared": {
                       "type": "object",
                       "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -65434,10 +65145,6 @@
               "trip": {
                 "type": "string",
                 "description": "The id of the trip in the Trips app that these costs are for"
-              },
-              "settleBy": {
-                "type": "string",
-                "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
               },
               "shared": {
                 "type": "object",
@@ -65876,10 +65583,6 @@
               "trip": {
                 "type": "string",
                 "description": "The id of the trip in the Trips app that these costs are for"
-              },
-              "settleBy": {
-                "type": "string",
-                "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
               },
               "shared": {
                 "type": "object",
@@ -66482,10 +66185,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -66977,10 +66676,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -67332,10 +67027,6 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
-                  },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -67697,10 +67388,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -68056,10 +67743,6 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
-                  },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -68441,10 +68124,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -68820,10 +68499,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -69180,10 +68855,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -69535,10 +69206,6 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
-                  },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -69896,10 +69563,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70081,10 +69744,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70177,7 +69836,7 @@
         {
           "id": "sharedcosts.group.update.v1",
           "title": "Change a group",
-          "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs.",
+          "description": "Renames a group, archives it or takes it out of the archive, or changes its currency while it has no costs.",
           "input": {
             "type": "object",
             "properties": {
@@ -70203,10 +69862,6 @@
                 "type": "string",
                 "maxLength": 64,
                 "description": "The id of the trip in the Trips app that these costs are for. Empty takes the link away."
-              },
-              "settleBy": {
-                "type": "string",
-                "description": "A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away."
               }
             },
             "required": [
@@ -70268,10 +69923,6 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
-                  },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -70434,10 +70085,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70598,10 +70245,6 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
-                  },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -70774,10 +70417,6 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
-                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70943,10 +70582,6 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
-                  },
-                  "settleBy": {
-                    "type": "string",
-                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -71678,8 +71313,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "e759d7d0532a95d1d417519c0fccea4d6cf134c40732dff2b7f5e83e08e7a803",
-    "size": 251664,
+    "sha256": "28763cba867ac1d83883427ae1ef55485a9774d2b4201748ce8f3f908dd22339",
+    "size": 251658,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -73378,8 +73013,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "9b3c8e173dd8370849ba62b6775f95d9c9a0b1b5f7beff16c54b8bbc5a89f186",
-    "size": 259175,
+    "sha256": "784211853a16affd348b67e1b70f2af5a5034a70e8d681d780f436590fa63a1b",
+    "size": 255204,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -73850,8 +73485,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.5.1",
-    "sha256": "7ea7a64ae964c03dc751d75592f94b7423a5915299915c9d5449f28fb31ad821",
-    "size": 347225,
+    "sha256": "b7f5b3532360cd8784141c731ddb7387a663d87071fe4b9f707b2f33c4f887a0",
+    "size": 341817,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -74306,8 +73941,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.34.0",
-    "sha256": "ec31cd72ae550b377d337f7aaa5eebd1832289bc755c6ad6f3e43aa2aac964c6",
-    "size": 703260,
+    "sha256": "0c1455479333dd2fcc7954145030eefee4c876a98cab9733b40bbc4963045352",
+    "size": 698347,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -74782,35 +74417,6 @@
               "tasks",
               "total",
               "done"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "teamboard.page.links.v1",
-          "title": "Pages your tasks link to",
-          "description": "For the Browser's count of what links to the page in front: the tasks on the current board that name a web page, and which pages. Answers only the Browser acting for you; everyone else hears nothing.",
-          "input": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": false
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              },
-              "more": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "items"
             ]
           },
           "sideEffect": "none",
@@ -75756,40 +75362,6 @@
           "handler": "worker"
         },
         {
-          "id": "teamboard.today.todo.tick.v1",
-          "title": "Tick a to-do you picked for today",
-          "description": "Ticks a to-do from a note that is in the person's Plan today list, in its note, or opens it again with done false. If the note no longer has the line, nothing is changed. Only for the person, and for the Dashboard when they press for it; agents and other apps are refused.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "The to-do's id in the list"
-              },
-              "done": {
-                "type": "boolean",
-                "description": "true to tick it (the default), false to open it again"
-              }
-            },
-            "required": [
-              "id"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "done": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "done"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker"
-        },
-        {
           "id": "teamboard.launcher.tasks.v1",
           "title": "Search tasks in the launcher",
           "description": "The board's tasks as a screen of Mini's launcher. To read tasks, use teamboard.tasks.list.v1.",
@@ -76220,7 +75792,7 @@
         {
           "id": "today",
           "title": "Today's tasks",
-          "description": "The tasks and to-dos you picked for today with Plan today (Labs). Tick one to finish it",
+          "description": "The tasks you picked for today with Plan today (Labs)",
           "action": "teamboard.widget.today.v1",
           "sizes": [
             "s",
@@ -76245,15 +75817,10 @@
                 "title": "Send the invoice",
                 "subtitle": "30 min · To do",
                 "icon": "kanban"
-              },
-              {
-                "title": "Call the bank",
-                "subtitle": "15 min · Notes",
-                "icon": "note"
               }
             ],
             "footer": {
-              "text": "0 of 3 done"
+              "text": "0 of 2 done"
             }
           }
         }
@@ -76526,31 +76093,24 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0",
-      "provides": [
-        {
-          "id": "page.links",
-          "version": "1.0.0",
-          "features": []
-        }
-      ]
+      "minHost": "0.1.0"
     }
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.29.0",
-    "sha256": "5eecdd39afc16bfd85529553027096bd624940e83718dbd79e97439f08a23f27",
-    "size": 628932,
+    "version": "1.28.0",
+    "sha256": "fe8293720275fcd0694aee0ecaff4ce9eb375f420a7a4639740454f29405a521",
+    "size": 613320,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.29.0",
+      "version": "1.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
+      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
       "icon": "icon.svg",
       "category": "developer",
       "entry": {
@@ -78139,8 +77699,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.2.0",
-    "sha256": "999a63887efd91396ea44ce438154e1805fe2a1a938988008ff2db2a66e49664",
-    "size": 293137,
+    "sha256": "a955308a888f91d2dc99bff201f0afd2e63e78e3d4e9611e533cc77e41710c38",
+    "size": 288178,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -78720,8 +78280,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.14.0",
-    "sha256": "ed019c5683b4ff1f8eae6ad4f89c4322f1129043d30bb119cbe766c25fa0a0ba",
-    "size": 329925,
+    "sha256": "3933a750a494c17b0c50ef589668633f7ec3774d4b6b8ac4353bd08ceacdb9dd",
+    "size": 329919,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -82751,8 +82311,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.12.0",
-    "sha256": "fec17e211bdaa7887af05cbcc49a272b169c3f72f77d8253bd663e5ffe206ddd",
-    "size": 233838,
+    "sha256": "0aaf6cbe44a7cd5f2bf3ce5ef09d5ed06f57b1925fa33ea63c9dd8eb4940622b",
+    "size": 233352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -82762,7 +82322,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Keep logins, API keys and private notes locked on this computer, make strong passwords, and get your 2FA codes.",
+      "description": "Manage vault items, generate live 2FA codes, and browse saved metadata.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -82785,7 +82345,7 @@
       "capabilities": [
         {
           "id": "vault",
-          "reason": "See, add, change and delete the items in your vault, and get your 2FA codes."
+          "reason": "Manage vault items, generate live 2FA codes, and browse saved metadata."
         },
         {
           "id": "storage.kv",
@@ -82921,14 +82481,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.18.0",
-    "sha256": "7b5784ec14d2afa7c383496bf8ed331879fcbd5c38d4b4ab7fffd0bc3ba3add9",
-    "size": 329214,
+    "version": "2.17.0",
+    "sha256": "02b8c9e6408344af3cfedc1f3ff5d009c352f528a00ac897cdc19bbde3c4a105",
+    "size": 310866,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.18.0",
+      "version": "2.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -83269,7 +82829,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and the people in your team, so you can pick who a message or a task is for, and adds a debrief to the Board project you share it with."
+          "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and their people, and adds a debrief to the Board project you share it with."
         },
         {
           "id": "device.microphone",

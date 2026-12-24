@@ -59,6 +59,8 @@ The launcher shows the same dates when the person asks it about a day or a week.
 
 A date over several days (`until`) is what Schedule reads as being away: an event on one of those days says so to the person, and its menu lists their events on them. One with a `time` is named when an event falls on the same hour.
 
+The person can also ask for one note in the morning with that day's dates, by `title` alone: a date over several days is named the day before it starts and on its first day. If your app has a morning reminder of its own, leave it off until it is asked for.
+
 ## Ticking a date off
 
 A chore that is done or a bill that is paid can be marked from Schedule (its Labs switch "Tick off from Schedule"). Say how on the date:

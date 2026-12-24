@@ -421,6 +421,71 @@
       "handler": "worker"
     },
     {
+      "id": "flashcards.cards.read.v1",
+      "title": "Read flashcards from a note",
+      "description": "Finds the cards in a text, one on each line with its two sides split by a dash, a tab or a colon (hola - hello), and gives a deck name made from its title. Adds nothing: give the cards to flashcards.cards.add.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text of a note or a list."
+          },
+          "title": {
+            "type": "string",
+            "description": "The title of the note. When it is also the first line, that line is no card."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "A name for the deck, never that of a deck shared with others."
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "front": {
+                  "type": "string"
+                },
+                "back": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "front",
+                "back"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "left": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Lines that are not in cards: they have no two sides, or are past the 200 that can be added at once."
+          }
+        },
+        "required": [
+          "deck",
+          "cards",
+          "count",
+          "left"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "flashcards.cards.add.v1",
       "title": "Add flashcards",
       "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: read it first, use only what it says, and put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.",
