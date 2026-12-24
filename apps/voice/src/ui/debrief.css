@@ -86,3 +86,10 @@
 .voice .ho-words { padding: var(--sp-1) var(--sp-2); line-height: 1.6; }
 .voice .ho-foot { margin-inline-start: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .voice .ho-new { background: Highlight; } }
+
+/* Messages to the team (Said.tsx). Listen is the reason to come here, so it does not wait for a pointer over its row. */
+.voice .say-list .mini-lr-actions { opacity: 1; }
+.voice .say-box, .voice .say-form { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.voice .say-box > .btns { align-items: center; }
+.voice .say-interim { overflow-wrap: anywhere; }
+.voice .say-words { flex: none; margin: 0; font-size: var(--fs-lg); }

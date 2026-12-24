@@ -166,7 +166,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   // "Preview": go through the steps without changing anything. A run and a preview never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
   practiceNow.current = practice.running;
-  const sharing = useSharing(recipe, team, (key, suggest) => onShared?.(key, suggest)); // with a team: a row in More, and a line at the top
+  const sharing = useSharing(recipe, team, routines, (key, suggest) => onShared?.(key, suggest)); // with a team: rows in More, and a line at the top
   const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
   const share = (r: RunRecord) => <ShareResultButton run={r} team={team} onShare={onShareResult && ((x) => onShareResult(recipe, x))} />;
   const makeRoutine = () => {
