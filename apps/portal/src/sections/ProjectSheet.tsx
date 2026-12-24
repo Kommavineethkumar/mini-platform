@@ -79,7 +79,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
   useEffect(() => { if (visibleTab !== "updates") setCheckIn(false); }, [visibleTab]);
 
   return (
-    <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
+    <Sheet title={isProject ? row.name : row.workspaceName} sub={isProject ? `${row.workspaceName} · ${row.roleLabel}` : row.roleLabel.startsWith("Workspace") ? row.roleLabel : `Workspace · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
         <MoreMenu label={`More for ${row.name}`} up items={[
           ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
@@ -92,14 +92,14 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
         {/* The other pages have a first press of their own: one of the two is the main one. */}
         <Button kind={visibleTab === "home" || visibleTab === "overview" ? "primary" : undefined} icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
       </>}>
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+      {(isProject || row.total > 0) && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {/* A workspace is linked to before its board has a task, and an empty board says nothing about health. */}
-        {!isClosed(row) && (isProject || row.total > 0) && (tasks !== undefined || row.countsFrom === "server" || row.healthFrom !== "tasks") && <>
+        {!isClosed(row) && (tasks !== undefined || row.countsFrom === "server" || row.healthFrom !== "tasks") && <>
           <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
           <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
         </>}
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
-      </div>
+      </div>}
       {isProject && <SinceLooked row={row} tasks={tasks} onTab={setTab} />}
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       {!isProject && <Tabs<Tab> label="Workspace" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }]} />}

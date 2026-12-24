@@ -220,7 +220,7 @@ export function People() {
                   ? <>{m.title}<span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{m.email}</span></>
                   : narrow ? m.title || m.email : m.email;
                 const status = said.get(bare(m.userId));
-                return <Who name={m.name || m.email} sub={status ? <>{sub}<span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{statusLine(status, now)}</span></> : sub} />;
+                return <Who name={m.name || m.email} sub={status ? <>{sub}<span class="ell" title={statusLine(status, now)} style={{ display: "block", maxWidth: "32ch" }}>{statusLine(status, now)}</span></> : sub} />;
               } },
               ...(hasChart && !narrow ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell">{m.title}</span> : <span class="faint">—</span> },
                 { key: "manager", title: "Reports to", width: 150, render: (m: Member) => m.managerUserId ? <span class="ell">{s.nameOf(m.managerUserId)}</span> : <span class="faint">—</span> }] : []),
