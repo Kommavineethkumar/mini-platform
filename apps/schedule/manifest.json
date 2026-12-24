@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.52.0",
+  "version": "0.54.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -986,6 +986,26 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.page.links.v1",
+      "title": "Pages your events link to",
+      "description": "For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. Only me events are left out unless Chat may read them. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "type": "object" } },
+          "more": { "type": "boolean" }
+        },
+        "required": ["items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.dates.day.v1",
       "title": "Dates from your apps, for the launcher",
       "description": "The days that the apps picked under Dates from your apps know, such as a trip, a bill or a chore, for the launcher's answer about a day or a week. Answered only to the person; every other app and every assistant is refused. Empty while that Labs switch is off or no app is picked.",
@@ -1612,14 +1632,14 @@
       "key": "labsDateTime",
       "type": "boolean",
       "title": "Labs: Time for your dates",
-      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see these events. Off by default; also in Settings › Labs.",
+      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Pressing a trip also lists your events on its days and, in a schedule others see, offers to fill in an event called Away for those days: it says nothing of the trip, and nobody sees it until you create it. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see the hours you set aside. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsAppDates",
       "type": "boolean",
       "title": "Labs: Dates from your apps",
-      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

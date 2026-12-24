@@ -256,13 +256,13 @@ interface ToolWorkerConfig {
 }
 
 /** An expression that gives the tools' part of the worker's action table, or null when the app has none. */
-export function toolWorkerSource(ns: string, name: string, html: string, ls: string, sites: readonly string[]): string | null {
+export function toolWorkerSource(ns: string, name: string, html: string, ls: string, sites: readonly string[], mini = pagelessMini.toString()): string | null {
   const tools = toolsOf(html);
   if (tools.length === 0) return null;
   const tables = tablesFor(tools, html);
   const config: ToolWorkerConfig = { name, ls, sites, tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, tools: specs(tools).map((t) => ({ ...t, action: toolActionId(ns, t.id) })) };
   const bodies = tools.map((t) => `${JSON.stringify(t.id)}:${jobFunction(t.body, "input,")}`).join(",\n");
-  return `(${toolWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},{${bodies}},${tableKitSource(tables)},(${pagelessMini.toString()}))`;
+  return `(${toolWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},{${bodies}},${tableKitSource(tables)},(${mini}))`;
 }
 
 /** Serialised into worker.js: runs in QuickJS with no window, where `ctx` is the only way out. */

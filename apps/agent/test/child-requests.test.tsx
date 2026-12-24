@@ -618,10 +618,10 @@ describe("what the person answered, as a line", () => {
   it("says nothing it cannot read from the record", () => {
     expect(answeredLine(approval())).toBeUndefined();
     expect(answeredLine(question())).toBeUndefined();
-    expect(answeredLine(approval({ status: "denied", error: "The request expired before anyone answered." }))).toBeUndefined();
+    expect(answeredLine(approval({ status: "denied", error: "The request expired before anyone answered." }))).toMatch(/^No answer in time, so not done: /);
     expect(answeredLine(approval({ status: "error", error: "Failed" }))).toBeUndefined();
     expect(answeredLine(approval({ status: "stopped" }))).toBeUndefined();
-    expect(answeredLine(question({ status: "error", error: "Nobody answered in time." }))).toBeUndefined();
+    expect(answeredLine(question({ status: "error", error: "Nobody answered in time." }))).toMatch(/^No answer in time: /);
     // A step that never asked: no request on it.
     expect(answeredLine(step("x", { status: "ok" }))).toBeUndefined();
     expect(answeredLine(step("x", { status: "denied", error: "Not allowed by a rule." }))).toBeUndefined();

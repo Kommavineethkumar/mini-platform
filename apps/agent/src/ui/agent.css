@@ -965,6 +965,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .run-failed { display: flex; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); flex-wrap: wrap; }
 /* The reason keeps a readable width: in a narrow pane Retry moves under it instead of squeezing it to a few letters a line. */
 .run-failed > :first-child { flex: 1 1 260px; min-width: 0; }
+.run-error-words { min-width: 0; }
+.run-error-exact > summary { width: max-content; max-width: 100%; margin-top: var(--sp-05); color: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.run-error-exact > div { margin-top: var(--sp-05); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .run-failed > .btn { margin-block: var(--sp-1); }
 .run-failed > p { flex: 1 1 100%; margin: 0; padding-inline: var(--sp-3); font-size: var(--fs-sm); }
 .run-stopped { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
@@ -1444,6 +1447,10 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .skill-name { font-weight: var(--fw-semibold); }
 .skill-says { margin-top: var(--sp-05); font-size: var(--fs-sm); line-height: var(--lh); }
 .skill-from { margin-top: var(--sp-05); font-size: var(--fs-meta); }
+.req-what { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); }
+/* One field of the call. Its name stands out at the edge and every later line of its words is set in, so no line of a value looks like a field. */
+.req-field { display: block; padding-inline-start: var(--sp-3); text-indent: calc(-1 * var(--sp-3)); }
+.req-field > b { font-weight: var(--fw-semibold); }
 .skill-steps { display: block; width: 100%; box-sizing: border-box; min-height: 96px; max-height: 240px; resize: vertical; font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; } /* style-ok: the box limits are px literals like .req-preview */
 .skill-steps[hidden] { display: none; }
 

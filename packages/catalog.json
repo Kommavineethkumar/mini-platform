@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.57.0",
+    "version": "1.58.0",
     "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
     "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.57.0",
+      "version": "1.58.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19693,14 +19693,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.12.1",
+    "version": "1.13.0",
     "sha256": "557437067b4537c9b3e2e62ad56f89f509f59b863bbcf668f25fa9c65036f4db",
     "size": 1156754,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.12.1",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30280,14 +30280,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.29.0",
-    "sha256": "edb6fc4ac85704c6c23e021c959158f45327821948446c3b51d3b49fbe651c3a",
-    "size": 809352,
+    "version": "0.30.0",
+    "sha256": "ea229bcbf4991629c8351f73b0d89209d8ef0f6f305345186e9d23fb9d754143",
+    "size": 832773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.29.0",
+      "version": "0.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47170,14 +47170,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.47.0",
-    "sha256": "1a48244c3e3f4584e0ea20fef09e15dff0f5dfa1173752f87efe35a005ac71d0",
-    "size": 866737,
+    "version": "1.48.0",
+    "sha256": "dcef7029a3dfd1875ac17a02f2e2886058ff694156bebf088fd013a3977189ba",
+    "size": 878638,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.47.0",
+      "version": "1.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -50375,8 +50375,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.9.0",
-    "sha256": "8fb3dddb60b0b1bec1c899fc734ae9f62b81ca2660c35d165f071745b1da3d9a",
-    "size": 318439,
+    "sha256": "9ce19105b60278c9104e3d6cd9cbe49e268eb4d877e7f345b80674a18f1c627f",
+    "size": 318630,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -62587,14 +62587,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.52.0",
-    "sha256": "d9aeee08db8593a79b43609180298e8e0a0f2fed04476b0f0d490b077e7dbb5a",
-    "size": 482285,
+    "version": "0.53.0",
+    "sha256": "f0e454c81da9f32be103a85a7c6745447026d1294e0db496bd8c9c8ed9bb7bdf",
+    "size": 480436,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.52.0",
+      "version": "0.53.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62613,17 +62613,7 @@
           "title": "Schedule",
           "slots": [
             "full-page",
-            "pane",
-            {
-              "id": "meeting",
-              "title": "Meeting",
-              "slots": [
-                "sidebar-panel",
-                "pane"
-              ],
-              "default": "sidebar-panel",
-              "unlisted": true
-            }
+            "pane"
           ],
           "default": "full-page"
         }
@@ -63910,62 +63900,6 @@
           "handler": "worker"
         },
         {
-          "id": "schedule.with.person.v1",
-          "title": "Private events with someone",
-          "description": "The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "who": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Full names and email addresses of one person, at most 6."
-              },
-              "from": {
-                "type": "string",
-                "description": "First day, YYYY-MM-DD, local."
-              },
-              "to": {
-                "type": "string",
-                "description": "Last day, YYYY-MM-DD, local, included. At most 200 days."
-              }
-            },
-            "required": [
-              "who",
-              "from",
-              "to"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "events": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              },
-              "off": {
-                "type": "boolean",
-                "description": "true when the person keeps these titles in Schedule"
-              },
-              "incomplete": {
-                "type": "boolean"
-              },
-              "problem": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "events"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "schedule.day.v1",
           "title": "My day, for Mini's own screens",
           "description": "The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. Same days and limits as that action. Titles, times and kinds only: no notes, links or people.",
@@ -64446,7 +64380,7 @@
           "key": "labsDuring",
           "type": "boolean",
           "title": "Labs: While a meeting is on",
-          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Keep it beside opens the same card in the side panel, with what was written down and what you have ready, next to the call or the board. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -64494,7 +64428,7 @@
         {
           "key": "titlesInApps",
           "type": "boolean",
-          "title": "Show my event titles in Focus, Capital, Check-ins, People and the Dashboard",
+          "title": "Show my event titles in Focus, Capital, Check-ins and the Dashboard",
           "description": "They stay on this device. When this is off, only the Up next widget and the Dashboard's Today card still name your Only me events.",
           "default": true
         },
@@ -64551,8 +64485,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.14.0",
-    "sha256": "3199e6da4c68455ba35cc6ad45fa8fbce5dd7ed06cf6a9e4eb62a76ddb3e777a",
-    "size": 326881,
+    "sha256": "854c3ebbb092d0a3955deb92485f203fdb27df030cb07814d89d1a2f8b661e58",
+    "size": 326805,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -73759,14 +73693,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.32.0",
-    "sha256": "fc39773190466185b7a14731a7d402257edd062376150fb9def1e180d39c91a4",
-    "size": 695477,
+    "version": "1.33.0",
+    "sha256": "0c1455479333dd2fcc7954145030eefee4c876a98cab9733b40bbc4963045352",
+    "size": 698347,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.32.0",
+      "version": "1.33.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -82107,14 +82041,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.11.0",
-    "sha256": "b7ea3e5fc8cca1d7af681894107d0f42f2a36e26f402c9e8b0a00567ee67dd3b",
-    "size": 228947,
+    "version": "1.12.0",
+    "sha256": "0aaf6cbe44a7cd5f2bf3ce5ef09d5ed06f57b1925fa33ea63c9dd8eb4940622b",
+    "size": 233352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
