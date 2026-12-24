@@ -10,10 +10,10 @@ import "./admin.css";
 import { Panel } from "../moves";
 
 function CellView({ cell, role, perm }: { cell: Cell; role: string; perm: string }) {
-  const label = `${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}: ${cell === "yes" ? "allowed" : cell === "no" ? "not allowed" : cell === "scoped" ? "allowed in the scope they manage" : "allowed if the organisation policy says so"} for ${perm}`;
+  const label = `${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}: ${cell === "yes" ? "allowed" : cell === "no" ? "not allowed" : cell === "scoped" ? "allowed in the places they manage" : "allowed if the organisation policy says so"} for ${perm}`;
   if (cell === "yes") return <span role="img" aria-label={label} style={{ color: "var(--ok)", display: "inline-flex" }}><Icon name="check" size={14} /></span>;
   if (cell === "no") return <span role="img" aria-label={label} style={{ color: "var(--faint)" }}>—</span>;
-  return <span role="img" aria-label={label} class="chip" style={{ height: 18, fontSize: "var(--fs-micro)", padding: "0 var(--sp-15)" }}>{cell === "scoped" ? "In scope" : "If policy"}</span>;
+  return <span role="img" aria-label={label} class="chip" style={{ height: 18, fontSize: "var(--fs-micro)", padding: "0 var(--sp-15)" }}>{cell === "scoped" ? "Some places" : "By policy"}</span>;
 }
 
 /** The permission groups whose name, permission label or note holds `query` (case ignored). A group named by the query

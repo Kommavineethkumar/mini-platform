@@ -632,7 +632,7 @@
       ]
     },
     "launcher": {
-      "description": "Commands this package adds to Mini's launcher (developer/launcher.md).",
+      "description": "What this package adds to Mini's launcher (developer/launcher.md).",
       "properties": {
         "commands": {
           "items": {
@@ -692,6 +692,10 @@
                 "description": "Shown from the start (default true).",
                 "type": "boolean"
               },
+              "fallback": {
+                "description": "Offered for anything typed. Needs a first argument that takes text, which gets what was typed.",
+                "type": "boolean"
+              },
               "icon": {
                 "description": "A kit icon name such as search. Default: the app's icon.",
                 "pattern": "^[a-z0-9-]{1,40}$",
@@ -747,6 +751,25 @@
           },
           "maxItems": 20,
           "type": "array"
+        },
+        "search": {
+          "description": "The package's own things among the launcher's results.",
+          "properties": {
+            "action": {
+              "description": "One of the package's own actions, with sideEffect none. It is asked {query} and answers a list screen.",
+              "type": "string"
+            },
+            "title": {
+              "description": "What the things are listed under. Default: the app's name.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
         }
       },
       "type": "object"

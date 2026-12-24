@@ -4,7 +4,9 @@ import { REMOTE_APP_ID, type RemoteLiveActivity, type ShellRemoteCommand, type S
 import { digestItem, type SayDigest } from "../../../../apps/remote/src/sayland";
 import { handItem, type HandDigest } from "../../../../apps/remote/src/remotehand";
 import { runCardItem, type RunCardDigest } from "../../../../apps/remote/src/runcard";
+import { toPhoneItem, type ToPhone } from "../../../../apps/remote/src/tophone";
 import { padItem, type PadDigest } from "../../../../apps/remote/src/phonepad";
+import { teamItem, type TeamDigest } from "../../../../apps/remote/src/teamcard";
 import { CORE, type ViewItem } from "./layout";
 import type { SharedView } from "./sharedItems";
 import type { ShownStatus } from "./statusModel";
@@ -29,8 +31,12 @@ export interface RemoteSyncInput {
   remotehand?: HandDigest | null;
   /** The run on the phone (labs.runcard): a card for each live Agent run for the paired phone, one more status item. */
   runcard?: RunCardDigest | null;
+  /** Send to my phone: what the person sent to their paired phone, one more status item (also while locked: it was sent to be read elsewhere). */
+  tophone?: ToPhone | null;
   /** The pad an app puts on the paired phone (`mini.phone`), one more status item; none while locked. */
   phonepad?: PadDigest | null;
+  /** What teammates handed to the person and ask of them, one more status item; only how many while locked. */
+  team?: TeamDigest | null;
 }
 
 const realApp = (id: string) => id !== CORE && id !== REMOTE_APP_ID;
@@ -76,7 +82,8 @@ export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string
       tooltip: s.tooltip, progress: s.progress, tint: s.tint,
       menu: s.menu?.map(({ id, label }) => ({ id, label })),
     }))), ...(input.sayland ? [digestItem(input.sayland)] : []), ...(input.remotehand ? [handItem(input.remotehand)] : []),
-      ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : [])],
+      ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : []), ...(input.team ? [teamItem(input.team)] : []),
+      ...(input.tophone ? [toPhoneItem(input.tophone)] : [])],
     presenting: input.presenting,
     ...(input.shared?.length && !input.locked ? { shared: input.shared } : {}),
     ...(typeof input.followHostApps === "boolean" ? { followHostApps: input.followHostApps } : {}),
