@@ -22,6 +22,7 @@ import { ReviewCoverage } from "./ReviewCoverage";
 import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
 import { TaskProposals } from "./TaskProposals";
+import { usePlanTime } from "./PlanTime";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
@@ -420,6 +421,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
+  const planning = usePlanTime({ task, due: displayedDue, today, done: task.column === boardDoneColumn(data.board) });
   const reviewDate = reviewOverdue(displayedNotes, today) ? parseReviewDate(displayedNotes.notes) : null;
   const dirty = Object.keys(patch).length > 0;
   const canReview = !data.board.personal && !!api.readTaskReview && dirty && Object.keys(patch).every(k => k === "title" || k === "notes");
@@ -903,7 +905,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={(e) => { editDraft(() => setDue("")); toDate(e); }}>Clear</button>}
               {!due && canEdit && ["Today", "Tomorrow"].map((word, n) =>
                 <button key={word} type="button" class="btn ghost sm" aria-label={`Due ${word.toLowerCase()}`} disabled={saving} onClick={(e) => { editDraft(() => setDue(addDays(today, n))); toDate(e); }}>{word}</button>)}
+              {planning.beside}
             </div>
+            {planning.line}
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
             <details class="set-disc kv-more" open={moreDetailsOpen || undefined}>

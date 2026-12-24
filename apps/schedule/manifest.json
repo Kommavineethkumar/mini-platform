@@ -280,6 +280,26 @@
           "link": {
             "type": "string",
             "description": "Optional. An https link to join somewhere outside Mini."
+          },
+          "about": {
+            "type": "object",
+            "description": "Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there and the task's title. Refused from anyone else.",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "task",
+              "title"
+            ]
           }
         },
         "required": [
@@ -312,6 +332,9 @@
           "reminders": {
             "type": "string"
           },
+          "version": {
+            "type": "number"
+          },
           "message": {
             "type": "string"
           }
@@ -322,6 +345,157 @@
       },
       "sideEffect": "local",
       "handler": "ui"
+    },
+    {
+      "id": "schedule.event.undo.v1",
+      "title": "Take back an event an app just added",
+      "description": "Takes back the one Only me event the asking app added for one of its own tasks, only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The event's id, from the answer that added it."
+          },
+          "version": {
+            "type": "number",
+            "description": "The version from the same answer."
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "schedule.time.open.v1",
+      "title": "Find open times on my schedule",
+      "description": "The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM, local time), soonest first, at most one before noon and one after it each day. Goes by the events they are on and their Only me events. Answers with start and end times only: no titles, no people and no reason a time is left out.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "number",
+            "description": "How long, in whole minutes, from 5 to 600."
+          },
+          "from": {
+            "type": "string",
+            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+          },
+          "until": {
+            "type": "string",
+            "description": "Optional. Last day, YYYY-MM-DD, local, included."
+          },
+          "days": {
+            "type": "number",
+            "description": "Optional. How many days to look through when until is left out. Default 28, at most 62."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Optional. Most times to return. Default 4, at most 20."
+          }
+        },
+        "required": [
+          "minutes"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "times": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"}
+              }
+            }
+          },
+          "now": {
+            "type": "string"
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "times",
+          "now"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.about.list.v1",
+      "title": "When an app's tasks are planned",
+      "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Answered only to that app and to the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The id of the app the tasks belong to."
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The tasks' ids in that app, at most 100."
+          }
+        },
+        "required": [
+          "app",
+          "tasks"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "task": {"type": "string"},
+                "eventId": {"type": "string"},
+                "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"}
+              }
+            }
+          },
+          "incomplete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "schedule.launcher.next.v1",

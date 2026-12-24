@@ -151,6 +151,29 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## Board and Schedule: time for a task
+
+"Plan time" by a task's due date sets an hour aside for it on the person's own Schedule, without leaving Board. What is planned is one
+Only me event with a small field that says what it is for, `about: { app, task, title }` (`EventAbout` in
+`apps/schedule/src/model.ts`), so either app can open the other's side of it. The field is typed for any app, not only Board. It is
+kept only where nobody else can see it: `keptIn` in `apps/schedule/src/App.tsx` takes it off anything written to a shared schedule,
+and an event of a shared schedule that carries one is read without it. Edits, moves, new lengths and repeats keep it; a calendar file
+does not hold it, and importing that file again leaves the event alone. Board writes nothing on the task: the line "Planned Thu 2:00 –
+3:00 PM" is read from Schedule when the task opens and when the person comes back to it. Board asks which actions are here first, so
+without Schedule, or with one from before this, there is no control and no request.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/PlanTime.tsx` `TimesPanel`, `schedule.time.open.v1` (`apps/schedule/src/openTime.ts` `openTimesFor`) | "Plan time" opened, or another length chosen | `{ minutes, limit }`; the answer is `{ times: [{ start, end }], now, incomplete? }`, working hours on weekdays, at most one time before noon and one after it a day; Only me events and events the person is on count as busy | Board (and any app allowed to call actions) | titles, people, notes, which event is in the way or that one is Only me: times only | `apps/schedule/test/open-time.test.ts`, `apps/teamboard/test/taskTime.test.ts` |
+| `apps/teamboard/src/taskTime.ts` `addInput`, `schedule.event.create.v1` (`apps/schedule/src/askedEvent.ts`) | one press on a time | `{ title, date, time, minutes, about: { app, task, title } }`, the title cut to 120; the answer adds `version`. Refused when `about.app` is not the app the host says is asking, and from a person's command or an agent | Schedule, the Only me events only | the task's notes, people, labels, due date, board, workspace and comments | `apps/teamboard/test/taskTime.test.ts`, `planTime.ui.test.tsx`, `apps/schedule/test/about.test.ts` |
+| the same file `takeBack`, `schedule.event.undo.v1` (`undoAsked`) | Undo, right after the press | `{ id, version }` from that answer; the event goes only while it is unchanged and is that app's own; anything else reads as not there | Schedule | nothing else is read or named | `apps/schedule/test/about.test.ts`, `apps/teamboard/test/planTime.ui.test.tsx` |
+| the same file `usePlanTime`, `schedule.about.list.v1` (`apps/schedule/src/about.ts` `plannedFor`) | the task opens, the view comes back or takes focus, after a press; never on a timer | `{ app, tasks: [id] }`; the answer is `{ events: [{ task, eventId, start, end }], incomplete? }`, coming events only; answered to the app named (as the host says it) and to the person, refused to every other app and to an agent. `schedule.events.list.v1` still tells other apps only that the person is busy | Board | titles, notes and links of the events, other apps' planned events | `apps/schedule/test/open-time.test.ts`, `about.test.ts` |
+| the same file `openDay` and `openForm` | "Open" beside the planned time; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start? }, at }`; Schedule drops either after two minutes, since params come back with a restored window; the form is filled in and saves nothing until Create event | Schedule | as above | `apps/schedule/test/about.test.ts`, `about.ui.test.tsx` |
+| `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task }` | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
+
+Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
+device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.
