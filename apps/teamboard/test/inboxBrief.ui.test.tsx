@@ -94,12 +94,10 @@ const click = async (el: Element | undefined | null) => { if (!el) throw new Err
 const need = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected something here"); return v; };
 const rows = () => [...document.querySelectorAll<HTMLElement>(".tb-in-row")];
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { el.value = value; el.setSelectionRange?.(value.length, value.length); el.dispatchEvent(new Event("input", { bubbles: true })); }); };
-const focus = async (el: HTMLElement) => { await act(async () => { el.focus(); }); };
 const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
 const emitHost = async (type: string, e: unknown) => { await act(async () => { for (const f of fake.host.get(type) ?? []) f(e); }); };
 
 const TEAM: Ctx = { account: "acct", org: "org1", workspace: "acct/ws1" };
-const PERSONAL: Ctx = { workspace: "local:ws_1" };
 const ME = "user:usr_me", PRIYA = "user:usr_priya", AVA = "user:usr_ava";
 
 const msg = (cid: string, seq: number, from: string, body: string, at = 1_000 + seq) => ({ id: `${cid}-m${seq}`, conversation: cid, seq, from, body, mentions: [], hops: 0, at });
