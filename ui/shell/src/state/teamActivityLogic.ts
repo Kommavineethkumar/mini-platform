@@ -52,7 +52,7 @@ export function thinned(slots: Iterable<ActivitySlot>): CoreOp[] {
 // ---------------------------------------------------------------- the list
 
 /** Somebody's part in a change: a name, and what goes on from it. */
-export interface Doing { name: string; did: string }
+export interface Doing { name: string; did: string; /** The person themselves. */ me?: true }
 export interface ChangedItem extends SharedItem {
   /** The same for everyone's changes to this item. */
   id: string;
@@ -60,6 +60,8 @@ export interface ChangedItem extends SharedItem {
   view?: string;
   /** The newest change of all. */
   at: number;
+  /** The newest change by a teammate; absent when only the person changed it. */
+  theirsAt?: number;
   /** Newest first. */
   who: Doing[];
   /** A teammate changed it after the mark. */
@@ -80,9 +82,10 @@ export function changedItems(entries: Iterable<ActivityEntry>, me: string | unde
   const out = new Map<string, ChangedItem>();
   for (const e of newestFirst(entries)) {
     const id = discussionEntryId(e.app, e.key), was = out.get(id);
-    const doing = { name: e.by.id === me ? "You" : e.by.name, did: e.did.join(" and ") || "changed it" };
-    if (was) { was.who.push(doing); was.fresh ||= isNews(e, me, mark); was.at = Math.max(was.at, e.at); continue; }
-    out.set(id, { id, app: e.app, ...(e.view ? { view: e.view } : {}), key: e.key, title: e.title, at: e.at, who: [doing], fresh: isNews(e, me, mark), yours: false });
+    const mine = e.by.id === me, theirsAt = Math.max(was?.theirsAt ?? 0, mine ? 0 : e.at);
+    const doing: Doing = { name: mine ? "You" : e.by.name, did: e.did.join(" and ") || "changed it", ...(mine ? { me: true } : {}) };
+    if (was) { was.who.push(doing); was.fresh ||= isNews(e, me, mark); was.at = Math.max(was.at, e.at); if (theirsAt) was.theirsAt = theirsAt; continue; }
+    out.set(id, { id, app: e.app, ...(e.view ? { view: e.view } : {}), key: e.key, title: e.title, at: e.at, ...(theirsAt ? { theirsAt } : {}), who: [doing], fresh: isNews(e, me, mark), yours: false });
   }
   const all = [...out.values()];
   for (const i of all) i.yours = i.fresh && yours(i.id);

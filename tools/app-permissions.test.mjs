@@ -58,3 +58,15 @@ test('every built-in app names its views in a shape Mini can install', () => {
     }
   }
 });
+
+test('no built-in app lists more actions than the host lets one install with', () => {
+  const max = Number(/pub const MAX: usize = (\d+);/.exec(fs.readFileSync(new URL('../crates/mini-contract/src/invoke_scope.rs', import.meta.url), 'utf8'))?.[1]);
+  const apps = new URL('../apps/', import.meta.url);
+  assert.ok(max > 0);
+  for (const name of fs.readdirSync(apps)) {
+    const file = new URL(`${name}/manifest.json`, apps);
+    if (!fs.existsSync(file)) continue;
+    const listed = JSON.parse(fs.readFileSync(file, 'utf8')).capabilities?.find((c) => c.id === 'actions.invoke')?.actions?.length ?? 0;
+    assert.ok(listed <= max, `${name} lists ${listed} actions; the host takes ${max}, so it could not be installed`);
+  }
+});

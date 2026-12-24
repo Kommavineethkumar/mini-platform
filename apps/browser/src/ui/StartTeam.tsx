@@ -3,6 +3,7 @@
 // out of a private or an agent's tab.
 import { useEffect } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
+import { neededWords, toReadBy } from "../core/teamNeeded";
 import { teamPageName } from "../core/teamPages";
 import { newTeamGroups } from "../teamGroups";
 import { teamWalks } from "../teamPages";
@@ -14,6 +15,12 @@ const cut = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
 const many = (n: number, what: string) => `${n} new ${what}${n === 1 ? "" : "s"}`;
 /** What is new, in one line: a tab group or a passage by name while it is the only news, the rest by their number. */
 function words({ pages, passages }: typeof teamNews.value, groups: readonly { name: string; by: { name: string } }[]): string {
+  const now = Date.now(), [due] = toReadBy(pages, now);
+  // What somebody waits for comes before all other news.
+  if (due) {
+    const more = pages.length - 1 + passages.length + groups.length, day = neededWords(due.needed, now);
+    return `“${cut(teamPageName(due))}” from ${due.by.name || "a teammate"}, ${day[0]!.toLowerCase()}${day.slice(1)}${more ? `, and ${more} more from the team` : ""}`;
+  }
   const [g] = groups, [p] = passages;
   if (!g && !pages.length && p && passages.length === 1) return `${p.passage.by.name || "A teammate"} points out a passage in “${cut(teamPageName(p.page))}”`;
   const list = [pages.length ? many(pages.length, "page") : "", passages.length ? many(passages.length, "passage") : ""].filter(Boolean).join(" and ");
