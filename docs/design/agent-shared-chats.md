@@ -67,6 +67,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
 - **Ask \<workspace\>…** is on the card of a question the agent asked. The dialog shows the question, which can be edited, and its choices.
   **Ask** puts that at the top of Shared chats, where anyone who can write answers it. The answers appear on the same card with **Use**,
   which fills the card in. The person sends it. **Ask one person…** is Mini's own hand over, for the question alone.
+- **Ask \<workspace\>…** is on a plan too, before it starts. The question is the plan's name, its steps and what to know first. Teammates pick
+  "I'd start it" or "I'd change something first" and can add words. **Use** puts those words in the plan's own "What should change?", which
+  the person sends. Only the person starts the plan.
 - **Team guidelines**, in the **More** menu, is one text about how the team works. Anyone who can write here can write or change it. A person
   reads it and turns on **Use in my chats**; from their next message their own agent follows it in their chats here.
 - **An agent can look in shared chats** when its person asks what a teammate found, or before long work a teammate may have done already. The
@@ -124,6 +127,11 @@ answer is words on the asker's card: it answers nothing and approves nothing, an
 not there for a sign-in or a check in a tab, for a request to allow an action, or in a chat that can't be shared. A question or an answer that
 looks like it holds a key or password is refused. The question closes when its owner answers or cancels it on the card. If the agent gave
 up waiting first, a new answer is shown over the message box, to use as a message.
+
+A question about a plan leaves out the files and the checks under "Technical details". A long plan is cut to fit and says how many steps are
+left out. A reply is never a go-ahead: the choices say what a teammate would do, and nothing in Mini reads them as approval. If the person
+changes the plan after asking, the card says so and lets them ask again, which closes the older question. It also closes when the plan is
+started, put aside or replaced, or when its person writes a new message, the next time that chat is on screen.
 
 **Team prompts** are words that anyone in the workspace can use: from the **More** menu, or by typing `/` in the message box. Using one puts its
 words in the box, after what is typed there. It is never sent by itself, not even when its whole name is typed and Enter is pressed, because a
