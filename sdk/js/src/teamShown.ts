@@ -4,7 +4,7 @@
 //
 // Only a record that is shared now is named. What the app's own code says is on show is looked up in the shared records first, so a
 // private one never leaves the page. Pure: no DOM.
-import { parseSharedInfo, parseSharedItem, type ShownItem } from "@mini/types/sharedItem";
+import { parseSharedInfo, parseSharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import type { TeamRecords } from "./teamRecords";
 
 export interface RecordAt { table: string; id: string }
@@ -25,8 +25,8 @@ export interface TeamShown {
   look(): void;
   /** Whether this person can hand this record to somebody now. */
   can(on: RecordAt): boolean;
-  /** Opens Mini's "Hand to a teammate" for it. Who gets it is chosen there. */
-  hand(on: RecordAt): void;
+  /** Opens Mini's "Hand to a teammate" for it. Who gets it is chosen there; `to` is chosen already, and can be changed. */
+  hand(on: RecordAt, to?: SharedTo): void;
 }
 
 export function teamShown(
@@ -35,7 +35,7 @@ export function teamShown(
   titleOf: (table: string, value: Record<string, unknown>) => string,
 ): TeamShown {
   const places = new Map<ShownBy, RecordAt>();
-  let sent: ShownItem | null = null, asked: { on: RecordAt; key: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  let sent: ShownItem | null = null, asked: { on: RecordAt; to?: SharedTo; key: string; timer: ReturnType<typeof setTimeout> } | null = null;
   const itemOf = (on: RecordAt | undefined): ShownItem | null => {
     if (!on || team.state().using !== "team") return null;
     const r = team.records().find((x) => x.table === on.table && x.id === on.id);
@@ -52,7 +52,7 @@ export function teamShown(
   const settle = () => { if (asked) clearTimeout(asked.timer); asked = null; look(); };
   mini.on("shared.info", (m) => {
     if (!asked || m.key !== asked.key || !parseSharedInfo(m).available) return;
-    mini.post("shared.ask", { act: "handOver" });
+    mini.post("shared.ask", { act: "handOver", ...(asked.to ? { to: asked.to } : {}) });
     settle();
   });
   const can = (on: RecordAt) => { const s = team.state(); return !s.readOnly && !s.offline && !s.opening && !!itemOf(on); };
@@ -60,10 +60,10 @@ export function teamShown(
     look,
     can,
     at(by, on) { if (on) places.set(by, on); else places.delete(by); look(); },
-    hand(on) {
+    hand(on, to) {
       if (!can(on)) { if (team.state().offline) team.say("You are offline. It can be handed over when you are connected again."); return; }
       if (asked) clearTimeout(asked.timer);
-      asked = { on, key: recordKey(on), timer: setTimeout(() => { settle(); team.say("Mini did not answer. Try handing it over again."); }, ASK_MS) };
+      asked = { on, ...(to ? { to } : {}), key: recordKey(on), timer: setTimeout(() => { settle(); team.say("Mini did not answer. Try handing it over again."); }, ASK_MS) };
       // Mini says what it knows of an item once, when it comes on show: it is shown anew to hear it now.
       if (sent?.key === asked.key) { mini.post("shared.show", { item: null }); sent = null; }
       look();

@@ -14,7 +14,6 @@ import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { activeTab, boot, dispatch, settings, uid } from "../state";
 
-// biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
 const handlers = new Map<string, (input: unknown) => unknown>();
 let root: HTMLElement;
 let spy: { mockRestore(): void };

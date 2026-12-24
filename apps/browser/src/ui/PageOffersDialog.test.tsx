@@ -1,24 +1,26 @@
 // "Add from this page", the panel: which rows have which button, exactly what a press sends, what a private tab and an agent's
 // tab get, and what happens when the page moves on. The page's answer is a stand-in; core/pageOffers.test.ts runs the real script.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { computed, signal } from "@preact/signals";
 
 interface T { id: string; url: string; private?: boolean; agent?: boolean }
 const tabs = signal<{ tabs: T[]; activeId: string }>({ tabs: [], activeId: "a" }), pages = signal<Record<string, Record<string, unknown>>>({}), settings = signal<Record<string, unknown>>({ labsPageOffers: true });
-const { evalIn, toast, send, openView, request, copyText } = vi.hoisted(() => ({ evalIn: vi.fn(), toast: vi.fn(), send: vi.fn(), openView: vi.fn(), request: vi.fn(), copyText: vi.fn() }));
+const { list, evalIn, toast, send, openView, request, copyText } = vi.hoisted(() => ({ list: vi.fn(), evalIn: vi.fn(), toast: vi.fn(), send: vi.fn(), openView: vi.fn(), request: vi.fn(), copyText: vi.fn() }));
 vi.mock("../state", () => ({ tabs, settings, activeTab: computed(() => tabs.value.tabs.find((t) => t.id === tabs.value.activeId)) }));
-vi.mock("../pages", () => ({ pages, evalIn }));
+vi.mock("../pages", () => ({ pages, evalIn, engineInfoOfTab: () => undefined }));
 vi.mock("../live", () => ({ quietToast: toast }));
-vi.mock("../mini", () => ({ mini: { context: { workspace: "personal" }, intents: { send }, ui: { openView }, request } }));
+vi.mock("../mini", () => ({ mini: { context: { workspace: "personal" }, intents: { send }, ui: { openView }, request, actions: { list }, on: () => () => {} }, isVisible: () => true }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
 vi.mock("../clipboard", () => ({ copyText }));
 // The real one, without the rest of the Highlights rail behind it.
 vi.mock("./Highlights", () => ({ NOTES_SHEET_MAX: 20_000, highlightsToNotes: (x: { private?: boolean; title: string; markdown: string; url?: string }) => { if (x.private) return false; openView(x); return true; } }));
 
 const { PageOffersDialog } = await import("./PageOffersDialog");
-const { mayUsePage, offersTab } = await import("../offersOpen");
+const { handed, mayUsePage, offersTab } = await import("../offersOpen");
+const { readPage } = await import("../pageAdd"), { lookForSchedule } = await import("../pageDates");
+const { pageDatesScript } = await import("../core/pageDatesScript"), { pageBookingScript } = await import("../core/pageBookingScript");
 const { notOlder, readPageOffers } = await import("../pageOffers");
 
 const URL_A = "https://hall.example/spring";
@@ -188,4 +190,37 @@ it("hands a subscription to Bills with what the page says and where, and reads n
   expect(buttons()).toContain("Copy Hall"); expect(buttons()).not.toContain("Add to Bills: Hall");
   install(APPS); await act(async () => { offersTab.value = null; tabs.value = { ...tabs.value, activeId: "p" }; }); await open("p");
   expect(buttons().every((b) => b?.startsWith("Copy"))).toBe(true);
+});
+
+describe("dates and a booking", () => {
+  const FLIGHT = { "@type": "FlightReservation", reservationFor: { "@type": "Flight", flightNumber: "AI 121", departureTime: "2099-05-14T22:40:00+05:30" } };
+  /** The page also answers the scripts for its dates and its booking. */
+  const whole = (things: unknown[] = []) => evalIn.mockImplementation(async (_id: string, script: string) => (script === pageDatesScript() ? { url: URL_A, lines: [{ text: "12 March 2099", under: "Spring fair" }, { text: "14 March 2099", under: "Book swap" }] }
+    : script === pageBookingScript() ? { url: URL_A, things: [FLIGHT], lines: [] } : script.includes("aria-rowcount") ? { url: URL_A, tables: [], more: 0 } : { v: 1, url: URL_A, title: "Harbour Hall", things }));
+  beforeEach(async () => { list.mockResolvedValue([{ appId: "dev.mini.schedule" }, { appId: "dev.mini.trips" }]); await lookForSchedule(-1); });
+  afterEach(async () => { list.mockResolvedValue([]); await lookForSchedule(-1); });
+
+  it("are listed for everyone, each with its one button, and nothing else without the Labs switch", async () => {
+    settings.value = { labsPageOffers: false }; whole([thing.recipe]); await open();
+    expect(buttons()).toEqual(["Add to a trip: Flight AI 121", "Choose dates: Dates on this page"]);
+    expect(text()).toContain("Spring fair, Book swap"); expect(text()).not.toContain("Lemon tart");
+    expect(send).not.toHaveBeenCalled();
+    await press("Choose dates: Dates on this page");
+    expect(send.mock.calls.map(([r]) => r.intent)).toEqual(["pick.dates"]);
+    expect(text()).toContain("Opened in Schedule"); expect(text()).toContain("Tick the ones you want there.");
+    await press("Add to a trip: Flight AI 121");
+    expect(send).toHaveBeenLastCalledWith({ intent: "pick.booking", data: expect.objectContaining({ url: URL_A }) }); expect(text()).toContain("Opened in Trips");
+  });
+  it("stand first with the switch on, are not sent once the page moved on, and say so when no app opens", async () => {
+    whole([thing.recipe]); await open();
+    expect([...document.querySelectorAll(".po-group h3")].map((x) => x.textContent)).toEqual(["Booking", "Dates", "Recipe"]);
+    send.mockResolvedValue({ ok: false, status: "error" }); await press("Choose dates: Dates on this page");
+    expect(toast).toHaveBeenCalledWith("Mini couldn’t open Schedule. Try again."); expect(text()).not.toContain("Opened in");
+    send.mockClear(); pages.value = { ...pages.value, a: { ...pages.value.a, loadCompletion: 2 } }; await settle();
+    expect(text()).toContain("This page has changed"); expect(send).not.toHaveBeenCalled();
+  });
+  it("shows what was read before it opened, without reading the page again", async () => {
+    whole(); const read = await readPage("a"); if (read.state !== "ready") throw new Error("not read"); handed.list = { read, here: { takes: new Set(), names: new Map() } }; request.mockClear(); const n = evalIn.mock.calls.length; await open();
+    expect(buttons()).toHaveLength(2); expect(evalIn).toHaveBeenCalledTimes(n); expect(request).not.toHaveBeenCalled(); expect(handed.list).toBeUndefined();
+  });
 });
