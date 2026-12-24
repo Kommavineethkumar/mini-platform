@@ -223,6 +223,8 @@ export function useRun(host: RunHost): RunView {
   useEffect(() => { if (quiet && kept.current) { kept.current = false; live.current.leave(); } }, [quiet, request]);
   const place = (r: Rect): JSX.CSSProperties => ({ left: `${(r.x - host.vp.x) * host.vp.zoom}px`, top: `${(r.y - host.vp.y) * host.vp.zoom}px` });
   const stack = new Map<string, number>();
+  /** Paper can still be read on a board that is seen whole. */
+  const paper = Math.max(0.85, host.vp.zoom);
   const drop = over?.card && film ? host.bounds(film.shapes[over.card]) : undefined;
   const inside = { onPointerDown: (e: Event) => e.stopPropagation(), onWheel: (e: Event) => e.stopPropagation() };
   const fold = () => { kept.current = holds(); setFolded(request ?? null); };
@@ -238,7 +240,7 @@ export function useRun(host: RunHost): RunView {
       stack.set(note.card, k + 1);
       return (
         <div key={note.id} class="run-note" data-state={note.state} {...(note.file ? { "data-file": "" } : {})}
-          style={{ ...place({ ...b, x: b.x + b.w - 126 + k * 10, y: b.y + b.h - 12 + k * 26 }), scale: String(host.vp.zoom), rotate: k % 2 ? "1.5deg" : "-1.5deg" }}>
+          style={{ ...place({ ...b, x: b.x + b.w, y: b.y + b.h }), translate: `${(-126 + k * 10) * paper}px ${(-12 + k * 26) * paper}px`, scale: String(paper), rotate: k % 2 ? "1.5deg" : "-1.5deg" }}>
           <p>{note.text}</p><small><i aria-hidden="true" />{noteFoot(note, paused)}</small>
         </div>
       );

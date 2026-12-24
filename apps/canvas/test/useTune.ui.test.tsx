@@ -217,6 +217,12 @@ describe("helpers", () => {
     expect($(".tune-news")?.textContent).toBe("Helper on Reader: Use four.");
     expect(button("Sky helper")).not.toBeNull();
   });
+  it("on a board that is seen whole a robot can still be pressed, and stands at its card's corner", async () => {
+    await show(host({ ...NOW, helpers: [{ id: "h", card: "reader", title: "Reader", state: "working" }] }, { vp: { x: 0, y: 0, zoom: 0.3 } }));
+    const h = $(".tune-helper") as HTMLElement;
+    expect([h.style.left, h.style.top, h.style.scale]).toEqual(["90px", "30px", "0.65"]);
+    expect(Number($(".tune-says")!.style.scale) * 0.65).toBeCloseTo(1);
+  });
   it("let go beside every card, none is put", async () => {
     await open();
     await fire(button("Violet helper") as HTMLElement, "pointerdown", { x: 20, y: 500 });

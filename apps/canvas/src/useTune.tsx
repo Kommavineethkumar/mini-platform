@@ -46,7 +46,7 @@ export interface TuneView {
 }
 
 /** The agent's own helpers are of plain paper; the coloured ones are the person's. */
-const OWN = "#e8e2cf";
+const OWN = "#e8e2cf"; // style-ok: the kit's paper, in both themes
 const NAMES = ["Violet", "Sky", "Mint", "Peach"];
 const url = (mood: Mood, shell: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(faceSvg(mood, shell))}`;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -262,6 +262,8 @@ export function useTune(host: TuneHost): TuneView {
   </section> : null;
 
   const place = (r: { x: number; y: number }): JSX.CSSProperties => ({ left: `${(r.x - host.vp.x) * host.vp.zoom}px`, top: `${(r.y - host.vp.y) * host.vp.zoom}px` });
+  /** A robot grows with its card, and stays big enough to press on a board that is seen whole. Its words are always at reading size. */
+  const z = Math.max(0.65, Math.min(1.25, host.vp.zoom));
   const stack = new Map<string, number>();
   const layer = <>
     {all.map((h) => {
@@ -269,11 +271,11 @@ export function useTune(host: TuneHost): TuneView {
       const b = host.bounds(cards[h.card]) as Rect, k = stack.get(h.card) ?? 0, says = helperSays(h, host.paused);
       stack.set(h.card, k + 1);
       return (
-        <div key={h.id} class="tune-helper" data-state={h.state} {...(open === h.id ? { "data-open": "" } : {})} style={{ ...place({ x: b.x + b.w - 34 - k * 46, y: b.y - 30 }), scale: String(host.vp.zoom) }}
+        <div key={h.id} class="tune-helper" data-state={h.state} {...(open === h.id ? { "data-open": "" } : {})} style={{ ...place({ x: b.x + b.w, y: b.y }), translate: `${(-34 - k * 46) * z}px ${-30 * z}px`, scale: String(z) }}
           onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape") { e.preventDefault(); setOpen(null); live.current.leave(); } }} onFocusOut={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen((o) => (o === h.id ? null : o)); }}>
           <button type="button" aria-label={`Helper on ${h.title}: ${says}`} aria-expanded={open === h.id} onClick={() => setOpen((o) => (o === h.id ? null : h.id))}><img src={url(MOOD[h.state], shellOf(h))} alt="" width={48} height={48} draggable={false} /></button>
           {/* A new word shows by itself for a while (tune.css); after that it is there when you reach for the robot. */}
-          <div key={`${h.state}:${h.state === "working" ? "" : says}`} class="tune-says"><p>{says}</p><button type="button" onClick={() => away(h)}>{busy(h) ? "Send it away" : "Clear"}</button></div>
+          <div key={`${h.state}:${h.state === "working" ? "" : says}`} class="tune-says" style={{ scale: String(1 / z) }}><p>{says}</p><button type="button" onClick={() => away(h)}>{busy(h) ? "Send it away" : "Clear"}</button></div>
         </div>
       );
     })}
