@@ -1,11 +1,12 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { collabScopeKey } from "@mini/types";
-import { type Context, type Health, healthLabel, personal, readiness, type Signoff } from "./core";
+import { type Context, type Health, personal, readiness, type Signoff } from "./core";
 import { board, guardedInvoke, makeDraft, milestones, post, signs, updates, type Client } from "./service";
-import { approveRun, listChecks, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
+import { approveRun, listCheckIds, listChecks, loadCheck, loadRuns, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
 import type { CheckFilters } from "./projectcheck";
 import type { SinceDraft } from "./sinceLast";
 import { asSignoffs, checklistOf, linePrefix, ROOM, signProblem, type SignEntry, type SignValue } from "./signoffs";
+import { type CheckinWidget, type Release, type Weekly, checkIsHere, checkinWidget } from "./widget";
 export function clientFor(ctx: WorkerCtx): Client {
   return {
     history: (op, args) => ctx.cap("storage.kv", op, args),
@@ -58,8 +59,29 @@ type Actions = {
   "checkin.check.remove.v1": { input: { checkId: string }; output: unknown };
   "checkin.draft.v1": { input: Record<string, never>; output: SinceDraft };
   "checkin.post.v1": { input: { done?: string; next?: string; blockers?: string; health: Health }; output: { update: unknown } };
-  "checkin.widget.latest.v1": { input: Record<string, never>; output: { kind: "list"; title: string; items: { title: string; subtitle: string }[] } };
+  "checkin.widget.latest.v1": { input: Record<string, never>; output: CheckinWidget };
 };
+/** How far the next release is, for the widget. A board that cannot be read costs that one line, not the check-ins. */
+async function releaseOf(ctx: WorkerCtx, client: Client, c: Context): Promise<Release | undefined> {
+  const [tasksOf, next] = await Promise.all([board(client, c).catch(() => null), milestones(client, c).then((ms) => ms[0], () => undefined)]);
+  if (!next) return undefined;
+  if (!tasksOf) return { id: next.id, title: next.title, words: "Its tasks can't be read right now" };
+  const tasks = personal(c) ? tasksOf.tasks : tasksOf.tasks.filter((t) => t.milestoneId === next.id);
+  const mine = personal(c), list = mine ? await signs(client, c, next.id) : await sharedCopy(ctx, c, next.id).catch(() => null);
+  const r = readiness(tasks, list ?? [], tasksOf.doneColumn);
+  // The copy is as old as the last look at Release gates here, so the widget never calls a shared release ready outright.
+  const words = !r.ready ? `${r.done} of ${r.total} tasks complete${!mine && list && r.unsigned ? `, ${r.unsigned} not signed` : ""}`
+    : mine ? "Ready for release" : list ? "Ready when you last looked" : "Tasks complete. Check the sign-offs";
+  return { id: next.id, title: next.title, words };
+}
+/** The saved weekly checks of this place with their runs, read as they are: nothing is written down or scheduled from a widget. */
+async function weeklyHere(client: Client, c: Context): Promise<Weekly[]> {
+  try {
+    const env: CheckEnv = { client, now: () => Date.now() };
+    const all = await Promise.all((await listCheckIds(env)).slice(0, 20).map(async (id) => ({ check: await loadCheck(env, id), runs: await loadRuns(env, id) })));
+    return all.flatMap(({ check, runs }) => (check && checkIsHere(check, c) ? [{ check, runs }] : []));
+  } catch { return []; }
+}
 export default defineWorker<Actions>({
   async "checkin.check.preview.v1"(input, ctx) { return previewCheck(checkEnvFor(ctx), ctx.context as Context, scheduleOf(input)); },
   async "checkin.check.save.v1"(input, ctx) { return saveCheckFromPreview(checkEnvFor(ctx), ctx.context as Context, { ...scheduleOf(input), id: input.id, previewHash: input.previewHash }, ctx.actor); },
@@ -72,23 +94,8 @@ export default defineWorker<Actions>({
   async "checkin.draft.v1"(_input, ctx) { return makeDraft(clientFor(ctx), ctx.context as Context); },
   async "checkin.post.v1"(input, ctx) { return { update: await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health }) }; },
   async "checkin.widget.latest.v1"(_input, ctx) {
-    const c = ctx.context as Context, client = clientFor(ctx);
-    const [list, ms, boardRes] = await Promise.all([
-      updates(client, c),
-      milestones(client, c),
-      board(client, c).then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error })),
-    ]);
-    const items = list.slice(0, 4).map(u => ({ title: u.title || u.author?.name || "Check-in", subtitle: healthLabel(u.health) }));
-    if (ms[0]) {
-      if (!boardRes.ok) throw boardRes.error;
-      const b = boardRes.value;
-      const tasks = personal(c) ? b.tasks : b.tasks.filter(t => t.milestoneId === ms[0]!.id);
-      const mine = personal(c), list = mine ? await signs(client, c, ms[0].id) : await sharedCopy(ctx, c, ms[0].id).catch(() => null);
-      const r = readiness(tasks, list ?? [], b.doneColumn);
-      // The copy is as old as the last look at Release gates here, so the widget never calls a shared release ready outright.
-      items.push({ title: ms[0].title, subtitle: !r.ready ? `${r.done} of ${r.total} tasks complete${!mine && list && r.unsigned ? `, ${r.unsigned} not signed` : ""}`
-        : mine ? "Ready for release" : list ? "Ready when you last looked" : "Tasks complete. Check the sign-offs" });
-    }
-    return { kind: "list", title: "Team check-ins", items };
+    const c = ctx.context as Context, client = clientFor(ctx), shared = !personal(c) && !!c.project;
+    const [feed, release, weekly] = await Promise.all([updates(client, c), releaseOf(ctx, client, c), weeklyHere(client, c)]);
+    return checkinWidget({ feed, shared, weekly, release, now: Date.now() });
   },
 });

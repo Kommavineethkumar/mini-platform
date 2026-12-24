@@ -1,18 +1,27 @@
-// Dashboard widgets (CONTRACT § 3.7): "Due soon" and "My open tasks" on the board of the current workspace (or
-// project). Pure: the worker fetches the board and hands it here. No imports beyond core: it is bundled into worker.js.
-import { assigneeKind, assigneeName, boardDoneColumn, dayString, dueInfo } from "./core";
+// Widgets (CONTRACT § 3.7): "Due soon" and "My open tasks" on the board of the current workspace (or project), with a tick box
+// to finish a task and a line to add one. Pure: the worker fetches the board and hands it here. No screen: it is bundled into
+// worker.js.
+import { assigneeKind, assigneeName, assignedUserId, boardDoneColumn, dayString, dueInfo, isBotTask, missingRequired } from "./core";
 import type { BoardData, Task } from "./core";
 import { lengthWords } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
+import { isUntouchedStarter } from "./personal";
+import { blockedByServer } from "./triage";
 
 export const APP_ID = "dev.mini.teamboard";
+const UPDATE = "teamboard.task.update.v1";
+const CREATE = "teamboard.task.create.v1";
 
 type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
+interface TickAction { id: string; label: string; icon: "check"; input: { id: string; column: string }; done: string; undo: { id: string; input: { id: string; column: string } } }
 export interface TaskWidget {
   kind: "list" | "empty"; title: string; subtitle?: string; updatedAt: number;
-  items?: { id: string; title: string; subtitle?: string; badge?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } } }[];
+  /** How many there are, also when fewer are listed. `subtitle` is the word for it. */
+  value?: number;
+  items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } }; action?: TickAction }[];
   footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } } };
   empty?: { text: string };
+  add?: { id: string; label: string; field: string; input: Record<string, string>; done: string };
   /** Counts only, never a title: shown in the menu bar, whoever is looking (CONTRACT § 3.7). */
   glance?: { text: string; icon: string };
 }
@@ -20,46 +29,85 @@ export interface TaskWidget {
 /** The configured Done column (else last) is its "done" column (as the portal says, `MyTask.done`). */
 export const isDone = (t: Task, data: BoardData) => boardDoneColumn(data.board) === t.column;
 
+/**
+ * Tasks that wait for this person: on a shared board the ones assigned to them (the board was read with `assignee=me`), on a
+ * personal one everything that was not given to a bot, since a task added there names nobody. The cards a new personal board
+ * starts with wait for no one until they are touched.
+ */
+export const mineOf = (data: BoardData): Task[] => (data.board.personal ? data.tasks.filter((t) => !isBotTask(t) && !isUntouchedStarter(t)) : data.tasks);
+
 const tintOf = (tone: string | undefined): Tint | undefined => (tone === "overdue" ? "danger" : tone === "today" ? "warn" : tone === "soon" ? "accent" : undefined);
 const DAY = 86_400_000;
 const clampInt = (v: unknown, def: number, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : def);
 
-function item(t: Task, data: BoardData, today: string, who: boolean) {
-  const d = dueInfo(t.due, today);
-  const column = data.board.columns.find((c) => c.id === t.column)?.name ?? t.column;
-  const sub = [column, who && assigneeKind(t) ? assigneeName(t) : ""].filter(Boolean).join(" · ");
-  return { id: t.id, title: t.title, ...(sub ? { subtitle: sub } : {}), ...(d ? { badge: d.label.replace(/^Due /, "") } : {}), ...(tintOf(d?.tone) ? { tint: tintOf(d?.tone) } : {}), icon: "kanban", open: { app: APP_ID, view: "main", params: { task: t.id } } };
+/** This person's or nobody's. A task somebody else is on is theirs to finish, so it gets no tick box here. */
+const isMineOrFree = (t: Task, meId: string): boolean => !assigneeKind(t) || (!!meId && assignedUserId(t) === meId);
+
+/**
+ * The tick box that finishes a task, with the way back to the column it was in. None when the board would not take the move as it
+ * is: a task that needs a review or waits for unfinished work is finished on its own card, where the board says why.
+ */
+function tick(t: Task, data: BoardData): TickAction | undefined {
+  const done = boardDoneColumn(data.board);
+  if (!done || t.column === done || !data.can.write || data.board.reviewWorkflow || blockedByServer(t)) return undefined;
+  return { id: UPDATE, label: "Mark done", icon: "check", input: { id: t.id, column: done }, done: "Marked done", undo: { id: UPDATE, input: { id: t.id, column: t.column } } };
 }
 
-const footer = (text: string) => ({ text, open: { app: APP_ID, view: "main" } });
-const where = (data: BoardData) => data.board.project?.name ?? data.board.workspace?.name ?? undefined;
+/** The line to add a task, unless the board asks for more than a title: then the task is added on the board, which has the form. */
+function addLine(data: BoardData, label: string, input: Record<string, string>): TaskWidget["add"] {
+  if (!data.can.write || missingRequired(data.board.fields ?? [], {}).length) return undefined;
+  return { id: CREATE, label, field: "title", input, done: "Task added" };
+}
 
-/** Open tasks due within `days` (overdue first, then soonest), anyone's. */
-export function dueSoonWidget(data: BoardData, input: { days?: number; limit?: number } | undefined, now = Date.now()): TaskWidget {
-  const days = clampInt(input?.days, 7, 1, 60), limit = clampInt(input?.limit, 6, 1, 20);
-  const today = dayString(new Date(now));
-  const until = dayString(new Date(now + days * DAY));
-  const due = data.tasks.filter((t) => t.due && !isDone(t, data) && t.due <= until).sort((a, b) => a.due!.localeCompare(b.due!) || a.order - b.order);
-  const base = { title: "Due soon", subtitle: where(data), updatedAt: now };
-  if (!due.length) return { ...base, kind: "empty", empty: { text: days === 1 ? "Nothing due in the next day." : `Nothing due in the next ${days} days.` } };
-  const overdue = due.filter((t) => t.due! < today).length;
+/** One row: the title gets the width, and under it when it is due, then who has it (`who`, a name) or else the column it is in. */
+function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: boolean }) {
+  const d = dueInfo(t.due, today);
+  const tint = tintOf(d?.tone);
+  const column = data.board.columns.find((c) => c.id === t.column)?.name ?? t.column;
+  const sub = [d?.label, o.who || column].filter(Boolean).join(" · ");
+  const action = o.tick ? tick(t, data) : undefined;
   return {
-    ...base, kind: "list", items: due.slice(0, limit).map((t) => item(t, data, today, true)),
-    footer: footer(overdue ? `${overdue} overdue · ${due.length} due` : `${due.length} due in ${days} ${days === 1 ? "day" : "days"}`),
+    id: t.id, title: t.title, ...(sub ? { subtitle: sub } : {}), ...(tint ? { tint } : {}), icon: "kanban",
+    open: { app: APP_ID, view: "main", params: { task: t.id } }, ...(action ? { action } : {}),
   };
 }
 
-/** Tasks assigned to me that are not done (the board already filtered by `assignee=me`). Due first, then board order. */
+const where = (data: BoardData) => data.board.project?.name ?? data.board.workspace?.name ?? undefined;
+/** Said only when the list was cut: a row opens its task, and the counts are in the heading. */
+const rest = (n: number, data: BoardData): Pick<TaskWidget, "footer"> =>
+  (n > 0 ? { footer: { text: `${n} more ${where(data) ? `in ${where(data)}` : "on the board"}`, open: { app: APP_ID, view: "main" } } } : {});
+/** "3 open, 1 overdue", or without the number, for the word beside it. */
+const counted = (word: string, overdue: number): string => `${word}${overdue ? `, ${overdue} overdue` : ""}`;
+const byDue = (a: Task, b: Task): number => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.order - b.order;
+
+/** Open tasks due within `days` (overdue first, then soonest), anyone's. `meId`: whose tasks may be ticked here, besides nobody's. */
+export function dueSoonWidget(data: BoardData, input: { days?: number; limit?: number } | undefined, now = Date.now(), meId = ""): TaskWidget {
+  const days = clampInt(input?.days, 7, 1, 60), limit = clampInt(input?.limit, 6, 1, 20);
+  const today = dayString(new Date(now));
+  const until = dayString(new Date(now + days * DAY));
+  const due = data.tasks.filter((t) => t.due && !isDone(t, data) && t.due <= until).sort(byDue);
+  const add = addLine(data, "Add a task for today", { due: "today" });
+  const base = { title: "Due soon", updatedAt: now, ...(add ? { add } : {}) };
+  if (!due.length) return { ...base, kind: "empty", empty: { text: days === 1 ? "Nothing due in the next day." : `Nothing due in the next ${days} days.` } };
+  const words = counted("due", due.filter((t) => t.due && t.due < today).length);
+  return {
+    ...base, kind: "list", value: due.length, subtitle: words, items: due.slice(0, limit).map((t) => item(t, data, today, { who: assigneeKind(t) && !isMineOrFree(t, meId) ? assigneeName(t) : undefined, tick: isMineOrFree(t, meId) })),
+    ...rest(due.length - limit, data), glance: { text: `${due.length} ${words}`, icon: "flag" },
+  };
+}
+
+/** This person's tasks that are not done (`mineOf`): overdue first, then soonest due, then board order. */
 export function myOpenWidget(data: BoardData, input: { limit?: number } | undefined, now = Date.now()): TaskWidget {
   const limit = clampInt(input?.limit, 6, 1, 20);
   const today = dayString(new Date(now));
-  const open = data.tasks.filter((t) => !isDone(t, data)).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.order - b.order);
-  const base = { title: "My open tasks", subtitle: where(data), updatedAt: now };
-  if (!open.length) return { ...base, kind: "empty", empty: { text: "Nothing assigned to you is open. Nice." } };
-  const overdue = open.filter((t) => t.due && t.due < today).length;
+  const open = mineOf(data).filter((t) => !isDone(t, data)).sort(byDue);
+  const add = addLine(data, "Add a task", { assignee: "me" });
+  const base = { title: "My open tasks", updatedAt: now, ...(add ? { add } : {}) };
+  if (!open.length) return { ...base, kind: "empty", empty: { text: data.board.personal ? "Nothing open. Add a task when one comes up." : "Nothing assigned to you is open." } };
+  const words = counted("open", open.filter((t) => t.due && t.due < today).length);
   return {
-    ...base, kind: "list", items: open.slice(0, limit).map((t) => item(t, data, today, false)), footer: footer(`${open.length} open`),
-    glance: { text: `${open.length} open${overdue ? `, ${overdue} overdue` : ""}`, icon: "kanban" },
+    ...base, kind: "list", value: open.length, subtitle: words, items: open.slice(0, limit).map((t) => item(t, data, today, { tick: true })),
+    ...rest(open.length - limit, data), glance: { text: `${open.length} ${words}`, icon: "kanban" },
   };
 }
 

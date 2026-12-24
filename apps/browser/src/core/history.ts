@@ -154,6 +154,30 @@ export function removeHistory(list: HistoryEntry[], pred: (h: HistoryEntry) => b
   return list.filter((h) => !pred(h));
 }
 
+/** The site a visit belongs to, for "More from this site": its host without www. Empty for an address with none. */
+export const historySite = (url: string): string => hostOf(url).toLowerCase().replace(/^www\./, "");
+
+/** The days that hold visits, newest first, named as the list's headings name them. `day` is its first moment, `end` its last. */
+export function historyDays(list: readonly HistoryEntry[], now = Date.now()): { day: number; end: number; label: string }[] {
+  const newest = new Map<number, HistoryEntry>();
+  let start = 0, next = 0; // most visits share the day of the one before them
+  for (const h of list) {
+    if (h.visitedAt < start || h.visitedAt >= next) {
+      const d = new Date(h.visitedAt);
+      d.setHours(0, 0, 0, 0);
+      start = d.getTime();
+      d.setDate(d.getDate() + 1);
+      next = d.getTime();
+    }
+    if (!newest.has(start)) newest.set(start, h);
+  }
+  return groupByDay([...newest].sort((a, b) => b[0] - a[0]).map(([, h]) => h), now).map(({ day, label }) => {
+    const end = new Date(day);
+    end.setDate(end.getDate() + 1);
+    return { day, end: end.getTime() - 1, label };
+  });
+}
+
 /** Group newest-first entries by local calendar day label. */
 export function groupByDay(entries: HistoryEntry[], now = Date.now()): { day: number; label: string; entries: HistoryEntry[] }[] {
   const today = new Date(now);

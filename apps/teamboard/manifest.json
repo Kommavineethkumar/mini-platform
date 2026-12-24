@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.10.1",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -779,7 +779,7 @@
     {
       "id": "due-soon",
       "title": "Due soon",
-      "description": "Tasks due in the next 7 days",
+      "description": "Tasks due in the next 7 days, overdue first. Tick one to finish it, or add one for today",
       "action": "teamboard.widget.due.v1",
       "sizes": [
         "s",
@@ -814,24 +814,53 @@
       "preview": {
         "kind": "list",
         "title": "Due soon",
+        "value": 3,
+        "subtitle": "due, 1 overdue",
+        "glance": {
+          "text": "3 due, 1 overdue",
+          "icon": "flag"
+        },
         "items": [
           {
-            "title": "Review the launch plan",
-            "subtitle": "Due tomorrow",
-            "icon": "flag"
+            "id": "tsk_1",
+            "title": "Send the invoice",
+            "subtitle": "Overdue 1 d · To do",
+            "tint": "danger",
+            "icon": "kanban",
+            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_1", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_1", "column": "todo" } } }
           },
           {
-            "title": "Send the invoice",
-            "subtitle": "Due Friday",
-            "icon": "flag"
+            "id": "tsk_2",
+            "title": "Review the launch plan",
+            "subtitle": "Due tomorrow · Doing",
+            "tint": "accent",
+            "icon": "kanban",
+            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_2", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_2", "column": "doing" } } }
+          },
+          {
+            "id": "tsk_3",
+            "title": "Book the meeting room",
+            "subtitle": "Due Fri · To do",
+            "tint": "accent",
+            "icon": "kanban",
+            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_3", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_3", "column": "todo" } } }
           }
-        ]
+        ],
+        "add": {
+          "id": "teamboard.task.create.v1",
+          "label": "Add a task for today",
+          "field": "title",
+          "input": {
+            "due": "today"
+          },
+          "done": "Task added"
+        }
       }
     },
     {
       "id": "my-open",
       "title": "My open tasks",
-      "description": "Tasks assigned to you that are not done",
+      "description": "Your tasks that are not done, overdue first. Tick one to finish it, or add another",
       "action": "teamboard.widget.mine.v1",
       "sizes": [
         "s",
@@ -853,28 +882,53 @@
         }
       },
       "placements": [
+        "sidebar",
         "menubar",
         "dashboard"
       ],
       "preview": {
         "kind": "list",
         "title": "My open tasks",
+        "value": 3,
+        "subtitle": "open, 1 overdue",
         "glance": {
           "text": "3 open, 1 overdue",
           "icon": "kanban"
         },
         "items": [
           {
-            "title": "Write the release notes",
-            "subtitle": "In progress",
-            "icon": "kanban"
+            "id": "tsk_4",
+            "title": "Fix the login bug",
+            "subtitle": "Overdue 2 d · To do",
+            "tint": "danger",
+            "icon": "kanban",
+            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_4", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_4", "column": "todo" } } }
           },
           {
-            "title": "Fix the login bug",
+            "id": "tsk_5",
+            "title": "Write the release notes",
+            "subtitle": "Due today · Doing",
+            "tint": "warn",
+            "icon": "kanban",
+            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_5", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_5", "column": "doing" } } }
+          },
+          {
+            "id": "tsk_6",
+            "title": "Plan the team lunch",
             "subtitle": "To do",
-            "icon": "kanban"
+            "icon": "kanban",
+            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_6", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_6", "column": "todo" } } }
           }
-        ]
+        ],
+        "add": {
+          "id": "teamboard.task.create.v1",
+          "label": "Add a task",
+          "field": "title",
+          "input": {
+            "assignee": "me"
+          },
+          "done": "Task added"
+        }
       }
     },
     {

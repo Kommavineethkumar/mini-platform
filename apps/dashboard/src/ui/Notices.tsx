@@ -3,16 +3,15 @@
 // which nobody does; either way it folds into one quiet line until it ends. Words and days are in core/notices.ts, the room in
 // noticesState.ts, writing one in NoticeDialog.tsx.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, MenuItem, Popover, useListMotion } from "@mini/kit";
+import { Button, Icon, MenuItem, useListMotion } from "@mini/kit";
 import { byWords, foldKey, nameOf, noticesNow, untilWords, type Notice } from "../core/notices";
-import { siteShown } from "../core/teamLinks";
 import { notices, type Notices } from "../noticesState";
 import type { Store } from "../store";
-import { openLink } from "./builtins";
-import { modal } from "./ctx";
+import { modal, toBar } from "./ctx";
+import { MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
+import { SiteLink } from "./SiteLink";
 
-const MENU_WIDTH = 220;
 /** Names shown before "Show all". */
 const NAMES = 8;
 /** A second press this soon after a notice folded was meant for the one that folded, not for the one that took its place. */
@@ -56,7 +55,8 @@ export function NoticesTop({ store }: { store: Store }) {
   useEffect(() => {
     if (!next) return;
     const at = [...box.current?.querySelectorAll<HTMLElement>("[data-notice]") ?? []].find((r) => r.dataset.notice === next.to);
-    (at ?? box.current?.querySelector<HTMLElement>(".nt-fold button") ?? document.querySelector<HTMLElement>('.bar [aria-keyshortcuts="E"]') ?? document.querySelector<HTMLElement>(".bar button"))?.focus();
+    const to = at ?? box.current?.querySelector<HTMLElement>(".nt-fold button");
+    if (to) to.focus(); else toBar();
   }, [next]);
   if (!all.length) return null;
 
@@ -104,11 +104,7 @@ function Row({ store, team, n, now, act }: { store: Store; team: Notices; n: Not
     <li class="nt-row line-in" data-notice={n.id} data-flip-key={n.id} tabIndex={-1} aria-labelledby={`${id}-t ${id}-m`}>
       <div class="nt-main">
         <p id={`${id}-t`} class="nt-text" dir="auto">{n.text}</p>
-        {url !== undefined && (
-          <button type="button" class="nt-link" title={url} aria-label={`Open ${siteShown(url)}`} onClick={() => void openLink(store, { url })}>
-            <Icon name="globe" size={14} /><span dir="ltr">{siteShown(url)}</span>
-          </button>
-        )}
+        {url !== undefined && <SiteLink store={store} url={url} />}
         <p id={`${id}-m`} class="nt-meta">{mine && n.pending && offline ? "This goes up when Mini is back online." : <><bdi class="nt-who">{who}</bdi> {did} {untilWords(n.until, now)}</>}</p>
         {mine && <Seen n={n} />}
       </div>
@@ -144,22 +140,17 @@ function Seen({ n }: { n: Notice }) {
 }
 
 function More({ team, n, folded, act }: { team: Notices; n: Notice; folded: boolean; act: Act }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const writes = team.canWrite.value;
   if (!writes && folded) return null;
   return (
     <div class="nt-acts">
-      <IconButton icon="more" label="More for your notice" haspopup="menu" expanded={!!menu} onClick={(e) => {
-        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
-      }} />
-      {menu && (
-        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="More for your notice" onClose={() => setMenu(null)}>
-          {writes && <MenuItem icon="edit" onClick={() => { setMenu(null); modal.value = { t: "notice", id: n.id }; }}>Edit…</MenuItem>}
-          {!folded && <MenuItem icon="eyeoff" onClick={() => { void act(n, () => team.hide(n)); setMenu(null); }}>Hide for me</MenuItem>}
-          {writes && <MenuItem icon="trash" onClick={() => { void act(n, () => team.takeDown(n)); setMenu(null); }}>Take down for everyone</MenuItem>}
-        </Popover>
-      )}
+      <MoreMenu label="More for your notice" width={220}>{(pick) => (
+        <>
+          {writes && <MenuItem icon="edit" onClick={pick(() => { modal.value = { t: "notice", id: n.id }; })}>Edit…</MenuItem>}
+          {!folded && <MenuItem icon="eyeoff" onClick={pick(() => void act(n, () => team.hide(n)))}>Hide for me</MenuItem>}
+          {writes && <MenuItem icon="trash" onClick={pick(() => void act(n, () => team.takeDown(n)))}>Take down for everyone</MenuItem>}
+        </>
+      )}</MoreMenu>
     </div>
   );
 }

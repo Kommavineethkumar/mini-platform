@@ -401,6 +401,12 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
   article.dry-mark { outline-color: Highlight; }
 }
 
+/* The close-out: what was done and what came of it share a line, then the two marks and the way to more. */
+form.close-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.close-form > :is(label:nth-child(-n + 2), .set-disc:not([open])) { grid-column: span 2; }
+.close-form > .form-acts, .close-form .wide { grid-column: 1 / -1; }
+@media (max-width: 520px) { form.close-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } } /* style-ok: where two marks still fit side by side */
+
 /* A form's buttons side by side: the main one, then the way out. */
 .form-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 

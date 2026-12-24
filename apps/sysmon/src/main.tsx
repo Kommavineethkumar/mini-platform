@@ -5,6 +5,7 @@ import { Live, explainError } from "./live";
 import { refreshMs } from "./core/format";
 import { pondLab } from "./core/pond";
 import { addOnFocusFrom } from "./core/addOns";
+import { cachesAskFrom } from "./core/showCaches";
 import { App, modeFor } from "./ui/App";
 import type { Actions } from "./ui/Diagnostics";
 import { watchPointParts } from "./pointParts";
@@ -41,10 +42,11 @@ mini.ready().then(() => {
   const openLibrary = () => { mini.ui.openView(libraryTarget()); };
   // Opened from the shell's Add-on performance warning: the add-ons to mark, at open and on each later hand-off.
   let addOns = addOnFocusFrom(mini.view.params);
+  let cachesAsk = cachesAskFrom(mini.view.params); // and from the System use widget's "Free up"
   const renderView = () => {
     const mode = modeFor(mini.view.id, mini.view.slot);
     document.body.classList.toggle("compact-view", mode === "compact");
-    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} pond={pondLab(mini.settings)} addOns={addOns} openLibrary={openLibrary} />, root);
+    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} pond={pondLab(mini.settings)} addOns={addOns} cachesAsk={cachesAsk} openLibrary={openLibrary} />, root);
     try { mini.ui?.setTitle?.(mode === "compact" ? "System status" : "Diagnostics", "System Monitor"); } catch { /* the title is a nicety */ }
   };
   renderView();
@@ -52,7 +54,12 @@ mini.ready().then(() => {
   mini.on("slot", renderView);
   // System Monitor as a pond (Labs): System Monitor's own `labsPond` setting, followed live.
   mini.on("settings", renderView);
-  mini.on("params", (p) => { const next = addOnFocusFrom(p); if (next) { addOns = next; renderView(); } });
+  mini.on("params", (p) => {
+    const next = addOnFocusFrom(p), ask = cachesAskFrom(p);
+    if (next) addOns = next;
+    if (ask) cachesAsk = ask;
+    if (next || ask) renderView();
+  });
 
   // Hidden views stay quiet: nothing is asked of the host while no one is looking (CONTRACT § 5, lifecycle).
   // One derived value, not three writers: a parked pane's document still reads "visible" after the window is minimised
