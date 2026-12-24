@@ -148,10 +148,11 @@ export function OwnRoundView({ id, name, team, onLeave }: { id: string; name: st
   const last = at === cards || closed;
   return (
     <div class="review">
+      <h1 class="sr-only">{`Round in your own time: ${name}`}</h1>
       <header class="review-top">
         <IconButton icon="x" label="Leave the round" shortcut="Esc" onClick={onLeave} />
         <div class="progress">
-          <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(n + (shown ? 1 : 0)) / cards})` }} /></div><span class="num"><Counted text={`${n + 1} of ${cards}`} /></span>
+          <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(n + (shown ? 1 : 0)) / cards})` }} /></div><span class="num" aria-hidden="true"><Counted text={`${n + 1} of ${cards}`} /></span><span class="sr-only">{`Card ${n + 1} of ${cards}`}</span>
         </div>
       </header>
       <section class="stage round-stage" ref={stage} key={step} tabIndex={-1} aria-label="Card">

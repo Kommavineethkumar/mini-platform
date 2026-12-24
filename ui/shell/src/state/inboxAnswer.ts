@@ -9,7 +9,7 @@ import { parseConversation, parseMessage, type Message, type OrgNotification } f
 import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { inboxGiven, refreshGiven } from "./inboxGiven";
 import { ASK } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
@@ -19,15 +19,15 @@ import { contexts } from "./store";
 export interface Answer {
   open: boolean;
   text: string;
-  /** `taking`: "I have this" is on its way. `giving`: the task is going back. */
-  phase: "idle" | "sending" | "taking" | "giving" | "done";
+  /** `taking`: "I have this" is on its way. `giving`: the task is going back. `nodding`: a thumbs up is. */
+  phase: "idle" | "sending" | "taking" | "giving" | "nodding" | "done";
   /** Why it did not go, or why it cannot be answered here. */
   notice: string;
   target?: Target | undefined;
   /** What was said around it, read with who can read the answer. */
   lines?: readonly Line[] | undefined;
   /** Said in the row once it is done. */
-  done?: "Replied" | "You have this" | "Given back" | "Asked" | undefined;
+  done?: "Replied" | "You have this" | "Given back" | "Thanks sent" | "Got it" | "Asked" | undefined;
   /** Giving the task back was tried, and may have gone through. */
   tried?: boolean | undefined;
   /** The last try, whose end may not be known. */
@@ -183,6 +183,38 @@ export async function giveBack(key: string): Promise<boolean> {
   } catch (e) {
     const maybe = unclear(e);
     return stop(maybe ? `Mini could not confirm that this went back. ${explain(e)} Try again; it is never given twice.` : `Not given back. ${explain(e)}`, maybe && now(key).tried);
+  }
+}
+
+/** A thumbs up on the comment or the message a row is about: whoever wrote it sees it there, and gets no notification. */
+export async function nod(key: string): Promise<boolean> {
+  const it = itemAt(key), me = it && readerOf(it.account);
+  if (!it || !me || (it.note.kind !== "task" && it.note.kind !== "message") || now(key).phase !== "idle") return false;
+  const n = it.note, stop = (notice: string): false => { set(key, { phase: "idle", notice }); return false; };
+  const finish = (says: string): true => {
+    set(key, { ...NEW, phase: "done", done: answersFor(n, me).nod === "Thanks" ? "Thanks sent" : "Got it" });
+    announce(says);
+    void markInboxRead(key, n.createdAt);
+    return true;
+  };
+  set(key, { phase: "nodding", notice: "" });
+  try {
+    if (n.kind === "message") {
+      // "On" said twice is still on, so a try whose answer was lost can go again.
+      await api.portal(it.account, "POST", `${talkPath(it, n.conversationId)}/messages/${enc(n.messageId)}/reactions`, { emoji: NOD, on: true });
+      return finish("Your thumbs up is on the message.");
+    }
+    const r = await api.portal<{ comments?: unknown[] }>(it.account, "GET", `${taskPath(n)}/comments`, undefined, { cache: "no-store" });
+    const raw = (Array.isArray(r?.comments) ? r.comments : []).filter(isObj).find((c) => c.id === n.commentId), { closed, to } = commentTarget(n, commentsIn(r), me);
+    if (closed) return stop(closed);
+    // The Portal takes a second one as taking it off, so one that is there already is left alone.
+    const there = isObj(raw?.thread) && Array.isArray(raw.thread.reactions) ? raw.thread.reactions : [];
+    if (!there.some((x) => isObj(x) && x.emoji === NOD && x.userId === me)) await api.portal(it.account, "POST", `${taskPath(n)}/comments/${enc(n.commentId)}/reactions`, { emoji: NOD });
+    return finish(to ? `${to.name} sees your thumbs up on the task.` : "Your thumbs up is on the task.");
+  } catch (e) {
+    // An older Portal keeps none on a message.
+    if (n.kind === "message" && e instanceof HostError && e.status === 404) return stop("A thumbs up can't be left on this message. Reply instead.");
+    return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not sent. ${explain(e)}`);
   }
 }
 

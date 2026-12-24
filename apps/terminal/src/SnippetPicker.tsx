@@ -133,7 +133,7 @@ export function SnippetPicker(props: {
       return !props.snippets.some((x) => x.name === s.name && x.text === s.text)
         && <LinkButton tabIndex={tab} onClick={(e) => { e.stopPropagation(); setAdding({ id: "", name: s.name, text: s.text, run: false }); }}>Save a copy</LinkButton>;
     }
-    const already = shared.some((x) => x.mine && x.name === plainName(s.name) && x.text === plainText(s.text).trim());
+    const name = plainName(s.name), text = plainText(s.text).trim(), already = shared.some((x) => x.mine && x.name === name && x.text === text);
     return <>
       <LinkButton tabIndex={tab} onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
       {team?.canShare && !already && <LinkButton tabIndex={tab} onClick={(e) => act(e, () => team.onShare(s))}>Share…</LinkButton>}

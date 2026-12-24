@@ -123,7 +123,8 @@ export function App() {
     const at = { id: h.id, date: day.date };
     const now = to === "skipped" ? await change("habits.skip.v1", at)
       : await change("habits.tick.v1", { ...at, ...(to === "more" ? { add: 1 } : to === "less" ? { add: -1 } : { done: to === "done" }) });
-    if (now) setSaid(`${longDate(parseDate(day.date) ?? today, today)} changed.${now.run.text ? ` ${now.run.text}.` : ""}`);
+    const amount = to === "more" ? day.amount + 1 : day.amount - 1, what = to === "more" || to === "less" ? `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""}` : to === "notdone" ? "not done" : to;
+    if (now) setSaid(`${longDate(parseDate(day.date) ?? today, today)}: ${what}.${now.run.text ? ` ${now.run.text}.` : ""}`);
   };
 
   async function count(amount: number) {
@@ -142,7 +143,7 @@ export function App() {
     if (!other) return;
     const ids = all.map((x) => (x.id === h.id ? other.id : x.id === other.id ? h.id : x.id));
     focus.current = null;
-    if (await run("habits.order.v1", { ids })) { await load(); focus.current = { id: h.id, on: ".mini-ib[aria-haspopup]" }; setSaid(`${h.name} moved ${by < 0 ? "up" : "down"}.`); }
+    if (await run("habits.order.v1", { ids })) { await load(); focus.current = { id: h.id, on: ".mini-ib[aria-haspopup]" }; setSaid(`${h.name} moved ${by < 0 ? "up" : "down"}, now ${beside.indexOf(h) + by + 1} of ${beside.length}.`); }
   }
   const commands: Record<Command, (h: HabitView) => unknown> = {
     amount: (h) => setCounting({ habit: h, date: lists?.date ?? "", was: h.today.amount }),

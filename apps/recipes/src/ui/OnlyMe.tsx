@@ -5,6 +5,7 @@ import { Button } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import type { Recipe } from "../core";
+import { MEETING_EVENT } from "../events";
 
 const SCHEDULE = "dev.mini.schedule", LIST = "schedule.events.list.v1";
 const READS: ReadonlySet<string> = new Set([LIST, "schedule.event.get.v1", "schedule.launcher.next.v1"]);
@@ -12,7 +13,7 @@ export const STARTS = "schedule.event.starting";
 
 /** Would this routine read what is on the schedule, or be started by it? */
 export const readsSchedule = (recipe: Pick<Recipe, "steps" | "actions">, event = ""): boolean =>
-  event === STARTS || recipe.steps.some((s) => READS.has(s.action)) || recipe.actions.some((a) => READS.has(a));
+  event === STARTS || event === MEETING_EVENT || recipe.steps.some((s) => READS.has(s.action)) || recipe.actions.some((a) => READS.has(a));
 
 export function OnlyMe({ recipe, event }: { recipe: Pick<Recipe, "steps" | "actions">; event?: string }) {
   const needs = readsSchedule(recipe, event);

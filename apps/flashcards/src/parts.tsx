@@ -1,10 +1,13 @@
 // Small parts the screens share.
 import { IconButton, type IconName, MenuItem, MenuSep, Popover, TextArea } from "@mini/kit";
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 /** Text a person wrote, in its own direction (Arabic and Hebrew run from the right). `lines` gives it a block of its own with its line breaks kept. */
 export const Words = ({ children, lines, class: extra }: { children: string; lines?: boolean; class?: string }) => <span dir="auto" class={["words", lines && "lines", extra].filter(Boolean).join(" ")}>{children}</span>;
+
+/** Facts with a dot between them. The dot is only drawn: a screen reader hears a comma. */
+export const Dots = ({ facts }: { facts: readonly ComponentChildren[] }) => <>{facts.map((f, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"> · </span><span class="sr-only">, </span></>}{f}</Fragment>)}</>;
 
 export interface MoreItem { label: string; icon?: IconName; shortcut?: string; onSelect: () => void; danger?: boolean; /** Begins a group of its own. */ apart?: boolean }
 const MENU_WIDTH = 230;
@@ -13,7 +16,6 @@ const MENU_WIDTH = 230;
 export function More({ label, items }: { label: string; items: MoreItem[] }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const row = (i: MoreItem) => <MenuItem key={i.label} icon={i.icon} shortcut={i.shortcut} danger={i.danger} onClick={() => { setAt(null); i.onSelect(); }}>{i.label}</MenuItem>;
-  /** Items from one with `apart` on stand under a line, unless they are the first. */
   const plainRow = (i: MoreItem, n: number) => (i.apart && n > 0 ? [<MenuSep key={`over ${i.label}`} />, row(i)] : row(i));
   const plain = items.filter((i) => !i.danger), danger = items.filter((i) => i.danger);
   return (
@@ -47,8 +49,8 @@ export function Top({ title, back, children, focus = true }: { title: string; ba
 }
 
 /** One side of a card. Enter goes on (`onEnter`), Shift and Enter makes a new line, and the text runs in its own direction. */
-export function SideField({ label, value, onInput, onEnter, error, placeholder, rows = 2 }: {
-  label: string; value: string; onInput: (v: string) => void; onEnter: () => void; error?: string; placeholder?: string; rows?: number;
+export function SideField({ label, value, onInput, onEnter, error, invalid, describedBy, placeholder, rows = 2 }: {
+  label: string; value: string; onInput: (v: string) => void; onEnter: () => void; error?: string; /** The reason stands elsewhere, in the element with the id `describedBy`. */ invalid?: boolean; describedBy?: string; placeholder?: string; rows?: number;
 }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { box.current?.querySelector("textarea")?.setAttribute("dir", "auto"); }, []);
@@ -59,7 +61,7 @@ export function SideField({ label, value, onInput, onEnter, error, placeholder, 
       e.preventDefault();
       if (!e.repeat) onEnter();
     }}>
-      <TextArea label={label} value={value} onInput={onInput} rows={rows} error={error} placeholder={placeholder} />
+      <TextArea label={label} value={value} onInput={onInput} rows={rows} error={error} invalid={invalid} describedBy={describedBy} placeholder={placeholder} />
     </div>
   );
 }

@@ -18,6 +18,7 @@ vi.mock("./host", async (orig) => ({
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   people: async () => w.dir,
+  orgTasks: async () => [],
   members: async () => (w.dir ?? []).map((p) => ({ status: "active", ...(p as object) })),
 }));
 vi.mock("./session", async (orig) => {
