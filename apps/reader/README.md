@@ -26,6 +26,7 @@ src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM,
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
 src/cite/            the PDF as a reference: details found in it, the person's own, the style (docs/design/sources.md, "Citations")
+src/findall/         find in all PDFs from the start screen, and the text kept for it
 src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/sample/          the sample document (written by sample/make.mjs) and the workspace folder's PDFs on the start screen
@@ -143,6 +144,23 @@ light goes with the next press on the page, or Escape. A pane that has the PDF o
 
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
 both pages (`selectionPages.ts`). The citation says "pp. 3–4"; the source kept with the words names the first.
+
+## Find in all PDFs
+
+The start screen has one search field. It lists the PDFs whose name has the words, and the PDFs that have them inside, each with up
+to three passages; a passage opens as above: at its page with its words lit. No model is asked and nothing leaves the device.
+`src/findall/`:
+
+* **What is found** (`match.ts`). Every word on one page, as the start of a word, or in quotes in that order. Case, accents, line breaks
+  and a word cut at a line's end do not matter. Of a page the place where the words stand closest is shown; of a PDF the best three.
+* **How** (`run.ts`, `read.ts`). PDFs whose text is kept first, then the others three at a time, through `session.aside`, so opening a
+  PDF never waits for a search: it ends the search, which goes on when the start screen is back. A new question ends the one before.
+  The line under the list says how many PDFs were looked in, and names the scans, the locked and the damaged ones.
+* **What is kept** (`saved.ts`). The words of each page in the Reader's own storage on this device, by workspace, for as long as the file
+  has the same size and time; the text of a PDF that is gone goes at the next search. At most 4 million letters of one PDF and 60
+  million in all: past that a PDF is still searched, but read again each time. Nothing of a locked PDF is kept but that it is locked.
+* **In Mini's launcher** (`launcherFind.ts`, "Find words in your PDFs"): from what is kept only, so it is quick. Each file is asked for
+  first, and one that is gone, changed or taken back shows no word. For the person; an agent or another app gets an empty screen.
 
 ## Bookmarks
 

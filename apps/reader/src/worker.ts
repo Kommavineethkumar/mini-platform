@@ -4,9 +4,10 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
-import { basename, requirePdfPath } from "./policy";
+import { basename, hostPath, requirePdfPath } from "./policy";
 import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
+import { findScreen } from "./findall/launcherFind";
 import type { LauncherAnswer } from "@mini/types";
 import { detailsAt } from "./cite/kept";
 import { EMPTY_LIST, keptAbout, keptItem, keptList, listsLibrary, readsLibrary } from "./kept";
@@ -24,6 +25,7 @@ export type ReaderActions = {
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
   "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: ContinueWidget };
   "reader.launcher.continue.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
+  "reader.launcher.find.v1": { input: { query?: string; cursor?: string } | undefined; output: LauncherAnswer };
   "reader.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
   "reader.kept.item.v1": { input: KeptItemInput | undefined; output: KeptDetail };
@@ -211,6 +213,16 @@ export default defineWorker<ReaderActions>({
   /** "Continue reading a PDF" in Mini's launcher: the same recents, for the same callers. */
   async "reader.launcher.continue.v1"(_input, ctx) {
     return readingScreen(listsLibrary(ctx.actor as never, ctx.task) ? await library(ctx, MAX_RECENT) : []);
+  },
+
+  /** "Find words in your PDFs" in the launcher: from the text kept when the person searched on the start screen, for the same callers. */
+  async "reader.launcher.find.v1"(input, ctx) {
+    const allowed = listsLibrary(ctx.actor as never, ctx.task), store = studyStore(ctx);
+    return findScreen(input, {
+      workspace: ctx.context.workspace,
+      kv: allowed ? store : { get: async () => undefined },
+      stat: (path) => ctx.cap<{ size: number; mtime: number; exists?: boolean } | null>("host.fs", "stat", { path: hostPath(path) }).then((s) => (s && s.exists !== false ? s : null), () => null),
+    });
   },
 
   /** `kept.items` v1 (kept.ts): the recent PDFs and, with Study on, the excerpts, for the Notes app acting for the person and nobody else. */
