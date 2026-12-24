@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { SidebarEntry } from "@mini/types";
 import { openItemId, openItems, setRest, surplus, type OpenItemsOptions } from "../src/openItems";
 
+type Asked = { id: string; action?: string };
 /** The host's rows, shared by the views of one app, and each view's way to be asked. */
 function bar(rows: SidebarEntry[] = []) {
   const store = new Map(rows.map((r) => [r.id, r]));
   const view = () => {
-    const on = new Map<string, (a: any) => unknown>();
+    const on = new Map<string, (a: Asked) => unknown>();
     return {
       ask: (c: string, id = "", action?: string) => on.get(c)?.({ id, action }),
       sidebar: {
@@ -17,7 +18,7 @@ function bar(rows: SidebarEntry[] = []) {
         },
         async remove(ids: string[]) { for (const id of ids) store.delete(id); return store.size; },
         async list() { return [...store.values()]; },
-        on(c: string, fn: (a: any) => unknown) { on.set(c, fn); return () => { on.delete(c); }; },
+        on(c: string, fn: (a: Asked) => unknown) { on.set(c, fn); return () => { on.delete(c); }; },
       },
     };
   };
