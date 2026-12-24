@@ -21,7 +21,7 @@ import { apps, contexts, focusedId, layout, toasts, winW } from "../state/store"
 const F = "dev.mini.files", N = "dev.mini.notes", A = "dev.mini.agent", E = "dev.mini.editor", HOST = "http://127.0.0.1:7410";
 const HOME: Context = { workspace: "local:home" }, WORK: Context = { workspace: "local:work" };
 const BUDGET = { path: "Reports/Budget.xlsx", name: "Budget.xlsx", kind: "file" }, PHOTO = { path: "Trip/sea.jpg", name: "sea.jpg", kind: "picture" }, MAKE = { path: "Makefile", name: "Makefile", kind: "file" };
-const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", slots: ["pane"] }], entry: {}, actions: [] } });
+const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane"] }], entry: {}, actions: [] } });
 const root = document.createElement("div");
 document.body.append(root);
 
