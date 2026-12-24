@@ -434,10 +434,10 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             <button type="button" role="menuitem" class="mrow" onClick={done(() => openNotesFromChat(c, cv))}><span class="l"><Icon name="note" size={13} />{NOTES_FROM_CHAT_LABEL}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => copyChatLink(c, cv.id))}><span class="l"><Icon name="link" size={13} />Copy link</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={13} />Export as Markdown</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={done(() => sendChat(c, cv))}><span class="l"><Icon name="send" size={13} />{SEND_TO}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(archive)}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
-            <button type="button" role="menuitem" class="mrow" onClick={done(() => sendChat(c, cv))}><span class="l"><Icon name="send" size={13} />{SEND_TO}</span></button>
             <button type="button" role="menuitem" class="mrow danger" onClick={() => onKind("delete")}><span class="l"><Icon name="trash" size={13} />Delete…</span></button>
           </>
         )}

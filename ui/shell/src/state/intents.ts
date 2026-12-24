@@ -203,7 +203,8 @@ const MAX_SHOWN_LINES = 3, MAX_SHOWN_CHARS = 240;
 const unmarked = (line: string) => line.replace(/^(?:#{1,6}|>|[-*+](?: \[[ xX]\])?) /, "").replace(/\*\*(.+?)\*\*/g, "$1");
 /** The first lines of a text that say something (not `head` again), cut so a long text never fills the chooser. */
 function firstLines(text: string, head = ""): string {
-  const lines = text.slice(0, 4000).split("\n").map((l) => unmarked(l.replace(/\s+/g, " ").trim())).filter(Boolean);
+  // The fences around code or output are for the app that gets it.
+  const lines = text.slice(0, 4000).split("\n").filter((l) => !/^\s*(?:`{3,}|~{3,})[^`]*$/.test(l)).map((l) => unmarked(l.replace(/\s+/g, " ").trim())).filter(Boolean);
   if (head && lines.length > 1 && lines[0] === head) lines.shift();
   const shown = lines.slice(0, MAX_SHOWN_LINES).join("\n");
   return shown.length > MAX_SHOWN_CHARS ? `${shown.slice(0, MAX_SHOWN_CHARS - 1).trimEnd()}…` : shown;

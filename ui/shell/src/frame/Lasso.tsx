@@ -12,6 +12,7 @@ import {
 import { BROWSER_APP, labSeams } from "../state/labs";
 import { quoteLabel, quoteTargetName, quoteTargets, runQuote, seamLayout } from "../state/seamQuote";
 import { openCore, openView, toast } from "../state/store";
+import { intentAsk } from "./IntentChooser";
 import "./lasso.css";
 
 /** After the last selection report, so dragging a selection does not flicker a panel. */
@@ -33,7 +34,11 @@ export function Lasso() {
     const t = setTimeout(() => setShownKey(key), APPEAR_MS);
     return () => clearTimeout(t);
   }, [key]);
-  if (!on || !sel || (!immediate && (!key || key !== shownKey))) return null;
+  // An app asked where to send something ("Send to…" on the same words): the chooser is what the person is on now. The card goes, and
+  // one that opened the chooser itself waits out of sight for the answer.
+  const choosing = !!intentAsk.value;
+  useEffect(() => { if (choosing && lassoRun.peek().status === "idle") closeLasso(); }, [choosing]);
+  if (!on || !sel || choosing || (!immediate && (!key || key !== shownKey))) return null;
   return <Portal><LassoPanel sel={sel} /></Portal>;
 }
 

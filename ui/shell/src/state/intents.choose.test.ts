@@ -17,6 +17,8 @@ describe("what is being sent", () => {
     expect(must(long.lines).length).toBeLessThanOrEqual(240);
     expect(long.also).toBe("10,000 characters");
     expect(sentPreview("share.text", { text: "Short" })).toEqual({ lines: "Short" });
+    // Output and code come as a block: its fences say nothing here.
+    expect(sentPreview("share.text", { text: "```ts\nlet a;\n```" })).toEqual({ lines: "let a;" });
   });
 
   it("shows a link by its title and address, and that words of the page go with it", () => {
