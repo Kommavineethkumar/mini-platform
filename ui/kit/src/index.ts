@@ -1,5 +1,6 @@
 import "./shiftTab"; // first: before any other key listener of this window
 import "./focusBack";
+import "./pageFocus";
 import "./tokens.css";
 import "./motion.css";
 import "./tactile.css";

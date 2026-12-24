@@ -7,6 +7,7 @@
   "sideEffects": [
     "src/index.ts",
     "src/cutTip.ts",
+    "src/pageFocus.ts",
     "src/windowsPointer.ts",
     "src/shiftTab.ts",
     "src/focusBack.ts",
