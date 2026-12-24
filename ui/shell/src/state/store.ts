@@ -41,6 +41,7 @@ import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type
 import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
+import { withoutHandoff } from "./agentHandoff";
 import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
@@ -1052,7 +1053,21 @@ export function finishTabDrag(end?: { x: number; y: number; unhandled: boolean }
  */
 export function deliverParams(itemId: string, params: unknown) {
   const ctx = frameById(itemId);
-  if (ctx?.ready) post(ctx, viewParamsCommand(params));
+  if (!ctx?.ready) return;
+  post(ctx, viewParamsCommand(params));
+  handoffTaken(itemId, params);
+}
+
+/** The frame of `itemId` has `params`: a question handed to the Agent in them leaves the pane (state/agentHandoff.ts). */
+export function handoffTaken(itemId: string, params: unknown) {
+  const l = layout.peek();
+  const it = findItem(l, itemId);
+  // Something newer was handed over since: that one stays until the frame has it.
+  if (!it || it.params !== params) return;
+  const rest = withoutHandoff(it.appId, params);
+  if (rest === params) return;
+  layout.value = { ...l, items: l.items.map((x) => (x === it ? { ...x, params: rest } : x)) };
+  scheduleSave();
 }
 
 export const popParamsOverride = signal<{ seq: number; params: unknown } | null>(null);

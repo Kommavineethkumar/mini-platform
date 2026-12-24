@@ -47,6 +47,11 @@ For when the bot is busy or the person does not want to wait.
 * **Never sent twice.** Each step is a compare-and-swap on one stored list. A message that was with a bot when Mini closed is marked, and only the person sends it again.
 * **No pile-up.** An agent is refused after 10 messages the person has not heard.
 
+## A question is asked once
+
+* A question handed to the Agent (the search bar, a recipe, the Dashboard, **Ask the Agent beside it**) leaves the pane as soon as the Agent has it (`ui/shell/src/state/agentHandoff.ts`). Panes keep their view params, so before this the same question was sent again at every restart, and an attached page or session came back as one more unsent message.
+* One found in something saved waits in the message box. It is never sent by itself.
+
 ## Not built
 
 * A model that stays loaded between turns. It needs a speech server, which CONTRACT § 3.0.2 rules out today.
