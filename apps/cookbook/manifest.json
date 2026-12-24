@@ -1006,6 +1006,10 @@
             "description": "A line instead of a dish.",
             "maxLength": 120
           },
+          "match": {
+            "type": "boolean",
+            "description": "true: when text is exactly the name of one dish, plan that dish."
+          },
           "servings": {
             "type": "integer",
             "minimum": 1,
@@ -2325,6 +2329,20 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "cookbook.widget.shopping.v1",
+      "title": "Shopping list widget",
+      "description": "What the “Shopping list” widget shows. To read the list, use cookbook.shopping.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -2391,6 +2409,7 @@
       "preview": {
         "kind": "list",
         "title": "Tonight",
+        "unit": "planned",
         "glance": {
           "text": "Dinner is planned",
           "icon": "clock"
@@ -2412,6 +2431,158 @@
               "tab": "shopping"
             }
           }
+        }
+      }
+    },
+    {
+      "id": "shopping",
+      "title": "Shopping list",
+      "description": "What is still to buy, to tick off as you go, and a box to add to it",
+      "action": "cookbook.widget.shopping.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "menubar"
+      ],
+      "privacy": "private",
+      "detail": {
+        "view": "main",
+        "params": {
+          "tab": "shopping"
+        }
+      },
+      "preview": {
+        "kind": "list",
+        "title": "Shopping list",
+        "value": 9,
+        "subtitle": "to buy",
+        "glance": {
+          "text": "9 to buy",
+          "icon": "list"
+        },
+        "items": [
+          {
+            "id": "line-1",
+            "title": "Onions",
+            "badge": "3",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-1",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-1",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-2",
+            "title": "Lemons",
+            "badge": "2",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-2",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-2",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-3",
+            "title": "Red lentils",
+            "badge": "300 g",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-3",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-3",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-4",
+            "title": "Milk",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-4",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-4",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-5",
+            "title": "Bread",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-5",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-5",
+                  "ticked": false
+                }
+              }
+            }
+          }
+        ],
+        "add": {
+          "id": "cookbook.shopping.add.v1",
+          "label": "Add to the list",
+          "field": "text",
+          "placeholder": "Add 2 onions, milk",
+          "done": "On the shopping list"
         }
       }
     }

@@ -169,6 +169,26 @@ describe("bodies", () => {
     expect(root.querySelector(".wg-solid")?.textContent).toMatch(/Lee Wong.*Sara Holm/);
   });
 
+  it("lists what a ring counts under it in one pane, with its tick boxes", () => {
+    const run = vi.fn(() => true);
+    render(<WidgetBody rows={4} data={{ kind: "progress", progress: { value: 1, max: 2, label: "1 left today" }, items: [{ title: "Walk", action: { id: "x.tick.v1", label: "Tick", icon: "check" } }] }} act={{ run }} />, root);
+    expect(root.querySelector('[role="progressbar"]')).not.toBeNull();
+    (root.querySelector("button.wv-tick") as HTMLButtonElement).click();
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ id: "x.tick.v1" }));
+  });
+
+  it("counts the rows left out from a list's count, never from a figure of another kind", () => {
+    const items = [{ title: "Trip to Goa" }, { title: "Office closed" }];
+    const more = (data: Partial<WgData>) => { render(<WidgetCard size="m" title="W" data={{ kind: "list", items, ...data }} />, root); return root.querySelector(".wv-more")?.textContent; };
+    expect(more({ value: 9 })).toBe("+7 more");
+    expect(more({ value: 12, unit: "days", subtitle: "days to go" })).toBeUndefined();
+    expect(more({ kind: "timeline", value: 25, subtitle: "min to go" })).toBeUndefined();
+    render(<WidgetCard size="s" title="W" data={{ kind: "list", items, value: 12, unit: "days", subtitle: "days until the trip to Goa" }} />, root);
+    expect(root.querySelector(".wv-mrow")?.textContent).toBe("12days");
+    render(<WidgetCard size="s" title="W" data={{ kind: "list", items, value: "Today", unit: "days", subtitle: "Fri 8 Jan" }} />, root);
+    expect(root.querySelector(".wv-mrow")?.textContent).toBe("TodayFri 8 Jan");
+  });
+
   it("keeps what is left readable: beside the ring when a small card has a button, and never said twice", () => {
     const data: WgData = { kind: "progress", progress: { value: 13, max: 25, label: "12 min left" }, actions: [{ id: "x.pause.v1", label: "Pause" }] };
     render(<WidgetCard size="s" title="Timer" data={data} act={{ run: () => true }} />, root);

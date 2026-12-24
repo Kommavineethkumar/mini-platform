@@ -1873,7 +1873,18 @@
             "badge": "2",
             "icon": "layers"
           }
-        ]
+        ],
+        "value": 3,
+        "footer": {
+          "text": "Review 12 cards",
+          "open": {
+            "app": "dev.mini.flashcards",
+            "view": "main",
+            "params": {
+              "review": true
+            }
+          }
+        }
       }
     }
   ],

@@ -72,6 +72,25 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.widget.days.v1",
+      "title": "Days until widget",
+      "description": "The next whole days on your schedule with the days left until each, as a widget. To read events, use schedule.events.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.live.upcoming.v1",
       "title": "Live sessions coming up",
       "description": "The live sessions on your schedule in the next two weeks, with their host and who is invited, for Creative to show before they start. Read only.",
@@ -775,6 +794,77 @@
           "field": "line",
           "placeholder": "Add: lunch tomorrow 1pm"
         }
+      }
+    },
+    {
+      "id": "days",
+      "title": "Days until",
+      "description": "How many days are left until your next whole days: a trip, a birthday, a day off. Titles only you can see stay hidden while Mini is locked.",
+      "action": "schedule.widget.days.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 1800,
+      "placements": [
+        "sidebar",
+        "menubar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Days until",
+        "value": 12,
+        "subtitle": "days to go",
+        "unit": "days",
+        "glance": {
+          "text": "12 days to go",
+          "icon": "cal"
+        },
+        "items": [
+          {
+            "id": "trip-to-goa",
+            "title": "Trip to Goa",
+            "subtitle": "Fri 8 to Thu 14 Jan",
+            "badge": "12 days",
+            "icon": "cal",
+            "private": false,
+            "open": {
+              "app": "dev.mini.schedule",
+              "view": "main"
+            }
+          },
+          {
+            "id": "mum's-birthday",
+            "title": "Mum's birthday",
+            "subtitle": "Tue 2 Feb",
+            "badge": "37 days",
+            "icon": "cal",
+            "private": true,
+            "open": {
+              "app": "dev.mini.schedule",
+              "view": "main"
+            }
+          },
+          {
+            "id": "office-closed",
+            "title": "Office closed",
+            "subtitle": "Fri 26 Mar",
+            "badge": "89 days",
+            "icon": "cal",
+            "private": false,
+            "open": {
+              "app": "dev.mini.schedule",
+              "view": "main"
+            }
+          }
+        ]
       }
     }
   ],
