@@ -1113,6 +1113,27 @@ it("whoever still runs it for somebody who is back is told, and turns it off by 
   expect(buttons(sheet()?.querySelector("section[aria-label='Who runs this']"))).toEqual([]);
 });
 
+it("while all routines are paused here nobody can say yes, and one who covers reads that it does not run", async () => {
+  const until = await samAsksCover();
+  const copy = await kimHasCopy();
+  await kv.set("routines-paused", { from: Date.now() - 1000, by: "you" });
+  await routinesAre([]);
+  await card("Weekly summary");
+  await press("Say yes…", sheet());
+  expect(words(sheet())).toContain("Turn your routines back on before you say yes, or nobody runs this for Sam.");
+  expect(button("Say yes and turn it on", sheet())?.disabled).toBe(true);
+  await press("Cancel", sheet());
+  await act(async () => { const other = await openTeamRecipes(device.collab), c = other?.covers()[0]; if (c) await other?.coverFor(c); other?.close(); });
+  const ask = sam?.covers()[0] as { id: string };
+  await routinesAre([weekly(copy, { schedule: DAILY, endsAt: dayIn(7).until, held: {}, cover: { item: teamKey("weekly", "usr_sam"), person: "usr_sam", name: "Sam", ask: ask.id, day: dayIn(7).day } })]);
+  await tab();
+  await card("Weekly summary");
+  expect(whoRuns()).toContain("All your routines are paused now, so it does not run.");
+  await press("Close", sheet());
+  await routinesTab();
+  expect(words(root.querySelector("section[aria-label='What the team sees']"))).toContain(`You cover for Sam with “Weekly summary” until ${until}. It does not run while all your routines are paused.`);
+});
+
 it("another workspace while cover is looked over closes it, with no yes and nothing on", async () => {
   await samAsksCover();
   await kimHasCopy();

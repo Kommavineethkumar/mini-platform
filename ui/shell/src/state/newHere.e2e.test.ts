@@ -28,7 +28,7 @@ import { resetShelfForTests } from "./teamShelf";
 const APPS = ["dev.mini.teamboard", "dev.mini.notes", "dev.mini.schedule", "dev.mini.canvas"];
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("someone who just joined is told who is here, how it started and what to do first; whoever made the place is not", async () => {
-  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben"], apps: APPS, project: "Launch" });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Gia", role: "guest" }], apps: APPS, project: "Launch" });
   try {
     const asha = t.of("Asha"), ben = t.of("Ben");
     const be = async (p: typeof asha) => {
@@ -79,5 +79,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("someone who just joined is told who is 
     gotIt();
     await lookIfNew();
     expect(newHere.value).toBeNull();
+
+    // Gia is a guest: the Portal lets a guest read all of it, and there is no task to take, because a guest may not.
+    scope = await be(t.of("Gia"));
+    expect(scope.capabilities.canWrite).toBe(false);
+    await lookIfNew();
+    expect(newHere.value).toMatchObject({ guest: true, scope: { key: scope.key } });
+    expect(newHere.value?.people.shown.map((p) => p.name)).toContain("Asha");
+    expect(newHere.value?.things.filter((x) => x.kind === "task")).toEqual([]);
   } finally { await t.end(); }
 }, 120_000);

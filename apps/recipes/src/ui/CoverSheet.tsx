@@ -18,7 +18,7 @@ export function coveringOf(c: Cover | undefined, r: Routine | undefined): Coveri
   return r?.cover && r.endsAt !== undefined && !ended(r, Date.now()) ? { schedule: r.schedule, tz: r.tzOffsetMinutes, until: r.endsAt, of: r.cover } : null;
 }
 export const coverRoutine = (r: Routine, c: Covering): Routine => {
-  const { triggerOnEvent: _t, cooldownSec: _c, after: _a, when: _w, ...rest } = r;
+  const { triggerOnEvent: _t, cooldownSec: _c, after: _a, when: _w, watch: _p, ...rest } = r;
   return { ...rest, schedule: c.schedule, tzOffsetMinutes: c.tz, endsAt: c.until, cover: c.of };
 };
 export const runsLeft = (c: Covering): number[] => nextRuns(c.schedule, c.tz, Date.now(), COUNTED).filter((t) => t < c.until);

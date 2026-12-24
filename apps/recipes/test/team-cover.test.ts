@@ -248,4 +248,15 @@ describe("the two routines", () => {
     expect(on.routine).not.toHaveProperty("endsAt");
     expect(on.routine).not.toHaveProperty("cover");
   });
+  it("while all routines are paused it does not run, and its end is the same: off, with no line that the pause kept it", async () => {
+    const m = await made();
+    await worker["recipes.routines.pause.v1"]({}, m.ctx);
+    expect(await m.fire(end.until - 15 * 3_600_000)).toMatchObject({ status: "skipped" });
+    expect(m.now().enabled).toBe(true);
+    const lines = m.history().length;
+    expect(await m.fire(end.until + 9 * 3_600_000)).toMatchObject({ status: "skipped" });
+    expect(m.invoked).toEqual([]);
+    expect(m.now().enabled).toBe(false);
+    expect(m.history()).toHaveLength(lines);
+  });
 });
