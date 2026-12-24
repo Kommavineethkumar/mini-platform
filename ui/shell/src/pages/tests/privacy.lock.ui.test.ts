@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, type DataProtectionStatus, type RetentionView } from "../../api/client";
-import { Privacy } from "../settings/Privacy";
+import { Privacy, needsCare } from "../settings/Privacy";
 import { useLockScreen } from "../../frame/LockScreen";
 import { protection } from "../../state/lock";
 import { must } from "../../testSupport";
@@ -62,10 +62,30 @@ describe("Privacy and data: the status text matches the unlock slot and the keys
     await mountPrivacy(ready({ keystore: { backend, level: "Standard", available: true } }));
     expect(text(root)).toContain(said);
   });
+  it("says where the key is behind the ?, as nothing needs doing", async () => {
+    await mountPrivacy(ready());
+    expect(text(root)).not.toContain("Other programs you run could ask for it too.");
+    await click(root.querySelector('[data-setting="protection"] .set-help-btn') ?? undefined);
+    expect(text(root)).toContain("Other programs you run could ask for it too.");
+  });
   it("passphrase and recovery key unlocks say so", async () => {
     await mountPrivacy(ready({ unlockedBy: "passphrase", protection: "Passphrase", hasPassphrase: true, keystore: { backend: "none", level: "Weak", available: false }, hasOsSlot: false }));
     expect(text(root)).toContain("Unlocked with your passphrase.");
     expect(text(root)).toContain("The keystore is not available now.");
+  });
+});
+
+describe("Privacy and data: what comes first", () => {
+  const cards = () => [...root.querySelectorAll<HTMLElement>(".set-group[data-setting]")].filter((g) => !g.closest("details")).map((g) => g.dataset.setting);
+  it("is the lock, what is kept and deleting, with where the data lives behind More", async () => {
+    await mountPrivacy(ready({ recovery: { acknowledged: true, fingerprint: "8F2A" } } as never));
+    expect(cards()).toEqual(["lock", "retention", "clear-history", "privacy-status", "recovery"]);
+    expect(root.querySelector('details [data-setting="data-location-link"]')).not.toBeNull();
+  });
+  it("is the protection while it needs something from the person", async () => {
+    await mountPrivacy(ready({ recovery: { acknowledged: false } } as never));
+    expect(cards().slice(0, 3)).toEqual(["privacy-status", "recovery", "lock"]);
+    expect(needsCare(ready({ recovery: { acknowledged: true }, protection: "Weak" } as never))).toBe(true);
   });
 });
 
@@ -79,6 +99,7 @@ describe("Privacy and data: lock and auto-lock", () => {
   it("sets the idle period and lock on sleep, and says unlocking needs the recovery key when there is no passphrase", async () => {
     await mountPrivacy(ready());
     expect(text(root)).toContain("enter your recovery key. Add a passphrase");
+    await click(root.querySelector('[data-setting="lock-idle"] .set-help-btn') ?? undefined);
     expect(text(root)).toContain("Off by default");
     const set = vi.spyOn(api, "dpAutoLock").mockResolvedValue(ready({ autoLock: { idleMinutes: 15, onSleep: false, custom: true } }));
     const sel = root.querySelector("select") as HTMLSelectElement;

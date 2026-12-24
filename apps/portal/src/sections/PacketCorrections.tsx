@@ -235,7 +235,7 @@ export function PacketCorrections(p: {
       if (!active()) return;
       const status = toPortalError(e).status;
       if (action === "list") {
-        setList(undefined); setFollowUp(undefined); setChoices(undefined); setNotice("Could not confirm correction requests for this exact revision.");
+        setList(undefined); setFollowUp(undefined); setChoices(undefined); setNotice("Could not confirm correction requests for this exact version.");
       } else if (submitted && status === 400 && await exchange(marker, undefined).catch(() => false)) {
         if (active()) { setPending(undefined); setNotice("Portal refused the note. It was not sent."); }
       } else if (action === "check" || submitted) {
@@ -292,7 +292,7 @@ export function PacketCorrections(p: {
       const next = await packetCorrections.followUp(account,scope,row.id);
       if (!active()) return;
       const target = exactFollowUp(next,row.id);
-      if (target === null && !open) { setNotice("No follow-up revision has been recorded."); return; }
+      if (target === null && !open) { setNotice("No follow-up version has been recorded."); return; }
       if (!target || (expected && (!sameTarget(target,expected) || target.recordedAt !== expected.recordedAt)))
         throw new Error("Mismatched follow-up.");
       if (open) p.onOpen(target.targetSnapshotId);
@@ -327,7 +327,7 @@ export function PacketCorrections(p: {
         !earlier.some(existing => existing.revision === r.revision));
       setChoices({row,revisions:[...earlier,...revisions],selected:previous?.selected,before:page.nextBefore !== null && page.nextBefore > scope.revision
         ? page.nextBefore : null});
-    } catch { if (active()) setNotice("Could not verify later published revisions for this correction."); }
+    } catch { if (active()) setNotice("Could not verify later published versions for this correction."); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   };
 
@@ -389,7 +389,7 @@ export function PacketCorrections(p: {
     } finally { lock.current = false; if (alive.current) setBusy(false); }
   };
 
-  if (expired) return <p class="muted">This revision expired. Correction requests are not shown.</p>;
+  if (expired) return <p class="muted">This version expired. Correction requests are not shown.</p>;
   return <section aria-label="Private packet correction requests">
     <h3>Correction requests</h3>
     <p class="muted">Only the packet author and the teammate who requested a change can see the request.</p>
@@ -406,36 +406,36 @@ export function PacketCorrections(p: {
     {pendingFollow?.attemptId && closeFollow === "available" &&
       <Button size="sm" disabled={busy} onClick={() => setCloseFollow("review")}>Close pending follow-up</Button>}
     {pendingFollow?.attemptId && closeFollow === "review" && <fieldset class="portal-fieldset" aria-label="Review follow-up closure">
-      <p>Close the pending choice of revision {pendingFollow.target.targetRevision} for this correction on revision {scope.revision}? If the link was already saved, it stays available.</p>
+      <p>Close the pending choice of version {pendingFollow.target.targetRevision} for this correction on version {scope.revision}? If the link was already saved, it stays available.</p>
       <Button size="sm" disabled={busy} onClick={() => void saveFollowUp("close")}>Confirm close follow-up</Button>
       <Button size="sm" disabled={busy} onClick={() => setCloseFollow("available")}>Keep checking</Button>
     </fieldset>}
     {notice && <p role="status">{notice}</p>}
     {list && <>
-      {!list.current && <p>This is an earlier revision. New requests stay with the latest packet.</p>}
+      {!list.current && <p>This is an earlier version. New requests stay with the latest packet.</p>}
       {list.corrections.length > 0 && <ul>{list.corrections.map(row => <li key={row.id}>
         <p>{row.note}</p>
         {row.response && <p>{responseLabel(row.response.action)}. This response did not edit the packet.</p>}
         {row.response?.action === "acknowledged" && <>
           <Button size="sm" disabled={busy} onClick={() => void readFollowUp(row)}>Read saved follow-up</Button>
           {!sender && followReady && list.canFollowUp && !pendingFollow && followUp?.id !== row.id && choices?.row.id !== row.id &&
-            <Button size="sm" disabled={busy} onClick={() => void loadFollowChoices(row)}>Choose follow-up revision</Button>}
-          {choices?.row.id === row.id && !pendingFollow && <fieldset class="portal-fieldset" aria-label="Review follow-up revision">
-            {choices.revisions.length > 0 ? <Select label="Later published revision" value={choices.selected?.targetSnapshotId ?? ""} disabled={busy}
-              options={[{value:"",label:"Choose a revision"},...choices.revisions.map(r => ({value:r.snapshotId,label:`Revision ${r.revision}`}))]}
+            <Button size="sm" disabled={busy} onClick={() => void loadFollowChoices(row)}>Choose follow-up version</Button>}
+          {choices?.row.id === row.id && !pendingFollow && <fieldset class="portal-fieldset" aria-label="Review follow-up version">
+            {choices.revisions.length > 0 ? <Select label="Later published version" value={choices.selected?.targetSnapshotId ?? ""} disabled={busy}
+              options={[{value:"",label:"Choose a version"},...choices.revisions.map(r => ({value:r.snapshotId,label:`Version ${r.revision}`}))]}
               onChange={value => {
                 const target = choices.revisions.find(r => r.snapshotId === value);
                 setChoices({...choices,selected:target && {targetRevision:target.revision,targetSnapshotId:target.snapshotId}});
-              }} /> : <p>No later readable revisions on this page.</p>}
+              }} /> : <p>No later readable versions on this page.</p>}
             {choices.before !== null && <Button size="sm" disabled={busy}
               onClick={() => void loadFollowChoices(row,choices.before!)}>Show older follow-up choices</Button>}
-            {choices.selected && <p>Point this private correction on revision {scope.revision} to revision {choices.selected.targetRevision} for review? This won’t edit or republish the packet.</p>}
+            {choices.selected && <p>Point this private correction on version {scope.revision} to version {choices.selected.targetRevision} for review? This won’t edit or republish the packet.</p>}
             <Button size="sm" disabled={busy || !choices.selected} onClick={() => void saveFollowUp("confirm")}>Confirm follow-up</Button>
             <Button size="sm" disabled={busy} onClick={() => setChoices(undefined)}>Cancel follow-up</Button>
           </fieldset>}
           {followUp?.id === row.id && <>
-            <p>The author pointed to revision {followUp.target.targetRevision} for review. This does not confirm the correction was applied.</p>
-            <Button size="sm" disabled={busy} onClick={() => void readFollowUp(row,true)}>Open follow-up revision {followUp.target.targetRevision}</Button>
+            <p>The author pointed to version {followUp.target.targetRevision} for review. This does not confirm the correction was applied.</p>
+            <Button size="sm" disabled={busy} onClick={() => void readFollowUp(row,true)}>Open follow-up version {followUp.target.targetRevision}</Button>
           </>}
         </>}
         {!sender && list.current && list.canRespond && !row.response && !responsePending && <>
@@ -443,12 +443,12 @@ export function PacketCorrections(p: {
           <Button size="sm" disabled={busy} onClick={() => setResponseChoice({row, action:"declined"})}>Decline request</Button>
         </>}
         {responseChoice?.row.id === row.id && <fieldset class="portal-fieldset" aria-label="Confirm correction response">
-          <p>{responseChoice.action === "acknowledged" ? "Acknowledge" : "Decline"} this request on revision {scope.revision}? This records your response without changing the packet.</p>
+          <p>{responseChoice.action === "acknowledged" ? "Acknowledge" : "Decline"} this request on version {scope.revision}? This records your response without changing the packet.</p>
           <Button size="sm" disabled={busy} onClick={() => void review("write")}>{responseChoice.action === "acknowledged" ? "Confirm acknowledgment" : "Confirm decline"}</Button>
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => setResponseChoice(undefined)}>Cancel response</Button>
         </fieldset>}
       </li>)}</ul>}
-      {list.corrections.length === 0 && <p>No correction requests on this revision.</p>}
+      {list.corrections.length === 0 && <p>No correction requests on this version.</p>}
       {list.truncated && <p>Showing the 50 most recent requests you can read.</p>}
     </>}
     {sender && !pending && list?.canRequest && journalReady && <>
@@ -471,7 +471,7 @@ export function PacketCorrections(p: {
         if (inScope() && !lock.current && !composingNote.current && usable(currentNote.current)) setPreview(currentNote.current.trim());
       }}>Review correction request</Button>
       {preview && <fieldset class="portal-fieldset" aria-label="Confirm packet correction">
-        <p>Send only to {p.authorName}, about revision {scope.revision} of “{p.title}”. This does not edit or republish the packet.</p>
+        <p>Send only to {p.authorName}, about version {scope.revision} of “{p.title}”. This does not edit or republish the packet.</p>
         <p>{preview}</p>
         <Button size="sm" disabled={busy} onClick={() => void act("send")}>Send correction request</Button>
         <Button size="sm" kind="ghost" disabled={busy} onClick={() => setPreview(undefined)}>Cancel</Button>

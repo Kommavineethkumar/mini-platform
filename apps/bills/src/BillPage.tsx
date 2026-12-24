@@ -1,12 +1,14 @@
 // One bill: where it stands, what can be done about it, its facts, the prices it has had and its past payments. Beside the list
 // where there is room (App.tsx), else in a sheet over it.
-import { Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { AsideTime, Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { dateText, fullDate, spokenDates } from "./days";
 import { Figures, useChanged } from "./motion";
 import { type BillOut, type BillPage as Page, capital, nextText, type PastPayment, paymentsWord } from "./outlook";
 import { bills, explain } from "./useBills";
+import { payId } from "./forSchedule";
 import type { Spending } from "./useSpending";
 
 const SHOWN = 6;
@@ -74,6 +76,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
         <span class="bi-grow" />
         <IconButton icon="more" label={`More for ${bill.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ x: r.right - 210, y: r.bottom + 4, bill }); }} />
       </div>
+      {bill.payMyself && !bill.cancelled && bill.next && <AsideTime host={mini} date={{ id: payId(bill.id, bill.next), title: bill.name, day: bill.next < today ? today : bill.next, open: { view: "main", params: { bill: bill.id } } }} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <Figures text={String(v)} /> : v}</dd></div>)}</dl>
       {bill.note && <section><h3 class="bi-group">Note</h3><p class="bi-note">{bill.note}</p></section>}
       {error ? <ErrorNote error={error} /> : !page ? <Skeleton height={34} /> : <>
