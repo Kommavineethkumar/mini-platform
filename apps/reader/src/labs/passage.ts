@@ -8,7 +8,7 @@ import type { ItemRange } from "../view/find";
 /** A passage to light: its words, the part of them that matters most, and which one it is when the page says it twice. */
 export interface Passage { text: string; marks?: readonly (readonly [number, number])[]; nth?: number }
 
-interface Squashed { s: string; /** For each character of `s`, its item and offsets there. */ item: number[]; start: number[]; end: number[] }
+export interface Squashed { s: string; /** For each character of `s`, its item and offsets there. */ item: number[]; start: number[]; end: number[] }
 const KEEP = /[\p{L}\p{N}]/u;
 
 /** Letters and figures only, lower case, ligatures opened, with where each came from. */
@@ -24,7 +24,8 @@ function squashInto(out: Squashed, text: string, item: number): void {
     }
   }
 }
-const squash = (text: string): Squashed => { const out: Squashed = { s: "", item: [], start: [], end: [] }; squashInto(out, text, 0); return out; };
+/** Letters and figures only, each with its place in `text`. */
+export const squash = (text: string): Squashed => { const out: Squashed = { s: "", item: [], start: [], end: [] }; squashInto(out, text, 0); return out; };
 /** How many letters and figures a text has: how the model's own page text counts places. */
 export const squashedText = (text: string): string => squash(text).s;
 

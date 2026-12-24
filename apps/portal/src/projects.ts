@@ -3,7 +3,7 @@
 import { addressParts } from "@mini/types";
 import type { Context } from "@mini/types";
 import type { MeWorkspace, Milestone, OrgTask, Project, ProjectHealth, ProjectStatus, ProjectSummary, ProjectUpdate } from "./types";
-import { bare } from "./util";
+import { bare, fmtDate } from "./util";
 
 export const HEALTH: ProjectHealth[] = ["on_track", "at_risk", "off_track"];
 export const HEALTH_LABEL: Record<ProjectHealth, string> = { on_track: "On track", at_risk: "At risk", off_track: "Off track" };
@@ -301,7 +301,7 @@ export function filterRows(rows: ProjectRow[], f: { q?: string; workspace?: stri
     if (f.workspace && r.workspaceId !== bare(f.workspace)) return false;
     if (f.scope === "mine" && !r.member && r.mine === 0) return false;
     if (f.scope === "attention" && !needsAttention(r)) return false;
-    if (f.scope === "overdue" && (r.overdue === 0 || r.status === "archived")) return false;
+    if (f.scope === "overdue" && (r.overdue === 0 || isClosed(r))) return false;
     if (q && !`${r.name} ${r.workspaceName} ${r.leadName ?? ""} ${r.description ?? ""}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -315,12 +315,12 @@ export function scopeCounts(rows: ProjectRow[], f: { q?: string; workspace?: str
 }
 
 export interface PortfolioTotals { projects: number; open: number; done: number; overdue: number; mineOpen: number; attention: number }
-/** The figures over the list. Work left open in an archived project is counted nowhere: nobody is going to do it. */
+/** The figures over the list. Work left open in a completed or archived project is counted nowhere: nobody is going to do it. */
 export function totals(rows: ProjectRow[]): PortfolioTotals {
   const t: PortfolioTotals = { projects: 0, open: 0, done: 0, overdue: 0, mineOpen: 0, attention: 0 };
   for (const r of rows) {
     if (r.kind === "project") t.projects++;
-    if (r.status === "archived") continue;
+    if (isClosed(r)) continue;
     t.open += r.open; t.done += r.done; t.overdue += r.overdue; t.mineOpen += r.mineOpen;
     if (needsAttention(r)) t.attention++;
   }
@@ -342,6 +342,14 @@ export function myWork(tasks: OrgTask[], meId: string, today: string, take = 5):
 /** Tasks of one row (a project, or a workspace's own board). */
 export function tasksOf(row: Pick<ProjectRow, "projectId" | "workspaceId">, tasks: OrgTask[]): OrgTask[] {
   return tasks.filter((t) => (row.projectId ? bare(t.projectId) === row.projectId : !t.projectId && bare(t.workspaceId) === row.workspaceId));
+}
+
+/** Where a project stands, for a row that has room for a line: "Active · Target Dec 30". Empty when the portal knows
+ *  neither. `late` is a target date that has passed on a project still going on. */
+export function projectStanding(p: Pick<Project, "status" | "targetDate">, today: string): { text: string; late: boolean } {
+  const status = isStatus(p.status) ? p.status : null, closed = !!status && isClosed({ status });
+  const day = !closed && isDay(p.targetDate) ? p.targetDate : null, late = !!day && day < today;
+  return { late, text: [status && STATUS_LABEL[status], day && `Target ${fmtDate(Date.parse(`${day}T00:00:00`))}${late ? ", passed" : ""}`].filter(Boolean).join(" · ") };
 }
 
 /** "Due today", "2 days overdue", "Due in 3 days", "Due 14 Mar" for a `YYYY-MM-DD`. */

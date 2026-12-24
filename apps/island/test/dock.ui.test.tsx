@@ -94,3 +94,14 @@ it("closes the card up when the person dismisses an entry, and not when one ends
     expect(moved).toEqual([]);
   } finally { clearGhosts(); delete proto.animate; vi.restoreAllMocks(); }
 });
+
+it("offers to keep an entry's app off the island, except on an urgent one", async () => {
+  const onKeepOff = vi.fn();
+  const items = entries().slice(0, 2).map((e, i) => (i ? { ...e, appName: "Phone", priority: "urgent" as const } : e));
+  await act(() => render(<Dock items={items} max={3} voiceUp={false} voiceButton={false} collapse={{ current: null }} onStartVoice={vi.fn()} onKeepOff={onKeepOff} />, root));
+  await act(() => need(root.querySelector<HTMLButtonElement>("button.pill")).click());
+  const off = [...root.querySelectorAll<HTMLButtonElement>('button[aria-label$="off the island"]')];
+  expect(off.map((b) => b.getAttribute("aria-label"))).toEqual(["Keep Fixture off the island"]);
+  await act(() => off[0]?.click());
+  expect(onKeepOff).toHaveBeenCalledWith(items[0]);
+});

@@ -95,7 +95,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <div class="sb-loose">
           <span class="sb-fstack">{s.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
           <button type="button" class="t" onClick={() => setShowLoose(true)} title="Show the loose tabs">{s.loose.length} loose {s.loose.length === 1 ? "tab" : "tabs"}</button>
-          {!offered && <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
+          {s.loose.length > 1 && !offered && <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
         </div>
       )}
       {s.loose.length > 1 && <KinLooseOffers loose={s.loose} canShow={false} />}

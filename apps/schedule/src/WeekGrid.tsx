@@ -17,6 +17,7 @@ import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
 import type { DayLoad } from "./dayLoad";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
+import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
 
 export const HOUR_PX = 56;
 const STEP = 15;
@@ -59,6 +60,8 @@ export interface WeekGridProps {
   secondClock?: SecondClock | undefined;
   /** "How full each day is" (Labs): what to say in the day heads, and one sentence under them. Left out while the lab is off. */
   loads?: { days: DayLoad[]; said: string | null } | undefined;
+  /** Who is coming to an event of a shared schedule. Left out where nobody answers here. */
+  turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   /** The whole grid, for the settle when another view takes its place. */
   rootRef?: Ref<HTMLDivElement>;
   /** The search in the header: what it leaves is another set of events, not a changed one. */
@@ -83,7 +86,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, rootRef, search = "" }: WeekGridProps) {
+export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, rootRef, search = "" }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
   const boxRef = useRef<DOMRect | null>(null);
@@ -311,14 +314,18 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
     const dragging = gesture && gesture.kind !== "draw" && gesture.live && gesture.id === occ.id;
     const people = 1 + v.attendees.length;
     const time = rangeLabel(v.start, v.end, hour12);
+    const who = turnout?.(occ);
+    const asks = !!who?.asks && status !== "past";
+    const cant = who?.mine?.answer === "no";
+    const coming = who && who.coming !== null && hasOthers(who) ? `${who.coming} coming` : null;
     // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
-    const said = [repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, other ? spanIn(v, other, hour12) : null].filter(Boolean);
+    const said = [repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null].filter(Boolean);
     const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
     return (
       <div
         key={`${occ.id}@${day}`}
         data-flip-key={flipKey(occ.id)}
-        class={`ev ${v.kind} ${status} ${size}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
+        class={`ev ${v.kind} ${status} ${size}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
       >
         <button
@@ -342,16 +349,18 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
         >
           <span class="ev-title">
             <Icon name={KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span>
-            {(occ.repeating || occ.private || v.live) && (
+            {(occ.repeating || occ.private || v.live || (asks && size !== "md")) && (
               <span class="marks" aria-hidden="true">
                 {occ.repeating && <Icon name="sync" size={11} />}
                 {occ.private && <Icon name="lock" size={11} />}
                 {v.live && <Icon name="play" size={11} />}
+                {asks && who && size !== "md" && <span class="ask-mark" title={askWords(who)}><Icon name="mail" size={11} /></span>}
               </span>
             )}
           </span>
-          <span class="ev-time">{time}</span>
-          {size === "md" && <span class="ev-meta">{status === "live" ? "Live now · " : ""}{v.host.name}{people > 1 ? ` + ${people - 1}` : ""}{marks.length ? ` · ${marks.join(" · ")}` : ""}</span>}
+          <span class="ev-time">{time}{cant && size !== "md" ? " · Can’t come" : ""}</span>
+          {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={11} /><span class="t">{askWords(who)}</span></span>}
+          {size === "md" && <span class="ev-meta">{status === "live" ? "Live now · " : ""}{cant ? `${CANT} · ` : ""}{coming ? `${coming} · ` : ""}{v.host.name}{people > 1 ? ` + ${people - 1}` : ""}{marks.length ? ` · ${marks.join(" · ")}` : ""}</span>}
         </button>
         {!locked && !b.continuesAfter && (
           <div

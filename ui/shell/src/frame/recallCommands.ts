@@ -78,6 +78,8 @@ export const RECALL_LOOSEN_ROW = "command:recallLoosen";
 export const RECALL_LOOSEN_LAYOUT_ROW = "command:recallLoosenLayout";
 /** Is this palette row one of Half-remembered's (a layout, a thing, or the "Layouts I had…" row)? Tab opens the clue form. */
 export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`) || it.id === `command:${RECALL_CLUE}` || it.id === RECALL_LOOSEN_ROW || it.id === RECALL_LOOSEN_LAYOUT_ROW);
+/** The words as typed, punctuation and all ("notes,"), so the palette's own ranking keeps a row this search found. */
+const rawWords = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean);
 /** At most this many rows, one per distinct layout. */
 export const RECALL_ROWS = 5;
 
@@ -120,7 +122,7 @@ export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?
   if (!hits.length && found.length) return [];
   // The typed words ride along as keywords: the fuzzy match decided the row fits, so the palette's own ranking keeps it
   // even for a misspelled word ("nots" is in no title).
-  const typed = clueWords(query);
+  const typed = [...clueWords(query), ...rawWords(query)];
   // Scoped to a workspace: no loosen row, since the clue form it opens reads every workspace and would count others.
   if (!hits.length && o.workspace !== undefined) return [];
   if (!hits.length) {
@@ -133,8 +135,7 @@ export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?
       kind: "view" as const,
       title: typedLoosenTitle(loose),
       sub: `Layouts I had · ${typedLoosenLine(loose)}`,
-      // The words as typed too, punctuation and all ("terminal,"), so the palette's own ranking keeps this row.
-      keywords: ["layouts i had", "layout", "loosen", ...typed, ...query.toLowerCase().split(/\s+/).filter(Boolean)],
+      keywords: ["layouts i had", "layout", "loosen", ...typed],
       icon: "search",
       data: { command: RECALL_CLUE },
     }];
@@ -179,7 +180,7 @@ export function recallClueItems(query: string, now = Date.now()): PaletteItem[] 
     }];
   }
   const found = fuzzyRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName }).length > 0;
-  const matched = found ? clueWords(query) : [];
+  const matched = found ? [...clueWords(query), ...rawWords(query)] : [];
   return [{
     id: `command:${RECALL_CLUE}`,
     kind: "view",
@@ -215,7 +216,7 @@ export function recallThingItems(query: string, now = Date.now(), o: { hidden?: 
   if (!labRecall.value || !query.trim()) return [];
   const record = recallInWorkspace(recallRecord(now), o.workspace);
   if (!record.entries.length) return [];
-  const typed = clueWords(query);
+  const typed = [...clueWords(query), ...rawWords(query)];
   const hide = o.hidden ?? new Set<string>();
   const found = besideRecall(record, query, now, { limit: RECALL_THING_ROWS + hide.size, appName: recallAppName, notIt: thingNotItMarks(now) });
   const hits = found.filter((x) => !hide.has(sketchThingKey(x.view))).slice(0, RECALL_THING_ROWS);
