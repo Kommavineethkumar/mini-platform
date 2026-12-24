@@ -13,9 +13,13 @@
 //                        over the one its writer read, so of two numbers typed at once the second person is told.
 //   told.<goal>.<typed>  who typed it, by how much that moved the goal, and the note. It says nothing until `now` names it (`refs`).
 //
+// A goal with `tasks` counts itself from Board (goalTasks.ts). What was pressed and typed before stays, and counts again once
+// somebody moves it by hand again.
+//
 // The goal is at: `off` (or where it started) + every sum + every press that is in no sum. That holds in any order of arrival.
 import { dayNumber, dayShown, daysLeft } from "./dates";
 import { AMOUNT_MAX, isAmount, shown } from "./amounts";
+import { ruleOf, sameRule, type Look, type TaskRule } from "./goalTasks";
 import { dayWords, type RoomEntry } from "./teamLinks";
 import { plain } from "./teamToday";
 
@@ -44,7 +48,7 @@ const NAME_MAX = 64, DAY_MS = 24 * 3_600_000;
 const TOGETHER_MS = 10 * 60_000;
 
 /** `name`: how the writer is called, as they were when they wrote it. Who they are is only ever `by`. Every number is in thousandths (amounts.ts). */
-export interface GoalValue { title: string; name: string; born: number; start: number; target?: number; unit?: string; day?: string; keep?: true; gone?: true; did?: "changed" | "back" }
+export interface GoalValue { title: string; name: string; born: number; start: number; target?: number; unit?: string; day?: string; keep?: true; gone?: true; did?: "changed" | "back"; tasks?: TaskRule }
 export interface StepValue { d: number; name: string; note?: string }
 /** `upto`: the last of the presses in it, by the Portal's number. What came before is not known one by one any more. */
 export interface SumValue { n: number; in: string[]; upto: number }
@@ -52,7 +56,7 @@ export interface NowValue { off?: number; done?: boolean; refs: string[]; upto?:
 export interface ToldValue { d: number; name: string; done?: boolean; note?: string }
 export type GoalsValue = GoalValue | StepValue | SumValue | NowValue | ToldValue;
 /** What a person fills in. */
-export interface GoalFields { title: string; target?: number; unit?: string; day?: string; /** Where it is now, when it gets its number. */ at?: number }
+export interface GoalFields { title: string; target?: number; unit?: string; day?: string; /** Where it is now, when it gets its number. */ at?: number; /** It counts itself from these. */ tasks?: TaskRule }
 
 export interface Step { id: string; by: string; name: string; at: number; seq: number; pending: boolean; note: string; from: number; to: number; /** Typed, not pressed. */ typed: boolean; done?: boolean }
 export interface Goal {
@@ -71,6 +75,8 @@ export interface Goal {
   log: Step[];
   /** When it was last moved, or added. */
   movedAt: number;
+  /** It counts itself from these tasks: `look` is what this person's Mini knows of them, `hand` the goal as it was moved by hand (goalTasks.ts, `counted`). */
+  tasks?: TaskRule; look?: Look; hand?: Goal;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -96,15 +102,15 @@ export const newStep = (d: number, name: string, note?: string): StepValue => ({
 export const newTold = (d: number, name: string, note?: string, done?: boolean): ToldValue => ({ d, ...said(name, note), ...(done === undefined ? {} : { done }) });
 export function newGoal(v: GoalFields, name: string, born: number): GoalValue {
   const unit = plain(v.unit, UNIT_MAX);
-  return { title: plain(v.title, TITLE_MAX), name: plain(name, NAME_MAX), born, start: v.target === undefined ? 0 : v.at ?? 0, ...(v.target === undefined ? {} : { target: v.target, ...(unit ? { unit } : {}) }), ...(v.day ? { day: v.day } : {}) };
+  return { title: plain(v.title, TITLE_MAX), name: plain(name, NAME_MAX), born, start: v.target === undefined ? 0 : v.at ?? 0, ...(v.target === undefined ? {} : { target: v.target, ...(unit ? { unit } : {}) }), ...(v.day ? { day: v.day } : {}), ...(v.tasks ? { tasks: ruleOf(v.tasks) ?? {} } : {}) };
 }
 /** The goal with other words. Where it started stays, unless it only gets a number now. */
 export function changedGoal(was: GoalValue, v: GoalFields, name: string): GoalValue {
   const next = newGoal({ ...v, at: v.at ?? was.start }, name, was.born);
   return { ...next, start: v.target === undefined ? was.start : next.start, ...(was.keep ? { keep: true } : {}), did: "changed" };
 }
-export const sameGoal = (a: Pick<Goal, "title" | "target" | "unit" | "day">, v: GoalFields): boolean =>
-  a.title === v.title && a.target === (v.target ?? null) && (v.target === undefined || a.unit === (v.unit ?? "")) && (a.day ?? "") === (v.day ?? "");
+export const sameGoal = (a: Pick<Goal, "title" | "target" | "unit" | "day" | "tasks">, v: GoalFields): boolean =>
+  sameRule(a.tasks, v.tasks) && a.title === v.title && a.target === (v.target ?? null) && (v.target === undefined || a.unit === (v.unit ?? "")) && (a.day ?? "") === (v.day ?? "");
 
 const isIds = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.length <= max && v.every((x) => typeof x === "string" && x.length <= 100);
 const isSeq = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
@@ -119,6 +125,7 @@ export function goalsProblem(id: string, v: unknown): string | null {
   if (!isAmount(v.start) || (v.target !== undefined && !isAmount(v.target))) return "not a number";
   if (typeof v.born !== "number" || !Number.isFinite(v.born)) return "no beginning";
   if (v.day !== undefined && dayNumber(v.day) === null) return "no day";
+  if (v.tasks !== undefined && !ruleOf(v.tasks)) return "no rule";
   return plain(v.title, TITLE_MAX) ? null : "no words";
 }
 
@@ -170,7 +177,7 @@ function goalOf(key: string, p: Parts): Goal | null {
   return {
     key, title: plain(v.title, TITLE_MAX), target, unit: plain(v.unit, UNIT_MAX), ...(v.day ? { day: v.day } : {}), keep: v.keep === true, born: v.born, start: v.start,
     by: e.by, name: plain(v.name, NAME_MAX), at: e.at, ...(v.did === "changed" || v.did === "back" ? { did: v.did } : {}), seq: e.seq, pending: e.pending === true,
-    total, down, reached, share, nowSeq: p.now?.seq ?? 0, nowBy: p.now?.by ?? "", ...(now?.off === undefined ? {} : { off: now.off }), log, movedAt: log[0]?.at ?? v.born,
+    total, down, reached, share, nowSeq: p.now?.seq ?? 0, nowBy: p.now?.by ?? "", ...(now?.off === undefined ? {} : { off: now.off }), log, movedAt: log[0]?.at ?? v.born, ...(v.tasks ? { tasks: ruleOf(v.tasks) ?? {} } : {}),
   };
 }
 
@@ -183,6 +190,12 @@ export function goalsNow(entries: readonly RoomEntry[]): Goal[] {
   }
   return out.sort((a, b) => ((a.day ?? "~") < (b.day ?? "~") ? -1 : (a.day ?? "~") > (b.day ?? "~") ? 1 : a.born - b.born || (a.key < b.key ? -1 : 1))).slice(0, SHOWN_MAX);
 }
+
+/** What the goals that count themselves need to be read, from the entries alone. */
+export const rulesOf = (entries: readonly RoomEntry[]): TaskRule[] => entries.flatMap((e) => {
+  const v = split(e.id)?.kind === "goal" && goalsProblem(e.id, e.value) === null ? val<GoalValue>(e) : null;
+  return (v && !v.gone && v.tasks && ruleOf(v.tasks)) || [];
+});
 
 /** A reached goal is in sight for the rest of the day it was last moved on, by the reader's clock. Then it folds away, unless it is kept. */
 export const foldsAway = (g: Goal, now: number): boolean => g.reached && !g.keep && g.movedAt < now && new Date(g.movedAt).toDateString() !== new Date(now).toDateString();
@@ -246,11 +259,14 @@ export function nextNow(entries: readonly RoomEntry[], key: string, typed: strin
 
 // ---------------------------------------------------------------- words
 
-/** "12 of 20 customers", or whether it is done. */
-export const whereWords = (g: Pick<Goal, "total" | "target" | "unit" | "reached">, locale?: string): string =>
+/** "12 of 20 customers", or whether it is done. A goal that counts down reads "21 questions, goal 5": "21 of 5" says nothing. */
+export const whereWords = (g: Pick<Goal, "total" | "target" | "unit" | "down" | "reached">, locale?: string): string =>
   g.target === null ? (g.reached ? "Done" : "Not done yet") : `${shown(g.total, locale)} ${ofWords(g, locale)}`;
-/** "of 20 customers" */
-export const ofWords = (g: Pick<Goal, "target" | "unit">, locale?: string): string => `of ${shown(g.target ?? 0, locale)}${g.unit ? ` ${g.unit}` : ""}`;
+/** What follows the number: "of 20 customers", or "questions, goal 5" when fewer is better. */
+export const ofWords = (g: Pick<Goal, "target" | "unit" | "down">, locale?: string): string => {
+  const to = shown(g.target ?? 0, locale);
+  return g.down ? `${g.unit || "now"}, goal ${to}` : `of ${to}${g.unit ? ` ${g.unit}` : ""}`;
+};
 
 /** "Reached", also how far it went past; "" while it is not. */
 export function reachedWords(g: Goal, locale?: string): string {

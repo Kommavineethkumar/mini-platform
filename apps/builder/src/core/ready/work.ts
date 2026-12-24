@@ -47,7 +47,7 @@ function tasksLeft(project) {
   widget: js(`(own) => {
   const due = own("tasks").filter(isDue).sort(byDate("due"));
   return due.length
-    ? { label: "Due this week", caption: count(due.length, "task", "tasks"), items: due.map((t) => glance(t.task, nameOf("projects", t.project), t.due)) }
+    ? { label: "Due this week", caption: count(due.length, "task", "tasks"), items: due.map((t) => glance(t.task, nameOf("projects", t.project), t.due, "tasks", t.id)) }
     : { label: "Due this week", value: "0", caption: "No tasks due" };
 }`),
   reminders: js('(own) => own("tasks").filter((t) => !t.done && t.due).map((t) => ({ date: t.due, set: t.updatedAt, text: `${t.task} is due today (${nameOf("projects", t.project)})` }))'),
@@ -115,7 +115,7 @@ const mostUrgent = (a, b) => URGENCY.indexOf(a.urgency) - URGENCY.indexOf(b.urge
   widget: js(`(own) => {
   const open = own("requests").filter(isOpen).sort(mostUrgent);
   return open.length
-    ? { label: "Open requests", caption: count(open.filter((r) => r.urgency === "Urgent").length || "none", "urgent", "urgent"), items: open.map((r) => glance(r.request, r.takenBy || "Nobody has it yet", r.due)) }
+    ? { label: "Open requests", caption: count(open.filter((r) => r.urgency === "Urgent").length || "none", "urgent", "urgent"), items: open.map((r) => glance(r.request, r.takenBy || "Nobody has it yet", r.due, "requests", r.id)) }
     : { label: "Open requests", value: "0", caption: "All done" };
 }`),
   reminders: js('(own) => own("requests").filter((r) => isOpen(r) && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: `${r.request} is due today` }))'),
@@ -260,7 +260,7 @@ const follow: ReadySpec = {
   widget: js(`(own) => {
   const open = own("followups").filter((r) => !r.done).sort(byDate("due"));
   return open.length
-    ? { label: "Open follow-ups", caption: count(open.length, "thing to do", "things to do"), items: open.map((r) => glance(r.what, r.who, r.due)) }
+    ? { label: "Open follow-ups", caption: count(open.length, "thing to do", "things to do"), items: open.map((r) => glance(r.what, r.who, r.due, "followups", r.id)) }
     : { label: "Open follow-ups", value: "0", caption: "Nothing left to do" };
 }`),
   reminders: js('(own) => own("followups").filter((r) => !r.done && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: line(`${r.what} is due today`, r.who) }))'),
@@ -319,7 +319,7 @@ const customers: ReadySpec = {
   widget: js(`(own) => {
   const next = own("customers").filter((r) => r.contactNext).sort(byDate("contactNext"));
   return next.length
-    ? { label: "Contact next", items: next.map((r) => glance(r.name, r.company, r.contactNext)) }
+    ? { label: "Contact next", items: next.map((r) => glance(r.name, r.company, r.contactNext, "customers", r.id)) }
     : { label: "Contact next", value: "Nobody", caption: "No dates are set" };
 }`),
   reminders: js('(own) => own("customers").filter((r) => r.contactNext).map((r) => ({ date: r.contactNext, set: r.updatedAt, text: `Contact ${line(r.name, r.company)} today` }))'),
@@ -372,7 +372,7 @@ const decisions: ReadySpec = {
   const again = own("decisions").filter((r) => r.lookAgain).sort(byDate("lookAgain"));
   const last = own("decisions").sort(newestFirst("date"));
   return again.length
-    ? { label: "Look again", items: again.map((r) => glance(r.decision, r.topic, r.lookAgain)) }
+    ? { label: "Look again", items: again.map((r) => glance(r.decision, r.topic, r.lookAgain, "decisions", r.id)) }
     : { label: "Last decided", items: last.map((r) => ({ title: r.decision, subtitle: line(r.topic, dateWords(r.date)) })) };
 }`),
   reminders: js('(own) => own("decisions").filter((r) => r.lookAgain).map((r) => ({ date: r.lookAgain, set: r.updatedAt, text: `Look again at: ${r.decision}` }))'),
@@ -433,7 +433,7 @@ const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);
   widget: js(`(own) => {
   const out = own("loans").filter((r) => !r.returned).sort(byDate("dueBack"));
   return out.length
-    ? { label: "Out now", caption: count(out.length, "item", "items"), items: out.map((r) => glance(nameOf("items", r.item), r.who, r.dueBack)) }
+    ? { label: "Out now", caption: count(out.length, "item", "items"), items: out.map((r) => glance(nameOf("items", r.item), r.who, r.dueBack, "items", r.item)) }
     : { label: "Out now", value: "0", caption: "Everything is here" };
 }`),
   reminders: js('(own) => own("loans").filter((r) => !r.returned && r.dueBack).map((r) => ({ date: r.dueBack, set: r.updatedAt, text: `${nameOf("items", r.item)} is due back today from ${r.who}` }))'),
@@ -498,7 +498,7 @@ const bestFirst = (a, b) => scored(b).localeCompare(scored(a)) || byDate("nextSt
   widget: js(`(own) => {
   const next = own("candidates").filter((r) => isActive(r) && r.nextStep).sort(byDate("nextStep"));
   return next.length
-    ? { label: "Next steps", items: next.map((r) => glance(r.name, line(r.stage, r.role), r.nextStep)) }
+    ? { label: "Next steps", items: next.map((r) => glance(r.name, line(r.stage, r.role), r.nextStep, "candidates", r.id)) }
     : { label: "Candidates", value: String(own("candidates").filter(isActive).length), caption: "No next steps are set" };
 }`),
   reminders: js('(own) => own("candidates").filter((r) => isActive(r) && r.nextStep).map((r) => ({ date: r.nextStep, set: r.updatedAt, text: `Today: ${line(r.name, r.stage, r.role)}` }))'),
@@ -551,7 +551,7 @@ const content: ReadySpec = {
   widget: js(`(own) => {
   const next = own("posts").filter((r) => !isOut(r) && r.goesOut).sort(byDate("goesOut"));
   return next.length
-    ? { label: "Going out next", items: next.map((r) => glance(r.title, line(r.channel, r.status), r.goesOut)) }
+    ? { label: "Going out next", items: next.map((r) => glance(r.title, line(r.channel, r.status), r.goesOut, "posts", r.id)) }
     : { label: "Going out next", value: "Nothing", caption: "No post has a date" };
 }`),
   reminders: js('(own) => own("posts").filter((r) => !isOut(r) && r.goesOut).map((r) => ({ date: r.goesOut, set: r.updatedAt, text: `${r.title} goes out today (${r.channel})` }))'),

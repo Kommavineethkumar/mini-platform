@@ -20,6 +20,10 @@ export interface Sent {
   when: When | null;
   /** It came as words (`share.text`): its title may be that of the whole note they stand in, and not of what happens then. */
   words: boolean;
+  /** The way back leads to one card of a session (Creative, `cardShare`): what happens is what the card says, and the title is only the session's. */
+  card: boolean;
+  /** A day and a time may be read from `text`: not from the notes of an event (`create.event`). */
+  reads: boolean;
   origin: Origin | null;
 }
 
@@ -60,7 +64,7 @@ export function readSent(params: unknown): Sent | null {
   const app = appId(params.from), back = readBack(data.back);
   const named = title || firstLine(text)?.words || hostOf(url) || "";
   return {
-    title, text, url, words, when: event ? whenOf(data.start, data.end) : null,
+    title, text, url, words, card: words && !!text && typeof back?.params.card === "string", reads: !event, when: event ? whenOf(data.start, data.end) : null,
     origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}) } : null,
   };
 }
@@ -70,7 +74,7 @@ const hostOf = (url: string | null): string => { try { return url ? new URL(url)
 // ------------------------------------------------------------------ words
 
 /** A line as a person would say it: without the marks Markdown puts before it or round a part of it. */
-const bare = (line: string): string => line
+export const bare = (line: string): string => line
   .replace(/^\s*(?:(?:#{1,6}|>|[-*+•]|\d{1,3}[.)])\s+)+(?:\[[ xX]\]\s+)?/, "").replace(/(\*\*|__|`)(\S(?:.*?\S)?)\1/g, "$2").replace(/\s+/g, " ").trim();
 /** The same for a whole line that is kept: an event's notes are plain text, so a heading loses its marks and a to-do is a list item. */
 const unmarked = (line: string): string => line.slice(0, 2000)
@@ -101,12 +105,12 @@ function cutWell(text: string, max: number): string {
 
 // ------------------------------------------------------------------ the date in the words
 
-const DAY_WORDS = /\d|\b(?:Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\btomorrow\b|\btmrw\b|\bin (?:an?|one|two|three) (?:day|week)/;
-const CLOCK_WORDS = /\d[:.]\d\d|\d\s*[ap]\.?m\b|\b(?:noon|midday|midnight)\b/i;
+export const DAY_WORDS = /\d|\b(?:Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\btomorrow\b|\btmrw\b|\bin (?:an?|one|two|three) (?:day|week)/;
+export const CLOCK_WORDS = /\d[:.]\d\d|\d\s*[ap]\.?m\b|\b(?:noon|midday|midnight)\b/i;
 const ZONE = /\d\s*(?:[ap]\.?m\.?)?\s*\(?(UTC|GMT|[ECMP][SD]?T|CES?T|BST|IST|JST|AE[SD]T|[A-Z][a-z]+ time)\b/;
 
 /** Machine times ("2026-12-28T10:00:00Z") as the person's own clock would say them, so the line reader can read them. */
-const spokenTimes = (s: string): string => s.replace(/\b(\d{4}-\d\d-\d\d)T(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?(?![\d:])/g, (all, day: string, time: string, zone?: string) => {
+export const spokenTimes = (s: string): string => s.replace(/\b(\d{4}-\d\d-\d\d)T(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?(?![\d:])/g, (all, day: string, time: string, zone?: string) => {
   if (!zone) return `${day} ${time}`;
   const at = new Date(all.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
   if (Number.isNaN(at.getTime())) return `${day} ${time}`;
@@ -181,8 +185,10 @@ export interface SentDraft { draft: Draft; /** What was read from the words, or 
 
 /** The New event form for what was sent. `base` is the form a plain New event opens with: what was not said comes from it. */
 export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: WeekStart }): SentDraft {
-  const found = s.when ? null : findWhen(s.title ? `${s.title}\n${s.text}` : s.text, o.now, o.weekStart);
-  let title = s.title, notes = s.text;
+  // The notes of an event another app named itself are about it, and may speak of other days: there only the name is read.
+  const read = s.reads ? s.text : "";
+  const sent = s.card ? "" : s.title, found = s.when ? null : findWhen(sent ? `${sent}\n${read}` : read, o.now, o.weekStart);
+  let title = sent, notes = s.text;
   if (title) {
     if (s.words) title = saidThen(found) ?? title;
     // A note often begins with its own title, which the form shows already.

@@ -73,7 +73,7 @@ function NoOrganisation() {
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
         </div>
-        <p class="muted" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Connect a portal.</p>
+        <p class="muted" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Join an organisation.</p>
         {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
         <Disclosure class="pt-flush-disc" title="Set up a portal for your team">
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
@@ -200,7 +200,9 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   // Admin and operator items sit behind one Admin row, closed until opened (remembered) or until something there needs
   // the person: a count waits on one of them, or the open page is one of them.
   const inAdmin = !!item && isAdminItem(item);
-  const adminCount = nav.filter(isAdminItem).reduce((sum, n) => sum + (itemBadge(n) ?? 0), 0);
+  // Approvals already counts the devices and catalog requests that Devices and Apps say again, so they are not added twice.
+  const elsewhere = nav.filter((n) => isAdminItem(n) && n.id !== "approvals").reduce((sum, n) => sum + (itemBadge(n) ?? 0), 0);
+  const adminCount = Math.max(badge("approvals"), elsewhere);
   const [adminOpen, toggleAdmin] = useFold(ADMIN_FOLD, inAdmin || adminCount > 0, s.nav.section);
   const hasAdmin = nav.some(isAdminItem);
   const whereLabel = useCallback((g: NavItem["group"]) => groupLabel(g, s.org.name), [s.org.name]);
@@ -243,7 +245,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
         <SubNav<NavId> items={items} value={item?.id ?? "home"} onChange={openItem} header={<><OrgHeader s={s} />{find}</>}
           tail={hasAdmin ? (
             <AdminFold open={adminOpen} onToggle={toggleAdmin} admin={inGroup("admin")} operator={inGroup("operator")} current={item?.id}
-              badge={itemBadge} onOpen={openItem} />
+              badge={itemBadge} total={adminCount} onOpen={openItem} />
           ) : undefined}
           footer={s.liveOn ? (
             <div class="muted portal-navfoot" title={s.portalHost ? `Connected to ${s.portalHost}` : undefined}>

@@ -67,10 +67,49 @@ describe("right now", () => {
   });
 });
 
+describe("what has a time", () => {
+  const LIVE = "dev.mini.creative";
+  const live = (id: string, start: number, end: number, over: Partial<SbEntry> = {}): SbEntry => row({ id, appId: LIVE, kind: "item", subtitle: "Brainstorm", time: { start: NOW + start * MIN, end: NOW + end * MIN }, ...over });
+  const shown = (entries: SbEntry[], t = NOW, onScreen?: ReadonlySet<string>) => nowRows(entries, [], t, onScreen).rows.map((r) => [r.kind, r.kind === "request" ? "" : r.entry.id, "words" in r ? r.words : ""]);
+
+  it("is there while it is on or about to start: on now first, then the one that ends or starts first", () => {
+    expect(shown([live("soon2", 15, 60), live("later", 16, 60), live("long", -5, 90), live("soon1", 5, 60), live("over", -60, 0), live("short", -30, 12)])).toEqual([
+      ["live", "short", "12 min left"], ["live", "long", "1 hr 30 min left"], ["soon", "soon1", "In 5 min"], ["soon", "soon2", "In 15 min"]]);
+  });
+  it("comes after what waits on the person and before the rest, in any app", () => {
+    const cut = run("cut", false, { state: { unread: true } });
+    const rows = nowRows([run("w", true), cut, live("tab", -1, 5, { appId: BROWSER, kind: "tab" }), run("n", false)], [ask("q")], NOW).rows;
+    expect(rows.map((r) => r.kind)).toEqual(["request", "needs", "live", "stopped", "working"]);
+  });
+  it("one that waits on the person says so, and one at work is still one row", () => {
+    expect(shown([live("a", -1, 5, { kind: "session", state: { agent: true, asks: true } }), live("b", -1, 5, { state: { loading: true } })]).map((r) => r[0])).toEqual(["needs", "live"]);
+  });
+  it("comes, changes its words and goes with the clock, and is in one list at a time", () => {
+    const e = live("a", 20, 50);
+    const at = (m: number) => { const t = NOW + m * MIN, list = nowRows([e], [], t); return [list.rows.map((r) => ("words" in r ? r.words : "")), recentRows([e], [], list.covers, t, name).length]; };
+    expect([0, 5, 19.5, 20, 49.5, 50].map(at)).toEqual([[[], 1], [["In 15 min"], 0], [["In 1 min"], 0], [["30 min left"], 0], [["1 min left"], 0], [[], 1]]);
+  });
+  it("is never a private, hidden or snoozed one, or one whose times make no sense", () => {
+    expect(shown([live("p", -1, 5, { private: true }), live("h", -1, 5, { redacted: true }), live("z", -1, 5, { snoozedUntil: NOW + MIN }), live("x", 5, 5), live("y", -1, Number.NaN)])).toEqual([]);
+  });
+  it("open beside the page it is no news, and is not lower on the page instead; a mark a closed app left says nothing", () => {
+    const e = live("a", -1, 5, { state: { active: true } });
+    const list = nowRows([e], [], NOW, new Set([LIVE]));
+    expect([list.rows, list.covers.has(keyOf(e))]).toEqual([[], true]);
+    expect(shown([e])).toHaveLength(1);
+    expect(shown([live("b", -1, 5)], NOW, new Set([LIVE]))).toHaveLength(1);
+  });
+});
+
 describe("pick up where you left off", () => {
   it("lists the most recent places first, with the site for a tab and the app for the rest", () => {
     const rows = recent([row({ id: "old", lastActiveAt: NOW - 90 * MIN, url: "https://www.example.com/a" }), row({ id: "note", appId: NOTES, kind: "item", lastActiveAt: NOW - 2 * MIN })]);
     expect(rows.map((r) => [r.title, r.kind === "entry" && r.where])).toEqual([["note", "Notes"], ["old", "example.com"]]);
+  });
+
+  it("says what a row came to, when its app does", () => {
+    const rows = recent([row({ id: "a", kind: "item", lastActiveAt: NOW - MIN, about: { line: "3 decided, 5 actions", points: ["Blue"] } }), row({ id: "b", kind: "item", lastActiveAt: NOW - 2 * MIN, about: { points: ["Blue"] } })]);
+    expect(rows.map((r) => r.kind === "entry" && r.came)).toEqual(["3 decided, 5 actions", undefined]);
   });
 
   it("leaves out runs, private, hidden, snoozed, untitled and undated rows, and what Right now stands for", () => {

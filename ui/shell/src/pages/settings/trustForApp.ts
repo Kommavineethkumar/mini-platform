@@ -18,20 +18,20 @@ export function reachesApp(l: Pick<TrustLine, "who" | "action">, app: LedgerApp)
 /** The lines that reach the app, in the order given. */
 export const appLedgerLines = (lines: readonly TrustLine[], app: LedgerApp): TrustLine[] => lines.filter((l) => reachesApp(l, app));
 
-/** The sheet's title: "Trust ledger for Notes". */
-export const paneTrustTitle = (name: string): string => `Trust ledger for ${name}`;
+/** The sheet's title: "What you've allowed in Notes". The lines are what agents may do there as well as what the app may reach, so it does not say "What Notes may do". */
+export const paneTrustTitle = (name: string): string => `What you've allowed in ${name}`;
 
 /** The line under the sheet's title. */
 export const paneTrustSub = (name: string): string =>
-  `Only the yeses and blocks that reach ${name}. Strike one and it asks again next time.`;
+  `What you said may happen in ${name} without asking. Remove one and Mini asks again next time.`;
 
 /** The empty Yeses list in the sheet. */
-export const appEmptyTitle = (name: string): string => `No lasting yeses reach ${name}`;
-export const APP_EMPTY_SUB = "Everything it does that can change something outside Mini asks first.";
+export const appEmptyTitle = (name: string): string => `Nothing yet for ${name}`;
+export const APP_EMPTY_SUB = "When you always allow something here, it shows in this list.";
 
 /** The pane sheet's button that opens the ledger for the app, and the sheet's button for the whole ledger. */
-export const PANE_TRUST_BUTTON = "Open the Trust ledger";
-export const WHOLE_LEDGER_BUTTON = "Open the whole ledger";
+export const PANE_TRUST_BUTTON = "See what you've allowed";
+export const WHOLE_LEDGER_BUTTON = "See everything you've allowed";
 
 /** Where the whole ledger opens: Settings, Agent and access, Trust. */
 export const WHOLE_LEDGER_PARAMS = { section: "agent", row: "trust" } as const;

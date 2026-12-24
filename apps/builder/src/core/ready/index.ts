@@ -26,7 +26,7 @@ export const READY_CARDS = {
 export const READY: readonly ReadyApp[] = [
   { id: "tracker", name: "Project tracker", icon: "kanban", text: brief("Project tracker"),
     has: ["A board by status, and a list with search", "A page for each project with its tasks", "A widget and reminders for what is due"],
-    next: ["Add a budget to each project and show what is left", "Show who has the most open tasks", "Let me save the tasks as a file"] },
+    next: ["Add a budget to each project and show what is left", "Show who has the most open tasks", "Show the tasks of all projects on a calendar"] },
   { id: "desk", name: "Request desk", icon: "support", text: brief("Request desk"),
     has: ["Open requests, the most urgent first", "A list for one person, and one for what is finished", "Notes on each request, and reminders"],
     next: ["Add a chart of finished requests per week", "Let me attach a photo to a request", "Add a kind to each request, like Computer or Building"] },
@@ -38,7 +38,7 @@ export const READY: readonly ReadyApp[] = [
     next: ["Let me copy a meeting's follow-ups as text", "Add a type to each meeting", "Show how many follow-ups each person has"] },
   { id: "customers", name: "Customer list", icon: "users", text: brief("Customer list"),
     has: ["A list with search, and a board by stage", "Dated notes on a page for each customer", "Who to contact this week, with reminders"],
-    next: ["Add the value of each customer and a total by stage", "Bring in customers from a file", "Add birthdays"] },
+    next: ["Add the value of each customer and a total by stage", "Show the customers I have not spoken to for a month", "Add birthdays"] },
   { id: "decisions", name: "Decision log", icon: "book", text: brief("Decision log"),
     has: ["Every decision with its reason, newest first", "Search every word, and filter by topic", "A reminder to look at a decision again"],
     next: ["Let me print a decision", "Link a decision to the one it replaces", "Add who agreed and who did not"] },

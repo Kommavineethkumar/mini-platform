@@ -1,12 +1,14 @@
 // One bill: where it stands, what can be done about it, its facts, the prices it has had and its past payments. Beside the list
 // where there is room (App.tsx), else in a sheet over it.
-import { Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { AsideTime, Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
-import { dateText, fullDate } from "./days";
+import { dateText, fullDate, spokenDates } from "./days";
 import { Figures, useChanged } from "./motion";
 import { type BillOut, type BillPage as Page, capital, nextText, type PastPayment, paymentsWord } from "./outlook";
 import { bills, explain } from "./useBills";
+import { payId } from "./forSchedule";
 import type { Spending } from "./useSpending";
 
 const SHOWN = 6;
@@ -74,24 +76,27 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
         <span class="bi-grow" />
         <IconButton icon="more" label={`More for ${bill.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ x: r.right - 210, y: r.bottom + 4, bill }); }} />
       </div>
+      {bill.payMyself && !bill.cancelled && bill.next && <AsideTime host={mini} date={{ id: payId(bill.id, bill.next), title: bill.name, day: bill.next < today ? today : bill.next, open: { view: "main", params: { bill: bill.id } } }} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <Figures text={String(v)} /> : v}</dd></div>)}</dl>
       {bill.note && <section><h3 class="bi-group">Note</h3><p class="bi-note">{bill.note}</p></section>}
       {error ? <ErrorNote error={error} /> : !page ? <Skeleton height={34} /> : <>
         {page.prices.length > 0 && (
           <section>
             <h3 class="bi-group">Prices</h3>
-            <ul class="bi-prices">{[...page.prices].reverse().map((p) => <li key={p.from} data-flip-key={`price ${p.from}`}><span>{`From ${fullDate(p.from)}`}</span><Amount value={p.amount} of={page.prices.map((x) => x.amount)} /></li>)}</ul>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul class="bi-prices" role="list">{[...page.prices].reverse().map((p) => <li key={p.from} data-flip-key={`price ${p.from}`}><span>{`From ${fullDate(p.from)}`}</span><Amount value={p.amount} of={page.prices.map((x) => x.amount)} /></li>)}</ul>
           </section>
         )}
         {payments.length > 0 && (
           <section>
             <h3 class="bi-group">Past payments</h3>
-            <ul class="bi-past">{shown.map((p) => {
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul class="bi-past" role="list">{shown.map((p) => {
               const paid = p.paid === undefined ? "" : !p.paid ? "Not marked as paid" : p.paidOn === p.date || !p.paidOn ? "Paid" : `Paid ${dateText(p.paidOn, today)}`;
               const state = [paid, p.inSpending && "in Spending"].filter(Boolean).join(", ").replace(/^i/, "I");
               return (
                 <li key={p.date} data-flip-key={`paid ${p.date}`}><ListRow title={fullDate(p.date)} sub={state || undefined} trail={<Amount value={p.amount} of={payments.map((x) => x.amount)} estimated={p.estimated} />}
-                  aria-label={`Change the payment of ${fullDate(p.date)}, ${say(p.amount, p.estimated)}${state ? `, ${state}` : ""}`} onClick={() => onPayment(bill, p)} /></li>
+                  aria-label={spokenDates(`Change the payment of ${fullDate(p.date)}, ${say(p.amount, p.estimated)}${state ? `, ${state}` : ""}`)} onClick={() => onPayment(bill, p)} /></li>
               );
             })}</ul>
             {payments.length > SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{page.more ? `Show the last ${payments.length}` : `Show all ${payments.length}`}</Button>}

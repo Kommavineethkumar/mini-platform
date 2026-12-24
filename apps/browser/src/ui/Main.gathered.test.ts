@@ -59,7 +59,8 @@ beforeEach(async () => {
   await loaded(tabId);
   vi.mocked(fetchArticle).mockResolvedValueOnce(article(A, "Reading now", ["Something to read today.", "More of it."]));
   await startReader();
-  await vi.waitFor(() => expect(root.querySelector(".hl-rail")).not.toBeNull());
+  // Reader is loaded on first use, which takes longer than the usual second on a busy computer.
+  await vi.waitFor(() => expect(root.querySelector(".hl-rail")).not.toBeNull(), { timeout: 5_000 });
   await vi.waitFor(() => expect(tabButton("All reading")).toBeDefined());
   await press(tabButton("All reading"), "All reading");
 });

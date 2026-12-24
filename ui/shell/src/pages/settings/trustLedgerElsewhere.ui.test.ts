@@ -66,7 +66,7 @@ describe("a change made elsewhere while the Trust ledger is open", () => {
     await mount();
     rowButton("rule_n1", ".tl-strike").focus();
     await changedElsewhere(lines.map((l) => (l.id === "rule:n1" ? struck(l) : l)));
-    expect(said()).toBe("Struck elsewhere: Let the agent do anything in Notes.");
+    expect(said()).toBe("Removed elsewhere: Let the agent do anything in Notes.");
     expect(document.activeElement).toBe(rowButton("rule_n1", ".tl-restore"));
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
@@ -77,7 +77,7 @@ describe("a change made elsewhere while the Trust ledger is open", () => {
     expect([...root.querySelectorAll("li.tl-row:not(.static)")].map((r) => r.id)).toEqual(["tl-line-req_t1", "tl-line-rule_n1", "tl-line-rule_m1"]);
     rowButton("req_t1", ".tl-strike").focus();
     await changedElsewhere(lines.filter((l) => l.id !== "req:t1"));
-    expect(said()).toBe("No longer in the ledger: Let the agent do anything in Files.");
+    expect(said()).toBe("No longer in the list: Let the agent do anything in Files.");
     // The row itself, as after the ledger's own presses when their row has gone.
     expect(document.activeElement).toBe(row("rule_n1"));
   });
@@ -88,8 +88,8 @@ describe("a change made elsewhere while the Trust ledger is open", () => {
     await changedElsewhere(lines.filter((l) => l.id !== "rule:m1"));
     expect(focusedRow()).toBe("tl-line-rule_n1");
     await changedElsewhere([]);
-    expect(document.activeElement).toBe(root.querySelector('input[aria-label="Search the ledger"]'));
-    expect(said()).toBe("No longer in the ledger: Let the agent do anything in Files. No longer in the ledger: Let the agent do anything in Notes.");
+    expect(document.activeElement).toBe(root.querySelector('input[aria-label="Search permissions"]'));
+    expect(said()).toBe("No longer in the list: Let the agent do anything in Files. No longer in the list: Let the agent do anything in Notes.");
   });
 
   it("keeps the keyboard on a row's menu when its line is struck elsewhere", async () => {
@@ -103,7 +103,7 @@ describe("a change made elsewhere while the Trust ledger is open", () => {
 
   it("says a new yes and leaves the keyboard where it is", async () => {
     await mount();
-    const search = must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+    const search = must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]'));
     search.focus();
     await changedElsewhere([...lines, line("req:t2", { ref: { store: "request", id: "t2" }, source: "task", action: "canvas.*" })]);
     expect(said()).toBe("Added elsewhere: Let the agent do anything in Canvas.");
@@ -116,7 +116,7 @@ describe("a change made elsewhere while the Trust ledger is open", () => {
     await changedElsewhere([
       struck(must(lines[1])), line("rule:a", { action: "canvas.*" }), line("rule:b", { action: "photos.*" }),
     ]);
-    expect(said()).toBe("5 lines changed while the ledger was open: 2 added, 1 struck, 2 removed.");
+    expect(said()).toBe("5 permissions changed while this list was open: 2 added, 1 removed, 2 gone from the list.");
   });
 
   it("keeps the person's own words for their own strike, and says nothing more when the host's word follows", async () => {
@@ -124,9 +124,9 @@ describe("a change made elsewhere while the Trust ledger is open", () => {
     rowButton("rule_n1", ".tl-strike").click();
     await flush(); await flush();
     expect(revoke).toHaveBeenCalledTimes(1);
-    expect(said()).toBe("Struck: Let the agent do anything in Notes. It will ask next time.");
+    expect(said()).toBe("Removed: Let the agent do anything in Notes. It will ask next time.");
     await changedElsewhere(lines);
-    expect(said()).toBe("Struck: Let the agent do anything in Notes. It will ask next time.");
+    expect(said()).toBe("Removed: Let the agent do anything in Notes. It will ask next time.");
     expect(document.activeElement).toBe(rowButton("rule_n1", ".tl-restore"));
   });
 
@@ -144,6 +144,6 @@ describe("a change made elsewhere while the Trust ledger is open", () => {
     await changedElsewhere(lines.map((l) => (l.id === "rule:m1" ? struck(l) : l)));
     expect(said()).toBe("");
     await changedElsewhere(lines.map((l) => (l.id === "rule:n1" ? struck(l) : l)));
-    expect(said()).toBe("Struck elsewhere: Let the agent do anything in Notes.");
+    expect(said()).toBe("Removed elsewhere: Let the agent do anything in Notes.");
   });
 });

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.10.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -308,6 +308,10 @@
                       "type": "string",
                       "description": "What happens with a booking then, like “Check in” or “Leaves, arrives 12:40”"
                     },
+                    "open": {
+                      "type": "boolean",
+                      "description": "On a shared trip, a booking that nobody made yet"
+                    },
                     "forYou": {
                       "type": "boolean",
                       "description": "On a shared trip, for a booking that is only for some: whether it is for the person"
@@ -385,7 +389,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -853,6 +857,14 @@
                   "type": "boolean",
                   "description": "On a shared trip, whether its code and phone number are known to the person alone"
                 },
+                "onlyYours": {
+                  "type": "string",
+                  "enum": [
+                    "code",
+                    "phone"
+                  ],
+                  "description": "With onlyYou, when the team knows the other one: which of the two is known to the person alone"
+                },
                 "who": {
                   "type": "string",
                   "description": "On a shared trip, who booked it: an id from “people”"
@@ -1044,6 +1056,81 @@
                 "can"
               ]
             }
+          },
+          "coming": {
+            "type": "object",
+            "description": "On a shared trip with dates, read from its bookings: how those who go get there and, once everyone is there, how they get home. Left out while they all go together or nothing is booked for it",
+            "properties": {
+              "way": {
+                "type": "string",
+                "enum": [
+                  "there",
+                  "home"
+                ]
+              },
+              "ways": {
+                "type": "array",
+                "description": "The first to arrive, or to leave, first",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "booking": {
+                      "type": "string",
+                      "description": "The id of the booking that says it"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "flight",
+                        "train",
+                        "bus",
+                        "car",
+                        "stay",
+                        "ticket",
+                        "other"
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "Like “Arrives Fri 14 May, 12:40”, local to the place"
+                    },
+                    "who": {
+                      "type": "array",
+                      "description": "Ids from “people”",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "booking",
+                    "title",
+                    "type",
+                    "text",
+                    "who"
+                  ]
+                }
+              },
+              "none": {
+                "type": "array",
+                "description": "Who has nothing booked for it yet: ids from “people”",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "all": {
+                "type": "string",
+                "description": "When the last of them arrives, once everyone’s time is known"
+              }
+            },
+            "required": [
+              "way",
+              "ways",
+              "none"
+            ]
           }
         },
         "required": [
@@ -1408,6 +1495,13 @@
           "movePlan": {
             "type": "boolean",
             "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
+          },
+          "moveOnly": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With movePlan, the ids of the only things on the plan to move. Left out: everything"
           }
         },
         "required": [
@@ -2231,6 +2325,14 @@
                 "type": "boolean",
                 "description": "On a shared trip, whether its code and phone number are known to the person alone"
               },
+              "onlyYours": {
+                "type": "string",
+                "enum": [
+                  "code",
+                  "phone"
+                ],
+                "description": "With onlyYou, when the team knows the other one: which of the two is known to the person alone"
+              },
               "who": {
                 "type": "string",
                 "description": "On a shared trip, who booked it: an id from “people”"
@@ -2441,6 +2543,14 @@
               "onlyYou": {
                 "type": "boolean",
                 "description": "On a shared trip, whether its code and phone number are known to the person alone"
+              },
+              "onlyYours": {
+                "type": "string",
+                "enum": [
+                  "code",
+                  "phone"
+                ],
+                "description": "With onlyYou, when the team knows the other one: which of the two is known to the person alone"
               },
               "who": {
                 "type": "string",
@@ -3463,16 +3573,17 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Add something from a trip to your Schedule when you ask for it, and show what the trip costs from Shared costs",
+      "reason": "Add something from a trip to your Schedule when you ask for it, show the time you set aside for a trip there, and show what the trip costs from Shared costs",
       "actions": [
         "schedule.event.create.v1",
+        "schedule.about.list.v1",
         "sharedcosts.groups.list.v1",
         "sharedcosts.costs.list.v1"
       ]
     },
     {
       "id": "shell.views",
-      "reason": "Open Shared costs when you add what a trip costs"
+      "reason": "Open Shared costs when you add what a trip costs, and Schedule when you set time aside for a trip"
     }
   ],
   "provides": [

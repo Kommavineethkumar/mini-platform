@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { awayId, doneId, factsId, thanksId, turnId } from "../src/shared";
+import { awayId, doneId, factsId, handId, thanksId, turnId } from "../src/shared";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
@@ -275,11 +275,82 @@ describe("a shared chore", () => {
     await press("Leave the turns");
     expect(ids()).not.toContain(turnId("bins1", "me1"));
   });
+  it("asks for a hand with a word, and hears who does it", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await mount();
+    await press("More for Take out the bins"); await press("Ask for a hand…");
+    expect(dialog()).toContain("Anyone in Flat 4 can do “Take out the bins” this time. Your place in the turns stays.");
+    await type("A word with it (optional)", "x".repeat(400)); await press("Ask");
+    expect(dialog()).toContain("The note"); // too long: it stays, with what was typed
+    await type("A word with it (optional)", "I am back late on Thursday"); await press("Ask");
+    expect(row("bins1")).toContain("You asked for a hand");
+    expect(shell.did.mock.calls.at(-1)?.[0]).toBe("asks for a hand with a chore");
+    await press("Take out the bins");
+    expect(dialog()).toContain("I am back late on Thursday"); expect(has("Never mind")).toBe(true); expect(has("Ask for a hand")).toBe(false);
+    await put("asha", handId("bins1", "asha"), { name: "Asha", for: "me1", round: "2026-12-10" });
+    expect(row("bins1")).toContain("Asha does it for you"); expect(dialog()).toContain("Asha does it for you"); expect(has("Never mind")).toBe(false);
+    await put("asha", doneId("bins1", TODAY, "asha"), { name: "Asha" });
+    expect(row("bins1")).not.toContain("Asha does it for you"); expect(has("Say thanks to Asha")).toBe(true);
+  });
+  it("does it this time for whoever asked, without joining the turns, and can still say no", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1, ask: { round: "2026-12-10" } });
+    await mount();
+    expect(row("bins1")).toContain("Asha asks for a hand");
+    await press("More for Take out the bins"); await press("I’ll do it");
+    expect(row("bins1")).toContain("You do it for Asha"); expect(ids()).not.toContain(turnId("bins1", "me1"));
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Flat 41 waiting for you");
+    await press("Undo");
+    expect(row("bins1")).toContain("Asha asks for a hand");
+    await press("Take out the bins"); await press("I’ll do it, for Asha");
+    await press("I can’t after all");
+    expect(dialog()).toContain("Asha asks for a hand"); expect(ids()).not.toContain(handId("bins1", "me1"));
+  });
+  it("shows who does what in the weeks to come, copies it as text, and opens a chore from there", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await mount();
+    const copied = vi.fn(async (_text: string) => {});
+    vi.spyOn(navigator, "clipboard", "get").mockReturnValue({ writeText: copied } as unknown as Clipboard);
+    await press("More"); await press("Who does what");
+    expect(dialog()).toContain("The next four weeks in Flat 4, if each chore is done on its day. 2 turns are yours.");
+    expect(dialog()).toContain("Next 7 daysTake out the binsYou today"); expect(dialog()).toContain("31 December to 6 JanuaryTake out the binsAsha on Thursday");
+    // It follows the list while it is open.
+    await put("asha", awayId("asha"), { name: "Asha", times: [{ from: "2026-12-30", until: "2027-01-02" }] });
+    expect(dialog()).toContain("31 December to 6 JanuaryTake out the binsYou on Thursday");
+    await press("Copy as text");
+    expect(copied.mock.calls[0]?.[0]).toContain("Who does what in Flat 4\n\n24 to 30 December\n- Take out the bins: Ben on Thursday");
+    expect(dialog()).toContain("Copied.");
+    copied.mockRejectedValue(new Error("not here"));
+    await press("Copy as text"); expect(dialog()).toContain("Mini could not copy it here.");
+    await press("Take out the bins: You today");
+    expect(dialog()).toContain("Taking turns"); expect(dialog()).not.toContain("Next 7 days");
+  });
+  it("lets someone who may only look see the weeks to come, and change nothing from that menu", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    team.say(team.scope({ role: "viewer" }));
+    await mount();
+    await press("More");
+    expect(has("Who does what")).toBe(true); expect(has("Ideas")).toBe(false); expect(has("Say when you are away")).toBe(false);
+  });
+  it("does not take on what someone else took a moment before", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1, ask: { round: "2026-12-10" } });
+    await mount();
+    await press("More for Take out the bins");
+    await put("cara", handId("bins1", "cara"), { name: "Cara", for: "asha", round: "2026-12-10" });
+    if (has("I’ll do it")) await press("I’ll do it");
+    expect(row("bins1")).toContain("Cara does it for Asha"); expect(ids()).not.toContain(handId("bins1", "me1"));
+  });
   it("gives the turns of someone who is away to the others, and takes them back", async () => {
     await put("asha", factsId("bins1"), bins());
     await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
     await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
     await mount();
+    const region = root.querySelector('.ch-main [role="status"]');
     expect(row("bins1")).toContain("Your turn");
     await press("More"); await press("Say when you are away");
     expect(dialog()).toContain("Everyone in Flat 4 can see the day you return.");
@@ -287,6 +358,7 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("The day you are back comes after the day you leave.");
     await type("Back on", "2027-01-02"); await press("Save");
     expect(text()).toContain("You are away until 2 Jan. Your turns go to the others.");
+    expect(root.querySelector('.ch-away > [role="status"]')).toBe(region); // it was there before the words, so they are spoken
     expect(row("bins1")).toContain("Asha's turn");
     await press("Take out the bins");
     expect(dialog()).toContain("Youaway, back on 2 Jan");
@@ -446,7 +518,7 @@ describe("when it cannot be changed or reached", () => {
     await mount();
     expect(text()).toContain("You can look at these chores but not change them.");
     await press("Take out the bins");
-    expect(buttons().map(nameOf).filter((n) => /^(mark|done|i did|not now|say|take turns|pass|leave|add|more|change)/i.test(n))).toEqual([]);
+    expect(buttons().map(nameOf).filter((n) => /^(mark|done|i did|not now|say|take turns|pass|leave|add|more for|change|ideas)/i.test(n))).toEqual([]);
   });
   it("says so when the team cannot be reached", async () => {
     team.state.unreachable = true;
@@ -460,5 +532,14 @@ describe("when it cannot be changed or reached", () => {
     await press("Mark Take out the bins done");
     expect(text()).toContain("Mini cannot reach your team just now. Try again when you are back online.");
     expect(has("Mark Take out the bins done")).toBe(true);
+  });
+  it("says that it went offline in a region that was already there", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    const region = root.querySelector('.ch-main [role="status"]');
+    expect(region?.textContent).toBe("");
+    await act(async () => { team.setStatus("offline"); }); await settle();
+    expect(root.querySelector('.ch-notice > [role="status"]')).toBe(region);
+    expect(region?.textContent).toMatch(/^You are offline/);
   });
 });
