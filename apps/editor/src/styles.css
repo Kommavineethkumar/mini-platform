@@ -379,7 +379,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-status.err { color: var(--danger-ink); }
 .ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(28px * var(--text-scale)); padding: 0 var(--sp-25); font-size: calc(12.5px * var(--text-scale)); border-radius: var(--c-row-r, var(--r-md)); margin-top: var(--sp-05); }
 /* The file a line is in stays in sight while its lines scroll under it. */
-.ed .fif-file.head { position: sticky; top: -5px; z-index: 1; /* style-ok: over its own lines only */ background: linear-gradient(var(--c-pop-c, var(--pop)), var(--c-pop-c, var(--pop))), var(--ground-solid); border-radius: 0; }
+.ed .fif-file.head { position: sticky; top: -5px; z-index: 1; /* style-ok: over its own lines only */ border-radius: 0; }
+/* It has the panel's own ground, handed down, so it is the same in every look. */
+.ed .fif :is(.qo-list, [role="group"], .fif-file.head) { background: inherit; }
 .ed .fif .qo-list { scroll-padding-top: calc(32px * var(--text-scale)); }
 .ed .fif-file svg { color: var(--muted); flex: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
