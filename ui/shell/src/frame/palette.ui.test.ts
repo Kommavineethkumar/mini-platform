@@ -67,11 +67,11 @@ describe("palette", () => {
     expect(f.getAttribute("aria-expanded")).toBe("true");
     const opts = options();
     expect(opts.length).toBeGreaterThan(0);
-    expect(f.getAttribute("aria-activedescendant")).toBe(opts[0]!.id);
-    expect(opts[0]!.getAttribute("aria-selected")).toBe("true");
-    expect(opts[0]!.getAttribute("aria-posinset")).toBe("1");
+    expect(f.getAttribute("aria-activedescendant")).toBe(opts[0].id);
+    expect(opts[0].getAttribute("aria-selected")).toBe("true");
+    expect(opts[0].getAttribute("aria-posinset")).toBe("1");
     key("ArrowDown");
-    expect(f.getAttribute("aria-activedescendant")).toBe(options()[1]!.id);
+    expect(f.getAttribute("aria-activedescendant")).toBe(options()[1].id);
     const live = root.querySelector('[aria-live="polite"]')!;
     await flush(SAID_AFTER_MS + 60); // said once the list stops changing
     expect(live.textContent).toMatch(/^\d+ results?$/);
@@ -81,7 +81,7 @@ describe("palette", () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     await type("(1420 * 1.18) / 3");
-    const first = options()[0]!;
+    const first = options()[0];
     expect(first.id).toBe(optionId("calc"));
     expect(first.textContent).toContain("558.5333333");
     await flush(SAID_AFTER_MS + 60);
@@ -95,18 +95,18 @@ describe("palette", () => {
 
   it("converts units", async () => {
     await type("10 kg to lb");
-    expect(options()[0]!.textContent).toContain("22.04622622 lb");
+    expect(options()[0].textContent).toContain("22.04622622 lb");
   });
 
   it("opens quicklinks with the query filled in, and asks for a query first when there is none", async () => {
     const open = vi.fn();
     vi.stubGlobal("open", open);
     await type("docs");
-    expect(options()[0]!.textContent).toContain("Type what to search for");
+    expect(options()[0].textContent).toContain("Type what to search for");
     key("Enter");
     expect(field().value).toBe("Docs ");
     await type("docs mini sdk");
-    expect(options()[0]!.textContent).toContain("Docs: mini sdk");
+    expect(options()[0].textContent).toContain("Docs: mini sdk");
     key("Enter");
     expect(open).toHaveBeenCalledWith("https://docs.example.com/?q=mini%20sdk", "_blank", "noopener,noreferrer");
   });

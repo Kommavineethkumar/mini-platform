@@ -46,7 +46,7 @@ body { overflow: hidden; background: var(--ground); }
 /* A quiet button by itself: its words line up with the card above it. */
 .setup-wrap > .btn.ghost { margin-inline-start: calc(-1 * var(--sp-2)); }
 .send-checks { margin-top: var(--sp-3); }
-/* What do you want to do first? (ui/FirstCard.tsx) */
+/* What do you want to do? (ui/FirstCard.tsx) */
 .fc { container-type: inline-size; position: relative; box-sizing: border-box; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-4); }
 .fc[data-quiet]:not(:has(.fc-goals)) { padding: var(--sp-15) var(--sp-2); }
 .fc-h { margin: 0 var(--sp-8) var(--sp-3) 0; font-size: var(--fs-lead); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
@@ -57,6 +57,8 @@ body { overflow: hidden; background: var(--ground); }
 .fc-goals { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
 @container (min-width: 540px) { .fc-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (min-width: 1040px) { .fc-goals { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* After the first thing: the one that goes with it, no wider than it reads well. */
+.fc-goals[data-one] { grid-template-columns: minmax(0, 420px); }
 .fc-group { margin-top: var(--sp-2); }
 .fc-group > .fc-cap { margin-bottom: var(--sp-15); font-weight: var(--fw-medium); }
 .fc-goals li { display: flex; min-width: 0; }
@@ -414,6 +416,7 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .lk-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk-ic { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .lk-all { display: contents; }
+.lk-one { display: inline-flex; list-style: none; min-width: 0; max-width: 100%; }
 .lk-add { padding: 0 var(--sp-2); background: transparent; box-shadow: none; color: var(--muted); }
 .lk-add:hover { background: var(--hover); color: var(--ink); }
 /* Team links (ui/TeamLinks.tsx): one row each, since a link somebody else named always shows where it goes. */
@@ -1061,6 +1064,7 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .wk-on.cu-near { color: var(--ink); }
 .wk-what { position: relative; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .wk-over { color: var(--muted); }
+.wk-foot { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); line-height: var(--lh); }
 .wk-go { display: inline; padding: var(--sp-05) var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .wk-go:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 :root[data-motion="reduced"] :is(section.tt, .tt-line, .cu-line, .wk-lines) { animation: none; }

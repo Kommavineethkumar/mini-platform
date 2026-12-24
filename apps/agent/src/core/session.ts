@@ -544,7 +544,7 @@ export class AgentSession {
     while (first || this.state.queue.length) {
       const editing = first;
       first = undefined;
-      const next = editing?.message ?? this.state.queue[0]!;
+      const next = editing?.message ?? this.state.queue[0];
       const rest = editing ? this.state.queue : this.state.queue.slice(1);
       this.runningInteractionMode = next.interactionMode;
       this.controller = new AbortController();

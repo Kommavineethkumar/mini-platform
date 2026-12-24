@@ -75,7 +75,7 @@ describe("looking back at earlier chats with a question", () => {
     const store = await world([{ id: "bot", title: "Boiler decided", bot: true, ...at }, { id: "mail", title: "Boiler decided", mailOf: "b", ...at }] as unknown as Conversation[]);
     const hits = await recallSearch(store, { query: "what did we decide about the new boiler and its fitter" });
     expect(hits.map((h) => h.id)).toEqual(["boiler"]);
-    expect(hits[0]!.preview).toContain("fitter");
+    expect(hits[0].preview).toContain("fitter");
     expect(JSON.stringify(hits)).not.toContain("SECRET");
   });
 
@@ -83,7 +83,7 @@ describe("looking back at earlier chats with a question", () => {
     const more = Array.from({ length: 40 }, (_, i) => ({ id: `x${i}`, title: `Chat ${i}`, createdAt: 1, updatedAt: 1, items: [], history: [{ role: "user", content: "nothing here" }] })) as unknown as Conversation[];
     const store = await world(more);
     const asked: string[][] = [];
-    const find = (answer: (w: string) => string[] | undefined) => recallSearch(store, { query: "what did we decide about the boiler fitter?", candidateKeys: async (w) => { asked.push([...w]); return answer(w[0]!); } });
+    const find = (answer: (w: string) => string[] | undefined) => recallSearch(store, { query: "what did we decide about the boiler fitter?", candidateKeys: async (w) => { asked.push([...w]); return answer(w[0]); } });
     expect((await find((w) => (w === "boiler" ? ["conv:boiler"] : []))).map((h) => h.id)).toEqual(["boiler"]);
     expect(asked.slice(-2)).toEqual([["boiler"], ["fitter"]]);
     expect((await find(() => undefined)).map((h) => h.id)).toEqual(["boiler"]);

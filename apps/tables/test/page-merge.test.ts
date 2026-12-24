@@ -44,6 +44,14 @@ describe("an update", () => {
     expect(t.text).toBe(once);
   });
 
+  it("leaves a mark alone once the person wrote something behind it", async () => {
+    const { t, now } = await link(SHOP);
+    await now(but(SHOP, (rows) => { rows[0][1] = "$11.00"; rows[1][1] = "$75.00"; }));
+    t.text = t.text.replace("Price was $12.00", "Price was $12.00. Ravi knows");
+    expect(await now(but(SHOP, (rows) => { rows[0][1] = "$10.00"; rows[1][1] = "$70.00"; }), "2026-12-25 08:00")).toMatchObject({ said: { changed: 2 } });
+    expect([line(t.text, "Lamp"), line(t.text, "Chair")]).toEqual(["Lamp,$10.00,4,2026-12-24 16:58 Changed: Price was $12.00. Ravi knows", "Chair,$70.00,2,2026-12-25 08:00 Changed: Price was $75.00"]);
+  });
+
   it("puts new rows at the end and keeps those that are gone, and goes on when they are back", async () => {
     const { t, now } = await link(SHOP);
     expect(await now(but(SHOP, (rows) => [["Sofa", "$300.00", "1"], ...rows.filter((r) => r[0] !== "Rug")]))).toMatchObject({ said: { added: 1, gone: 1, changed: 0 } });

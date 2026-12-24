@@ -454,7 +454,7 @@ describe("changing the shared week", () => {
     expect(list[0].parts[0]).toMatchObject({ n: 100, src: "meal:a1", dish: "Dal", day: TODAY, who: { name: "Ben" } });
     expect(meals()[0]).toBe("Thursday: Dal, for 2, Added to shopping");
     expect((await run<{ left: number }>("cookbook.shopping.list.v1", {})).left).toBe(0);
-    await press("Add this week to shopping");
+    await press("More"); await press("Add to shopping again");
     expect(text()).toContain("Everything planned here was added to the shared list already.");
     await press("Close");
     await press("Undo");

@@ -4,9 +4,10 @@
 import type { ToolSpec } from "../types";
 import { TEAM_CHATS } from "../virtual-names";
 import { carryChat } from "./carry";
+import { checkCheck, type Checks, CHECKS_ROOM, checksOf, NO_CHECKS } from "./checks";
 import { type CopyRoom, fetchCopy, type OpenRoom } from "./copy";
 import type { Device } from "./device";
-import { chatRows, checkChat, CHATS_ROOM, copyRoom, messages, parseCopy, type SharedChat, type SharedCopy, TOKEN } from "./shared";
+import { chatRows, checkChat, CHATS_ROOM, copyRoom, messages, parseCopy, type Row, type SharedChat, type SharedCopy, TOKEN } from "./shared";
 
 export const teamChatsSpec = (): ToolSpec => ({
   name: TEAM_CHATS,
@@ -99,13 +100,13 @@ function tidy(held: Map<string, SharedCopy>, rows: readonly SharedChat[]): void 
   for (const [id, copy] of [...held]) { if (total <= HELD_CHARS) break; held.delete(id); total -= sizeOf(copy); }
 }
 
-/** The list as it is now, or nothing when it can't be had. */
-async function listNow(desk: LookDesk, signal: AbortSignal): Promise<SharedChat[] | undefined> {
+/** What a room holds now, or nothing when it can't be had. */
+export async function rowsNow(open: OpenRoom, name: string, check: (id: string, value: unknown) => string | null, scopeKey: string, signal: AbortSignal): Promise<Row[] | undefined> {
   let room: CopyRoom | undefined;
   try {
-    room = await desk.open(CHATS_ROOM, checkChat);
+    room = await open(name, check);
     const at = room;
-    if (at.scope.key !== desk.scopeKey) return undefined;
+    if (at.scope.key !== scopeKey) return undefined;
     const live = await new Promise<boolean>((resolve) => {
       const done = (v: boolean) => { clearTimeout(timer); off(); signal.removeEventListener("abort", stop); resolve(v); };
       const look = () => { if (at.status === "live") done(true); else if (at.status === "closed" || at.status === "access-removed" || at.status === "offline") done(false); };
@@ -114,10 +115,18 @@ async function listNow(desk: LookDesk, signal: AbortSignal): Promise<SharedChat[
       signal.addEventListener("abort", stop);
       if (signal.aborted) stop(); else look();
     });
-    // Offline the list may name a chat its owner has stopped sharing since.
-    return live ? chatRows(at.entries()) : undefined;
+    return live ? [...at.entries()] as Row[] : undefined;
   } catch { return undefined; }
   finally { room?.close(); }
+}
+/** The list as it is now, or nothing: offline it may name a chat its owner has stopped sharing since. */
+async function listNow(desk: LookDesk, signal: AbortSignal): Promise<SharedChat[] | undefined> {
+  const rows = await rowsNow(desk.open, CHATS_ROOM, checkChat, desk.scopeKey, signal);
+  return rows && chatRows(rows);
+}
+/** What teammates said about one chat's answers. Without it the chat can still be read, so a failure only leaves it out. */
+export async function checksNow(open: OpenRoom, scopeKey: string, chat: Pick<SharedChat, "id">, signal: AbortSignal): Promise<Checks> {
+  return checksOf(await rowsNow(open, CHECKS_ROOM, checkCheck, scopeKey, signal) ?? [], [chat]).get(chat.id) ?? NO_CHECKS;
 }
 
 /** One look. `own` is the chat that asks: a copy of itself is not something to find. */
@@ -135,9 +144,9 @@ export async function lookInChats(desk: LookDesk, ask: LookAsk, own: string | un
     if (ask.chat !== undefined) {
       const chat = TOKEN.test(ask.chat) ? rows.find((r) => r.id === ask.chat) : undefined;
       if (!chat) return { is: "gone" };
-      const copy = await readCopy(desk, chat, stop.signal);
+      const [copy, checks] = await Promise.all([readCopy(desk, chat, stop.signal), checksNow(desk.open, desk.scopeKey, chat, stop.signal)]);
       if (!copy) return { is: "offline" };
-      const { chip, cutFrom } = carryChat(chat, copy, CHAT_CHARS);
+      const { chip, cutFrom } = carryChat(chat, copy, CHAT_CHARS, checks);
       return { is: "chat", chat: listed(desk, chat), text: chip.text ?? "", cut: cutFrom !== undefined };
     }
     const words = ask.find === undefined ? [] : wordsOf(ask.find);
