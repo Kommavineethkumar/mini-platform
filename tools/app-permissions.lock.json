@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.62.0",
+    "version": "1.63.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -68,14 +68,19 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.19.0",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "spending.add.v1",
           "spending.linked.v1",
           "spending.linked.update.v1",
-          "schedule.about.list.v1"
+          "schedule.about.list.v1",
+          "browser.watch.plan.v1",
+          "browser.watch.create.v1",
+          "browser.watch.edit.v1",
+          "browser.watch.remove.v1",
+          "browser.prices.read.v1"
         ]
       },
       "notify": {},
@@ -85,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.55.0",
+    "version": "1.54.1",
     "permissions": {
       "actions.invoke": {},
       "condense": {},

@@ -110,7 +110,7 @@ describe("search this workspace (SRC-20)", () => {
   it("says when nothing in the workspace matches, and is not scoped the next time the palette opens", async () => {
     act(() => { openWorkspaceSearch("", true); });
     await open("zzzz");
-    expect(root.querySelector(".pal-empty")?.textContent).toBe('Nothing in Design matches "zzzz".');
+    expect(root.querySelector(".pal-empty")?.textContent).toBe('Nothing in Design matches “zzzz”.');
     act(() => render(null, root));
     expect(paletteScoped.value).toBe(false);
   });

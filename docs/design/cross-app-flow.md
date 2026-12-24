@@ -578,12 +578,15 @@ agreement's: `sdk/js/test/make-app.test.ts`.
 
 ## Everyday apps
 
-Bills, Shared costs, Cookbook, Trips, Keep in touch, People and Reader hand something on only when the person presses for it, or has turned on the switch named here. Each
+Bills, Shared costs, Cookbook, Trips, Keep in touch, People and Reader hand something on only when the person presses for it, or has turned on the switch or linked the page named here. Each
 offer is there only while the other app is installed and on, and each app's `actions.invoke` names exactly the actions in this table.
 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
 |---|---|---|---|---|---|
 | Bills (`apps/bills/src`, `spending.add.v1`, `spending.linked.v1`, `spending.linked.update.v1`) | "Add to Spending" beside Undo after Paid; "In Spending" in a payment's dialog; the bill's switch "Write each payment into Spending" (off; never days before it was turned on) | the bill's name, amount, currency, day, category "bills", `key` `<bill id>:<date>` so it is written once | Spending | how it is paid, notes, other payments | `apps/bills/test` |
+| Bills (`apps/bills/src/pageWatch.ts`, `browser.watch.plan.v1`, `browser.watch.create.v1`, `browser.watch.edit.v1`, `browser.watch.remove.v1`, `browser.prices.read.v1`) | "Price page" in a bill's More details; offered while the Browser is here. Unlinking, cancelling or deleting the bill ends the watch | the page's address, public and without a sign-in in it, and that it is looked at once a day | the Browser, which reads the page signed in nowhere ([page-watch.md](page-watch.md), and [shop-prices.md](shop-prices.md) for the prices) | the bill's name, amount and dates, and which of the prices is the person's | `apps/bills/test/pageWatch.test.ts` |
+| The Browser, back to Bills (`bills.price.changed.v1`, run by the page watcher) | a linked page changed | the watch's event. Bills takes from it only which page it is, and asks for the prices itself a moment later. A new price is shown once two looks have seen it, and changes the bill only when the person presses "Use new price". The notice about it names no bill and no amount, and waits for the end of quiet hours and Do Not Disturb | Bills | the page's own words stay unused; a plan's name is shown as text | `apps/bills/test/pageWatch.test.ts`, `pricePage.test.ts`, `reader.test.ts` (the Browser's own reader), `watcher.integration.test.ts` (its own watcher), `price.test.ts`, `price.ui.test.tsx` |
+| Bills (`open.url`) | "Open <site>" beside a linked price page | the page's address | the Browser, or the app the person picked for links | everything else | `apps/bills/test/price.ui.test.tsx` |
 | Shared costs (`apps/sharedcosts/src`, the same three actions) | "Add my share to Spending" in a cost's menu; the group's switch "My shares in Spending" (off) | what it was for, the person's own share, currency, day, "My share, <group>", the cost's id as `key`. In a group shared with a team it is each person's own choice, kept on their computer: the others neither see it nor change it | Spending | who else is in the group and what they owe | `apps/sharedcosts/test` |
 | Cookbook (`apps/cookbook/src/neighbours.ts`, `notes.create.v1`) | More › "Put this week in a note", "Put the list in a note" | that week or that list as note text | Notes | dishes not in it | `apps/cookbook/test` |
 | Trips (`schedule.event.create.v1`) | "Add to Schedule…" on a plan item or booking with a time, but not on something the person sits out | its words, date, time and length | Schedule, as an Only me event | the booking code | `apps/trips/test` |
@@ -854,13 +857,24 @@ asks). From Keep in touch only the name, when you last talked and whether a numb
 circles and past talks are dropped. From People, your own contacts, only the name and whether a number or an email is kept are used
 (`people.launcher.names.v1`); a contact that is a teammate (by email) or someone from Keep in touch (by name) is one row with them. To
 tell who is a teammate, People is asked about the addresses of the teammates the words name, and answers only which of those is on whose
-card. These presses hand something on:
+card. Keep in touch is asked the same (`keepintouch.people.search.v1` with `emails`), and someone there with a teammate's name and address
+is one row with them. These presses hand something on:
 
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
 | `palette/people.ts` `personVerbs`, "Message Sam" | `openView` of the Portal with `{ section: "messages", conversation }`, or `{ section: "messages", to }`: the email or name the workspace lists | Portal, which opens the conversation or a new message to them; the person writes and sends it there | nothing is written or sent; never for someone from Keep in touch | `palette.people.ui.test.ts`, `messagesParam.test.ts` |
 | `palette/usePeople.ts` `contact`, "Copy their phone number" or "Copy their email" for someone from Keep in touch | that one detail | the clipboard | read on the press only (`keepintouch.person.get.v1` with `contact`); never on the row | `palette.people.ui.test.ts` |
 | `palette/usePeople.ts` `reach`, "Copy their phone number", "Copy their email" or "Email Sam" for someone in your contacts | that one detail | the clipboard, or a new email to them in your mail app (`mailto:` with the address alone) | read on the press only (`people.launcher.reach.v1`); never on the row; notes, tags, company and every other detail stay in People | `palette.people.ui.test.ts`, `apps/people/test/launcherNames.test.ts` |
+
+## What waits on you, from the launcher
+
+Type "what needs me", "waiting for me", "inbox", "unread", "approvals" or "mentions" in the launcher (⌘K). The rows come from what the
+shell already holds for the inbox, the approvals and Home (`state/needsYou.ts`); listing them asks for nothing and marks nothing as
+read. A request is only opened there, never allowed or refused. While presenting or sharing the screen only their number shows.
+
+| Where | What moves | Goes to | Kept back | Test |
+| --- | --- | --- | --- | --- |
+| `palette/useNeedsYou.ts` "Make it a task on the board…" on a teammate's message | what they wrote in it (200 characters at most), or what it is about and their name, as the task's title | the Board, by its own `teamboard.task.create.v1` | nothing is added before the person presses the form's button, where the title can be changed; the rest of the conversation stays | `palette.needsYou.ui.test.ts` |
 
 ## Several found things, from the launcher
 
@@ -923,9 +937,10 @@ when Mini locks.
 
 ## "@" in a question, from the launcher
 
-"Summarise @bud" in the launcher (⌘K) lists the person's own notes, files, tasks, events, tabs and chats of that name; a picked one stands
-in the question as "@Budget" and goes with it (`ui/shell/src/frame/palette/mention.ts`, `useMention.ts`). While a person types, only the
-search the launcher already has is asked, with the letters after "@". What a thing holds is read on the press that asks, by
+"Summarise @bud" in the launcher (⌘K) lists the person's own notes, files, tasks, events, tabs, bookmarks and chats of that name; a picked one
+stands in the question as "@Budget" and goes with it (`ui/shell/src/frame/palette/mention.ts`, `useMention.ts`). While a person types, only the
+search the launcher already has is asked, with the letters after "@". A question that names a thing without "@" ("summarise Budget for
+spring") gets a second row that adds it (`namedThing.ts`): the question goes as typed unless that row is pressed. What a thing holds is read on the press that asks, by
 `mentionRun.ts` `readMentions` through `gatherHit` (the table under "Send to…": the same read-only actions, limits, refusals and
 workspace check). When one of them cannot be read, nothing is sent and the launcher says why. At most five things. The rows and the
 side say what goes before Return.
