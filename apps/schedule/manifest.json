@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.49.0",
+  "version": "0.50.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1576,6 +1576,11 @@
   ],
   "minHost": "0.1.0",
   "intents": [
+    {
+      "intent": "show.event",
+      "title": "Open the event",
+      "view": "main"
+    },
     {
       "intent": "create.event",
       "title": "Add to Schedule",

@@ -718,6 +718,13 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-create-inline { flex: none; width: 60px; font-size: var(--fs-sm); color: var(--ink2); }
 /* Wide enough for its placeholder ("A letter or emoji"), which 84px cut off after "A letter or e". */
 .bot-create-glyph { width: 136px; }
+/* Mini's bot icons to choose from. A chosen one has the selection's ground and line; Classic draws bots as orbs, so it offers none. */
+.bot-icon-grid { display: flex; flex-wrap: wrap; gap: var(--sp-05); margin-bottom: var(--sp-2); }
+.bot-icon-grid button { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid transparent; border-radius: var(--r-md); background: none; cursor: pointer; }
+.bot-icon-grid button:hover { background: var(--hover); }
+.bot-icon-grid button[aria-checked="true"] { background: var(--sel); border-color: var(--sel-strong-line); }
+.bot-icon-grid img { display: block; }
+:root[data-icon-pack="classic"] .bot-icon-grid { display: none; }
 /* The picker's own button is the browser's grey box unless it is dressed as the kit's small button. */
 .bot-create-goal { flex: 1; min-width: 160px; }
 .bot-create-proposal { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
@@ -1844,12 +1851,25 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-cp-undo-text { flex: 1; min-width: 0; }
 .ag-cp-turns, .ag-cp-marks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .ag-cp-turn { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); border: var(--bw) solid var(--hair); }
-.ag-cp-turn[data-picked] { border-color: var(--agent-line); background: var(--agent-wash); }
-.ag-cp-turn[data-later], .ag-cp-mark[data-later] { opacity: var(--op-soft); }
-.ag-cp-n { flex: none; font-weight: var(--fw-semibold); }
 .ag-cp-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-cp-files { font-size: var(--fs-meta); }
 .ag-cp-mark { padding-left: var(--sp-2); color: var(--agent-ink); }
+/* The window that asks before going back (GoBack.tsx): short sections, one line per thing. */
+/* The note after going back stands over the end of the chat, not over the message box the words went back to. */
+.ag-above-box { position: relative; height: 0; }
+.ag-above-box .mini-toasts { position: absolute; bottom: 8px; }
+/* It names what stayed and why, so none of it is cut. */
+.ag-above-box .mini-toast .tt { display: block; }
+.ag-above-box .mini-toast .ts { white-space: normal; }
+.ag-back .db { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-body); }
+.ag-back p { margin: 0; }
+.ag-back section { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.ag-back h3 { display: flex; align-items: center; gap: var(--sp-15); margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ag-back-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.ag-back-name { overflow-wrap: anywhere; }
+.ag-back-stays { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); }
+.ag-back-alert { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--danger-ink); }
+.ag-back-error { color: var(--danger-ink); }
 .ag-ctx-file { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); }
 .ag-ctx-file > :is(svg) { flex: none; }
 .ag-ctx-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }

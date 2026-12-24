@@ -18,8 +18,11 @@ export function noteShare(note: { id: string | undefined; title: string; text: s
   if (!whole.trim()) return null;
   const cut = whole.length > SEND_MAX;
   const text = cut ? cutTo(whole, SEND_MAX).replace(/\n[^\n]{0,2000}$/, "") : whole;
-  return { cut, data: { title: cutTo(note.title, TITLE_MAX), text, ...(note.id ? { back: { view: "main", params: { noteId: note.id } } } : {}) } };
+  return { cut, data: { title: cutTo(note.title, TITLE_MAX), text, ...(note.id ? { back: noteBack(note.id) } : {}) } };
 }
+
+/** The way back that names a saved note, as it is sent and as Mini remembers where it went. */
+export const noteBack = (noteId: string) => ({ view: "main", params: { noteId } });
 
 /** Ask Mini which app takes it, and hand it over. Mini's chooser says what became of it; only a cut is said here. */
 export async function sendNote(note: { id: string | undefined; title: string; text: string }, selection: string): Promise<void> {

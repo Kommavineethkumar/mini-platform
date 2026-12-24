@@ -86,3 +86,46 @@ describe("the list of bills", () => {
     expect(document.activeElement?.closest("li")?.textContent).toContain("Music");
   });
 });
+
+/** The rows Tab stops in, in the lists that `q` finds. */
+const stopRows = (q: string) => [...root.querySelectorAll<HTMLElement>(`${q} button`)].filter((b) => b.tabIndex === 0).map((b) => nameOf(b));
+const here = () => nameOf(document.activeElement ?? root);
+
+describe("the other two views", () => {
+  beforeEach(async () => { for (const [name, amount] of [["Rent", 900], ["Phone", 20], ["Music", 11]] as const) await add(name, amount); });
+
+  it("costs are one stop for Tab, and the arrows, Home and End go from bill to bill", async () => {
+    await mount();
+    await press("Costs");
+    expect(stopRows(".bi-bars")).toHaveLength(1);
+    const first = root.querySelector<HTMLElement>(".bi-bars button");
+    first?.focus();
+    expect(here()).toMatch(/^Rent/);
+    await key(document.activeElement ?? root, "ArrowDown");
+    expect(here()).toMatch(/^Phone/);
+    expect(stopRows(".bi-bars")).toEqual([here()]);
+    await key(document.activeElement ?? root, "End");
+    expect(here()).toMatch(/^Music/);
+    await key(document.activeElement ?? root, "Home");
+    expect(here()).toMatch(/^Rent/);
+  });
+  it("months are one stop for Tab, and Down goes on into the bills of an open one", async () => {
+    await mount();
+    await press("By month");
+    expect(root.querySelectorAll(".bi-bars > li")).toHaveLength(12);
+    expect(stopRows(".bi-bars")).toHaveLength(1);
+    const months = [...root.querySelectorAll<HTMLElement>(".bi-bars > li > button")];
+    months[0]?.focus();
+    await key(months[0] ?? root, "ArrowDown");
+    expect(document.activeElement).toBe(months[1]);
+    await act(async () => { months[1]?.click(); }); await settle();
+    // The open month's bills are a list of their own, with its own stop.
+    expect(stopRows(".bi-inside")).toHaveLength(1);
+    await key(months[1] ?? root, "ArrowDown");
+    expect(document.activeElement?.closest(".bi-inside")).not.toBeNull();
+    await key(document.activeElement ?? root, "End");
+    expect(document.activeElement).toBe(months[11]);
+    await key(months[11] ?? root, "Home");
+    expect(document.activeElement).toBe(months[0]);
+  });
+});
