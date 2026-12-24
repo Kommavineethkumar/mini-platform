@@ -117,6 +117,7 @@ also says who else has the app open, and `3 new changes` lists what teammates ad
 you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone.
 `Comment` in the line, or beside a change, is for talking about one record: the comments stay with it, and `@Kim` puts one first for Kim. Design and limits:
 [Builder: records a workspace shares](../design/builder-team-data.md).
+While the app is closed, Mini's **What changed** says that a teammate added or changed something in it, or commented there; a press opens the app at the list of what is new.
 
 ## Several apps at once
 
@@ -160,7 +161,8 @@ what to do.
 
 With **Copy an app to another workspace** on in Settings › Labs, `Copy to another workspace…` is under More and in an app's menu under
 Your apps, when you have another workspace. Mini asks where it goes and says what goes along and what stays. Copy the same app again
-to bring that copy to your newest version ([how it works](../design/builder-carry.md)).
+to bring that copy to your newest version, or a copy to bring your changes back to the app it came from. When both were changed, Mini
+offers to put both together where that works ([how it works](../design/builder-carry.md)).
 
 ## Board kits (Labs)
 

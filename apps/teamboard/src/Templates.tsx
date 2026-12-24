@@ -114,7 +114,7 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
       if (!current()) return;
       if (!expectedScope || result?.dryRun || result?.applied?.template !== id ||
           result.applied.level !== options.level || result.applied.scopeId !== expectedScope) {
-        throw new Error("Team Board could not confirm this template was applied. Check the board settings before applying it again.");
+        throw new Error("Board could not confirm this template was applied. Check the board settings before applying it again.");
       }
       mini.ui.toast("Template applied");
       onApplied();
@@ -262,7 +262,7 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
       // Portal's Rust trim also removes Unicode whitespace such as NEL that JS trim keeps.
       const confirmedDescription = description.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
       if (saved?.name !== name || saved.description !== confirmedDescription || typeof saved.id !== "string" || !saved.id.trim()) {
-        throw new Error("Team Board could not confirm this save. Check the saved templates before trying again.");
+        throw new Error("Board could not confirm this save. Check the saved templates before trying again.");
       }
       mini.ui.toast(`Saved as "${name}"`);
       leave();
