@@ -66,9 +66,10 @@ export function InboxAnswer({ held, onRead, onClose, onDone }: { held: Held; /**
     // biome-ignore lint/a11y/useKeyWithClickEvents: a press in here is not a press on the row, which opens the app; there is nothing to do by key
     <section ref={ref} class="inbox-answer" tabIndex={-1} aria-label={task ? `The task ${n.sender} gave you` : `What ${n.sender} wrote`} onClick={(e) => e.stopPropagation()}>
       {quote && <p class="inbox-quote">{quote}</p>}
-      {look && (look.stands || look.next) && <dl class="inbox-lines" id="inbox-lines">
+      {look && (look.stands || look.next || look.know) && <dl class="inbox-lines" id="inbox-lines">
         {look.stands && <div><dt>Where it stands</dt><dd>{look.stands}</dd></div>}
         {look.next && <div><dt>What is next</dt><dd>{look.next}</dd></div>}
+        {look.know && <div><dt>Good to know</dt><dd>{look.know}</dd></div>}
       </dl>}
       {look?.mine && <p class="inbox-says">You already replied: “{look.mine}”</p>}
       {field && <Field label={`Reply to ${n.sender}`} value={a.text} disabled={sending || a.phase === "unclear"} error={problem}
