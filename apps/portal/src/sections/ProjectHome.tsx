@@ -1,6 +1,6 @@
 // A project's shared home (Prompt 21): what the team is working on, what needs me and where the
 // evidence is. Every row is a view over existing records — the project's board tasks, what the team
-// keeps or discusses here (TeamItems.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
+// keeps or discusses here (TeamItems.tsx), what is ahead (ComingUp.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
 // owns it: tasks and reviews in Team Board on the card, evidence in Shared. Personal boards, chats and
 // files never reach this view: the tasks and the team's items are the project's own and the server
 // only lists snapshots the caller may see in this project.
@@ -23,12 +23,13 @@ import { Rows } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
 import { meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
+import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
 import { ProjectItems } from "./TeamItems";
 import { ProjectApps } from "./ProjectApps";
 import { WriteUp } from "./WriteUp";
 
-export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "updates" | "milestones") => void }) {
+export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "overview" | "updates" | "milestones") => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -73,6 +74,9 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />}
       </Section>
+
+      {/* The target date and its "Add to Schedule" are in Overview. */}
+      <ProjectComingUp row={row} today={today} onTarget={() => onTab("overview")} />
 
       <ProjectItems row={row} />
 
