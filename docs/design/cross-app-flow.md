@@ -438,11 +438,11 @@ is checked against the workspace in front before and after the read. Left out wh
 | open tab | `browser.tabs.list.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a private tab is never listed, and one marked `private` is refused; a tab that is gone is refused; its group, project and times stay | `frame/palette/sendContent.test.ts` |
 | bookmark | `browser.kept.about.v1` | `share.url` `{ url, title }`, as the Browser | the person's own list holds bookmarks made in a private tab; this action never names one, and a bookmark it does not name is refused | the same |
 | history page | nothing more | `share.url` `{ url, title }`, as the Browser | private tabs are never recorded; only http(s) addresses leave | the same |
-| note | `notes.get.v1` | `share.text` `{ title?, text }`, as Notes | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
+| note | `notes.get.v1` | `share.text` `{ title?, text, back }`, as Notes; `back` is its id, so the app it went to can open it again | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
 | file | `files.read.v1` (`trackRecent: false`) | `share.text` `{ title, text }`, as Files: the file's name, and its text up to 100,000 bytes, else its path in the workspace | contents of a bigger file, a picture, a PDF or a table | the same |
 | file open in the Editor | `editor.read.v1` | `share.text` `{ title, text }`, as the Editor, the same way | the same | the same |
-| chat | `agent.conversations.read.v1` with `turns` | `share.text` `{ title, text }`, as the Agent: Mini's last answer | the person's own messages; a private chat, or one kept in a Room, is refused by the Agent | the same |
-| board task | `teamboard.tasks.list.v1` | `share.text` `{ title, text }`, as Board: title, notes (as the Board lists them, up to 600 characters) and due day | who it is for, who made it, comments, labels | the same |
+| chat | `agent.conversations.read.v1` with `turns` | `share.text` `{ title, text, back }`, as the Agent: Mini's last answer, and the chat's id | the person's own messages; a private chat, or one kept in a Room, is refused by the Agent | the same |
+| board task | `teamboard.tasks.list.v1` | `share.text` `{ title, text, back }`, as Board: its id, title, notes (as the Board lists them, up to 600 characters) and due day | who it is for, who made it, comments, labels | the same |
 | selected text | nothing more | `share.text` `{ text }`, or `share.url` `{ url, title }` when it is one web address, as the app it was selected in | a password field's or a private tab's selection is never reported (`readBarSelection`) | the same |
 | typed text, clipboard entry | nothing more | the same two shapes, with no sender | copies that look like a secret never reach the clipboard list | the same; `frame/palette.sendTo.ui.test.ts`, `frame/intentChooser.choose.ui.test.ts` |
 
@@ -599,6 +599,30 @@ text before Post. An app that is not installed is not listed; one that does not 
 | Notes to Check-ins: `notes.todos.dated.v1` | words, date and note title of open to-dos dated today or before | the check-in form under Today, unpicked | later dates, to-dos without a date, Trash | `apps/checkin/test/your-day.test.ts` |
 | Focus to Check-ins: `focus.digest.list.v1` | title and minutes, blocks of one title added up | the check-in form under Done, unpicked | categories, links and summaries; blocks finished before the last check-in | `apps/checkin/test/your-day.test.ts` |
 | Check-ins to Board: `teamboard.task.create.v1` (`apps/checkin/src/BlockerLines.tsx`, on the person's press) | the blocker's line as `title`, the lines written under it as `notes` | the board of the same workspace or project; which one and who sees it is said beside the button | nothing else of the check-in, no assignee; once per line (kept task id under a fingerprint of the words, a task with that title, and the host's retry key); Undo on a personal board only while the task is unchanged | `apps/checkin/test/blocker-lines.ui.test.tsx`, `blocker-tasks.test.ts` |
+
+## Schedule and Focus
+
+Both take anything sent with "Send to…" (CONTRACT § 3.8) and open filled in; the person presses the button that makes the event or
+starts the block. What arrives is read as untrusted by `apps/schedule/src/sentIn.ts` and `apps/focus/src/sentIn.ts`: only the named
+fields, each cut to a length, http(s) addresses only, the sending app only from the host's `from`.
+
+**In.** Schedule (`create.event`, `share.text`, `share.url`, "Add to Schedule") opens New event with the title, the notes, the link and the
+time: the one that was sent, else the first day and time still ahead that the words name, read with the same reader as a typed event
+(`typeEvent.ts`), with the line it was read from quoted under the hours. Words whose title is only that of the note they stand in take the
+name that line gives ("Call with Priya Tue 10am" in "Village hall" is "Call with Priya"). While a form is open, what else arrives waits and
+opens after it, in order. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
+Start. `focus.start` from another app may carry `back`. View params come back when a window is restored, so a hand-off that was dealt with is
+remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
+
+**The way back** ("From Notes: Launch plan") is `{ app, title, back?, url? }`. On an event only the person sees it is kept on the event (`from`);
+for an event others see it stays on this device beside it (`schedule.origins.v1`), since a link to a private note must not reach the team. It is
+never in a calendar file, nor in what `schedule.events.list.v1` answers. Focus keeps it beside the block (`focus.from`, by the block's start)
+and tells only its own screen, never another app or an agent that asks for the timer.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/sendOut.ts` `eventText`, `eventBack`, `App.tsx` `sendEvent` | an event's More, "Send to…" (as the form shows it, on the day that was opened) | `share.text`: `title`, `text` (when it is, how it repeats, the join link, the notes), `back: { view: "main", params: { eventId, day } }` (read by `openAt.ts`, as from the launcher) | the app the person picks | who hosts it, who is on it, who can see it, where it came from | `apps/schedule/test/send-out.test.ts`, `send-to.ui.test.tsx` |
+| the way back: Schedule `App.tsx` `openOrigin`, Focus `FromLine.tsx` | the "From …" line | `openView` with the sender's own `back` params, else `open.url` with the page's address | the app it came from; the app that opens links | nothing but those params | as above; `apps/focus/test/sentIn.ui.test.tsx` |
 
 ## Linked work on a Board task
 
