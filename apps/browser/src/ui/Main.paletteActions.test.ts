@@ -29,7 +29,7 @@ const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1", agentsRead: "browser.page.agentsRead.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
-  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", translate: "browser.page.translate.v1",
+  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", translate: "browser.page.translate.v1", compare: "browser.tabs.compare.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -607,5 +607,28 @@ describe("Pause or resume playing tabs", () => {
   it("says so when nothing is playing sound", async () => {
     await fresh(() => open("a"));
     expect(await refusal(IDS.media, ctxOf(user))).toMatchObject({ code: "conflict", message: "Nothing is playing sound right now." });
+  });
+});
+
+describe("Compare pages (Labs)", () => {
+  const lab = (on: boolean) => act(async () => { settings.value = { ...settings.value, labsComparePages: on }; });
+  const comparing = () => tabs.peek().tabs.filter((t) => t.url === "mini://compare").length;
+  afterEach(() => lab(false));
+
+  it("is refused while the switch is off, for anyone but the person, and with fewer than two pages to compare", async () => {
+    await fresh(() => open("a"), () => open("b"));
+    expect((await refusal(IDS.compare, ctxOf(user))).message).toBe("Turn on Compare pages in Settings > Labs first.");
+    await lab(true);
+    await refusal(IDS.compare, ctxOf({ kind: "agent", id: "x" }));
+    await fresh(() => open("a"), () => open("p", { private: true }), () => open("g", { agent: true }));
+    expect((await refusal(IDS.compare, ctxOf(user))).message).toContain("Open at least two web pages first.");
+    expect(comparing()).toBe(0);
+  });
+  it("opens the page to tick the tabs on, and answers with nothing about them", async () => {
+    await lab(true);
+    await fresh(() => open("a"), () => open("b"));
+    expect(await run(IDS.compare, ctxOf(user))).toEqual({ ok: true });
+    await settle();
+    expect(comparing()).toBe(1);
   });
 });

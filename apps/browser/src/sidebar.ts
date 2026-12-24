@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, closedEntries, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, closedEntries, COMPARE_ACTION, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
 import { shareableTabs } from "./core/tabLinks";
@@ -29,6 +29,7 @@ import { activeTab, dispatch, mutateBookmarks, noteSnoozed, refreshTabs, setting
 import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
+import { compareOn, openCompare } from "./compareOpen";
 import { saveTabForLater } from "./readLater";
 import { isOfferAction, type OfferAnswer } from "./core/cardOffer";
 import { EDIT_CARD_ACTION, SITE_CARD_ACTION, type CardAnswer } from "./core/siteCards";
@@ -206,6 +207,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     closedCount: closedReopenCount(now),
     tidyReady: tidyCandidates(now).ids.length > 0,
     closeGroups: closableGroups(),
+    compare: compareOn.value,
     reopenGroup: reopenGroupOffer(now),
     siteMuted: (t) => (tabTakesSiteMute(t) ? siteMutedFor(siteMutes.value, t.url) : undefined),
   });
@@ -584,6 +586,14 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     const tab = tabs.value.tabs.find((t) => t.id === a.id);
     if (!siteCardsOn.value || !tab || !mayHaveCard(tab)) throw new MiniApiError("conflict", "This page can't have a live card.");
     cardEditAsked.value = { tabId: tab.id };
+    return { ok: true };
+  }
+  // Compare pages (Labs): a group's tabs, or the ones picked in the sidebar. They are named by id and checked again here.
+  if (name === "sidebar.action" && a.action === COMPARE_ACTION) {
+    if (!compareOn.value) throw new MiniApiError("conflict", "Turn on Compare pages in Settings > Labs first.");
+    const ids = (Array.isArray(a.ids) ? a.ids : [a.id]).filter((id): id is string => typeof id === "string").slice(0, 200);
+    await openCompare(ids);
+    schedulePublish(0);
     return { ok: true };
   }
   let plan;

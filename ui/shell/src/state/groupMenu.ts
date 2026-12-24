@@ -10,17 +10,23 @@ import { GROUP_RENAME_ACTION, canRenameGroup } from "./renameTab";
 export const CLOSE_GROUP_ACTION = "closeGroup";
 export const COPY_LINKS_GROUP_ACTION = "copyLinks:group";
 export const UNGROUP_ACTION = "ungroup";
+/** Compare pages (the Browser's lab): on each tab it can compare, sent with the `ids` of all that are meant. */
+export const COMPARE_ACTION = "comparePages";
 
-/** Actions only a group's header menu shows: a tab's own menu leaves them out. */
-export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION];
+/** Actions only a group's header menu shows (and the menu of picked tabs): a tab's own menu leaves them out. */
+export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION, COMPARE_ACTION];
+/** The ones of these tabs the Browser can set side by side; none unless there are two or more. */
+export const comparable = (rows: readonly SbEntry[]): SbEntry[] => { const some = rows.filter((e) => ownWebTab(e) && e.actions?.some((a) => a.id === COMPARE_ACTION)); return some.length >= 2 ? some : []; };
 
-export type GroupMenuKind = "rename" | "fold" | "copy" | "ungroup" | "close";
+export type GroupMenuKind = "rename" | "fold" | "copy" | "compare" | "ungroup" | "close";
 
 export interface GroupMenuItem {
   kind: GroupMenuKind;
   label: string;
   /** The member tab the press goes through (for the fold, any member: the fold is the shell's own). */
   entry: SbEntry;
+  /** With `compare`: the tabs it is about. */
+  rows?: SbEntry[];
   /** The Browser action to send; the rename opens the dialog and the fold is the shell's own. */
   action?: string;
   danger?: boolean;
@@ -38,7 +44,8 @@ export interface GroupMenuOpts {
   fold?: { key: string; open: boolean };
 }
 
-const ownTab = (e: SbEntry) => e.kind === "tab" && e.appId === BROWSER_APP && !isPrivate(e) && !e.state?.agent && !!e.group;
+const ownWebTab = (e: SbEntry) => e.kind === "tab" && e.appId === BROWSER_APP && !isPrivate(e) && !e.state?.agent;
+const ownTab = (e: SbEntry) => ownWebTab(e) && !!e.group;
 const offering = (rows: readonly SbEntry[], id: string) => rows.find((e) => ownTab(e) && e.actions?.some((a) => a.id === id));
 
 /**
@@ -59,7 +66,9 @@ export function groupMenuOf(rows: readonly SbEntry[], opts: GroupMenuOpts = {}):
   add(rename ? { kind: "rename", label: "Rename group…", entry: rename, action: GROUP_RENAME_ACTION } : null, false);
   add(opts.fold ? { kind: "fold", label: opts.fold.open ? "Collapse" : "Expand", entry: first } : null, false);
   add(copy ? { kind: "copy", label: "Copy links", entry: copy, action: COPY_LINKS_GROUP_ACTION } : null, true);
-  add(ungroup ? { kind: "ungroup", label: "Ungroup", entry: ungroup, action: UNGROUP_ACTION } : null, !copy);
+  const same = comparable(members), one = same[0];
+  add(one ? { kind: "compare", label: "Compare these pages", entry: one, action: COMPARE_ACTION, rows: same } : null, !copy);
+  add(ungroup ? { kind: "ungroup", label: "Ungroup", entry: ungroup, action: UNGROUP_ACTION } : null, !copy && !one);
   add(close ? { kind: "close", label: "Close group", entry: close, action: CLOSE_GROUP_ACTION, danger: true } : null, true);
   if (!items.length) return null;
   return { groupId, title: first.group?.title ?? "", items };

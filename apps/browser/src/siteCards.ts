@@ -113,7 +113,7 @@ const within = <T>(p: Promise<T>, ms: number): Promise<T | null> => new Promise(
 });
 
 /** Run a reading script in the tab's open page. Null when it did not answer in time, or the page moved on meanwhile. */
-async function ask<T>(tabId: string, script: string, read: (raw: unknown) => T | null): Promise<T | null> {
+export async function askPage<T>(tabId: string, script: string, read: (raw: unknown) => T | null): Promise<T | null> {
   const url = tabOf(tabId)?.url, page = pages.peek()[tabId];
   const got = read(await within(evalIn<unknown>(tabId, script), READ_MS));
   const after = pages.peek()[tabId];
@@ -122,11 +122,11 @@ async function ask<T>(tabId: string, script: string, read: (raw: unknown) => T |
 }
 /** The parts as the page draws them now, the ones that are there and show something. */
 export const copyPage = async (tabId: string, parts: readonly CardPart[]): Promise<PageCopy[]> =>
-  (await ask(tabId, copyPartsScript(parts.slice(0, MAX_PARTS)), (raw) => (Array.isArray(raw) ? raw.slice(0, MAX_PARTS).flatMap((c: unknown) => { const ok = readPageCopy(c); return ok && copyShows(ok.root) ? [ok] : []; }) : null))) ?? [];
+  (await askPage(tabId, copyPartsScript(parts.slice(0, MAX_PARTS)), (raw) => (Array.isArray(raw) ? raw.slice(0, MAX_PARTS).flatMap((c: unknown) => { const ok = readPageCopy(c); return ok && copyShows(ok.root) ? [ok] : []; }) : null))) ?? [];
 
 /** Read `parts` (or, with none, what ready-made cards go by) from the tab's open page. Null when it did not answer in time, or moved on. */
 export const readPage = (tabId: string, parts: readonly CardPart[]): Promise<PageRead | null> =>
-  ask(tabId, readCardScript(parts.slice(0, MAX_PARTS)), (raw) => parseRead(raw, parts.length));
+  askPage(tabId, readCardScript(parts.slice(0, MAX_PARTS)), (raw) => parseRead(raw, parts.length));
 
 /** What each tab's card said last. Memory only; it goes with the tab, its address, its card or the switch. */
 interface Kept { url: string; card: string; answer: CardFacts }

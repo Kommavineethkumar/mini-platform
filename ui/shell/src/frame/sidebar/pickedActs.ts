@@ -3,6 +3,7 @@
 // was pinned or grouped since is left out and the counts say so. Close goes through the row's own close and offers one Undo for
 // all of them (closeUndo.ts); the rest sends each tab the command its own menu would, one after another, in the sidebar's order.
 import { announce } from "../../state/announce";
+import { COMPARE_ACTION } from "../../state/groupMenu";
 import { canStack, clearPicked, pickedTabs } from "../../state/makeStack";
 import { hideOptimistically } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
@@ -40,6 +41,17 @@ export async function actOnRows(rows: readonly SbEntry[], action: string, words:
   clearPicked();
   const done = await each(rows, (e) => sidebarCommand(e, "action", { action }));
   if (done.length) announce(words(tabsWord(done.length)));
+}
+
+/**
+ * Compare pages (the Browser's lab): the first tab comes forward, so the Browser is in sight, and the Browser sets them all side by
+ * side in a tab of its own. It checks each one again.
+ */
+export async function compareRows(rows: readonly SbEntry[]): Promise<void> {
+  const first = rows[0];
+  if (!first || rows.length < 2) return;
+  clearPicked();
+  if ((await sidebarCommand(first, "activate")) !== null) await sidebarCommand(first, "action", { action: COMPARE_ACTION, ids: rows.map((e) => e.id) });
 }
 
 /** Snooze them all until the same time. The app is asked to keep its own notice to itself, so one line says it for all. */

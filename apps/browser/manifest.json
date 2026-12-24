@@ -2914,6 +2914,29 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.compare.v1",
+      "title": "Compare pages",
+      "description": "Opens the page where you tick open tabs to see what they say side by side in one table (Labs, Compare pages). It hands back nothing about any page. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens Compare pages"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.widget.tabs.v1",
       "title": "Open tabs widget",
       "description": "The tabs that are open now (never private tabs), as a widget.",
@@ -3981,6 +4004,13 @@
       "title": "Translate pages into",
       "description": "For Translate a page (Labs): a language code such as en, fr or pt-BR. Empty uses this device's language. The translation bar remembers your last choice here.",
       "default": ""
+    },
+    {
+      "key": "labsComparePages",
+      "type": "boolean",
+      "title": "Labs: Compare pages",
+      "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
