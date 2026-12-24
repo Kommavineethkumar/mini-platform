@@ -10,7 +10,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "./components";
-import { BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, ONLY_YOU, bringUpInput, canBringUp, meetingSaid, readBroughtUp, readComing, readTakenBack, whenSaid, type BringUpThing, type ComingMeeting } from "./bringUpModel";
+import {
+  AGENDA_ADD, AGENDA_UNDO, BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, ONLY_YOU, agendaInput, bringUpInput, canBringUp, canShareIt, everyoneSees, meetingSaid, readBroughtUp, readComing, readPutOn, readTakenBack, whenSaid,
+  type BringUpThing, type ComingMeeting,
+} from "./bringUpModel";
 
 /** For a meeting that is open already, where the press needs no menu (Schedule's event dialog). */
 export { BRING_UP, BRING_UP_UNDO, bringUpInput, canBringUp, readBroughtUp, readTakenBack, type BringUpThing } from "./bringUpModel";
@@ -35,7 +38,8 @@ const ask = (m: BringUpHost, action: string, input: unknown): Promise<unknown> =
 
 // Undo is pressed on the shell's message, which outlives the sheet or page the line was added from. So the newest line is
 // kept here for the whole view, and heard from the first one on.
-let newest: { id: string; workspace: string | undefined } | null = null;
+// `shared`: the words it was put on a shared agenda with; without it, it is a line in the person's own notes.
+let newest: { id: string; workspace: string | undefined; shared?: string } | null = null;
 const heard = new WeakSet<object>();
 function hearUndo(m: BringUpHost): void {
   if (heard.has(m)) return;
@@ -44,12 +48,17 @@ function hearUndo(m: BringUpHost): void {
     const line = newest;
     if (c?.name !== "toast.action" || (c.args as { action?: unknown } | undefined)?.action !== UNDO || !line) return;
     newest = null;
-    void ask(m, BRING_UP_UNDO, { id: line.id, ...(line.workspace !== undefined ? { expectedWorkspace: line.workspace } : {}) }).then((r) => m.ui.toast(readTakenBack(r)));
+    const { id, workspace, shared } = line;
+    void ask(m, shared === undefined ? BRING_UP_UNDO : AGENDA_UNDO, { id, ...(shared !== undefined ? { text: shared } : {}), ...(workspace !== undefined ? { expectedWorkspace: workspace } : {}) })
+      .then((r) => m.ui.toast(readTakenBack(r, shared !== undefined)));
   });
 }
 
 export function useBringUp(m: BringUpHost): { can: boolean; ask: (thing: BringUpThing, at: BringUpAt) => void; open: boolean; menu: ComponentChildren } {
   const [can, setCan] = useState(false);
+  const [canShare, setCanShare] = useState(false);
+  /** The list shows the meetings with a shared agenda, and a press puts the words there. */
+  const [sharing, setSharing] = useState(false);
   const [on, setOn] = useState<{ thing: BringUpThing; at: BringUpAt; from: string } | null>(null);
   // undefined while they are looked for, null when Schedule gave no answer.
   const [found, setFound] = useState<ComingMeeting[] | null>();
@@ -59,7 +68,7 @@ export function useBringUp(m: BringUpHost): { can: boolean; ask: (thing: BringUp
   useEffect(() => {
     let live = true;
     const look = () => {
-      void Promise.resolve().then(() => m.cap("actions.invoke", "list", {})).then((l) => { if (live) setCan(canBringUp(l)); }, () => { /* cannot tell: as it was */ });
+      void Promise.resolve().then(() => m.cap("actions.invoke", "list", {})).then((l) => { if (live) { setCan(canBringUp(l)); setCanShare(canShareIt(l)); } }, () => { /* cannot tell: as it was */ });
     };
     look();
     let off: (() => void) | undefined;
@@ -79,34 +88,36 @@ export function useBringUp(m: BringUpHost): { can: boolean; ask: (thing: BringUp
     if (found === undefined) return;
     const menu = rows.current?.closest(".mini-menu");
     if (menu && !menu.contains(document.activeElement)) menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
-  }, [found]);
+  }, [found, sharing]);
 
   const put = async (meeting: ComingMeeting) => {
     if (!on || working.current) return;
-    const { thing, from } = on;
+    const { thing, from } = on, shared = sharing;
     setOn(null);
     if (from !== place(m)) { m.ui.toastError("You are in another workspace now, so nothing was added."); return; }
     working.current = true;
-    const workspace = m.context?.workspace;
-    const r = readBroughtUp(await ask(m, BRING_UP, bringUpInput(meeting, thing, workspace)), meetingSaid(meeting, Date.now()));
+    const workspace = m.context?.workspace, said = meetingSaid(meeting, Date.now());
+    const r = shared ? readPutOn(await ask(m, AGENDA_ADD, agendaInput(meeting, thing, workspace)), said) : readBroughtUp(await ask(m, BRING_UP, bringUpInput(meeting, thing, workspace)), said);
     working.current = false;
     if ("failed" in r) { m.ui.toastError(r.failed); return; }
     if (r.undo === undefined) { m.ui.toast(r.said); return; }
-    newest = { id: r.undo, workspace };
+    newest = { id: r.undo, workspace, ...(shared ? { shared: thing.text } : {}) };
     hearUndo(m);
     m.ui.toast(r.said, UNDO);
   };
 
   const now = Date.now();
   const row = (x: ComingMeeting) => <MenuItem key={x.key} icon={x.others ? "users" : "cal"} shortcut={whenSaid(x, now)} onClick={() => void put(x)}>{x.title}</MenuItem>;
-  const others = found?.filter((x) => x.others) ?? [], alone = found?.filter((x) => !x.others) ?? [];
+  const listed = sharing ? found?.filter((x) => x.shared) : found;
+  const others = listed?.filter((x) => x.others) ?? [], alone = listed?.filter((x) => !x.others) ?? [];
+  const shareable = canShare && !!found?.some((x) => x.shared), sees = sharing && on ? everyoneSees(on.thing.text) : ONLY_YOU;
   return {
     can, open: on !== null,
-    ask: (thing, at) => { setFound(undefined); setOn({ thing, at, from: place(m) }); },
+    ask: (thing, at) => { setFound(undefined); setSharing(false); setOn({ thing, at, from: place(m) }); },
     menu: on && (
-      <Popover x={on.at.x} y={on.at.y} {...(on.at.up ? { up: true } : {})} width={WIDTH} label={`Bring up in a meeting. ${ONLY_YOU}`} onClose={() => setOn(null)}>
+      <Popover x={on.at.x} y={on.at.y} {...(on.at.up ? { up: true } : {})} width={WIDTH} label={`${sharing ? "Put on a shared agenda" : "Bring up in a meeting"}. ${sees}`} onClose={() => setOn(null)}>
         <div ref={rows} aria-busy={found === undefined}>
-          {(found === undefined || !!found?.length) && <p style={WORDS}>Bring up in</p>}
+          {(found === undefined || !!found?.length) && <p style={WORDS}>{sharing ? "Put on the agenda of" : "Bring up in"}</p>}
           {found === undefined && <p role="status" style={WORDS}>Looking for your next meetings…</p>}
           {found === null && <>
             <p role="status" style={WORDS}>Schedule did not answer.</p>
@@ -119,7 +130,9 @@ export function useBringUp(m: BringUpHost): { can: boolean; ask: (thing: BringUp
           {others.map(row)}
           {others.length > 0 && alone.length > 0 && <MenuSep />}
           {alone.map(row)}
-          {!!found?.length && <><MenuSep /><p style={WORDS}>{ONLY_YOU}</p></>}
+          {!!found?.length && <><MenuSep /><p style={WORDS} aria-live="polite">{sees}</p></>}
+          {/* The keys: the one that was pressed goes, so the keyboard moves on to the first meeting of the new list. */}
+          {shareable && <MenuItem key={sharing ? "own" : "shared"} icon={sharing ? "lock" : "list"} onClick={() => setSharing(!sharing)}>{sharing ? "Keep it in your own notes instead" : "Put it on the shared agenda instead"}</MenuItem>}
         </div>
       </Popover>
     ),

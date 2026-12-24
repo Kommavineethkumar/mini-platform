@@ -73,6 +73,10 @@ export interface TalkRoomView {
   earlier: (m: Pick<Meeting, "event" | "start">) => Earlier[];
   /** Adds what fits of `lines`, in one go, once the room is open. Answers how many that were. */
   add: (m: Meeting, lines: readonly string[]) => Promise<number>;
+  /** Adds one point an app was asked to bring here (agendaAdd.ts), with the Board task it is about. "there": those words are open on it already. */
+  offer: (m: Meeting, text: string, task?: string) => Promise<{ id: string } | "there" | "full">;
+  /** Takes that point back while it is this person's own and still says `text`, with nothing written beside it. */
+  takeBack: (id: string, text: string) => Promise<"removed" | "changed" | "gone">;
   edit: (p: TalkPoint, text: string) => Promise<void>;
   tick: (p: TalkPoint, done: boolean) => Promise<void>;
   /** Answers where the point now stands, from 1, or 0 when it stayed. */
@@ -220,6 +224,21 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
       await write(at.mine, addOps(fit, { place: placeOf(m), points, me: at.self, now: Date.now(), newKey: () => crypto.randomUUID() }));
       return fit.length;
     },
+    offer: async (m, text, task) => {
+      const at = here(), points = at.now.of(m.event, m.day);
+      if (points.some((p) => !p.done && p.text === oneLine(text))) return "there";
+      if (points.length >= AGENDA_MAX) return "full";
+      const ops = addOps([text], { place: placeOf(m), points, me: at.self, now: Date.now(), newKey: () => crypto.randomUUID(), task });
+      await write(at.mine, ops);
+      return { id: ops[0]?.id ?? "" };
+    },
+    takeBack: async (id, text) => {
+      const at = here(), p = at.now.all.find((x) => x.id === id && x.by === at.self.id);
+      if (!p) return "gone";
+      if (p.text !== oneLine(text) || p.done || p.came || at.left(p.home.event, p.home.day).outcomes.some((d) => d.point === id)) return "changed";
+      await write(at.mine, removeOps(id, (x) => at.mine.get(x) !== undefined));
+      return "removed";
+    },
     edit: async (p, text) => {
       const at = here(), entry = still(at.mine, p);
       // `p` is as it was when the editing began: words changed in another window since are not written over.
@@ -346,11 +365,12 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
 export const escapeIsDialogs = (): boolean => !document.activeElement?.closest(`[${OWN_ESCAPE}]`);
 
 /** What a person can do with one point, behind the button of its row; none at all when there is nothing. */
-function PointMenu({ point, at, count, mine, host, came, onEdit, onMove, onRemove }: {
+function PointMenu({ point, at, count, mine, host, came, onOpen, onEdit, onMove, onRemove }: {
   point: TalkPoint; at: number; count: number; mine: boolean; host: boolean; /** What can be done with what it came to. */ came: RowItem[];
-  onEdit: () => void; onMove: (to: (at: number, count: number) => number) => void; onRemove: () => void;
+  /** The Board task it was brought up from. */ onOpen?: (() => void) | undefined; onEdit: () => void; onMove: (to: (at: number, count: number) => number) => void; onRemove: () => void;
 }) {
   return <RowMenu label={`More for “${cut(point.text, 60)}”`} name="What to do with this point" groups={[
+    onOpen ? [{ icon: "kanban", words: "Open the task", run: onOpen }] : [],
     came,
     mine ? [{ icon: "edit", words: "Edit", run: onEdit }] : [],
     [
@@ -661,7 +681,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
                         : <Button size="sm" kind="ghost" label={`What came of “${cut(p.text, 60)}”?`} onClick={() => setDeciding({ about: p, was: null, text: "" })}>What came of it?</Button>}
                     </div>}
                   </div>
-                  {canWrite && <PointMenu point={p} at={folded.length > 0 ? 0 : i} count={folded.length > 0 ? 1 : points.length} mine={mine} host={hosts} came={cameItems(p)} onEdit={() => setEditing(p)} onMove={(to) => move(p, to)} onRemove={() => remove(p)} />}
+                  {canWrite && <PointMenu point={p} at={folded.length > 0 ? 0 : i} count={folded.length > 0 ? 1 : points.length} mine={mine} host={hosts} came={cameItems(p)} onOpen={p.task === undefined ? undefined : () => openTask(p.task as string)} onEdit={() => setEditing(p)} onMove={(to) => move(p, to)} onRemove={() => remove(p)} />}
                 </>}
               </li>
             );

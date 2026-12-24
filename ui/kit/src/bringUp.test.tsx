@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBringUp, type BringUpHost, type BringUpThing } from "./bringUp";
-import { BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, bringUpInput, canBringUp, readBroughtUp, readComing, readTakenBack, whenSaid } from "./bringUpModel";
+import { AGENDA_ADD, AGENDA_UNDO, BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, bringUpInput, canBringUp, everyoneSees, readBroughtUp, readComing, readPutOn, readTakenBack, whenSaid } from "./bringUpModel";
 
 const NOW = new Date(2026, 11, 3, 9, 30).getTime();
 const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
@@ -113,6 +113,63 @@ describe("the menu", () => {
     await press("Bring up in a meeting…"); await press("Design review");
     expect(m.ui.toastError).toHaveBeenCalledWith("You marked these notes as read only for agents and apps, so nothing was changed.");
     expect(m.ui.toast).not.toHaveBeenCalled();
+  });
+});
+
+describe("the shared agenda instead", () => {
+  const team = { ...review, shared: true };
+  beforeEach(() => {
+    list = { actions: [...LIST.actions, { id: AGENDA_ADD }, { id: AGENDA_UNDO }] };
+    answers[NEXT_MEETINGS] = { status: "ok", output: { meetings: [team, dentist] } };
+    answers[AGENDA_ADD] = { status: "ok", output: { added: true, id: "pt_1" } };
+    answers[AGENDA_UNDO] = { status: "ok", output: { removed: true } };
+  });
+  it("is offered only where a meeting has one, and by a Schedule that can", async () => {
+    await show();
+    answers[NEXT_MEETINGS] = { status: "ok", output: { meetings: [review, dentist] } };
+    await press("Bring up in a meeting…");
+    expect(button("shared agenda")).toBeUndefined();
+    act(() => render(null, root));
+    list = LIST; answers[NEXT_MEETINGS] = { status: "ok", output: { meetings: [team] } };
+    await show(); await press("Bring up in a meeting…");
+    expect(button("shared agenda")).toBeUndefined();
+  });
+  it("says who will read which words, lists only those meetings, and sends once", async () => {
+    await show(); await press("Bring up in a meeting…");
+    expect(menu()?.textContent).toContain("Only you see it.");
+    await press("Put it on the shared agenda instead");
+    expect(menu()?.textContent).toMatch(/^Put on the agenda of.*Design review.*Everyone who can open the meeting sees “Write the launch post” with your name\./);
+    expect(menu()?.textContent).not.toMatch(/Dentist|Only you/);
+    expect(document.activeElement?.textContent).toContain("Design review");
+    expect(asked(AGENDA_ADD)).toEqual([]);
+    await press("Design review");
+    expect(asked(AGENDA_ADD)).toEqual([{ key: "ev1@2026-12-03", text: "Write the launch post", task: "t1", expectedWorkspace: "ws1" }]);
+    expect(asked(BRING_UP)).toEqual([]);
+    expect(m.ui.toast).toHaveBeenLastCalledWith("On the agenda of Design review, today 3:00 PM", "Undo");
+    await tell("command", { name: "toast.action", args: { action: "Undo" } });
+    expect(asked(AGENDA_UNDO)).toEqual([{ id: "pt_1", text: "Write the launch post", expectedWorkspace: "ws1" }]);
+    expect(asked(BRING_UP_UNDO)).toEqual([]);
+    expect(m.ui.toast).toHaveBeenLastCalledWith("Taken off the agenda");
+  });
+  it("goes back to the person's own notes, and starts there each time", async () => {
+    await show(); await press("Bring up in a meeting…"); await press("Put it on the shared agenda instead");
+    await press("Keep it in your own notes instead");
+    expect(menu()?.textContent).toMatch(/Dentist.*Only you see it\./);
+    await press("Put it on the shared agenda instead");
+    await press("Bring up in a meeting…");
+    expect(menu()?.textContent).toContain("Only you see it.");
+    await press("Dentist");
+    expect(asked(BRING_UP)).toHaveLength(1);
+    expect(asked(AGENDA_ADD)).toEqual([]);
+  });
+  it("words for what it came to", () => {
+    expect(readPutOn({ status: "ok", output: { added: false, there: true } }, "Design review, now")).toEqual({ said: "Already on the agenda of Design review, now" });
+    expect(readPutOn({ status: "ok", output: { added: false, message: "That meeting is over." } }, "x")).toEqual({ failed: "That meeting is over." });
+    expect(readPutOn({ status: "error", error: { code: "denied_by_rule" } }, "x")).toEqual({ failed: "Your settings do not let this app add to an agenda." });
+    expect(readPutOn(null, "x")).toEqual({ failed: "That was not added. Try again." });
+    expect(readTakenBack({ status: "ok", output: { removed: false, message: "That point is no longer on the agenda." } }, true)).toBe("That point is no longer on the agenda.");
+    expect(readTakenBack(null, true)).toBe("Could not undo that. Open the meeting in Schedule instead.");
+    expect(everyoneSees(`${"a".repeat(90)}`)).toContain(`“${"a".repeat(79)}…”`);
   });
 });
 

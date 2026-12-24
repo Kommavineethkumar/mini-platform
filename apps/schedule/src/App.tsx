@@ -151,6 +151,7 @@ import { bindOpener, type Opener } from "./readyPress";
 import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
+import { bindAgenda, offerAsked, unofferAsked, type Agenda } from "./agendaAdd";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, aboutThing, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
@@ -1035,6 +1036,14 @@ export function App() {
   useEffect(() => {
     bindUndoer((input, app) => (undoer.current ? undoer.current(input, app) : Promise.resolve(null)));
     return () => bindUndoer(null);
+  }, []);
+
+  // Board or Check-ins puts one point on a team meeting's agenda, and takes it back (agendaAdd.ts): bound the same way.
+  const putOn = useRef<Agenda | null>(null);
+  putOn.current = null;
+  useEffect(() => {
+    bindAgenda({ add: (input, app) => (putOn.current ? putOn.current.add(input, app) : Promise.resolve(null)), undo: (input) => (putOn.current ? putOn.current.undo(input) : Promise.resolve(null)) });
+    return () => bindAgenda(null);
   }, []);
 
   // Plan a live session (Creative's Labs "Live sessions from the Schedule"): Creative opens Schedule with what to plan, and
@@ -2029,6 +2038,8 @@ export function App() {
     if (planWhere && (planWhere === "private" ? ps : rs).status === "loading") return null;
     return undoAsked(input, app, planWhere ? roomFor(planWhere === "private") : null);
   };
+  const agendaScreen = () => ({ talk, reading: rs.status === "loading", stored, workspace: mini.context?.workspace, now: Date.now() });
+  putOn.current = { add: (input, app) => offerAsked(input, app, agendaScreen()), undo: (input) => unofferAsked(input, agendaScreen()) };
   const riverDay = days[0]!;
   const currentRiverDay = useRef(riverDay);
   currentRiverDay.current = riverDay;

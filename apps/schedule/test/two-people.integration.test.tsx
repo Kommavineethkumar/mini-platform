@@ -501,6 +501,43 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does
   }
 }, 90_000);
 
+it.skipIf(!process.env.MINI_E2E_BINARY)("Ben puts a task on the shared agenda from the Board, Asha sees it live with his name, his Undo takes it back, and Vic can add none", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  const pages: { end: () => void }[] = [];
+  const show = async (mini: unknown) => { const p = await page(mini); pages.push(p); await until("the event", () => p.label()); return p; };
+  const FROM = { kind: "app", appId: "dev.mini.teamboard" } as const, text = "Book the room", TASK = "00000000-0000-0000-0000-0000000000aa";
+  const rows = () => [...document.querySelectorAll(".talk-row")].map((x) => x.textContent?.replace(/\s+/g, " ").trim()).join();
+  try {
+    const [asha, ben, vic] = ["Asha", "Ben", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb, mv] = [await asha.mini(APP), await ben.mini(APP), await vic.mini(APP)];
+    const start = new Date().setHours(22, 0, 0, 0);
+    await (await ma.collab.room<ScheduleEvent>("schedule")).update("plan", { title: "Planning", kind: "meeting", start, end: start + 3 * 3_600_000, host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }] });
+
+    // Ben's Schedule, open behind his Board, has the action. Asha's own page reads along.
+    await show(mb);
+    const { runAgendaAdd, runAgendaUndo } = await import("../src/agendaAdd");
+    const added = await runAgendaAdd({ key: "plan", text, task: TASK }, FROM);
+    expect(added).toMatchObject({ added: true });
+    expect(await runAgendaAdd({ key: "plan", text }, FROM)).toEqual({ added: false, there: true });
+    const a = await show(ma);
+    await a.open();
+    await until("it, in Asha's page", () => rows().includes("Book the room · Ben"));
+    const forAsha = await ma.collab.room<Record<string, unknown>>("schedule-talk");
+    expect(forAsha.get(added.id ?? "")).toMatchObject({ by: ben.id, value: { task: TASK, event: "plan" } });
+    expect(await runAgendaUndo({ id: added.id, text }, FROM)).toEqual({ removed: true });
+    await until("it to be gone, at Asha's", () => rows() === "");
+    await a.close();
+
+    await show(mv);
+    const forVic = await import("../src/agendaAdd");
+    expect((await forVic.runAgendaAdd({ key: "plan", text }, FROM)).message).toBe("Your role can see the agenda here, but not add to it.");
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 90_000);
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("Asha turns on taking turns, she and Ben swap and undo it, two at once end the same for both, and who leaves is out", async () => {
   const t = await team({ people: ["Asha", "Ben", "Cat", { name: "Vic", role: "viewer" }], apps: [APP, "dev.mini.teamboard"], project: "Launch" });
   const pages: { end: () => void }[] = [];

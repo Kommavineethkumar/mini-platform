@@ -30,6 +30,8 @@ export interface NextMeeting {
   end: number;
   /** Other people are on it. */
   others?: true;
+  /** It is on the team's schedule, so it has an agenda everyone who can open it sees. */
+  shared?: true;
 }
 
 export interface Known {
@@ -68,7 +70,7 @@ export function nextMeetings(events: readonly Stored[], now: number, { me, onlyM
     const event = `${onlyMe.has(s) ? "me:" : ""}${s.id}`;
     return [{
       ...(next.repeating ? { key: `${event}@${next.day}`, series: event } : { key: event }),
-      title: clean(s.value.title, LIMITS.title) || "An event", start, end, ...(others ? { others: true as const } : {}),
+      title: clean(s.value.title, LIMITS.title) || "An event", start, end, ...(others ? { others: true as const } : {}), ...(s.private ? {} : { shared: true as const }),
     }];
   });
   return all.sort((a, b) => Number(!!b.others) - Number(!!a.others) || a.start - b.start || (a.key < b.key ? -1 : 1)).slice(0, MOST);

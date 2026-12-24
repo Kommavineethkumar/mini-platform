@@ -40,7 +40,7 @@ export const DAY = 1440 * MINUTE;
 export interface Place { event: string; start: number; of: number }
 /** Which date an event came from, and whether every later one came along. */
 export interface Link extends Place { onwards?: true }
-export interface Point extends Place { text: string; at: number; /** The author's name as they had it, for when nothing here names them. */ name: string }
+export interface Point extends Place { text: string; at: number; /** The author's name as they had it, for when nothing here names them. */ name: string; /** The Board task it was brought up from. */ task?: string }
 export interface Tick { done: true }
 export interface Rank { at: number }
 export type TalkValue = Point | Tick | Rank | Place | Link;
@@ -57,7 +57,7 @@ export function talkProblem(id: string, value: unknown): string | null {
   if (!isRecord(value)) return "This must be an object.";
   switch (id.slice(0, 2)) {
     case "p~": return typeof value.text !== "string" || !oneLine(value.text) || value.text.length > POINT_MAX || typeof value.name !== "string" || value.name.length > NAME_MAX
-      || !Number.isFinite(value.at) || !isPlace(value) ? "This point is not valid." : null;
+      || (value.task !== undefined && !isId(value.task)) || !Number.isFinite(value.at) || !isPlace(value) ? "This point is not valid." : null;
     case "t~": return value.done === true ? null : "This tick is not valid.";
     case "r~": return Number.isFinite(value.at) ? null : "This order is not valid.";
     case "w~": case "l~": return isPlace(value) ? null : "This time is not valid.";
@@ -79,7 +79,7 @@ const allOf = (point: string): string[] => [point, tickId(point), rankId(point),
 
 /** Where a point belongs now. `on`: the event happens that day; false when that date of a series was deleted. */
 export interface Home { event: string; day: string; start: number; on: boolean }
-export interface TalkPoint { id: string; by: string; name: string; text: string; done: boolean; tickedBy: string | null; at: number; seq: number; pending: boolean; home: Home; /** Where it was added, when it was brought here from another time. */ came: Home | null }
+export interface TalkPoint { id: string; by: string; name: string; text: string; done: boolean; tickedBy: string | null; at: number; seq: number; pending: boolean; home: Home; /** Where it was added, when it was brought here from another time. */ came: Home | null; /** The Board task it was brought up from. */ task?: string }
 export interface Talk {
   /** The points of one time of an event, in order. */
   of: (event: string, day: string) => readonly TalkPoint[];
@@ -147,7 +147,7 @@ export function readTalk(entries: readonly TalkEntry[], events: Events, names: R
     return !home ? [] : [{
       id: entry.id, by: entry.by, name: names.get(entry.by) || cut(value.name, NAME_MAX) || "Someone", text: oneLine(value.text), done: !!tick, tickedBy: tick?.by ?? null,
       at: (get(rankId(entry.id))?.value as Rank | undefined)?.at ?? value.at, seq: entry.seq, home, came: place === value ? null : homeOf(value, events, links),
-      pending: !!entry.pending || !!tick?.pending,
+      pending: !!entry.pending || !!tick?.pending, ...(value.task !== undefined ? { task: value.task } : {}),
     }];
   }).sort(inOrder);
   const meetings = new Map<string, TalkPoint[]>();
@@ -201,9 +201,9 @@ export function linesProblem(lines: readonly string[]): string | null {
 }
 
 /** Adds `lines` after what is there. `now` only orders them, and never puts a new one before an old one when clocks differ. */
-export function addOps(lines: readonly string[], o: { place: Place; points: readonly TalkPoint[]; me: Person; now: number; newKey: () => string }): TalkOp[] {
+export function addOps(lines: readonly string[], o: { place: Place; points: readonly TalkPoint[]; me: Person; now: number; newKey: () => string; task?: string | undefined }): TalkOp[] {
   const first = Math.max(o.now, (o.points[o.points.length - 1]?.at ?? 0) + GAP), name = cut(o.me.name, NAME_MAX);
-  return lines.map((text, i) => ({ op: "set", id: pointId(o.newKey(), o.me.id), value: { text, ...o.place, at: first + i * GAP, name } }));
+  return lines.map((text, i) => ({ op: "set", id: pointId(o.newKey(), o.me.id), value: { text, ...o.place, at: first + i * GAP, name, ...(o.task !== undefined ? { task: o.task } : {}) } }));
 }
 
 // ------------------------------------------------------------------ order, removing, tidying

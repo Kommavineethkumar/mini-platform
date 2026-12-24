@@ -23,7 +23,8 @@ describe("which meetings", () => {
       shared("soon", { title: "Design review", host: asha, attendees: [me] }), ...[6, 7, 8, 9].map((d) => own(`e${d}`, { title: `Errand ${d}`, kind: "meeting", start: at(d, 12), end: at(d, 13) })),
     ]);
     expect(list.map((m) => m.title)).toEqual(["Design review", "Planning", "Dentist", "Errand 6", "Errand 7"]);
-    expect(list[0]).toEqual({ key: "soon", title: "Design review", start: at(5, 15), end: at(5, 16), others: true });
+    // Only one on the team's schedule has an agenda others see.
+    expect(list[0]).toEqual({ key: "soon", title: "Design review", start: at(5, 15), end: at(5, 16), others: true, shared: true });
     expect(list[2]).toEqual({ key: "me:dentist", title: "Dentist", start: at(5, 15), end: at(5, 16) });
   });
   it("one that is on now counts, one that is over does not, and nothing is looked for months away", () => {
@@ -79,7 +80,7 @@ describe("who may ask", () => {
   };
   it("gets titles, times and keys, and nothing else of an event", async () => {
     const out = await run({ kind: "app", appId: "dev.mini.teamboard" });
-    expect(out).toEqual({ meetings: [{ key: "a", title: "Design review", start: at(5, 15), end: at(5, 16), others: true }, { key: "me:a", title: "Dentist", start: at(5, 15), end: at(5, 16) }] });
+    expect(out).toEqual({ meetings: [{ key: "a", title: "Design review", start: at(5, 15), end: at(5, 16), others: true, shared: true }, { key: "me:a", title: "Dentist", start: at(5, 15), end: at(5, 16) }] });
     expect(JSON.stringify(out)).not.toMatch(/secret|meet\.example|Asha|Rico|Salary/);
     await expect(run({ kind: "app", appId: "dev.mini.focus" })).rejects.toMatchObject({ code: "forbidden" });
   });
