@@ -64,7 +64,7 @@ it.each(["not listed", "unreadable", "refused using identical raw words"])("expl
       ? "Synthetic worker response: fixture-run-id"
       : "No installed app provides teamboard.tasks.list.v1 here."));
     await act(() => render(<App />, host));
-    await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+    await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
     calls.mockClear();
     const text = must(host.querySelector("textarea"), "Completed field");
     const health = must(host.querySelector("select"), "Health field");
@@ -932,7 +932,7 @@ it("keeps a confirmed check-in visible when an earlier feed refresh returns", as
   });
   await act(async () => { render(<App />, host); });
   await act(async () => listeners.get("context")?.({ account:"fixture-a", org:"org-a", workspace:"workspace-a", project:"project-a" }));
-  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
   hold = true;
   await act(async () => listeners.get("portal.invalidate")?.({}));
   await vi.waitFor(() => expect(release).toBeTypeOf("function"));
@@ -951,7 +951,7 @@ it("keeps a confirmed check-in visible when an earlier feed refresh returns", as
 
 it("does not let a feed refresh erase or replace an unrelated post refusal", async () => {
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
   const field = must(host.querySelector("textarea"), "element");
   const post = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in"), "element");
   mocks.beforeSet.mockRejectedValueOnce(new Error("Submission confirmation lost"));
@@ -971,7 +971,7 @@ it("does not let a feed refresh erase or replace an unrelated post refusal", asy
   await drain();
   expect(host.textContent).toContain("Could not confirm the check-in.");
   expect(host.textContent).toContain("Recent history temporarily offline");
-  expect(host.textContent).not.toContain("No check-ins yet.");
+  expect(host.textContent).not.toContain("No check-ins yet");
   await drain();
   expect(host.textContent).not.toContain("Recent history temporarily offline");
   expect(host.textContent).toContain("Could not confirm the check-in.");
@@ -1224,7 +1224,7 @@ it("sign-off remove is an icon button with the old name, and only non-zero count
 
 it("switching views clears the previous view's message", async () => {
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
   const field = host.querySelector("textarea")!;
   mocks.beforeSet.mockRejectedValueOnce(new Error("Submission confirmation lost"));
   await act(() => {
@@ -1282,7 +1282,7 @@ it("searches past check-ins, with / to jump to the search box", async () => {
 
 it("an empty feed offers one next step that puts the cursor in the form", async () => {
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
   await act(() => { must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Write your first check-in"), "start").click(); });
   expect(document.activeElement).toBe(host.querySelector(".composer textarea"));
 });

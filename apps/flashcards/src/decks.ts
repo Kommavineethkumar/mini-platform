@@ -6,7 +6,7 @@
 // A side of a card holds at most TEXT_MAX characters, so a full chunk of the longest cards stays well under the 1 MB of a value.
 import { counted, dayOf, grouped, inMinutes, nextMidnight, onDay } from "./days";
 import { type At, cleanPlan, isReady, learnReady, MINUTE, NEW_PLAN, type Plan } from "./schedule";
-import { cleanMark, cleanTeam, type Mark, putBack, takenOut, type TeamLink, touched } from "./team";
+import { cleanMark, cleanTeam, type Mark, type News, putBack, takenOut, type TeamLink, touched } from "./team";
 
 export const TEXT_MAX = 1000;
 export const NAME_MAX = 60;
@@ -22,6 +22,8 @@ export const FIRST_DECK = "My cards";
 
 /** `shared`: which card of the workspace's deck this is, in a deck that is shared (team.ts). */
 export interface Card { id: string; front: string; back: string; paused?: true; plan: Plan; shared?: Mark }
+/** A card as its deck is read. `news`: what somebody else did to it since the person last looked. */
+export interface CardRow extends Card { news?: keyof News }
 export interface Pair { front: string; back: string }
 
 export interface Deck {
@@ -317,10 +319,11 @@ export interface DeckRow {
   /** What comes after the ready ones, in words, or null. */
   next: string | null;
   /** The workspace or project it is shared with, `where` in words. `edits` goes up with every change that is for everyone. */
-  team?: { place: string; id: string; where: string; edits: number };
+  team?: { place: string; id: string; where: string; edits: number; /** How many cards others added and changed since the person last looked. */ news?: { added: number; changed: number } };
 }
 export function deckRow(deck: Deck, now: At, limit: number): DeckRow {
-  const team = deck.team && { place: deck.team.place, id: deck.team.id, where: deck.team.where, edits: deck.team.edits };
+  const { added = [], changed = [] } = deck.team?.news ?? {}, news = added.length + changed.length > 0 && { added: added.length, changed: changed.length };
+  const team = deck.team && { place: deck.team.place, id: deck.team.id, where: deck.team.where, edits: deck.team.edits, ...(news ? { news } : {}) };
   return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)), ...(team ? { team } : {}) };
 }
 export const byName = (a: { name: string }, b: { name: string }): number => { const x = plain(a.name), y = plain(b.name); return x < y ? -1 : x > y ? 1 : 0; };

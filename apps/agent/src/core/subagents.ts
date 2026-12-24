@@ -126,7 +126,7 @@ export interface SubAgentSpec {
   botId?: string;
   botTitle?: string;
   /** Tag the report is fenced in, and how it is introduced. */
-  tag: "subagent_report" | "bot_response";
+  tag: "subagent_report" | "bot_response" | "project_answer";
   intro: string;
   failure: string;
 }
