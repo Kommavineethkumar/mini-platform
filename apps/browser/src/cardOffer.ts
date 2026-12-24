@@ -31,7 +31,8 @@ const workspaceNow = (): string | undefined => mini.context?.workspace;
 export async function loadOffers(): Promise<OfferState> {
   const workspace = workspaceNow();
   // Not readable is not "never asked": nothing is suggested then.
-  const next = await mini.kv.get<unknown>(KV.cardOffers).then(parseOffers, () => ({ ...NO_OFFERS, off: true as const }));
+  let next: OfferState = { ...NO_OFFERS, off: true };
+  try { next = parseOffers(await mini.kv.get<unknown>(KV.cardOffers)); } catch { /* as off */ }
   if (workspace === workspaceNow()) offers.value = next;
   return next;
 }

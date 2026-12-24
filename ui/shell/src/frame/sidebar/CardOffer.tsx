@@ -1,11 +1,11 @@
-// The live card Mini suggests, at the end of the sidebar (cardOffer.ts): the card as it would look, what Mini noticed, and Keep card,
+// The live card Mini suggests, at the end of the sidebar (cardOffers.ts): the card as it would look, what Mini noticed, and Keep card,
 // Change… or Not now. It takes no focus and covers nothing. After Not now one line offers to stop the suggestions altogether.
 import { useEffect, useState } from "preact/hooks";
 import { Button, Icon, WidgetBody, type WgData } from "@mini/kit";
 import { OFFER_CHANGE, OFFER_KEEP, OFFER_NO, OFFER_OFF } from "../../state/cardOffer";
 import { BROWSER_APP } from "../../state/labs";
 import { sidebarWidth } from "../../state/store";
-import { dropOffer, offered, watchLooks, type Offered } from "./cardOffer";
+import { dropOffer, offered, watchLooks, type Offered } from "./cardOffers";
 import { sidebarCommand, sidebarQuery } from "./commands";
 import { entries } from "../../state/sidebar";
 import { liveCardsShown } from "./liveCardsShown";

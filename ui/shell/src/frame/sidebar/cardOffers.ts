@@ -9,9 +9,11 @@ import { focusRun } from "../../state/focusDim";
 import { BROWSER_APP } from "../../state/labs";
 import { labSiteCards } from "../../state/labSignals";
 import { dnd } from "../../state/proactive";
+import { columns } from "../../state/layout";
 import { entries } from "../../state/sidebar";
 import { mayHaveLiveCard } from "../../state/siteCard";
 import type { SbEntry } from "../../state/sidebarModel";
+import { layout } from "../../state/store";
 import { sidebarQuery } from "./commands";
 import { liveCardsShown } from "./liveCardsShown";
 
@@ -39,19 +41,25 @@ export function watchLooks(): () => void {
   return () => { if (--watchers === 0) { stopWatch?.(); stopWatch = null; } };
 }
 function watch(): () => void {
-  let front: { id: string; url: string; since: number } | null = null;
+  /** The Browser's tabs on screen now, one for each pane of it, and since when. */
+  let onScreen = new Map<string, { url: string; since: number }>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const stops = [
     effect(() => {
-      const e = labSiteCards.value ? entries.value.find((x) => x.selected && mayHaveLiveCard(x, BROWSER_APP)) : undefined;
-      if (e?.id === front?.id && e?.url === front?.url) return;
-      const was = front, now = Date.now();
-      front = e?.url ? { id: e.id, url: e.url, since: now } : null;
-      // Another address in the same tab is not leaving it: the page that was looked at is gone.
-      if (!was || was.id === e?.id) return;
-      const t = setTimeout(() => { timers.delete(t); void tellLeft(was.id, was.url, now - was.since); }, LEFT_MS);
-      timers.add(t);
+      const there = labSiteCards.value && columns(layout.value).some((i) => i.appId === BROWSER_APP);
+      const now = Date.now(), next = new Map<string, { url: string; since: number }>();
+      for (const e of there ? entries.value : []) if (e.state?.active && e.url && mayHaveLiveCard(e, BROWSER_APP)) {
+        const was = onScreen.get(e.id);
+        // Another address in the same tab is not leaving it: the page that was looked at is gone.
+        next.set(e.id, was?.url === e.url ? was : { url: e.url, since: now });
+      }
+      // A press on the pane beside it is no end either: the page is still in view.
+      for (const [id, was] of onScreen) if (!next.has(id)) {
+        const t = setTimeout(() => { timers.delete(t); void tellLeft(id, was.url, now - was.since); }, LEFT_MS);
+        timers.add(t);
+      }
+      onScreen = next;
     }),
     // It goes when its tab does, or its tab moves on, when the switch goes off, and by itself after a while.
     effect(() => {

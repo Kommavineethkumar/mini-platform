@@ -82,7 +82,7 @@ it("hands the person's words to the agent as a draft there, and closes", async (
 });
 it("says when the agent suggested the card, and waits while another tab is in front", async () => {
   await press("Pick a part of the page");
-  await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: true }; });
+  await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: "agent" }; });
   expect(text()).toContain("The agent suggested this card. Check it, then save it or close it.");
   await act(async () => { render(h(SiteCardDialog, { front: "other" }), root); });
   expect(text()).not.toContain("Live card for");

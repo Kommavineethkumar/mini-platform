@@ -15,7 +15,7 @@ export function cardPicksScript(): string {
   for (var i = 0; i < pw.length && i < 10; i++) { var pr = pw[i].getBoundingClientRect(); if (pr.width > 0 && pr.height > 0) return { signIn: true, picks: [] }; }
   var root = document.querySelector("main,[role=main]") || document.body;
   // Menus, dialogs, ads and other pages are not what the page says.
-  var AWAY = "nav,footer,dialog,form,[role=navigation],[role=banner],[role=contentinfo],[role=dialog],[role=menu],[role=tablist],[aria-hidden=true],[class*=cookie i],[id*=cookie i],[class*=advert i],iframe";
+  var AWAY = "nav,footer,dialog,form,[role=navigation],[role=banner],[role=contentinfo],[role=dialog],[role=menu],[role=tablist],[aria-hidden=true],[class*='cookie' i],[id*='cookie' i],[class*='advert' i],iframe";
   var STATE = /\\b(?:delivered|shipped|dispatched|arriv\\w+|on time|delayed|cancell?ed|boarding|landed|out for delivery|in transit|in stock|out of stock|sold out|available|unavailable|open|closed|merged|passed|failed|failing|running|queued|pending|approved|rejected|in progress|in review|resolved|online|offline|degraded|operational|live|paid|unpaid|overdue|due)\\b/i;
   var base = parseFloat(getComputedStyle(document.body).fontSize) || 16;
   var sum = function(s){ var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; };
@@ -33,7 +33,7 @@ export function cardPicksScript(): string {
     var r = n.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) continue;
     var st = getComputedStyle(n);
-    if (st.visibility === "hidden" || Number(st.opacity) === 0) continue;
+    if (st.visibility === "hidden" || st.opacity === "0") continue;
     var big = (parseFloat(st.fontSize) || base) / base;
     var score = (progress ? 5 : 0) + (status ? 3 : 0) + (state ? 3 : 0) + (number ? 2 : 0) + (big >= 1.8 ? 3 : big >= 1.25 ? 2 : 0) + (Number(st.fontWeight) >= 600 ? 1 : 0) + (words.length <= 24 ? 1 : 0);
     // High on the page weighs more: it is there without scrolling.

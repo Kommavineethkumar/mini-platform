@@ -105,7 +105,7 @@ describe("a card the agent suggests", () => {
   const page = (at: unknown) => async (_: string, src: string) => (src.includes("createTreeWalker") ? at : { text: "Paid", rows: [], label: "From page", mark: null });
   it("opens as a draft under the agent's labels, and is not kept", async () => {
     expect(await m.suggestCardDraft("t", "My order", words, { evalIn: page(["#a", null]) })).toEqual({ state: "shown", found: [true, false] });
-    expect(must()).toMatchObject({ name: "My order", suggested: true, changed: true, parts: [{ label: "Status", find: { path: "#a" } }] });
+    expect(must()).toMatchObject({ name: "My order", suggested: "agent", changed: true, parts: [{ label: "Status", find: { path: "#a" } }] });
     expect(saveSiteCard).not.toHaveBeenCalled();
   });
   it("never replaces a card the person is working on", async () => {
