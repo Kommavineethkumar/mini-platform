@@ -165,9 +165,14 @@ import { sinceSpoken } from "./sketchSince";
 import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
 import { readSent, sentAppIcon, sentAppName, sentId, type SentBack, type SentIn } from "@mini/kit";
-import { readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
+import { pastedCaption, pictureCards, PICTURES_MAX, picturesWords } from "./pictures";
+import { pictureBlob, pictureSource, readSentPicture, smallPicture, type SmallPicture } from "@mini/sdk/picture";
+import { readSentBoard, readSentPictureBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
+import { sharedPlace, splitThings, thingOf, wentPlain } from "./things";
+import { useThings } from "./useThings";
+import type { ThingsNow } from "./thingDraw";
 import { useMeetingBoard } from "./MeetingBoard";
 import { meetingView } from "./meetingFrames";
 import { usePlanTime, type PlanTime } from "./PlanTime";
@@ -350,6 +355,8 @@ export function App() {
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   /** "Start a brainstorm" (startWith.ts): set below, once the board helpers exist. */
   const startAsked = useRef<(params: unknown) => void>(() => {});
+  /** Found in Mini's launcher while the Canvas is open: a board of the person's own list (set below, with the boards). */
+  const boardFound = useRef<(params: unknown) => void>(() => {});
   /** Update from the session (sessionUpdate.ts): set below, once New cards from the session exists. */
   const inStepHint = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
@@ -364,6 +371,7 @@ export function App() {
     void seamActs.current(args);
     linkOpen.current(args);
     startAsked.current(args);
+    boardFound.current((args as { params?: unknown } | null | undefined)?.params);
     inStepHint.current(args);
     meetingAsked.current(args);
     if (!sentActs.current(args, false)) void arrivalActs.current(args);
@@ -561,6 +569,8 @@ export function App() {
   const sourcePinsRef = useRef<HTMLDivElement>(null);
   /** What an edit may write on this board, and the sources kept beside it (set each render below). */
   const sources = useRef<ShapeSources | null>(null);
+  /** Things of other apps (useThings.tsx): how each card's thing is now, for the draw loop. */
+  const thingsNow = useRef<ThingsNow | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const layersRef = useRef<HTMLUListElement>(null);
@@ -732,7 +742,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, meetingPinsRef, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, meetingPinsRef, thingsRef: thingsNow, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
@@ -795,7 +805,7 @@ export function App() {
       },
       failed: e => { travelled.current = null; deleteLanding.current = false; setDeleted(null); arriveLanding.current = false; setLanded(null); if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
-      prepare: (ops) => sources.current?.prepare(ops) ?? ops,
+      prepare: (ops) => splitThings(sources.current?.prepare(ops) ?? ops, sharedPlace(room.scope)),
       replaced() {
         boardEpoch.current++;
         retirePresentation.current();
@@ -863,6 +873,13 @@ export function App() {
     fresh.current = id;
     dispatch({ type: "edit", id });
   };
+  /** Moves the board as little as it takes to bring this part of it into sight. */
+  const showBox = (b: Rect) => {
+    const s = stageRef.current, v = vpRef.current;
+    if (!s) return;
+    const by = intoView({ left: (b.x - v.x) * v.zoom, top: (b.y - v.y) * v.zoom, right: (b.x + b.w - v.x) * v.zoom, bottom: (b.y + b.h - v.y) * v.zoom }, { left: 0, top: 0, right: s.clientWidth, bottom: s.clientHeight });
+    if (by) easeTo({ ...v, x: v.x + by.dx / v.zoom, y: v.y + by.dy / v.zoom });
+  };
   /** The next sticky beside this one, in its colour and open for typing (nextNote.ts), brought into sight. */
   const nextNote = (from: ShapeId): boolean => {
     if (readOnly || mode.current.kind !== "idle" || !fits(1)) return false;
@@ -870,11 +887,8 @@ export function App() {
     if (!ops || !commit(ops)) return false;
     arrive(id);
     setSelection([id]);
-    const b = store.current.bounds(id), s = stageRef.current, v = vpRef.current;
-    if (b && s) {
-      const by = intoView({ left: (b.x - v.x) * v.zoom, top: (b.y - v.y) * v.zoom, right: (b.x + b.w - v.x) * v.zoom, bottom: (b.y + b.h - v.y) * v.zoom }, { left: 0, top: 0, right: s.clientWidth, bottom: s.clientHeight });
-      if (by) easeTo({ ...v, x: v.x + by.dx / v.zoom, y: v.y + by.dy / v.zoom });
-    }
+    const b = store.current.bounds(id);
+    if (b) showBox(b);
     fresh.current = id;
     dispatch({ type: "edit", id });
     return true;
@@ -1332,7 +1346,9 @@ export function App() {
       gesture.current = false;
       setToast("The shapes or their frames changed while dragging. Drag again from where they are now.");
     },
+    openThing: (id) => things.open(id),
     editCard: (id) => {
+      if (things.open(id)) return true;
       const card = cardOf(store.current.doc.get(id)), on = roomRef.current;
       if (!card) return false;
       if (on && !on.readOnly) setCardEdit({ id, card, room: on });
@@ -1710,8 +1726,8 @@ export function App() {
     return true;
   };
   const putToolDown = (): boolean => { if (toolRef.current === "select") return false; setTool("select"); return true; };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey: mind.key };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, openThing: (id: ShapeId) => things.open(id), mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, openThing: (id: ShapeId) => things.open(id), mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1790,6 +1806,7 @@ export function App() {
     room, roomRef, copyBoard, openBoard: setCopyBoard, team: teamBoards, shareOps: () => { const src = (dupDeps.current as DuplicateDeps).refusal() ? null : dupDeps.current?.source(); return src ? teamCopyOps(src.doc) : null; }, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
     kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, explain,
   });
+  boardFound.current = (params) => { const p = params as { board?: unknown; listed?: unknown } | null | undefined; if (p?.listed === true && typeof p.board === "string") boards.open(p.board); };
   // A deleted chat's board that was still open, and written again, goes when Canvas shows another one (chatGone.ts).
   useEffect(() => {
     const k = kvApi(), ws = workspaceNow();
@@ -1946,9 +1963,11 @@ export function App() {
     owns: (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t),
     viewport: () => vpRef.current, nextId, fits, commit: (ops) => commit(ops), setSelection, remove: () => removeSelection(),
     held: () => sources.current?.held ?? new Map(), addLinks: (data, at, aimed) => { const links = pastedLinks(data); return !!links && putLinks(links, at, !aimed); },
+    addPictures: (files, at) => { void putPictures.current(files, at); },
     addWords: (words, size, at) => { create("text", placedRect(at, size, [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? [])), words); },
     measure: (text) => measureFor(fontOf(canvasRef.current))(text),
     copyTarget: readableCopyTarget, pasteTarget, tell: sayEdit, say: sayDone,
+    pasted: (made) => { const plain = wentPlain(made.doc.values(), sharedPlace(room?.scope)); if (plain) sayDone(plain, true); },
   });
   // The dot grid leaves with the board's other furniture while a slide shows, and is back as the show ends.
   useEffect(() => invalidate(), [nav.presenting]);
@@ -2157,9 +2176,18 @@ export function App() {
   const openInReader = (w: Pick<StudyWay, "path" | "page" | "excerpt">) => {
     try { mini.ui.openView({ app: READER_APP, view: "main", params: readerParams({ shape: "" as ShapeId, ...w }) }); } catch (e) { setToast(`Reader could not be opened: ${e instanceof Error ? e.message : String(e)}`); }
   };
+  // Cards of other apps' things (useThings.tsx): what each is now, the button under one, and the picker that adds more.
+  const things = useThings({
+    scope: room && roomBoard === copyBoard && rs.status !== "loading" ? room.scope : undefined, doc: store.current.doc, selection, readOnly, hidden: nav.presenting || past.open || !!editing,
+    layer: sourcePinsRef, place: () => placePins(moved()), now: thingsNow, invalidate, say: sayDone,
+    view: () => { const s = stageRef.current, v = vpRef.current; return s?.clientWidth && s.clientHeight ? { x: v.x, y: v.y, w: s.clientWidth / v.zoom, h: s.clientHeight / v.zoom } : null; },
+    near: (r) => store.current.seen(r).map((id) => ({ shape: store.current.doc.get(id), box: store.current.bounds(id) })),
+    reveal: (r) => showBox(r),
+    put: (made, at, words) => { const n = store.current.doc.size; putDown(made, at, words); return store.current.doc.size > n; },
+  });
   // Where a shape came from (shapeSource.ts, useShapeSources.tsx): one quiet button under the one selected shape opens it again.
   sources.current = useShapeSources({
-    kv, board: boardKey(room), shared: team, doc: store.current.doc, selection, taken: new Set(studyHere.map((w) => w.shape)), hidden: nav.presenting || past.open || !!editing,
+    kv, board: boardKey(room), shared: team, doc: store.current.doc, selection, taken: new Set([...studyHere.map((w) => w.shape), ...selection.filter(things.has)]), hidden: nav.presenting || past.open || !!editing,
     layer: sourcePinsRef, place: () => placePins(moved()), under: (id) => planTime.current?.under(id) ?? 0, commit: (ops) => commit(ops), say: sayDone,
     open: (from) => {
       const { params, ...view } = sourceView(from);
@@ -2177,11 +2205,23 @@ export function App() {
     sayEdit(words);
     return true;
   };
+  /** Pictures pasted or dropped (pictures.ts): a small copy of each, drawn here, side by side and one step of Undo. */
+  const putPictures = useRef<(files: readonly File[], at: { x: number; y: number }) => Promise<void>>(async () => {});
+  putPictures.current = async (files, at) => {
+    if (files.length > PICTURES_MAX) { setToast(`Canvas takes ${PICTURES_MAX} pictures at a time. Add them in parts.`); return; }
+    const target = pasteTarget(), made: { picture: SmallPicture; caption: string }[] = [];
+    // One after another: a photo opened whole takes a lot of memory.
+    for (const f of files) { const picture = await smallPicture(f); if (picture) made.push({ picture, caption: pastedCaption(f.name) }); }
+    if (!target?.()) return;
+    if (!made.length) { setToast(files.length === 1 ? "This picture could not be opened." : "These pictures could not be opened."); return; }
+    putDown(pictureCards(made), at, picturesWords(made.length));
+    if (made.length < files.length) setToast(`${files.length - made.length} of ${files.length} pictures could not be opened.`);
+  };
   /** Links pasted or dropped. One address pasted with one shape of words picked that came from nowhere becomes where that shape came from. */
   const putLinks = (links: readonly Link[], at: { x: number; y: number }, onto: boolean): boolean => {
     if (links.length > LINKS_MAX) { setToast(`Canvas takes ${LINKS_MAX} links at a time. Paste them in parts.`); return true; }
     const [link] = links, [id, more] = selRef.current, s = id && store.current.doc.get(id);
-    if (onto && links.length === 1 && link && id && !more && s && isBox(s) && s.kind !== "frame" && s.text?.trim() && !sources.current?.of(id) && !studyHere.some((w) => w.shape === id)) {
+    if (onto && links.length === 1 && link && id && !more && s && isBox(s) && s.kind !== "frame" && s.text?.trim() && !thingOf(s, false) && !sources.current?.of(id) && !studyHere.some((w) => w.shape === id)) {
       const source = linkSource(link);
       if (source && commit([{ op: "update", id, patch: { source } }])) sayDone(`This now opens ${siteOf(link.url)}. Undo takes the link off.`, true);
       return true;
@@ -2230,8 +2270,8 @@ export function App() {
   // One press can reach a pane that is just opening twice; nobody gets through the chooser again this quickly.
   const SENT_AGAIN_MS = 500;
   sentActs.current = (params, first) => {
-    const read = readSent(params, parseIntentBack);
-    if (!read) return false;
+    const sent = readSentPicture(params), read = sent ? null : readSent(params, parseIntentBack);
+    if (!sent && !read) return false;
     const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
     if (sentLast.current.id === id && Date.now() - sentLast.current.at < SENT_AGAIN_MS) return true;
     sentLast.current = { id, at: Date.now() };
@@ -2240,13 +2280,21 @@ export function App() {
       let seen: string[] = [];
       try { seen = readSeen(await k?.get(HANDOFF_SEEN_KEY)); } catch { /* not kept: it lands */ }
       if (first && seen.includes(id)) return;
-      const from = read.ok ? read.value.from : read.from;
+      const from = sent ? (sent === "unreadable" ? (params as { from?: string }).from : sent.from) : read?.ok ? read.value.from : read?.from;
       const name = sentAppName(from) ?? (from ? sentAppName(from, await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null)) : null);
-      if (!read.ok) { setToast(sentProblem(read.reason, name ?? "the other app")); return; }
+      if (read && !read.ok) { setToast(sentProblem(read.reason, name ?? "the other app")); return; }
+      // A picture (pictures.ts): a small copy is drawn here from what came, which is all the board keeps of it.
+      const blob = sent && sent !== "unreadable" ? pictureBlob(sent) : null, copy = blob && await smallPicture(blob);
+      if (sent && !copy) { setToast(sentProblem("picture", name ?? "the other app")); return; }
       await boardReady();
       for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
       const keep = () => { void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, id)).catch(() => { /* a reload may offer it again */ }); };
-      sentPut.current(read.value, readSentBoard(read.value, name ?? "another app", sentSource(params, read.value.title)), name, keep);
+      if (sent && sent !== "unreadable" && copy) {
+        const { back } = sent, h: SentIn = { kind: "text", title: sent.title, text: "", ...(from ? { from } : {}), ...(back ? { back } : {}) };
+        sentPut.current(h, readSentPictureBoard(sent, copy, pictureSource(sent)), name, keep);
+        return;
+      }
+      if (read?.ok) sentPut.current(read.value, readSentBoard(read.value, name ?? "another app", sentSource(params, read.value.title)), name, keep);
     })();
     return true;
   };
@@ -2919,6 +2967,7 @@ export function App() {
     call: (action, input) => mini.call(action, input), kv, newId: boardId,
   });
   const dropping = useBoardDrops({
+    putPictures: (files, at) => { void putPictures.current(files, at); },
     stage: stageRef, viewport: () => vpRef.current, running: runView.live, say: sayDone,
     ready: () => !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !past.open && !nav.presenting && mode.current.kind === "idle",
     put: (dropped, at) => {
@@ -2971,7 +3020,7 @@ export function App() {
     landed: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "cal", at: Date.now() }); },
   });
   return (<>
-    <BoardView tasks={tasks} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} things={things} thingsNow={thingsNow} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -3046,7 +3095,7 @@ export function App() {
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} under={(id) => planTime.current?.under(id) ?? 0} open={openInReader} />
         {tasks.marks}{plan.marks}{meetings}
-        {sources.current.node}{dropping}
+        {sources.current.node}{things.node}{dropping}
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}

@@ -26,7 +26,7 @@ impl ActionGateway for Only {
     }
 }
 
-const ALL: [&str; 10] = ["platform.team.recap.v1", "platform.team.people.v1", "platform.team.items.v1", "platform.team.discussion.read.v1", "platform.team.item.handover.v1", "platform.team.search.v1", "platform.team.discussion.decide.v1", "platform.team.status.set.v1", "platform.team.questions.v1", "platform.team.question.ask.v1"];
+const ALL: [&str; 12] = ["platform.team.recap.v1", "platform.team.people.v1", "platform.team.items.v1", "platform.team.discussion.read.v1", "platform.team.item.handover.v1", "platform.team.search.v1", "platform.team.discussion.decide.v1", "platform.team.status.set.v1", "platform.team.questions.v1", "platform.team.question.ask.v1", "platform.team.waiting.v1", "platform.team.messages.v1"];
 
 async fn rpc(s: &McpServer, method: &str, params: Value) -> Value {
     let actor = Actor::External { agent_id: "ag_1".into(), name: "Claude Code".into() };
@@ -46,10 +46,10 @@ async fn text(s: &McpServer, name: &str, arguments: Value) -> String {
 async fn offers_only_what_the_agent_may_do() {
     let s = McpServer::new(Arc::new(Only(ALL.to_vec())));
     assert_eq!(rpc(&s, "initialize", json!({})).await["result"]["capabilities"]["prompts"], json!({}));
-    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_me", "find_decision", "note_decision", "ask_team", "with_teammate", "my_update", "hand_over", "set_status"]);
+    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_me", "find_decision", "note_decision", "ask_team", "waiting", "messages", "with_teammate", "my_update", "hand_over", "set_status"]);
     let r = rpc(&s, "prompts/list", json!({})).await;
-    assert_eq!(r["result"]["prompts"][6]["arguments"][0], json!({"name": "person", "title": "Who", "description": "A teammate's name or email address.", "required": true}));
-    assert_eq!(r["result"]["prompts"][8]["arguments"][0]["required"], true);
+    assert_eq!(r["result"]["prompts"][8]["arguments"][0], json!({"name": "person", "title": "Who", "description": "A teammate's name or email address.", "required": true}));
+    assert_eq!(r["result"]["prompts"][10]["arguments"][0]["required"], true);
     // The person's rules keep hand-overs from this agent: neither listed nor given.
     let s = McpServer::new(Arc::new(Only(ALL[..3].to_vec())));
     assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_teammate", "my_update"]);
@@ -84,6 +84,8 @@ async fn takes_what_the_person_typed_as_it_is() {
     assert!(text(&s, "note_decision", json!({"item": "this"})).await.contains("Item: this\nDecision: (I gave none)\nFind the item with platform__team__items__v1; when I say \"this\", call it with {\"show\": \"on_screen\"}"));
     let t = text(&s, "ask_team", json!({"question": "Which day?"})).await;
     assert!(t.contains("Question: Which day?\nAnswers: (I gave none)\nItem: (I gave none)\nFind") && t.contains("Then call platform__team__question__ask__v1 with"), "{t}");
+    assert!(text(&s, "waiting", json!({})).await.contains("Who: (I gave none)\nCall platform__team__waiting__v1, with that person"));
+    assert!(text(&s, "messages", json!({"person": "Ben"})).await.contains("Who: Ben\nCall platform__team__messages__v1. When I named someone, call it with {\"with\": that name}"));
     let t = text(&s, "my_update", json!({"since": "Monday"})).await;
     assert!(t.contains("what I did in Mini, since: Monday. Call platform__team__recap__v1 with {\"person\": \"me\"}, then") && t.contains("send it nowhere"), "{t}");
     let t = text(&s, "hand_over", json!({"item": "The {to} plan {0}", "to": "Ben", "note": "Wörk {"})).await;

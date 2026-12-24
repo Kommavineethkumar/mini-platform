@@ -12,6 +12,8 @@ export const RUN_LIMIT_MS = 280_000;
 /** The page is taken to have drawn what it will draw after this long without a change, or after `SETTLE_MAX_MS` whatever it does. */
 const QUIET_MS = 500, SETTLE_MIN_MS = 700, SETTLE_MAX_MS = 4_000;
 const LOOK_MS = 120, STILL_MS = 60;
+/** An engine may tell of an answer nobody read only a second later. */
+const CALLS_QUIET_MS = 1_500;
 
 export type PersonAsk = { why: "secret"; what: SecretKind; field: string } | { why: "took" } | { why: "question"; says: string };
 export interface Aim { x?: number; y?: number; over?: string; box?: Box; lost?: boolean }
@@ -33,6 +35,8 @@ export interface Driver {
   has(text: string): Promise<boolean>;
   near(role: string): Promise<NearName[]>;
   mark(key: number | null, label: string, bad?: boolean): Promise<void>;
+  /** The calls to a server that failed since the run began, as short lines. `next` moves on with every call. Null: can't be asked now. */
+  calls?(): Promise<{ known: boolean; next: number; failed: string[] } | null>;
   question(): { says: string } | null;
   answer(yes: boolean, text?: string): Promise<void>;
   /** Hand over to the person and wait. "stop" ends the run; "late" is nobody answering. */
@@ -159,6 +163,22 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
   /** The wanted text as a result may say it: a value given for this run is named, never printed. */
   const wanted = (raw: string, filled: string) => (blanksIn(raw).length ? quoted(blanksNamed(raw)) : quoted(filled));
 
+  /** The answers may still be on their way: only once none came for a moment is it said that none failed. */
+  async function noCallFailed(): Promise<undefined> {
+    const from = d.now();
+    let next = -1, since = from, asked = false;
+    for (;;) {
+      alive();
+      await noQuestion();
+      const r = d.calls ? await d.calls().catch(() => null) : null;
+      if (r && !r.known) throw new Fail("this browser engine doesn't tell whether a call failed");
+      if (r?.failed.length) throw new Fail(`${r.failed.length === 1 ? "1 call" : `${r.failed.length} calls`} failed: ${r.failed[0]}`, undefined, r.failed.length > 1 ? `Also ${r.failed.slice(1, 6).join("; ")}.` : undefined);
+      if (r) { asked = true; if (r.next !== next) { next = r.next; since = d.now(); } else if (d.now() - since >= CALLS_QUIET_MS) return undefined; }
+      if (d.now() - from >= limit) { if (asked) return undefined; throw new Fail("the page's calls could not be read"); }
+      await d.sleep(LOOK_MS);
+    }
+  }
+
   async function must(m: Must): Promise<string | undefined> {
     if (m.is === "url") {
       const want = fill(m.text), from = d.now();
@@ -174,6 +194,7 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
         await d.sleep(LOOK_MS);
       }
     }
+    if (m.is === "calls") return noCallFailed();
     const t = m.target;
     if (m.is === "gone") {
       await until(t, async (match, settle) => (settle && (match.state === "missing" || match.state === "hidden") ? true : undefined), () => new Fail(`${nameFor(t)} is still there`));

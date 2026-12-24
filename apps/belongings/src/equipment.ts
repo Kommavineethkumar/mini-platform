@@ -3,10 +3,12 @@
 // Room `equipment` of the workspace or project in front. A thing is one entry, `i:<id>`; for one shared from a person's own list the id
 // is that thing's own, so the app knows it is shared without writing that down. Who would like to have it is one entry each,
 // `a:<thing>~<person>`, so two people who ask at the same moment never write over each other. Its small picture is one more, `p:<thing>`,
-// so handing a thing over does not send it again. When it was last seen is `s:<thing>` (check.ts). The room lets everyone who may write
-// change every entry: "Ask first" and "looks after it" are the team's agreement, shown and kept to here, not a lock.
+// so handing a thing over does not send it again. When it was last seen is `s:<thing>` (check.ts), and that it needs
+// somebody else to look after it is `o:<thing>` (keeper.ts). The room lets everyone who may write change every entry: "Ask first" and
+// "looks after it" are the team's agreement, shown and kept to here, not a lock.
 import { CHECK_KEY, type Check, checkOf, lastSeen, looker, lostText, type Seen, toLook } from "./check";
 import { addDays, dateText, daysBetween, isDay } from "./days";
+import { NEEDS, type Offer, offerIsOver, offerOf } from "./keeper";
 import { isThumb } from "./photos";
 import { fold, NAME_MAX, PLACE_MAX } from "./thing";
 
@@ -50,13 +52,14 @@ export interface Item {
 export interface Ask { kind: "ask"; name: string; note?: string; no?: string }
 /** A small square picture of a thing. */
 export interface Picture { kind: "picture"; url: string }
-export type Value = Item | Ask | Picture | Seen | Check;
+export type Value = Item | Ask | Picture | Seen | Check | Offer;
 /** What the app needs of an entry of the room. */
 export interface Entry { id: string; value: Value; seq: number; by: string; at: number; pending?: boolean }
 
 export interface AskRow extends Person { key: string; seq: number; at: number; note?: string; no?: string }
 export interface Row { key: string; seq: number; item: Item; picture?: string; /** Oldest first, those that wait for an answer. */ asks: AskRow[]; /** My own, answered or not. */ mine?: AskRow;
-  /** Who said where it is last, and when. */ last?: ReturnType<typeof lastSeen>; /** Everyone was asked to look, and nobody has looked for this one since. */ look?: true }
+  /** Who said where it is last, and when. */ last?: ReturnType<typeof lastSeen>; /** Everyone was asked to look, and nobody has looked for this one since. */ look?: true;
+  /** Somebody else is wanted to look after it. */ offer?: Offer }
 
 export const itemKey = (id: string): string => `i:${id}`;
 export const askKey = (item: string, person: string): string => `a:${item.slice(2)}~${person}`;
@@ -92,6 +95,7 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (id.startsWith("p:")) return value.kind === "picture" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "url"]) && isThumb(value.url) ? null : "Not a picture";
   if (id === CHECK_KEY) return value.kind === "check" && only(value, ["kind", "id", "name", "on"]) && person(value) && isDay(value.on) ? null : "Not an ask to look";
   if (id.startsWith("s:")) return value.kind === "seen" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "not"]) && person(value) && isDay(value.on) && maybe(value.not, (v) => v === true) ? null : "Not when it was seen";
+  if (id.startsWith("o:")) return value.kind === "offer" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "of"]) && person(value) && isDay(value.on) && typeof value.of === "string" && value.of !== "" && value.of.length <= ID_MAX ? null : "Not a thing to look after";
   if (!/^a:[^~]+~.+$/.test(id) || value.kind !== "ask") return "Not an ask";
   if (!only(value, ["kind", "name", "note", "no"])) return "More than an ask has";
   return line(value.name, PERSON_MAX) && maybe(value.note, (v) => line(v, ASK_MAX)) && maybe(value.no, (v) => line(v, PERSON_MAX)) ? null : "Not an ask";
@@ -100,6 +104,7 @@ export function entryProblem(id: string, value: unknown): string | null {
 /** Every thing with who asks for it, by name. An ask counts only when the person it names wrote it, or when it was answered. */
 export function rowsOf(entries: readonly Entry[], me: string, today: string): Row[] {
   const check = checkOf(entries, today), seen = new Map<string, Seen>(entries.flatMap((e) => (e.value.kind === "seen" ? [[itemKey(e.id.slice(2)), e.value]] : [])));
+  const offers = new Map<string, Offer>(entries.flatMap((e) => (e.value.kind === "offer" ? [[itemKey(e.id.slice(2)), e.value]] : [])));
   const asks = new Map<string, AskRow[]>(), pictures = new Map<string, string>(entries.flatMap((e) => (e.value.kind === "picture" ? [[itemKey(e.id.slice(2)), e.value.url]] : [])));
   for (const e of entries) {
     if (e.value.kind !== "ask") continue;
@@ -111,14 +116,15 @@ export function rowsOf(entries: readonly Entry[], me: string, today: string): Ro
   return entries.flatMap((e): Row[] => {
     if (e.value.kind !== "item") return [];
     const all = (asks.get(e.id) ?? []).filter((a) => a.id !== (e.value as Item).holder?.id), mine = all.find((a) => a.id === me), picture = pictures.get(e.id);
-    const last = lastSeen(e.value, seen.get(e.id)), look = toLook(e.value, seen.get(e.id), check);
-    return [{ key: e.id, seq: e.seq, item: e.value, ...(picture ? { picture } : {}), asks: all.filter((a) => !a.no).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)), ...(mine ? { mine } : {}), ...(last ? { last } : {}), ...(look ? { look } : {}) }];
+    const last = lastSeen(e.value, seen.get(e.id)), look = toLook(e.value, seen.get(e.id), check), offer = offerOf(e.value, offers.get(e.id));
+    return [{ key: e.id, seq: e.seq, item: e.value, ...(picture ? { picture } : {}), asks: all.filter((a) => !a.no).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)), ...(mine ? { mine } : {}), ...(last ? { last } : {}), ...(look ? { look } : {}), ...(offer ? { offer } : {}) }];
   }).sort((a, b) => fold(a.item.name).localeCompare(fold(b.item.name)) || a.key.localeCompare(b.key));
 }
-/** My pictures of what is no longer shared, when I last saw such a thing, and my asks that are over: I have the thing now, or it is no longer shared. Whoever asked clears it away, so handing over can be undone. */
+/** My pictures of what is no longer shared, when I last saw such a thing, what I wanted somebody else to look after and somebody does, and my asks that are over: I have the thing now, or it is no longer shared. Whoever asked clears it away, so handing over can be undone. */
 export const leftOver = (entries: readonly Entry[], me: string): Entry[] =>
   entries.filter((e) => {
     if (e.value.kind === "picture" || e.value.kind === "seen") return e.by === me && !entries.some((i) => i.id === `i:${e.id.slice(2)}`);
+    if (e.value.kind === "offer") return e.by === me && offerIsOver(e, entries);
     if (e.value.kind !== "ask" || !e.id.endsWith(`~${me}`)) return false;
     const thing = entries.find((i) => i.id === `i:${e.id.slice(2, e.id.indexOf("~"))}`)?.value;
     return thing?.kind !== "item" || thing.holder?.id === me;
@@ -222,6 +228,7 @@ export function broken(item: Item, who: Person, note: string, today: string): It
   const words = clean(note, FAULT_MAX);
   return { ...item, fault: { id: who.id, name: who.name, on: today, ...(words ? { note: words } : {}) } };
 }
+export const lookedAfterBy = (item: Item, who: Person): Item => ({ ...item, owner: { id: who.id, name: who.name } });
 export const works = (item: Item): Item => without(item, "fault");
 export interface Told { name: string; place: string; about: string; ask: boolean; /** Its small picture, empty for none. It is kept beside the thing. */ picture: string }
 /** What was typed, as it is kept. The rest of the thing stays. */
@@ -270,12 +277,12 @@ export const asksText = (asks: readonly AskRow[]): string =>
   asks.length === 0 ? "" : asks.length === 1 ? `${asks[0]?.name} asks for it` : `${asks[0]?.name} and ${asks.length === 2 ? asks[1]?.name : `${asks.length - 1} others`} ask for it`;
 /** The second line of a row in the list. */
 export const rowText = (row: Row, me: Me, today: string): string =>
-  [(!row.item.holder && lostText(row, me, today)) || stateText(row.item, me, today), row.item.holder ? "" : row.item.place, asksText(row.asks.filter((a) => a.id !== me.id))].filter(Boolean).join(" · ");
+  [(!row.item.holder && lostText(row, me, today)) || stateText(row.item, me, today), row.item.holder ? "" : row.item.place, asksText(row.asks.filter((a) => a.id !== me.id)), row.offer ? NEEDS : ""].filter(Boolean).join(" · ");
 export function sumText(rows: readonly Row[]): string {
   const out = rows.filter((r) => r.item.holder).length;
   return `${rows.length} ${rows.length === 1 ? "thing" : "things"}${out ? `, ${out} in use` : ""}`;
 }
 export const search = (rows: readonly Row[], query: string): Row[] => {
   const words = fold(query).split(/\s+/).filter(Boolean);
-  return rows.filter(({ item, last }) => { const all = fold([item.name, item.place, item.about, item.fault ? `does not work broken ${item.fault.note ?? ""}` : "", last?.not ? "not found lost" : "", item.holder?.name, item.owner.name].filter(Boolean).join(" ")); return words.every((w) => all.includes(w)); });
+  return rows.filter(({ item, last, offer }) => { const all = fold([item.name, item.place, item.about, item.fault ? `does not work broken ${item.fault.note ?? ""}` : "", last?.not ? "not found lost" : "", offer ? NEEDS : "", item.holder?.name, item.owner.name].filter(Boolean).join(" ")); return words.every((w) => all.includes(w)); });
 };

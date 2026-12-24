@@ -137,15 +137,16 @@ export const stepLines = (steps: readonly StepResult[]): string[] =>
   steps.map((s, i) => `${i + 1}. ${s.say} (${MARK[s.state]}${s.state === "passed" || s.state === "failed" ? `, ${s.ms} ms` : ""})${s.note ? `\n   ${s.note}` : ""}`);
 /**
  * The last run as plain text for a bug ticket: what was done, where it stopped, what was there, and the page's own errors. `other`:
- * its steps cut to fit somewhere, and what to say of the picture there ("" for nothing).
+ * its steps cut to fit somewhere, what to say of the picture there ("" for nothing), and the calls to a server that failed.
  */
-export function reportText(name: string, r: LastRun, when: string, other: { steps?: readonly string[]; picture?: string } = {}): string {
+export function reportText(name: string, r: LastRun, when: string, other: { steps?: readonly string[]; picture?: string; calls?: readonly string[] } = {}): string {
   const out = [`${r.said}`, "", `Page check: ${name}`, `When: ${when}`];
   if (r.url) out.push(`Page at the end: ${r.url}`);
   if (r.width) out.push(`Page width: ${r.width} px`);
   out.push("", "Steps", ...(other.steps ?? stepLines(r.steps)));
   out.push("", r.errorsKnown ? (r.errors.length ? "Errors the page reported" : "The page reported no errors.") : "This browser engine can't list the page's errors.");
   r.errors.forEach((e) => { out.push(`- ${e}`); });
+  if (other.calls?.length) out.push("", "Calls to a server that failed during the run", ...other.calls.map((c) => `- ${c}`));
   const picture = other.picture ?? (r.hasPicture ? "A picture of the failing step is kept in Mini." : "");
   if (picture) out.push("", picture);
   return `${out.join("\n")}\n`;

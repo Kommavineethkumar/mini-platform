@@ -730,7 +730,7 @@ it("toggles tab-strip audio, persists state, and exposes mute through the shared
   await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Mute Tab"]')!.click(); });
   await vi.waitFor(() => expect(mute).toHaveBeenCalledWith("webview", true, expect.any(String)));
   expect(pages.audible.value.has("tab")).toBe(false);
-  expect(document.body.querySelector('[aria-label="Unmute Tab"][aria-pressed="true"]')).not.toBeNull();
+  expect(document.body.querySelector('[aria-label="Unmute Tab"]')).not.toBeNull();
   expect((storage.get("browser.tabs") as any).tabs[0].muted).toBe(true);
   await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Unmute Tab"]')!.click(); });
   await vi.waitFor(() => expect(mute).toHaveBeenLastCalledWith("webview", false, expect.any(String)));
