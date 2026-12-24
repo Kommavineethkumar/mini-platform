@@ -1,4 +1,4 @@
-import type { Update } from "./core";
+import type { Health, Update } from "./core";
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
@@ -30,6 +30,12 @@ export function streak(feed: readonly Pick<Update, "createdAt">[], now = Date.no
   let n = 0;
   while (days.has(day)) { n++; day--; }
   return n;
+}
+
+/** The health chips over the list: each kind with how many there are, worst first. None when every check-in says the same. */
+export function healthCounts(feed: readonly Pick<Update, "health">[]): { health: Health; count: number }[] {
+  const counts = (["off_track", "at_risk", "on_track"] as const).map(health => ({ health, count: feed.filter(u => u.health === health).length })).filter(c => c.count > 0);
+  return counts.length > 1 ? counts : [];
 }
 
 /** Whether a check-in matches a search: every word must appear in its text, author or title. */
