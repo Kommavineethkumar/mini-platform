@@ -1,6 +1,6 @@
 // "Remind me in the morning": a switch and a time. What it may say and when is in remind.ts.
 import { mini } from "@mini/sdk";
-import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle } from "@mini/kit";
+import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle, textPx } from "@mini/kit";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { words } from "./api";
 import { isClock, keepReminder, readReminder, type Reminder } from "./remind";
@@ -41,7 +41,7 @@ export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /*
       <form class="fields" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <div>
           <SettingRow first title="Morning reminder" sub={`Says what you planned for tonight${team ? ", when you cook a shared dinner or bring something to it, and when nobody cooks it yet" : ""}. Nothing on other days, and only while Mini is open.`} control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
-          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={130} />} />}
+          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={textPx(130)} />} />}
         </div>
         <ErrorNote error={error} />
       </form>

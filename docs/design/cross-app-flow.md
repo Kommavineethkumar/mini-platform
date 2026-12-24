@@ -21,7 +21,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Agent** (`ask.agent`): `prompt` (string); `attachments[]`, each `{ kind: "page", title, url, text }`. `text` is the page's visible text up to 4000 characters, or the person's selection. Nothing else: no profile, engine, cookie, history, tab id or webview id.
 
-**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, `from`, where the words came from, read with `parseSource`, `ran` of a `terminal` one, and `reply`, who waits for the answer), `send`, `source`, `chat` (of `ask.agent` only); `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
+**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, `from`, where the words came from, read with `parseSource`, `ran` of a `terminal` one, and `reply`, who waits for the answer), `send`, `source`, `chat` (of `ask.agent` only), `elsewhere` (of `source: "elsewhere"` only: its once-only id and the project picked); `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
 
 **Terminal to Agent** (`ask.agent`, "Ask the Agent about it"): one attachment `{ kind: "terminal", title, text, ran? }`. `ran` is exactly `{ command, cwd?, session? }`, sent only for a command that failed by itself, is one line and holds nothing that looks like a secret (`apps/terminal/src/askLast.ts` `ranHere`, `apps/terminal/test/last-command.test.ts`). The Agent checks each field and drops any other (`apps/agent/src/core/launch.ts` `ranOf`, `apps/agent/test/launch.test.ts`), keeps it with the message and leaves it out of the prompt (`apps/agent/test/controller.test.ts`). It is where the command of "Run … again to check the fix" comes from, never a model's words (`apps/agent/src/ui/afterChanges.tsx`, `apps/agent/test/after-changes.ui.test.tsx`).
 
@@ -34,6 +34,29 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | File in the Editor | the state of `editor.front`: `{ path, name, line, selection?: { from, to }, unsaved? }`, never a word of the file (`apps/editor/src/frontLink.ts`, `apps/editor/test/frontLink.ui.test.tsx`) | `editor.read.v1` with `{ path }`: the saved file |
 
 `@` and two letters ask `editor.files.recent.v1` with `{}` once, git's `status` once and `files.search.v1` with `{ query, byteBudget: 1 }` (names only); a file is read when it is picked (`apps/agent/test/your-work.ui.test.tsx`).
+
+**Things of other apps, to the Agent** (picked with `@`, `apps/agent/src/ui/appMentions.ts`). Asked by the person's own view while the list is open, never by a run; each app is asked by its own read-only action and an app that does not answer is asked once:
+
+| Row | What the list asks | What a pick puts on the message |
+|---|---|---|
+| a Board task | `teamboard.tasks.list.v1` with `{ query?, limit: 200 }` | the same action again with the title as `query`: title, column, due day, assignee's name, labels, what it waits for, notes. `from` is `{ kind: "task", id, title, place }`, and the tag the model sees has `task-id` |
+| a Schedule event | `schedule.events.list.v1` with `{ from, to, limit: 100 }`, today and 30 days on, once for each opening | title, day, times, link, host, people and notes, from that answer. `from` is `{ kind: "event", id, day, title, place }`, the tag has `event-id` and `event-day`. An event marked `busy` is never offered. One marked `private` comes with its words only while the person lets Chat read their Only me events; its chip has `private: true`, and the run counts as private, as one that read it does |
+| an app in Builder | `builder.apps.list.v1` with `{ find? }` | name, about, version, and that its code was not read. `from` is `{ kind: "app", id, title, place }`, `id` the `draftId`; the tag has `app-id` |
+| a file | as above | read with `{ path }` by `files.read.v1`, else `editor.read.v1`: its text from the preview Files answers (`preview.source`, else `content`, else `rows` as a table), at most 40,000 characters with a last line when it was cut (`apps/agent/src/core/fileText.ts`). `from` is `{ kind: "file", path }`, so its chip opens in Files |
+
+What is open beside the chat, by its name (`beside.item`, CONTRACT § 5; `Add › What's beside this`, `apps/agent/src/ui/besideItems.ts`): an app says which one thing its view has open, the shell tells the Agent alone while that view is on screen, and nothing is read before the person's press.
+
+| Exit | What the app says | What the press asks | What does not go |
+|---|---|---|---|
+| Board `apps/teamboard/src/Board.tsx`, the open task | `{ kind: "task", id, title }` | `teamboard.task.get.v1` with `{ id }` | its notes, people and dates, until the press |
+| Schedule `apps/schedule/src/App.tsx`, the open event | `{ kind: "event", id, day, title }`, the day of the occurrence that is open | `schedule.event.get.v1` with `{ id: "<id>@<day>" }` | an Only me event, and any event of a personal workspace: nothing is said |
+| Reader `apps/reader/src/App.tsx`, the open PDF | `{ kind: "document", path, title }` | `reader.text.v1` with `{ path, maxChars }` | a PDF from outside the workspace folder; the page and the selection |
+| Editor `apps/editor/src/App.tsx`, the file in front | `{ kind: "file", path, title }` | the read action `Attach files…` uses, with `{ path }` | a draft, a file from elsewhere, one that is not text or may hold passwords or keys (`frontNow`); edits not saved |
+| Builder `apps/builder/src/ui/App.tsx`, the open app | `{ kind: "app", id, title }`, nothing on Start | `builder.apps.list.v1` with `{}`, and the one with that id | its code |
+
+The chip is the one the "@" pick of the same thing gives, so a thing is on a message once however it was found. Tests: `apps/agent/test/beside-chips.test.tsx`, `ui/shell/src/state/besideViews.test.ts`, one in each app.
+
+Tests: `apps/agent/test/app-mentions.test.tsx` and `private-attachments.test.ts`, which read the answers those apps' own code gives.
 
 **The same chat again** (the fix still fails). Every field is optional and additive:
 
@@ -64,7 +87,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 The attachment told again holds this run only: its errors, "(new)" beside one the chat was not told of, and the end of its output, with what looks like a secret covered. A pass sends the command, folder, exit code and time, not the output.
 
-**Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
+**Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`. `context: { workspace, project? }` goes along only when the run, or the chat, works in another workspace than the window: Mini goes there first and refuses a place that is not the person's. The same `context` goes with a note of such a run (Notes, `{ noteId }`), there also for another project of the same workspace (`apps/agent/src/core/worksIn.ts`, `apps/agent/test/works-in.test.tsx`).
 
 **Any app to the Editor, Files or Terminal** (coding hand-offs, CONTRACT § 3.8; no capability needed, and one app that takes it opens at once):
 
@@ -374,6 +397,27 @@ memory while the PDF is open, stores none of it, and gives it to no action: `rea
 | `apps/agent/src/ui/AnswerSources.tsx` `openSource`, `Chat.tsx` `SentChip` | `sourceView(ref)`: the page's address, a PDF's path, page and quote, or a note's or chat's id | the Browser, the Reader, Notes or the Agent, on the person's press | the same `from`; nothing is built for a private tab | `apps/agent/test/answer-sources.test.tsx` |
 | `apps/agent/src/ui/WhereFrom.tsx` ("Where does this come from?", "Check against its sources") | Open: `sourceView(ref)` with the passage as `quote`. Save to Notes: `{ capture: { title, selection, quoted: true, app, prefer }, kinFrom }`, `selection` the words, the passage as a quote and its source line, card and routing numbers hidden | the Browser, the Reader, Notes, on the person's press; saved only when they press Save in Notes' sheet | neither button is shown, and the places are taken off what was gathered (`gatherReads`) | `apps/agent/test/where-from-reads.test.ts`, `where-from.ui.test.tsx` |
 | `apps/agent/src/ui/CompareCard.tsx` (labs, Compare sources): a quote, Save to Notes | a quote: `sourceView` of its source with the quote and, for a PDF, its page. Save to Notes: `saveToNotesView` as above with the table, `## Quotes` (each found quote and its source line) and `## Sources` | the Browser, the Reader or Notes, on the person's press | only attached sources are compared, so no private tab; a run that used a private tab sends no address and no source line | `apps/agent/test/compare-ui.test.tsx`, `compare.test.ts` |
+| `apps/agent/src/ui/AskElsewhere.tsx` ("Ask in another project…" on a message of the person's own) | the Agent's own view with `context` `{ workspace, account?, org?, project? }` and `{ source: "elsewhere", crossing, prefill, attachments?, data: { project } }`: the words of that message, at most 20,000 characters, and of what it carried only web pages, `{ kind: "page", title, url }`, the address through `sourceUrl`. `crossing` is used once; it is always a draft (`DRAFT_ONLY`), in a saved chat of its own | the Agent in the workspace or project the person presses; Mini goes there first | no row in a chat with a run that used a private tab, ran Incognito or is walled in a Room, in a window in a Room, or in a bot's, mail's or task's chat (`askableMessage`) | `apps/agent/test/ask-elsewhere.test.ts`, `ask-elsewhere.ui.test.tsx` |
+
+## What the Agent opens after a run
+
+A chip under a finished answer, or the button on an opened step, opens what the run made. Only the person's own press opens one. What crosses is
+an id or a path and nothing else: no title, no text, nothing of the chat. The ids come from the answers of the run's own steps and are checked
+(`apps/agent/src/core/madeThings.ts`), and an action counts only when the app that owns the id declares it. `context` goes along only when the
+run worked in another workspace or project than the one in front (for a file, another workspace: its projects share the folder). An app that is not here has no chip. All of it is
+`apps/agent/src/ui/MadeRow.tsx` `openMade`, tested in `apps/agent/test/made-things.test.ts` and `made-row.test.tsx`.
+
+| After | Opens | View params |
+|---|---|---|
+| `notes.create`, `append`, `copy`, `update`, `restore`, `todo.add`, `todo.set`, `meeting.start` | the note in Notes | `{ noteId }` |
+| `teamboard.task.create`, `update` | the task on its board, in the project the call named | `{ task }` |
+| `schedule.event.create`, also when the event was there already | the event on its day in Schedule | `{ eventId, day }` |
+| `builder.draft.create`, `builder.app.change` | the app in Builder | `{ project }` |
+| `recipes.save`; `recipes.routine.create` | the recipe; the routine | `{ recipeId }`; `{ tab: "routines", routineId }` |
+| `files.write`, `create`, `picture.keep`; `folder.create`, `write.many` | the file in Files; the folder | `{ path }`; `{ folder }` |
+| `editor.write` | the file in the Editor | `{ path }` |
+| Flashcards `cards.add`; Trips, Cookbook, Bills, Habits, Chores, Belongings, People and Keep in touch when they add or change one | the deck, trip, dish, bill, habit, chore, thing or person | `{ deck }`, `{ trip }`, `{ dish }`, `{ bill }`, `{ habit }`, `{ chore }`, `{ thing }`, `{ person }` |
+| `spending.add`, `update` | the entry in its month | `{ month, entry }` |
 
 ## Put on a board from research apps
 
