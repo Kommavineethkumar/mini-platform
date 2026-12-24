@@ -9,16 +9,18 @@
 import { AppIcon, Button, Icon, ago } from "@mini/kit";
 import type { ApprovalRequest } from "@mini/types";
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn } from "../state/deskHourStore";
 import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
-import { entryTitle, greetingLine, NOW_SHOWN, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
+import { entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
+import { showHomeRequests } from "../state/homeShown";
 import { columns, CORE } from "../state/layout";
 import { pageIcon, resolvePage } from "../state/pages";
 import { waitText } from "../state/requestSnooze";
+import type { SbEntry } from "../state/sidebarModel";
 import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/resumeModel";
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
 import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
@@ -29,7 +31,8 @@ import { MiseCard } from "./MiseCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
 import { sidebarCommand } from "./sidebar/commands";
-import { EntryIcon } from "./sidebar/rows";
+import { EntryIcon, EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
+import { SnoozePicker } from "./sidebar/SnoozePicker";
 import { askerName } from "./tideAsks";
 import { frameUserName } from "./frames/model";
 import "./home.css";
@@ -76,7 +79,22 @@ function AskLine({ column }: { column: number }) {
 
 const review = (r: ApprovalRequest) => { reviewRequestId.value = r.id; };
 
-function NowItem({ row }: { row: NowRow }) {
+/** A right-click, or the menu key, on a row opens the same menu the row has in the sidebar. */
+type OnMenu = (m: MenuAt) => void;
+function menuProps(e: SbEntry, onMenu: OnMenu) {
+  return {
+    onContextMenu: (ev: MouseEvent) => {
+      ev.preventDefault();
+      const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+      const byKey = ev.clientX === 0 && ev.clientY === 0; // the menu key reports no place of its own
+      onMenu({ e, x: byKey ? r.left : ev.clientX, y: byKey ? r.bottom : ev.clientY });
+    },
+  };
+}
+
+const STATE_WORDS = { needs: "Waiting on you", done: "Finished", working: "Working" } as const;
+
+function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
   if (row.kind === "request") {
     const r = row.request;
     const from = r.actor.kind === "agent" || r.actor.kind === "app" ? r.actor.appId : null;
@@ -98,35 +116,39 @@ function NowItem({ row }: { row: NowRow }) {
   const e = row.entry;
   return (
     <li>
-      <button type="button" class="home-row" data-state={row.kind} onClick={() => void sidebarCommand(e, "activate")}>
+      <button type="button" class="home-row" data-state={row.kind} onClick={() => void sidebarCommand(e, "activate")} {...menuProps(e, onMenu)}>
         <span class="home-row-icon"><EntryIcon e={e} size={18} agentMark={false} /></span>
         <span class="home-row-text">
           <span class="home-row-title">{entryTitle(e)}</span>
-          <span class="home-row-sub">{appName(e.appId)}</span>
+          <span class="home-row-sub">{row.kind === "done" && row.at ? `${appName(e.appId)} · ${ago(row.at, now.value)}` : appName(e.appId)}</span>
         </span>
-        <span class="home-state">{row.kind === "needs" ? "Waiting on you" : "Working"}</span>
+        <span class="home-state">{STATE_WORDS[row.kind]}</span>
       </button>
     </li>
   );
 }
 
-function RightNow({ rows }: { rows: readonly NowRow[] }) {
+function RightNow({ rows, onMenu }: { rows: readonly NowRow[]; onMenu: OnMenu }) {
   const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, NOW_SHOWN);
+  useEffect(() => { showHomeRequests(shown.flatMap((r) => (r.kind === "request" ? [r.request.id] : []))); });
+  useEffect(() => () => showHomeRequests([]), []);
   if (!rows.length) return null;
   const more = rows.length - NOW_SHOWN;
   return (
     <HomeSection title="Right now" name="now" more={more > 0 && (
       <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${more} more`}</Button>
     )}>
-      <ul class="home-list">{(all ? rows : rows.slice(0, NOW_SHOWN)).map((r) => <NowItem key={r.key} row={r} />)}</ul>
+      <ul class="home-list">{shown.map((r) => <NowItem key={r.key} row={r} onMenu={onMenu} />)}</ul>
     </HomeSection>
   );
 }
 
-function RecentItem({ row, column }: { row: RecentRow; column: number }) {
+function RecentItem({ row, column, onMenu }: { row: RecentRow; column: number; onMenu: OnMenu }) {
   return (
     <li>
-      <button type="button" class="home-row" onClick={() => { if (row.kind === "entry") void sidebarCommand(row.entry, "activate"); else openHere(column, row.view.appId, row.view.viewId, row.view.params); }}>
+      <button type="button" class="home-row" onClick={() => { if (row.kind === "entry") void sidebarCommand(row.entry, "activate"); else openHere(column, row.view.appId, row.view.viewId, row.view.params); }}
+        {...(row.kind === "entry" ? menuProps(row.entry, onMenu) : {})}>
         <span class="home-row-icon">
           {row.kind === "entry" ? <EntryIcon e={row.entry} size={18} agentMark={false} />
             : row.view.appId === CORE ? <Icon name={pageIcon(row.view.viewId)} size={18} /> : <AppIcon src={api.iconUrl(row.view.appId)} size={18} fallback="box" />}
@@ -140,11 +162,11 @@ function RecentItem({ row, column }: { row: RecentRow; column: number }) {
   );
 }
 
-function Recent({ rows, column }: { rows: readonly RecentRow[]; column: number }) {
+function Recent({ rows, column, onMenu }: { rows: readonly RecentRow[]; column: number; onMenu: OnMenu }) {
   if (!rows.length) return null;
   return (
     <HomeSection title="Pick up where you left off" name="recent">
-      <ul class="home-list home-pairs">{rows.map((r) => <RecentItem key={r.key} row={r} column={column} />)}</ul>
+      <ul class="home-list home-pairs">{rows.map((r) => <RecentItem key={r.key} row={r} column={column} onMenu={onMenu} />)}</ul>
     </HomeSection>
   );
 }
@@ -175,6 +197,20 @@ function Apps({ column }: { column: number }) {
 
 // ------------------------------------------------------------------ the page
 
+/** The arrow keys go between the question, the rows and the tiles by where they are; a key something else used is left alone. */
+function onPageKey(ev: KeyboardEvent): void {
+  if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.isComposing || !ev.key.startsWith("Arrow")) return;
+  const page = ev.currentTarget as HTMLElement;
+  const stops = [...page.querySelectorAll<HTMLElement>(".home-ask-input, .home-row, .home-app")];
+  const at = stops.indexOf(ev.target as HTMLElement);
+  // In the question, Left and Right move the caret.
+  if (at < 0 || (stops[at] instanceof HTMLInputElement && (ev.key === "ArrowLeft" || ev.key === "ArrowRight"))) return;
+  const to = nextStop(stops.map((el) => el.getBoundingClientRect()), at, ev.key);
+  if (to === null) return;
+  ev.preventDefault();
+  stops[to]?.focus();
+}
+
 /** Views closed lately that can still be named and are not open. */
 function closedViews(): EmptyRecent[] {
   return emptyPaneRecents(recents.value, layout.value.items, (appId, viewId) => (appId === CORE ? (resolvePage(viewId).def?.title ?? null) : recentViewName(appById.value.get(appId)?.manifest, viewId)));
@@ -198,15 +234,23 @@ export function EmptyPaneApps({ column, note }: { column: number; note?: Compone
 export function Home({ column, note }: { column: number; /** A line about this pane itself, above everything (ForkBranch.tsx). */ note?: ComponentChildren }) {
   // The rows are the sidebar's, which a narrow or popped-out window does not mount.
   useEffect(() => { wireSidebar(); }, []);
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = page.current;
+    el?.addEventListener("keydown", onPageKey);
+    return () => el?.removeEventListener("keydown", onPageKey);
+  }, []);
   const t = now.value;
   // Titles stay off the page while Mini is locked or the person is presenting; the page itself stays.
   const quiet = lockedNow.value || audienceContext.value.presenting;
   const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t);
   const recent = live ? recentRows(entries.value, closedViews(), live.covers, t, appName) : [];
+  const waits = live?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
+  const [menu, setMenu] = useState<MenuAt | null>(null);
   const user = frameUserName.value;
   const desk = deskHourOn.value;
   return (
-    <div class="home" data-home-size="full">
+    <div ref={page} class="home" data-home-size="full">
       {desk && <HourLight />}
       <div class="home-col">
         <header class="home-head">
@@ -221,11 +265,20 @@ export function Home({ column, note }: { column: number; /** A line about this p
         <SeasonCard />
         <MiseCard />
         <NextThingCard />
-        {live && <RightNow rows={live.rows} />}
-        {desk && <DeskToday column={column} />}
-        <Recent rows={recent} column={column} />
+        {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
+        <div class="home-main">
+          <div class="home-side">
+            {live && <RightNow rows={live.rows} onMenu={setMenu} />}
+            {desk && <DeskToday column={column} />}
+          </div>
+          <Recent rows={recent} column={column} onMenu={setMenu} />
+        </div>
         <HomeSection title="Apps" name="apps"><Apps column={column} /></HomeSection>
+        <div class="sr-only" role="status">{waits ? `${waits} waiting on you` : ""}</div>
       </div>
+      {menu && !menu.snooze && <EntryMenu m={menu} onClose={() => setMenu(null)} onSnooze={setMenu} />}
+      {menu?.snooze && !menu.pick && <SnoozeMenu e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onPick={() => setMenu({ ...menu, pick: true })} />}
+      {menu?.snooze && menu.pick && <SnoozePicker e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onBack={() => setMenu({ ...menu, pick: false })} />}
     </div>
   );
 }

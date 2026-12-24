@@ -10,8 +10,10 @@ import { presenting } from "../state/audience";
 import { emptyLayout, type ShellLayout } from "../state/layout";
 import { layoutMode } from "../state/layoutModeModel";
 import { NOW_SHOWN } from "../state/home";
+import { homeRequests } from "../state/homeShown";
 import { now } from "../state/sidebar";
 import { apps, contexts, layout, pendingRequests, recents, reviewRequestId, winW } from "../state/store";
+import { requestToasts } from "./Overlays";
 import { Panes } from "./Panes";
 
 const sb = vi.hoisted(() => ({ entries: null as unknown as { value: SbEntry[] }, command: vi.fn(async () => undefined) }));
@@ -128,4 +130,41 @@ it("presenting takes every title off the page", () => {
   act(() => { presenting.value = true; });
   expect(sections()).toEqual(["apps"]);
   expect(root.textContent).not.toMatch(/Launch plan|Task a|checklist/);
+});
+
+it("a request the page is showing has no toast on top of it; it gets one when the page goes", () => {
+  pendingRequests.value = [request as never];
+  show();
+  expect([...homeRequests.value]).toEqual(["q1"]);
+  expect(requestToasts(false, NOW)).toEqual([]);
+  expect(root.querySelector(".home [role=status]")?.textContent).toBe("1 waiting on you");
+  act(() => { presenting.value = true; });
+  expect(homeRequests.value.size).toBe(0);
+  act(() => { presenting.value = false; });
+  act(() => render(null, root));
+  expect(requestToasts(false, NOW)).toHaveLength(1);
+});
+
+it("a row has the menu it has in the sidebar", () => {
+  sb.entries.value = [{ ...note, actions: [{ id: "pin", label: "Pin note" }] }];
+  show();
+  act(() => { rows("recent")[0]?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })); });
+  expect(document.body.textContent).toContain("Pin note");
+});
+
+it("the arrow keys move between the question and what is under it", () => {
+  sb.entries.value = [note];
+  show();
+  const input = root.querySelector<HTMLInputElement>(".home-ask-input"), [first] = rows("recent");
+  if (!input || !first) throw new Error("no page");
+  const at = (el: Element, top: number) => vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(0, top, 100, 40));
+  root.querySelectorAll(".home-app").forEach((el, i) => { at(el, 200 + i * 60); });
+  at(input, 0); at(first, 100);
+  const press = (key: string) => { const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }); document.activeElement?.dispatchEvent(ev); return ev.defaultPrevented; };
+  input.focus();
+  expect(press("ArrowLeft")).toBe(false); // the caret's
+  expect(press("ArrowDown")).toBe(true);
+  expect(document.activeElement).toBe(first);
+  expect(press("ArrowUp")).toBe(true);
+  expect(document.activeElement).toBe(input);
 });
