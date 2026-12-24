@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import worker from "../src/worker";
+import worker, { type TripOut } from "../src/worker";
 import costsManifest from "../../sharedcosts/manifest.json";
 import { tripAsked } from "../../sharedcosts/src/trip";
 import costsWorker from "../../sharedcosts/src/worker";
