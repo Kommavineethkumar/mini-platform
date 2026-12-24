@@ -4,7 +4,7 @@
 
 /* ---------------------------------------------------------------- the dock */
 
-.creative-app .huddle { position: fixed; inset-inline-end: var(--sp-4); bottom: var(--sp-4); z-index: 3; display: grid; grid-template-columns: auto auto; align-items: center; column-gap: var(--sp-2); row-gap: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-2xl); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow, none); max-width: min(420px, calc(100vw - var(--sp-8))); animation: huddle-in var(--dur-slow) var(--ease-pop, var(--ease)) both; } /* style-ok: the dock sits over the board, below dialogs and menus, like the wave tray */
+.creative-app .huddle { position: fixed; inset-inline-end: var(--sp-4); bottom: var(--sp-4); z-index: 3; display: grid; grid-template-columns: auto auto; align-items: center; column-gap: var(--sp-2); row-gap: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-15); border: 1px solid transparent; border-radius: var(--r-2xl); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow, none); max-width: min(420px, calc(100vw - var(--sp-8))); animation: huddle-in var(--dur-slow) var(--ease-pop, var(--ease)) both; } /* style-ok: the dock sits over the board, below dialogs and menus, like the wave tray */
 .creative-app .huddle.invite { padding-inline-start: var(--sp-1); }
 
 /* Faces: a short overlapping row in the order people came, each ringed in their own colour. */

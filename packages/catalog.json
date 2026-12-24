@@ -52858,14 +52858,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.29.0",
+    "version": "1.31.0",
     "sha256": "ad2dc6536e7da290df3dca247e55cd91245a5ec1df478bda25bba704da6a1cb4",
     "size": 84305,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.29.0",
+      "version": "1.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54745,6 +54745,39 @@
                 "type": "string",
                 "maxLength": 64,
                 "description": "With repeats: the person's time zone, such as \"Asia/Kolkata\", so the time stays when the clocks change."
+              },
+              "about": {
+                "type": "object",
+                "description": "What it is about, which the reminder can open again: a view of an app by its params, or a web page by its address.",
+                "properties": {
+                  "app": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "The id of the app that shows it."
+                  },
+                  "view": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "params": {
+                    "type": "object",
+                    "description": "The view params that show exactly it."
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": "A web page, in place of params."
+                  },
+                  "workspace": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "The workspace it is kept in."
+                  }
+                },
+                "required": [
+                  "app"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -54790,6 +54823,26 @@
               },
               "timeZone": {
                 "type": "string"
+              },
+              "about": {
+                "type": "object",
+                "properties": {
+                  "app": {
+                    "type": "string"
+                  },
+                  "view": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -54852,6 +54905,26 @@
                     },
                     "timeZone": {
                       "type": "string"
+                    },
+                    "about": {
+                      "type": "object",
+                      "properties": {
+                        "app": {
+                          "type": "string"
+                        },
+                        "view": {
+                          "type": "string"
+                        },
+                        "params": {
+                          "type": "object"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "workspace": {
+                          "type": "string"
+                        }
+                      }
                     }
                   },
                   "required": [
@@ -55479,6 +55552,14 @@
                     },
                     "mine": {
                       "type": "boolean"
+                    },
+                    "corrected": {
+                      "type": "boolean",
+                      "description": "Its writer changed the words later."
+                    },
+                    "takenBack": {
+                      "type": "boolean",
+                      "description": "Its writer took it back. What it said no longer counts."
                     },
                     "handover": {
                       "type": "boolean"
@@ -56409,6 +56490,14 @@
                     "mine": {
                       "type": "boolean"
                     },
+                    "corrected": {
+                      "type": "boolean",
+                      "description": "Its writer changed the words later."
+                    },
+                    "takenBack": {
+                      "type": "boolean",
+                      "description": "Its writer took it back. What it said no longer counts."
+                    },
                     "decided": {
                       "type": "boolean",
                       "description": "Someone marked it as decided."
@@ -56697,6 +56786,14 @@
                     },
                     "mine": {
                       "type": "boolean"
+                    },
+                    "corrected": {
+                      "type": "boolean",
+                      "description": "Its writer changed the words later."
+                    },
+                    "takenBack": {
+                      "type": "boolean",
+                      "description": "Its writer took it back. What it said no longer counts."
                     },
                     "handover": {
                       "type": "boolean"
@@ -57675,6 +57772,14 @@
                     "mine": {
                       "type": "boolean"
                     },
+                    "corrected": {
+                      "type": "boolean",
+                      "description": "Its writer changed the words later."
+                    },
+                    "takenBack": {
+                      "type": "boolean",
+                      "description": "Its writer took it back. What it said no longer counts."
+                    },
                     "handover": {
                       "type": "boolean"
                     },
@@ -57728,6 +57833,29 @@
               "before": {
                 "type": "integer",
                 "description": "There are older messages: pass this as before."
+              },
+              "pinned": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "seq": {
+                      "type": "integer"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "What it says, or the start of a long one."
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "Who pinned it."
+                    }
+                  }
+                },
+                "description": "What the people in it keep at its top, the newest first: often a plan or an address."
               },
               "untrusted": {
                 "type": "object",
@@ -57814,7 +57942,156 @@
             "kind": "other",
             "undo": {
               "state": "partly",
-              "note": "You can take it back in Messages, but it may have been read"
+              "note": "You can correct it or take it back, but it may have been read"
+            },
+            "cost": {
+              "free": true
+            }
+          }
+        },
+        {
+          "id": "platform.team.message.correct.v1",
+          "title": "Correct a message",
+          "description": "Gives a message that an agent sent for the person other words, for a mistake in it. It keeps its place and says that it was edited. The person is asked first and sees the old words and the new ones. Only a message with via can be corrected: one the person wrote themselves is theirs to change. For something new send another message.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
+              },
+              "conversation": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The conversation it is in: its id from platform.team.messages.v1."
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The message's number, as the read or the send gave it."
+              },
+              "was": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "description": "What the message says now, exactly as it was read. The person sees it when they are asked."
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "The whole message as it should read, in the person's voice."
+              },
+              "mention": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "description": "In a channel: who of the @names in the text is told, by name or email address. Whoever it named before and still names need not be listed."
+              }
+            },
+            "required": [
+              "to",
+              "conversation",
+              "seq",
+              "was",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "boolean",
+                "description": "False when there was nothing to change any more."
+              },
+              "seq": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "changed",
+              "seq"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "card": {
+            "kind": "other",
+            "undo": {
+              "state": "partly",
+              "note": "You can correct it again, but the new words may have been read"
+            },
+            "cost": {
+              "free": true
+            }
+          }
+        },
+        {
+          "id": "platform.team.message.takeback.v1",
+          "title": "Take a message back",
+          "description": "Takes back a message the person sent, or an agent sent for them, when they ask for that. Its words are gone for everyone, and a line says so in its place. The person is asked first and sees which message it is. People may have read it already.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
+              },
+              "conversation": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The conversation it is in: its id from platform.team.messages.v1."
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The message's number, as the read or the send gave it."
+              },
+              "was": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "description": "What the message says, exactly as it was read. The person sees it when they are asked."
+              }
+            },
+            "required": [
+              "to",
+              "conversation",
+              "seq",
+              "was"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "boolean",
+                "description": "False when there was nothing to change any more."
+              },
+              "seq": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "changed",
+              "seq"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "card": {
+            "kind": "other",
+            "undo": {
+              "state": "no",
+              "note": "The words are gone for everyone, but they may have been read"
             },
             "cost": {
               "free": true
@@ -58456,6 +58733,14 @@
                     },
                     "mine": {
                       "type": "boolean"
+                    },
+                    "corrected": {
+                      "type": "boolean",
+                      "description": "Its writer changed the words later."
+                    },
+                    "takenBack": {
+                      "type": "boolean",
+                      "description": "Its writer took it back. What it said no longer counts."
                     },
                     "handover": {
                       "type": "boolean"
@@ -63999,14 +64284,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "sha256": "ef643fa81e23c596149f5b2d910a700d3563e6b62cbf7ba622b0022ea248298a",
     "size": 385825,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -75280,19 +75565,19 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.5.1",
-    "sha256": "d6b67b8b47006059a49cd1438e56635e1032265a68ecc6f73571a2aefdd80586",
-    "size": 347539,
+    "version": "0.6.0",
+    "sha256": "8103ccbefe9e224552b2b5b4ca60201c50a306cbd2a0d3a1f6fc39f9b0b5eb37",
+    "size": 357545,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Start a new table, paste one, or take one from a web page.",
+      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
