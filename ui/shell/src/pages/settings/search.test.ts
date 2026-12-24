@@ -224,7 +224,7 @@ describe("close matches", () => {
     expect(closeness("bluetooth", "slate")).toBe(0);
   });
   it("offers the setting that was meant", () => {
-    for (const [q, value, row] of [["passwrod", "accounts", "account-password"], ["micorphone", "voice", "voice-input"], ["wallpapper", "appearance", "look"], ["speek replies", "voice", "voice-speak"], ["turn off notifications", "notifications", undefined]] as const) {
+    for (const [q, value, row] of [["passwrod", "accounts", "account-password"], ["micorphone", "voice", "voice-input"], ["wallpapper", "appearance", "look"], ["speek replies", "voice", "voice-speak"]] as const) {
       expect(searchSettings(all, q), q).toEqual([]);
       const first = nearSettings(all, q)[0];
       expect([first?.value, first?.row], q).toEqual([value, row]);
@@ -241,7 +241,7 @@ describe("close matches", () => {
     expect(near.slice(0, 3)).not.toContain("labs");
   });
   it("finds everyday words for settings that go by another name", () => {
-    for (const [q, value, row] of [["dark theme", "appearance", "theme"], ["night mode", "appearance", "theme"], ["bigger text", "appearance", "text-size"], ["startup", "general", "login-start"], ["voice speed", "voice", "voice-rate"], ["log out", "accounts", "account-status"], ["cookies", "privacy", "delete-history-kinds"], ["mute notifications", "notifications", "dnd"]] as const) {
+    for (const [q, value, row] of [["dark theme", "appearance", "theme"], ["night mode", "appearance", "theme"], ["bigger text", "appearance", "text-size"], ["startup", "general", "login-start"], ["voice speed", "voice", "voice-rate"], ["log out", "accounts", "account-status"], ["cookies", "privacy", "delete-history-kinds"], ["mute notifications", "notifications", "dnd"], ["turn off notifications", "notifications", "show-notifications"]] as const) {
       expect(searchSettings(all, q)[0], q).toMatchObject({ value, row });
     }
   });
