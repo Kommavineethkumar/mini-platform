@@ -70,6 +70,37 @@ export async function rememberTranscript(store: RecentStore, entry: RecentTransc
   }
 }
 
+/** Take one entry out, by when it was said, and give it back for Undo (null when there is none). Rejects when it could not be taken out. */
+export async function forgetOne(store: RecentStore, at: number): Promise<RecentTranscript | null> {
+  const list = readRecent(await store.get(RECENT_KEY));
+  const gone = list.find((e) => e.at === at);
+  if (!gone) return null;
+  const rest = list.filter((e) => e !== gone);
+  await (rest.length ? store.set(RECENT_KEY, rest) : store.delete(RECENT_KEY));
+  return gone;
+}
+
+/** Put back an entry that `forgetOne` took out, in its place by time. Rejects when it could not be written. */
+export async function putBackOne(store: RecentStore, entry: RecentTranscript): Promise<void> {
+  await store.set(RECENT_KEY, readRecent(addRecent(await store.get(RECENT_KEY), entry)));
+}
+
+/** A row of Voice's Recent list (`VoiceSessionState.history`). */
+export interface RecentRow { id: string; text: string; at: number; agent: string | null; reply: string }
+/** A row that comes from what is kept, not from the session: only its first characters, and no answer. */
+export const keptId = (at: number) => `kept${at}`;
+export const isKeptRow = (id: string): boolean => id.startsWith("kept");
+
+/**
+ * What Recent shows: the session's own rows, which know the answer, and then what is kept from before Mini was last started. The
+ * two agree on when something was said, so nothing shows twice.
+ */
+export function recentRows(session: readonly RecentRow[], kept: readonly RecentTranscript[]): RecentRow[] {
+  const said = new Set(session.map((h) => h.at));
+  return [...session, ...kept.filter((e) => !said.has(e.at)).map((e) => ({ id: keptId(e.at), text: e.text, at: e.at, agent: null, reply: "" }))]
+    .sort((a, b) => b.at - a.at).slice(0, RECENT_MAX);
+}
+
 /** Delete what is kept (the setting was turned off, or is off). Best effort, like `rememberTranscript`. */
 export async function forgetRecent(store: RecentStore): Promise<void> {
   try { await store.delete(RECENT_KEY); } catch { /* nothing to undo; the widget shows nothing while the setting is off */ }

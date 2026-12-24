@@ -142,7 +142,7 @@ export class VoiceController {
   /** What was said and could not be turned into words, for Try again (RECORDING_WAITS_MS). */
   private unread: Clip | undefined;
   /** When the words being sent were heard; sending them again does not change it. */
-  private heardAt = 0;
+  heardAt = 0;
   /** Say it, see it (Labs): the shell's command bar takes the words (`voice.sayit`); they are published as heard, never sent. */
   private sayIt = false;
   /** The line Mini says while the agent works, for presenters that want to show it too. */

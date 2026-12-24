@@ -17,6 +17,7 @@ import { ShortcutRecorder } from "./Recorder";
 import { useKeepFocus as useKeepPlace } from "./keepFocus";
 import { useBots } from "./useBots";
 import { MessageList, useMessages } from "./Messages";
+import { useRecent } from "./useRecent";
 import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
 import { MAIN_AGENT, type CallWith } from "../core/call";
@@ -30,6 +31,8 @@ const keepInNotes = (heard: string) => {
   if (!view) return;
   try { mini.ui.openView(view); } catch { try { mini.ui.toastError("Notes could not be opened from here."); } catch { /* not hosted */ } }
 };
+/** The session did it (`forget`, `putBack`). */
+const did = (r: unknown): boolean => (r as { ok?: unknown } | undefined)?.ok === true;
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
 const openAgent = async (latest = false) => {
   const conversationId = latest ? await mini.kv.get<string>("voice.lastConversation").catch(() => "") : "";
@@ -334,6 +337,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
   const who: CallWith = bot ? { id: bot.id, title: bot.title, kind: "bot" } : MAIN_AGENT;
   const call = s.phase === "error" ? null : s.call;
   const messages = useMessages();
+  const recent = useRecent(s.history, cfg.keepRecent);
   useKeepFocus(".talk-card", ".talk-card button", idle ? "idle" : s.phase === "error" ? "error" : "on");
   // What the talk card's sub line no longer prints: the engine, and why the shortcut is limited to this window.
   const talkTip = [s.engineLabel && `Speech recognition: ${s.engineLabel}`, !s.shortcut.supported && (s.shortcut.reason || "System-wide shortcuts do not work in this session.")].filter(Boolean).join(" · ");
@@ -430,7 +434,8 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
       )}
 
       <MessageList list={messages} call={v.call} busy={!idle && s.phase !== "answering"} saying={s.phase === "answering" && s.speaking ? s.text : ""} />
-      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: (text) => v.call("ask", { text }) as Promise<AskResult | undefined> }} empty={!setup && agentOk !== false} />
+      <HistoryList s={{ ...s, history: recent }} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: (text) => v.call("ask", { text }) as Promise<AskResult | undefined> }}
+        onRemove={async ({ id, at }) => did(await v.call("forget", { id, at }))} onPutBack={async () => did(await v.call("putBack"))} empty={!setup && agentOk !== false} />
     </div>
   );
 }
@@ -566,7 +571,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         </div>
         <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
         <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
-        <SettingRow title="Keep my last 5 transcripts" sub="The words of your last 5 requests, when you said them and which bot they went to, for the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them." control={<Toggle on={cfg.keepRecent} label="Keep my last 5 transcripts" onChange={(x) => save({ keepRecent: x })} />} />
+        <SettingRow title="Keep my last 5 transcripts" sub="The words of your last 5 requests, when you said them and which bot they went to, for Recent and the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them." control={<Toggle on={cfg.keepRecent} label="Keep my last 5 transcripts" onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
           <SettingRow first title="When a session starts" sub="Listen at once, or wait until you tap the microphone." control={<Select label="When a session starts" width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} />

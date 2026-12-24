@@ -59,6 +59,10 @@ export const FIX_LABEL = "Fix and send again";
 
 export const COPY_LABEL = "Copy words";
 export const COPIED = "Copied what you said.";
+export const COPIED_START = "Copied the start of what you said. Voice keeps only its first 200 characters.";
+export const REMOVE_LABEL = "Remove from Recent";
+export const REMOVE_FAILED = "It could not be removed. Try again.";
+export const PUT_BACK_FAILED = "It could not be put back.";
 export const COPY_FAILED = "Could not copy: the clipboard is not available here.";
 
 /** Puts what was heard on the clipboard; false when neither the Clipboard API nor the older copy command worked. */

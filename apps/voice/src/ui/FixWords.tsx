@@ -7,7 +7,7 @@ import { askProblem, canAsk, TOO_LONG, type AskResult } from "../core/ownCalls";
 /** Lines enough for the words in a narrow pane, up to a box that still leaves the buttons in sight. */
 const rowsFor = (words: string): number => Math.min(8, Math.max(2, Math.ceil(words.length / 45)));
 
-export function FixWords({ words, who, onSend, onClose }: { words: string; /** Who the words go to. */ who: string; onSend: (text: string) => Promise<AskResult | undefined>; onClose: () => void }) {
+export function FixWords({ words, who, cut, onSend, onClose }: { words: string; /** Voice kept only the start of what was said. */ cut?: boolean; /** Who the words go to. */ who: string; onSend: (text: string) => Promise<AskResult | undefined>; onClose: () => void }) {
   const [text, setText] = useState(words);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,7 +33,7 @@ export function FixWords({ words, who, onSend, onClose }: { words: string; /** W
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
         if (e.key === "Enter" && !e.shiftKey && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); if (!e.repeat) void send(); }
       }}>
-      <TextArea ariaLabel="What you said" rows={rowsFor(words)} value={text} onInput={(t) => { setText(t); setProblem(""); }} error={problem} hint={`Correct what Voice misheard, then send it to ${who}.`} />
+      <TextArea ariaLabel="What you said" rows={rowsFor(words)} value={text} onInput={(t) => { setText(t); setProblem(""); }} error={problem} hint={cut ? `Voice kept only the start of this. Finish it, then send it to ${who}.` : `Correct what Voice misheard, then send it to ${who}.`} />
       <div class="btns">
         <Button size="sm" kind="primary" icon="send" type="submit" disabled={busy || !text.trim()}>Send</Button>
         <Button size="sm" kind="ghost" onClick={onClose}>Cancel</Button>

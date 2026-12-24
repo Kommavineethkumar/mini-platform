@@ -3,8 +3,11 @@
 // is Voice itself (session/provider.ts).
 export const VOICE_APP = "dev.mini.voice";
 
-/** `words {id?}`: everything that was said, not the first part a presenter is sent. `ask {text}`: send these words like spoken ones. */
-export const OWN_CALLS = ["words", "ask"] as const;
+/**
+ * `words {id?}`: everything that was said, not the first part a presenter is sent. `ask {text}`: send these words like spoken ones.
+ * `forget {id, at}`: take a request out of Recent and out of what is kept; `putBack` undoes the last one.
+ */
+export const OWN_CALLS = ["words", "ask", "forget", "putBack"] as const;
 export type OwnCall = (typeof OWN_CALLS)[number];
 export const isOwnCall = (name: string): name is OwnCall => (OWN_CALLS as readonly string[]).includes(name);
 
