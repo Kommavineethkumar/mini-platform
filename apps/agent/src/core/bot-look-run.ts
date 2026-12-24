@@ -3,7 +3,7 @@
 // and may bring them an update. Each model call is held against the one daily limit every background call of Mini shares
 // (core/background-spend.ts) before it goes, and settled with what it cost.
 import { type BackgroundModel, type NoModelReason, resolveBackground } from "./background-model";
-import { BgCapReached, releaseBackground, reserveBackground, settleBackground, toMicros } from "./background-spend";
+import { BgCapReached, type BgReservation, releaseBackground, reserveBackground, settleBackground, toMicros } from "./background-spend";
 import {
   type BotLooks, comingUp, compareLook, gather, isQuiet, localClock, lookHoursOpen, lookPrompt, lookQuestion, looksOf, nextOpenAt, readLookAnswer, type Seen,
 } from "./bot-looks";
@@ -145,7 +145,7 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
   const cap = d.settings.backgroundDailyBudgetUsd;
   /** One call under the day's limit; undefined when there is no room for it. */
   const held = async <T>(usd: number, call: () => Promise<{ out: T; usd?: number; sent: boolean }>): Promise<{ out: T } | undefined> => {
-    let hold;
+    let hold: BgReservation;
     try {
       hold = await reserveBackground(d.kv, { usd, capUsd: cap, now: d.now() });
     } catch (e) {
