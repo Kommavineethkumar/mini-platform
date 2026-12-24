@@ -150,17 +150,23 @@ export function checkList(written: readonly { tool: string; input: unknown }[], 
 
 /** The question before a long list: its first lines, and how many more there are. At most `max` characters. */
 export function listQuestion(title: string, changes: readonly ListedChange[], max = 900): string {
+  let shown = 0;
   const head = `${oneLine(title, 80)}. Make ${changes.length === 1 ? "this change" : `these ${changes.length} changes`}?`;
-  const lines: string[] = [];
-  let size = head.length + 60;
+  // One kind of change is named once, not on every line.
+  const kind = changes[0]?.line.split(" · ", 1)[0] ?? "";
+  const same = changes.length > 1 && changes.every((c) => c.line.startsWith(`${kind} · `));
+  const lines: string[] = same ? [`${kind}:`] : [];
+  let size = head.length + 60 + (lines[0]?.length ?? 0);
   for (const c of changes) {
-    const line = `• ${oneLine(c.line, 110)}`;
-    if (lines.length >= 8 || size + line.length > max) break;
+    const line = `• ${oneLine(same ? c.line.slice(kind.length + 3) : c.line, 110)}`;
+    if (shown >= 8 || size + line.length > max) break;
     lines.push(line);
+    shown++;
     size += line.length + 1;
   }
-  const more = changes.length - lines.length;
-  return [head, ...lines, ...(more ? [`And ${more} more. The whole list is above.`] : [])].join("\n");
+  const more = changes.length - shown;
+  // The card draws what follows an empty line smaller, under the question.
+  return `${head}\n\n${[...lines, ...(more ? [`And ${more} more. The whole list is above.`] : [])].join("\n")}`;
 }
 
 export async function runScript(input: { script: string }, host: ScriptHost): Promise<ScriptResult> {

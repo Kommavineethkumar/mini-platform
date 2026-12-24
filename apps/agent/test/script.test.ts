@@ -124,7 +124,7 @@ describe("the list", () => {
     const changes: ListedChange[] = Array.from({ length: 50 }, (_, i) => ({ n: i + 1, action: ACTIONS[1]!, name: "x", input: {}, line: `Change a note · Note ${i + 1} · title: ${"long ".repeat(30)}` }));
     const q = listQuestion("Give each note a title", changes);
     expect(q.length).toBeLessThanOrEqual(900);
-    expect(q).toMatch(/^Give each note a title\. Make these 50 changes\?\n• Change a note · Note 1/);
+    expect(q).toMatch(/^Give each note a title\. Make these 50 changes\?\n\nChange a note:\n• Note 1/);
     expect(q).toMatch(/And 4\d more\. The whole list is above\.$/);
   });
 
