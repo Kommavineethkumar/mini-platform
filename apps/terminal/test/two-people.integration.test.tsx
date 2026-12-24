@@ -52,6 +52,9 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       // A reply from an older Terminal shows nowhere, and goes when who wrote it shares again.
       await changed.update(`r~old0000000~${t.of("Kim").id}`, { v: 1, kind: "reply", by: "Kim", at: Date.now(), to: first(s).key.slice(2), text: "from before" });
       await until("the old reply at the Portal", () => JSON.stringify(held.entries()).includes("from before"));
+      // What was written after it is at Kim's, so it is too.
+      await changed.update(`s~honest0000~${t.of("Kim").id}`, { ...forged, command: "false" });
+      await has(k, "what came after the old reply", (x) => x.command === "false");
       await k.share(what({ command: "kim's" }));
       await until("the old reply to be gone", () => !JSON.stringify(held.entries()).includes("from before"));
       for (const x of k.list()) if (x.mine && x.command === "kim's") await k.stop(x.key);
