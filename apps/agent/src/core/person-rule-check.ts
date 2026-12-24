@@ -5,8 +5,10 @@
 // read (a time in words, an id in place of a name) is never waved through: the person is asked. What a script, a recipe or a
 // click on a website goes on to do is not in the call, so it is not seen here; the agent has read the rule, and the sheet says so.
 import { classifyActionRisk } from "./permissions";
+import { moneyWords } from "./money-words";
 import { commandsOf, deletes, installs, sends } from "./ready-hooks";
 import type { PersonRule, RuleCheck, RuleKind, RuleOutcome, RuleWhen } from "./person-rules";
+import { foldLatin } from "./languages/shared";
 import { amountOf } from "./stain-amount";
 import { sameCurrency } from "@mini/sdk/stain-amount";
 import type { ActionInfo, RiskClass } from "./types";
@@ -252,38 +254,75 @@ function textAt(input: unknown, key: RegExp): string[] {
   return out;
 }
 
-const fold = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
-const wordsOf = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** Whether what a call says names this person: every word of their name, or their address, or its company (`@acme.com`). */
+const fold = (s: string) => foldLatin(s.normalize("NFKC")).toLowerCase();
+const wordsOf = (s: string) => fold(s).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+const digits = (s: string) => s.replace(/\D/g, "");
+const ADDRESS = /[^\s@,;<>()"']+@[^\s@,;<>()"']+\.[a-z]{2,}/gi;
+/** Whether what a call says names this person: every word of their name, or their address, its company (`@acme.com`) or their number. */
 export function namesPerson(said: string, person: string): boolean {
   const who = fold(person.trim());
   if (who.startsWith("@")) return fold(said).split(/[\s,;<>()]+/).some((w) => w.endsWith(who) || w.endsWith(`.${who.slice(1)}`));
   if (who.includes("@")) return fold(said).split(/[\s,;<>()]+/).includes(who);
+  if (PHONE.test(who)) return digits(who).length >= 7 && digits(said).slice(-9) === digits(who).slice(-9);
   const has = wordsOf(said), want = wordsOf(person);
-  return want.length > 0 && want.every((w) => has.includes(w));
+  // Names in a script without spaces stand inside longer words ("王伟先生").
+  return want.length > 0 && want.every((w) => has.includes(w) || (w.length > 1 && /^\p{Script=Han}+$/u.test(w) && has.some((h) => h.includes(w))));
 }
 
-function peopleHit(check: RuleCheck, c: RuledCall): boolean | "unclear" {
-  const people = check.people ?? [];
+/** The names of a rule's people, and whether an address or a number of each is known, so that another one is somebody else's. */
+export function reachOf(people: readonly string[]): { names: string[]; mail: boolean; phone: boolean } {
+  const mails = people.filter((p) => p.includes("@")), phones = people.filter((p) => PHONE.test(p)), names = people.filter((p) => !p.includes("@") && !PHONE.test(p));
+  return { names, mail: names.length < 2 ? mails.length > 0 : names.every((n) => mails.some((m) => namesPerson(m, n))), phone: names.length < 2 && phones.length > 0 };
+}
+
+/** What Mini could not make out, to say so in the question. */
+export interface Doubt { address?: string; money?: true }
+
+/** An address or a number that is not known to be one of the rule's people may still be theirs ("slee@acme.com" is Sam Lee). */
+function mayBeTheirs(whole: readonly string[], people: readonly string[], doubt: Doubt): boolean {
+  const { names, mail, phone } = reachOf(people);
+  if (!names.length) return false;
+  const others = whole.flatMap((s) => wordsOf(s.replace(ADDRESS, " "))).filter((w) => w.length > 2);
+  for (const s of whole) {
+    if (!mail) for (const a of s.match(ADDRESS) ?? []) {
+      // "Bob <bob@acme.com>" says whose it is.
+      const local = fold(a).split("@")[0];
+      if (!people.some((p) => namesPerson(a, p)) && !others.some((w) => local.includes(w))) { doubt.address = a.slice(0, 60); return true; }
+    }
+    if (!phone && PHONE.test(s.trim()) && digits(s).length >= 7) { doubt.address = s.trim().slice(0, 60); return true; }
+  }
+  return false;
+}
+
+function peopleHit(check: RuleCheck, c: RuledCall, doubt: Doubt): boolean | "unclear" {
+  const people = check.people ?? [], named = (s: string) => people.some((p) => namesPerson(s, p));
   // A command says whom it writes to among its words, if it does.
   const commands = commandsOf(c.action, c.input);
   if (commands) {
-    const named = (s: string) => people.some((p) => namesPerson(s, p));
-    const hit = commands.some((x) => named(x.words.join(" ")));
+    const hit = commands.some((x) => named(x.words.join(" ")) || x.words.some(named));
     // Taken from a file or another command: whom it goes to is not in the words.
     const hidden = commands.some((x) => sends(x) && x.words.some((w) => /[$`]|^@/.test(w)));
-    if (!check.othersOnly) return hit || (hidden ? "unclear" : false);
+    if (!check.othersOnly) return hit || (hidden || mayBeTheirs(commands.filter(sends).flatMap((x) => x.words).filter((w) => w.includes("@") && !/^@/.test(w)), people, doubt) ? "unclear" : false);
     return commands.some((x) => x.words.some((w) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(w) && !named(w))) || (hit ? (hidden ? "unclear" : false) : true);
   }
-  const said = textAt(c.input, RECIPIENT);
-  const idLike = (s: string) => ID_LIKE.test(s) || PHONE.test(s);
-  const readable = said.flatMap((s) => s.split(/[,;<>&]\s*|\s+and\s+/i)).map((s) => s.trim()).filter((s) => s && !idLike(s) && !/^me$/i.test(s));
-  const hidden = said.some(idLike) || textAt(c.input, RAW).length > 0;
-  if (check.othersOnly) return readable.some((s) => !people.some((p) => namesPerson(s, p))) || (hidden ? "unclear" : readable.length || check.kind === "book" ? false : "unclear");
-  if (readable.some((s) => people.some((p) => namesPerson(s, p)))) return true;
-  if (check.kind === "book") return textAt(c.input, TITLE).some((s) => people.some((p) => !p.includes("@") && namesPerson(s, p))) || (hidden ? "unclear" : false);
+  const said = textAt(c.input, RECIPIENT), known = reachOf(people);
+  const isPhone = (s: string) => PHONE.test(s) && digits(s).length >= 7;
+  const parts = said.flatMap((s) => s.split(/[,;<>&]\s*|\s+and\s+/i)).map((s) => s.trim()).filter((s) => s && !/^me$/i.test(s));
+  const readable = parts.filter((s) => !ID_LIKE.test(s) && !isPhone(s)), phones = parts.filter(isPhone);
+  // An id stands for somebody nobody can read; a number does too, unless theirs is known.
+  const hidden = parts.some((s) => ID_LIKE.test(s) && !isPhone(s)) || textAt(c.input, RAW).length > 0;
+  if (check.othersOnly) {
+    if (readable.some((s) => !named(s)) || (known.phone && phones.some((s) => !named(s)))) return true;
+    // "sam@elsewhere.com" says Sam, and is not the address of Sam that is known.
+    if (known.mail && readable.some((s) => s.includes("@") && !people.some((p) => p.includes("@") && namesPerson(s, p)))) return "unclear";
+    return hidden || (!known.phone && phones.length) ? "unclear" : readable.length || phones.length || check.kind === "book" ? false : "unclear";
+  }
+  if (parts.some(named)) return true;
+  if (check.kind === "book" && textAt(c.input, TITLE).some((s) => people.some((p) => !p.includes("@") && namesPerson(s, p)))) return true;
+  if (hidden || mayBeTheirs([...said], people, doubt)) return "unclear";
+  if (check.kind === "book") return false;
   const bare = new Set(textAt(c.input, BARE));
-  return hidden || !readable.some((s) => !bare.has(s)) ? "unclear" : false;
+  return phones.length || readable.some((s) => !bare.has(s)) ? false : "unclear";
 }
 
 const appKey = (id: string) => fold(id.replace(/^dev\.mini\./, ""));
@@ -339,14 +378,18 @@ function costHit(input: unknown, over: number, cur = ""): boolean | "unclear" {
 // ---------------------------------------------------------------- one rule, one call
 
 /** Whether a check is about this call. "unclear" when it may be, and only the person can tell. */
-export function checkHits(check: RuleCheck, c: RuledCall, clock: RuleClock): boolean | "unclear" {
+export function checkHits(check: RuleCheck, c: RuledCall, clock: RuleClock, doubt: Doubt = {}): boolean | "unclear" {
   if (!kindsOf(c).has(check.kind)) return false;
   if (check.apps?.length && !appHit(check.apps, c)) return false;
   if (check.sites?.length && !siteHit(check.sites, c)) return false;
   let unclear = false;
   const part = (hit: boolean | "unclear"): boolean => { if (hit === "unclear") unclear = true; return hit !== false; };
-  if (check.people?.length && !part(peopleHit(check, c))) return false;
-  if (check.over !== undefined) { if (!part(costHit(c.input, check.over, check.cur))) return false; }
+  if (check.people?.length && !part(peopleHit(check, c, doubt))) return false;
+  if (check.over !== undefined) {
+    const cost = costHit(c.input, check.over, check.cur);
+    if (cost === "unclear") doubt.money = true;
+    if (!part(cost)) return false;
+  }
   if (check.when) {
     let spans: SpanRead[];
     if (check.kind === "book") {
@@ -383,14 +426,22 @@ function callsIn(c: RuledCall): RuledCall[] {
 
 const quoted = (r: PersonRule) => `“${r.text}”`;
 
+/** Why Mini asks about a step that a rule may be about, and what would spare the question. */
+function unsure(rule: PersonRule, check: RuleCheck, doubt: Doubt): string {
+  const about = `Your rule ${quoted(rule)} may be about this step.`, names = reachOf(check.people ?? []).names;
+  if (doubt.address) return `${about} Mini cannot tell whether ${doubt.address} is ${names.length > 1 ? "one of them" : names[0]}. An address in the rule settles it.`;
+  if (doubt.money && check.over !== undefined) return `${about} Mini cannot compare its price with ${moneyWords(check.over, check.cur)}.`;
+  return check.then === "stop" ? `${about.slice(0, -1)}, and Mini cannot tell. You decide.` : `Your rule ${quoted(rule)} asks you first.`;
+}
+
 /** What the person's rules say about a call: the strictest one, or nothing. */
 export function judgeCall(rules: readonly PersonRule[], call: RuledCall, clock: RuleClock): RuleHit | undefined {
   let ask: RuleHit | undefined;
   for (const c of callsIn(call)) for (const rule of rules) {
     if (!rule.on || !rule.check) continue;
-    const hit = checkHits(rule.check, c, clock);
+    const doubt: Doubt = {}, hit = checkHits(rule.check, c, clock, doubt);
     if (hit === true && rule.check.then === "stop") return { rule, then: "stop", reason: `Your rule ${quoted(rule)} stopped this step.` };
-    if (hit && !ask) ask = { rule, then: "ask", reason: hit === "unclear" && rule.check.then === "stop" ? `Your rule ${quoted(rule)} may be about this step, and Mini cannot tell. You decide.` : `Your rule ${quoted(rule)} asks you first.` };
+    if (hit && !ask) ask = { rule, then: "ask", reason: hit === "unclear" ? unsure(rule, rule.check, doubt) : `Your rule ${quoted(rule)} asks you first.` };
   }
   return ask;
 }

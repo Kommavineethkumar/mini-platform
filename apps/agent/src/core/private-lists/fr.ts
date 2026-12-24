@@ -1,0 +1,28 @@
+// How private matters are said in French (private-words.ts). Lower case, no accents.
+import type { PrivateWords } from "../languages/shared";
+import { APPS } from "../languages/fr";
+
+const HELD = Object.values(APPS).join("|");
+const TELL = "mets|mettre|mettez|ajoute[rz]?|poste[rz]?|partage[rz]?|envoie[sr]?|envoi\\p{L}*|envoy\\p{L}*|transfer\\p{L}*|transmet\\p{L}*|copie[rz]?|colle[rz]?|dis|dites|dire|previens|prevenir|informe[rz]?|donne[rz]?|ecri\\p{L}*|publie[rz]?|montre[rz]?|rempli\\p{L}*|saisi\\p{L}*|indique[rz]?|communique[rz]?|joins|joindre|inscri\\p{L}*|raconte[rz]?|explique[rz]?|reponds|repondre|fais suivre";
+
+export const private_: PrivateWords = {
+  matters: {
+    health: "dentistes?|orthodontistes?|medecins?|docteurs?|hopital|hopitaux|clinique|chirurgie\\p{L}*|chirurgiens?|urgences medicales|therapeutes?|psychotherap\\p{L}*|psychologues?|psychiatres?|psy|kine|kinesitherap\\p{L}*|osteo|osteopathe?s?|orthophonistes?|gynecolog\\p{L}*|gyneco|dermatologues?|dermato|cardiologues?|ophtalmo(?:logue)?s?|pediatres?|sage-femme|grossesse|(?:suis|est|tombee?) enceinte|enceinte de|fausse couche|fiv|echographies?|irm|prises? de sang|bilan sanguin|analyses? de sang|ordonnance medicale|medicaments?|chimio(?:therapie)?|coloscopie|mammographie|arrets? maladie|conges? maladie|conges? maternite|cure (?:thermale|de desintoxication)|(?:rendez-vous|rdv|dossier|examen|suivi) medica(?:l|ux)",
+    pay: "salaires?|salariale?s?|(?:fiches?|bulletins?) de (?:paie|paye|salaire)|credits? (?:immobilier|auto|conso|etudiant|a la consommation)|prets? (?:immobilier|auto|etudiant|personnel)s?|hypotheque|decouvert bancaire|a decouvert|surendettement|dettes?(?! techniques?)|huissiers?|avis de saisie",
+    law: "avocate|avocat(?! (?:toast|mur))|cabinet d'avocats?|divorc(?:e|es|er)|garde (?:alternee|partagee|des enfants|d'enfants)|pension alimentaire|(?:au|convocation au) tribunal|tribunal judiciaire|prud'?hommes|notaire|droits de succession|titre de sejour|carte de sejour|demande de visa|naturalisation",
+    job: "entretiens? d'embauche|offres? d'emploi|promesse d'embauche|ma candidature|lettres? de motivation|demission(?:ner)?|licenciement\\p{L}*|rupture conventionnelle|chasseu(?:r|se) de tetes|pole emploi|chomage|changer de travail",
+    home: "enterrement(?! de vie)|obseques|funerailles|therapie de couple|therapeute de couple|conseill(?:er|ere) conjugale?|mediation familiale|rupture amoureuse",
+  },
+  loose: "clinique|hopital|hopitaux|medecins?|docteurs?|notaire|avocate?|urgences medicales|chasseu(?:r|se) de tetes",
+  secret: "(?:mots? de passe|code (?:d'entree|d'acces|secret|pin|wifi|alarme|porte|de l'alarme|de la porte|de l'immeuble|du portail)|digicode|cle wifi)(?: (?:du |de la |de l'|pour (?:la |le |l')?)?[\\p{L}-]+(?= ?[:=]))?",
+  plain: "le la les l un une des du de d et ou avec dans en au aux a sur pour par chez sans avant apres mon ma mes notre nos reunion reunions rendez vous rdv appel point visio hebdo hebdomadaire quotidien quotidienne mensuel mensuelle plan planning planification equipe equipes projet projets revue bilan suivi lancement sprint retro retrospective daily standup comite pilotage strategie feuille route trimestre trimestriel budget produit marketing ventes commercial client clients atelier formation presentation demo brouillon preparation mise jour note notes rapport tache taches liste idees nouveau nouvelle ancien premier premiere dernier derniere prochain prochaine aujourd hui demain semaine week end mois annee jour matin midi apres soir nuit lundi mardi mercredi jeudi vendredi samedi dimanche janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre dejeuner petit diner cafe pause rappel libre prive facture factures paiement courses achats transport divers maison bureau loyer voyage vacances vol train hotel heure heures travail",
+  // "Move my trip and tell the team" passes on that it moved, not the trip; "sum up my costs and send them" does.
+  passOn: `(?<!(?:${HELD})(?!\\p{L}).* (?:et|puis) )(?:${TELL})|(?:${TELL})(?=-les )`,
+  refused: "ne|n'\\p{L}+|pas|sans|jamais|sauf|aucune?|rien|excepte|hormis|a part",
+  lookedUp: "(?:d'apres|selon|a partir de|a partir du|depuis|en fonction de|sur la base de) (?:l'|(?:[\\p{L}]+ ))?\\p{L}+|(?:regarde|verifie|consulte|lis|cherche|jette)\\p{L}* (?:[\\p{L}\\p{N}']+ ){1,7}(?:et|puis)|(?:apres|quand|lorsque|des que|une fois|si|pour que|pour qu'|afin que|parce que|puisque).*",
+  mine: `(?:mon|ma|mes|notre|nos|tou(?:s|tes) (?:mes|les|nos))(?= (?:[\\p{L}\\p{N}'-]+ ){0,2}(?:${HELD}))|(?:le|la|les|ces?|cette)(?= (?:${HELD}))(?! rendez-vous)|les rendez-vous|l'(?:agenda|emploi du temps|itineraire)|ce que|ce qui|qui doit`,
+  facts: { contact: "telephones?|tel|portable|numeros?|adresses?|coordonnees|anniversaires?|date de naissance|contacts", money: "montants?|somme|couts?|coute(?:nt)?|prix|combien(?! de temps)|depens\\p{L}*|budget|factures?|chiffres?|total|tarifs?", code: "codes?|digicode|references?|numeros? de (?:serie|reservation|dossier)|mots? de passe|identifiants?" },
+  apps: APPS,
+  places: { board: "tableau|board|taches?|tickets?|equipe|tout le monde|tous|collegues?|projet|kanban", message: "e-?mails?|mails?|courriels?|messages?|sms|envoie[sr]?|envoi\\p{L}*|envoy\\p{L}*|dis|dites|dire|reponds|repondre|ecri\\p{L}*|poste[rz]?|equipe|tout le monde|partage[rz]?|canal|chat|previens|informe[rz]?|transfer\\p{L}*|transmet\\p{L}*|demande[rz]?|invite[rz]?|donne[rz]?|communique[rz]?|fais suivre", form: "formulaires?|rempli\\p{L}*|saisi\\p{L}*|site|page|inscri\\p{L}*|reserv\\p{L}*|command\\p{L}*|envoie|envoy\\p{L}*|postule[rz]?|soumet\\p{L}*|indique[rz]?" },
+  search: "recherche[rz]?|cherche[rz]?|mots?-cles?",
+};

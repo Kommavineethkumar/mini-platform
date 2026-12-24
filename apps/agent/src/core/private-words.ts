@@ -1,14 +1,14 @@
 // The words of the private facts check (private-facts.ts) in the languages other than English that Mini reads: one matcher made of
-// the lists in languages/*.ts. A word it lacks means a private matter goes unseen or one question too many, never a yes.
-import { private_ as de } from "./languages/de";
-import { private_ as es } from "./languages/es";
-import { private_ as fr } from "./languages/fr";
-import { private_ as hi } from "./languages/hi";
-import { private_ as it } from "./languages/it";
-import { private_ as ja } from "./languages/ja";
-import { private_ as pt } from "./languages/pt";
-import { private_ as ta } from "./languages/ta";
-import { private_ as zh } from "./languages/zh";
+// the lists in private-lists/*.ts. A word it lacks means a private matter goes unseen or one question too many, never a yes.
+import { private_ as de } from "./private-lists/de";
+import { private_ as es } from "./private-lists/es";
+import { private_ as fr } from "./private-lists/fr";
+import { private_ as hi } from "./private-lists/hi";
+import { private_ as it } from "./private-lists/it";
+import { private_ as ja } from "./private-lists/ja";
+import { private_ as pt } from "./private-lists/pt";
+import { private_ as ta } from "./private-lists/ta";
+import { private_ as zh } from "./private-lists/zh";
 import { foldLatin, type PrivateWords } from "./languages/shared";
 
 export type Topic = keyof PrivateWords["matters"];

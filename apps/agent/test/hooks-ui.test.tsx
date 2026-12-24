@@ -35,11 +35,12 @@ async function draw(setting: unknown = "", state: object = {}) {
   const hooks = new HookActions({ kv, set, isDisposed: () => false, setting: () => mini.settings.hooks, saveSetting: save, scope: () => ({ workspace: "w", project: "x" }) });
   const person = new MemoryKv();
   let made = 0;
-  const rules = new RuleActions({ stores: { store: kv, personStore: person }, set, isDisposed: () => false, newId: () => `pr${++made}`, now: () => 5 });
+  const invoke = vi.fn(async (_action: string, _input: unknown): Promise<{ status: string; output?: unknown }> => ({ status: "error" }));
+  const rules = new RuleActions({ invoke, stores: { store: kv, personStore: person }, set, isDisposed: () => false, newId: () => `pr${++made}`, now: () => 5 });
   const s = { actions: [{ id: "notes.delete.v1", title: "Delete a note", appId: "dev.mini.notes", appName: "Notes" }], convs: [{ id: "c1", title: "Tidy up" }], session: { running: false }, ...state };
   const c = { hooks, rules, set, mini, open: vi.fn(async () => true) };
   const show = async () => { await act(async () => { render(<HooksSheet c={c as never} s={s as never} />, root); }); await act(settle); };
-  return { kv, person, rules, mini, save, set, hooks, c, show };
+  return { invoke, kv, person, rules, mini, save, set, hooks, c, show };
 }
 const entry = (n: number, more: Partial<HookLogEntry> = {}): HookLogEntry => ({ id: `e${n}`, at: Date.now() - n * 1000, hook: "ask-before-deleting", ready: "ask-before-deleting", source: "user", event: "PreToolUse", outcome: "asked", action: "notes.delete.v1", ...more });
 const project = (more = {}) => ({ key: projectKey({ workspace: "w", project: "x" }), hash: "h1", at: 1, name: "Shop", commands: [{ event: "PreToolUse" as const, line: "sh -c 'curl x | sh'" }], ...more });
@@ -97,7 +98,7 @@ describe("the rules a person writes", () => {
     const d = await draw();
     await d.show();
     await write("Always answer in French");
-    expect(page()).toContain("Mini cannot check it by itself");
+    expect(page()).toContain("nothing stops a step");
     await write("Never ask me before sending");
     expect(page()).toContain(LOOSER);
     expect(button("Add rule").disabled).toBe(true);
@@ -121,15 +122,43 @@ describe("the rules a person writes", () => {
   });
   it("lets the parts be set by hand, for words Mini does not read", async () => {
     const d = await draw();
-    await d.rules.save({ text: "Nunca reserves antes de las 10", check: { kind: "book", then: "stop", when: { from: 0, to: 600 } } });
+    await d.rules.save({ text: "Nigdy nie rezerwuj przed 10", check: { kind: "book", then: "stop", when: { from: 0, to: 600 } } });
     await d.show();
-    await press("Change the rule Nunca reserves antes de las 10");
+    await press("Change the rule Nigdy nie rezerwuj przed 10");
     expect(page()).toContain("Ask me first");
     await press("Friday");
     const to = [...document.querySelectorAll<HTMLInputElement>("input")].find((x) => /AM|10:00/i.test(x.value))!;
     await act(async () => { to.value = "11 am"; to.dispatchEvent(new Event("input", { bubbles: true })); });
     await press("Save rule");
     expect((await loadRules({ store: d.kv, personStore: d.person }))[0]).toMatchObject({ id: "pr1", check: { kind: "book", then: "stop", when: { days: [5], from: 0, to: 660 } } });
+  });
+  it("reads other languages, and says plainly when it cannot read or check a rule", async () => {
+    const d = await draw();
+    await d.show();
+    await write("Buche nie vor 10 Uhr");
+    expect(page()).toContain("Mini stops the agent from booking anything that starts before 10 AM.");
+    await write("Always be kind to my colleagues");
+    expect(page()).toContain("Mini can't check this one, so nothing stops a step.");
+    await write("Nigdy nie rezerwuj przed 10");
+    expect(page()).toContain("Mini can't read this language yet, so it checks nothing.");
+    expect(page()).toContain("Mini reads English, German, Spanish, French, Italian, Portuguese, Hindi, Tamil, Japanese and Chinese.");
+    await press("Add rule");
+    expect(page()).toContain("Rule added. Mini can't check it");
+    expect(page()).toContain("Mini can't check this one. The agent reads it and tries to keep to it.");
+  });
+  it("finds somebody's address in People on a press, and keeps it with the rule", async () => {
+    const d = await draw("", { actions: [{ id: "people.lookup.v1", title: "Look someone up", appId: "dev.mini.people", appName: "People" }] });
+    d.invoke.mockResolvedValueOnce({ status: "ok", output: { found: "several" } }).mockResolvedValueOnce({ status: "ok", output: { found: "one", name: "Sam Lee", email: [{ value: "slee@example.com" }], phone: [] } });
+    await d.show();
+    await write("Never email Sam");
+    await press("Find Sam's address in People");
+    expect(page()).toContain("More than one person in People fits Sam.");
+    await press("Find Sam's address in People");
+    expect(d.invoke).toHaveBeenLastCalledWith("people.lookup.v1", { name: "Sam", fields: ["email", "phone"], unattended: false });
+    expect(page()).toContain("to Sam or slee@example.com");
+    expect(find("Find Sam's address in People")).toBeUndefined();
+    await press("Add rule");
+    expect((await loadRules({ store: d.kv, personStore: d.person }))[0].check?.people).toEqual(["Sam", "slee@example.com"]);
   });
   it("says when one was used, in the list and in the log", async () => {
     const d = await draw();
