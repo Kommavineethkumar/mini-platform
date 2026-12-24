@@ -67,7 +67,7 @@ README.md            optional
   "retention": [ { "prefix": "conv:", "class": "transcripts", "days": 14 } ],                    // optional, see "Retention" below
   "surfaces": [ { "id": "status", "type": "status", "title": "Usage", "action": "notes.status.v1", "needs": ["host.metrics"] } ]   // optional, see § 3.14
   "topbar": { "actions": [ { "id": "new", "title": "New note", "icon": "plus", "action": "notes.create.v1" } ] },   // optional, see "Top-bar actions" below
-  "launcher": { "commands": [ { "id": "jot", "title": "Save a quick note", "mode": "run", "action": "notes.create.v1" } ] }   // optional, see "Launcher commands" below
+  "launcher": { "commands": [ { "id": "jot", "title": "Save a quick note", "mode": "run", "action": "notes.create.v1" } ], "search": { "action": "notes.launcher.search.v1" } }   // optional, see "Launcher commands" below
 }
 ```
 
@@ -197,8 +197,14 @@ Any package with actions or views may add up to 20 rows to Mini's launcher. Deve
 | `arguments?` | at most 3 of `{name, title, required?, options?: [{value, title}]}`. A value reaches the action's input, or the view's params, under `name` |
 | `input?` | fixed input or params, an object of at most 4096 bytes of JSON; an argument of the same name wins |
 | `default?` | `false` starts it hidden |
+| `fallback?` | `true` offers it for anything typed, near the end of the list: a press runs it with what was typed as its first argument, which must take text (no `options`). A person's own command with `{input}` is offered the same way. At most 6 such rows, those used most first, with the "Look in …" rows below among them |
 
 Anything else is an install error that names the path. A command adds no permission: a press runs the action through the dispatcher as the person, with the action's own side effect, confirmation and approval, exactly as its own row does.
+
+**Launcher search (`launcher.search`).** `{action, title?}` puts an app's own things among the launcher's results. `action` is one of the package's own with `sideEffect: "none"`; it is asked `{query}` and answers a launcher list (§ 5 "Launcher screens"). Up to 5 rows show under `title` (one line of 60 characters, the app's name without it). Rows of an answer without `search: "app"` are kept only when they have the words. A press does the row's first action by the path and checks of § 5 "Reach"; a row without actions opens the app's first view. An answer has 2.5 s, and a late one never changes the selected row.
+
+- **What is typed goes only where the person lets it.** An app that came with Mini (`firstParty` on the installed app) is asked as the person types, from 2 letters. Any other app is not asked: one row, `Look in <title> for “…”`, steps into its search with the words when pressed. Its Actions menu can say "Always look in <title> as I type", which puts the row `launch:<app id>/*` in the setting's `shown` (§ 3.17); the same row in `hidden` means the app is never asked nor offered. Settings › General › Your launcher lists both, and takes either back.
+- Nothing is asked while Mini is locked, in one of the launcher's other tabs, or while the search is limited to one place or workspace.
 
 ### Retention (`retention`, decided 2026-11-08, D7; data protection DP7)
 
@@ -1218,9 +1224,10 @@ Reads one window of a declared program as text and presses a control or sets a f
 
 **The setting.** `launcher` is one core setting for all of the person's windows: `{aliases: {row: alias}, hidden: [row], shown: [row], pins: [row], commands: [command]}`. `shown` holds rows that start hidden (`default: false`) and the person shows. At most 200 aliases, 500 hidden, 500 shown, 9 pins and 100 commands.
 
-- **A row** is named by its id: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>`, at most 200 characters. A row that no longer exists is kept and does nothing.
+- **A row** is named by its id: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>`, at most 200 characters. `launch:<app>/*` stands for the app's own things among the results (§ 2 "Launcher search"): in `shown` the person lets an app that did not come with Mini see what they type. A row that no longer exists is kept and does nothing.
 - **An alias** is one word of at most 20 characters in lower case, and one row's only. It only brings its row first, whoever gave it: what the row asks before it runs stays the same.
-- **A command** has `id`, `title`, `subtitle?`, `icon?`, `keywords?` and one of: `do: "ask"` with `prompt`; `do: "run"` with `action`, `input?`; `do: "open"` with `app`, `view?`, `params?`; `do: "link"` with `url` (web or mail). `{input}` in a prompt or an address is what the person types.
+- **A command** has `id`, `title`, `subtitle?`, `icon?`, `keywords?` and one of: `do: "ask"` with `prompt`; `do: "run"` with `action`, `input?`; `do: "open"` with `app`, `view?`, `params?`; `do: "link"` with `url` (web or mail); or `do: "steps"` with `steps`, 2 to 8 of these four bodies in order, where only the last may be `ask`. `{input}` in a prompt or an address is what the person types, one text for all steps.
+- **Steps.** The launcher looks up every step first, and does nothing when one names what is not in Mini. An action that lacks a required field shows its form, and one that sends or deletes asks (SRC-06), each in its turn and before the first step is done. Then the launcher closes and the steps run in order in the window that has the workspace; from the floating launcher the main window runs them, and one too long to hand over says so. Each action goes through the dispatcher as the person and is looked up again: one that sends or deletes and was not agreed to is not run. It stops at the first that fails, is refused or waits for approval, or when Mini is locked or another workspace comes to the front, and one line says what was done and what was not.
 - **`madeBy`** `{kind: "agent"|"app", name}` is on a command that the person did not make, until they agree to it: the first press shows what it does and asks.
 
 **The person's write.** `PUT /api/v1/settings` checks the whole object and refuses it with `invalid_input` when anything in it is malformed, unknown, repeated or too many. A `madeBy` must be the one stored for that command's id. Leaving it out is how the shell keeps the person's yes.
@@ -1232,10 +1239,19 @@ Reads one window of a declared program as text and presses a control or sets a f
 | op | args | result | side effect |
 | --- | --- | --- | --- |
 | `get` | none | `{settings, commands}`; `commands` has the launcher commands of every app that is on here: `{row, appId, app, title, subtitle?, mode, arguments?}` | none |
-| `update` | `changes`: 1 to 50 of `{do: "alias", row, alias}` (`null` removes it), `{do: "hide"\|"show"\|"unpin", row}`, `{do: "pin", row, at?}`, `{do: "command", command}` (adds it, or replaces the one with its id), `{do: "remove", id}` | `{settings}`. All of them or none: an error names the change that failed | local |
+| `update` | `changes`: 1 to 50 of `{do: "alias", row, alias}` (`null` removes it), `{do: "hide"\|"show"\|"unpin", row}`, `{do: "pin", row, at?}`, `{do: "command", command}` (adds it, or replaces the one with its id), `{do: "remove", id}` | `{settings}`. All of them or none: an error names the change that failed. `show` of a row `launch:<app>/*` is refused with `forbidden`, whoever calls: only the person's own press in the launcher makes it | local |
 | `open` | `row?`, `query?` (one line, at most 200 characters) | `{}`. The shell shows the launcher with that row selected or that text typed. Nothing runs | none |
+| `show` | `title`, `note?`, `items` (below) | `{}`. The shell steps into the list. Nothing runs, and what the person picks is not told | none |
 
-**The host says who made a command.** What a caller sends as `madeBy` is dropped, and the host writes it from the caller: an agent (also an outside one) or the app. An app's action that the person runs is still the app's code, so its commands carry the app's name; only an app that came with Mini makes them as the person. Changing a command writes it again. A change that changes something emits `settings.changed {keys: ["launcher"]}`; `open` emits `launcher.open` (§ 7).
+**The host says who made a command.** What a caller sends as `madeBy` is dropped, and the host writes it from the caller: an agent (also an outside one) or the app. An app's action that the person runs is still the app's code, so its commands carry the app's name; only an app that came with Mini makes them as the person. Changing a command writes it again. A change that changes something emits `settings.changed {keys: ["launcher"]}`; `open` emits `launcher.open` and `show` emits `launcher.show` (§ 7).
+
+**A list to pick from** (`sdk/types/launcherList.ts`, `mini-host/src/launcher_list.rs`, shared cases `sdk/js/contract/launcherList.cases.json`). `{title, note?, items: [{title, subtitle?, icon?, section?, detail?, command}]}`: 1 to 50 items, 128 KB; `detail` is text. `command` is the body of a command (above, without `id` and `title`), or `{do: "copy", text}`. The host refuses a malformed list with `invalid_input`, drops unknown fields and keeps nothing.
+
+- The head says who sent it, from the host's `from`: worked out as `madeBy` is, never from what was sent.
+- Mini filters it; the keys and the Actions menu are those of an app's screen. It goes over whatever the launcher shows, and a newer list takes the place of one in front. A Return in the first half second presses nothing, because it may have been meant for where the person was typing.
+- `copy`, and `open` without `params`, act at once. `ask`, `run`, `link`, `steps` and `open` with `params` (a view may act on them: the Agent sends a prompt it is opened with) first show in full what they do and ask, every time; the action's own confirmation and approval come after, as always.
+- "Keep in my launcher" shows the same and saves the row as a command of the person's own, without `madeBy`.
+- Nothing shows while Mini is locked.
 
 ## 4. Actors, invocation and requests
 
@@ -1486,10 +1502,14 @@ The list stays on the device, and the model sees nothing new: the same skills ar
 
 What an action behind a `screen` command (§ 2 "Launcher commands") answers, and the shell draws in the launcher. Data only, as for widgets (§ 3.7): no app code runs in the shell. All text is text, never markup.
 
-- **Asked** with the command's `input` and arguments, plus `query` (a list with `search: "app"`, as the person types) and `cursor` (the `next` of the answer before). It has 10 s.
-- **List** `{screen: "list", title?, layout?: "list" | "grid", placeholder?, search?: "mini" | "app", items | sections: [{title?, items}], empty?: {title, text?}, next?}`. **Item** `{id, title, subtitle?, icon? | mark? | color?, keywords?, tags?: [{text, tone?, icon?}], detail?, actions?}`. **Detail** `{screen: "detail", title?, heading?, text?, facts?: [{label, value}], actions?}`.
+- **Asked** with the command's `input` and arguments, plus `query` (a list with `search: "app"`, as the person types), `filter` (the `value` chosen in the list's filter, once the person chose one) and `cursor` (the `next` of the answer before; that answer only adds rows). It has 10 s.
+- **List** `{screen: "list", title?, layout?: "list" | "grid", placeholder?, search?: "mini" | "app", filter?: {title, options: [{value, title}], value}, items | sections: [{title?, items}], empty?: {title, text?, icon?, action?}, next?, refreshEvery?}`. **Item** `{id, title, subtitle?, icon? | mark? | color? | image?, keywords?, tags?: [{text, tone?, icon?}], detail?, actions?}`. **Detail** `{screen: "detail", title?, heading?, image?, alt?, text?, markdown?, facts?: [{label, value}], actions?, refreshEvery?}`; an item's `detail` has the same `image`, `alt`, `text`, `markdown` and `facts`.
+- **Formatted text.** `markdown` is drawn as words only, by the reader of the found things' preview (`ui/shell/src/frame/palette/peekText.ts`): no HTML, no picture fetched, and a link is its words and its address, never something to press.
+- **Pictures.** `image` is `data:image/png|jpeg|webp|gif;base64,` alone, at most 100 KB decoded and 1024 px a side by its own header (a few bytes can unpack to more than a window holds). No SVG and no address. A detail's needs `alt`.
+- **Filter.** Mod+P opens it. The choice stays while typing, paging and refreshing. An answer without a `filter` keeps the last one; one that no longer offers the choice ends it. On a list with a filter an action may not have Mod+P.
+- **Stays current.** `refreshEvery` (5 to 300 s): asked again, as many pages as are shown, while the screen is on top, the window visible and Mini unlocked. A failure changes nothing on screen. A press within 400 ms of rows that moved by themselves does nothing, so nobody runs what slid under the key.
 - **Action** `{title, icon?, key?, tone?: "danger", section?}` and one of `do: "run" | "form"` `{action, input?, after?: "close" | "stay" | "refresh" | "back"}`, `"screen"` `{action, input?}`, `"open"` `{view, params?}`, `"copy" | "insert"` `{text}`, `"link"` `{url}` (`https:`, `http:`, `mailto:`). The first is what Return does.
-- **Bounds** (`LAUNCHER_SCREEN`): 200 items, 20 sections, 12 actions, 3 tags, 20 facts, 512 KB. `readLauncherScreen` leaves out an entry that is not well formed and unknown fields; an answer that is no screen shows an error. Zero-width, line-separator and bidi-override characters are left out of a screen's one-line texts, and a row whose title then draws nothing is left out. `checkLauncherScreen` gives an app's tests the first problem.
+- **Bounds** (`LAUNCHER_SCREEN`): 200 items, 20 sections, 12 actions, 3 tags, 20 facts, 20 filter options, 512 KB. `readLauncherScreen` leaves out an entry that is not well formed and unknown fields; an answer that is no screen shows an error. Zero-width, line-separator and bidi-override characters are left out of a screen's one-line texts, and a row whose title then draws nothing is left out. `checkLauncherScreen` gives an app's tests the first problem.
 - **Reach.** An action or view on a screen must be the package's own, and the action of a `screen` step must have `sideEffect: "none"` (`launcherActionAllowed`). The shell checks when it draws and again when it is pressed. `run` and `form` go through the dispatcher as the person, with the same confirmation as the action's own row. A `link` of an app that came with Mini opens at once, with its site beside the action; for any other app the launcher shows the whole address and opens it only on a yes.
 
 ### Ink commands (Circle it, labs)
@@ -2045,6 +2065,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `activity.appended` | `{activity}` | |
 | `view.open` | `{appId, version, viewId, slot, params, by}`; for `appId: "core"`: `{appId, viewId, params, by}` | `slot: "window"` opens the view in a pop-out window: on the desktop the shell sends the desktop `{type: "window.open", …}` and gets a native window (§ 5, "Windows"); in `mini serve` it is a browser popup `/?pop=<appId>/<viewId>&params=<json>` |
 | `launcher.open` | `{row?, query?, by, relaySession?}` | from `shell.launcher/open` (§ 3.17); the shell only. The window that would answer a `view.open` shows the launcher and runs nothing |
+| `launcher.show` | `{title, note?, items, from: {kind, name}\|null, by, relaySession?}` | from `shell.launcher/show` (§ 3.17); the shell only, in the same window. `from` is null when the person sent it |
 | `action.ui_invoke` | `{invocation, appId, action, input, actor, context, task?, view?}` | app-scoped; answer with `POST /api/v1/actions/ui-result` |
 | `island` | `{appId, state, text, progress}` | from `notify/island` (the old call, still supported: shown as the activity `@island`, § 3.11). The host takes any `state` of 1–32 chars and `progress` as a fraction 0..1 (or null). The shell understands `needs`, `listening`, `working`, `done`, `admin`, `rest` (clears the app's entry) plus a few aliases (`running`, `complete`, `idle` …); anything else shows as `working`. The shell also accepts `progress` as a percent (> 1) or `{done, total}` |
 | `island.activity` | `{v, appId, op: start\|update\|end, id, activity?, patch?, final?, dismissAfterMs?}` | from `notify/activity` (§ 3.11); app-scoped. The host validates and normalises; the shell keeps the registry |
