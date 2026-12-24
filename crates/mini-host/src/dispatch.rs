@@ -2283,6 +2283,12 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // every few seconds). `channel` is a `via` only the host's own bridge passes: no token and no request body
             // can name it. What the bridge does that acts (the ask, a stop) has a side effect, and is logged.
             let channel_quiet_read = def.side_effect == SideEffect::None && actor == Actor::User && via == Some("channel");
+            // Nor is what Mini's own sheet asks to list the choices of a widget (`widgets[].options[].from`): it is asked when
+            // the sheet opens and again after each change, as a widget's own data is, and the person pressed none of it.
+            let choices_quiet_read = def.side_effect == SideEffect::None
+                && actor == Actor::User
+                && req.task.is_none()
+                && app.manifest.widgets.iter().filter_map(|w| w.ext.options.as_ref()).any(|o| mini_contract::widget_options::asks_for_choices(o, &def.id));
             // Another app's read of this app's action, outside any task, is logged once per window for the same caller,
             // action and place (CR KI3): one row still says that the caller read this app's data, without a row for every
             // page Notes' "Kept about this" panel asks about. A failure, a write and a read inside a task are always logged.
@@ -2298,7 +2304,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                         .unwrap_or(true),
                     _ => false,
                 };
-            if !own_quiet_read && !channel_quiet_read && !repeated_cross_read {
+            if !own_quiet_read && !channel_quiet_read && !choices_quiet_read && !repeated_cross_read {
                 let summary = format!("{}: {}", actor.label(), def.title);
                 log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
             }
