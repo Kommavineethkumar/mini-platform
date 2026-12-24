@@ -58,6 +58,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-2) 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
 /* A fold is a block: as the row that .chat-note is, its text would open beside the summary in engines that lay out a flex <details>. */
 .canvas-app details.chat-note { display: block; }
+/* The ring keeps inside the fold's own row, and what opens stands clear of it. */
+.canvas-app :is(details.set-disc, details.chat-note) > summary:focus-visible { border-radius: var(--r-sm); outline-offset: -2px; }
+.canvas-app details.set-disc > summary + .btn { margin-top: var(--sp-1); }
 .canvas-app :is(details.set-disc, details.chat-note)[open] > summary::before { transform: rotate(45deg); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary:hover { color: var(--ink); }
 /* One surface (labs): where else the selected sticky lives */
@@ -291,6 +294,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .fb-thread .chat-compose { border-top: 0; padding-bottom: var(--sp-2); }
 /* The drafts kept for removed frames: a quiet footer line, not a stray link in the panel. */
 .canvas-app .chat-note.fb-foot { margin-top: auto; padding-block: var(--sp-15); border-top: 1px solid var(--hair); }
+/* The answer stands under the button that asked, across the panel. */
+.canvas-app .chat-note.fb-foot { flex-direction: column; align-items: stretch; gap: var(--sp-1); }
+.canvas-app .fb-foot > .btn { align-self: flex-start; }
+.canvas-app .fb-foot p { margin: 0 0 var(--sp-1); }
 .canvas-app .fb-foot .btn { color: var(--muted); font-size: var(--fs-meta); }
 /* A narrow pane has no room beside the board: the chat covers it. */
 @media (max-width: 560px) {
@@ -300,6 +307,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* Workshop: one facilitated flow as a list beside the board (WorkshopPanel.tsx); it reuses the chat panel's frame. */
 .canvas-app .workshop { width: 340px; }
+/* An idea is people's own words: beside its radio it wraps, a word without a break too, and never widens the panel past its edge. */
+.canvas-app .wk-form fieldset { min-inline-size: 0; }
+.canvas-app .wk-form > details.set-disc { width: 100%; }
+.canvas-app .wk-form .mini-radio > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 @media (min-width: 561px) { .canvas-app .feedback { width: 320px; } }
 .canvas-app .wk-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: calc(var(--sp-2) + var(--safe-bottom, 0px)); }
 .canvas-app .wk-title { margin: 0; padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
@@ -325,9 +336,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-field legend { padding: 0; margin-bottom: var(--sp-1); }
 .canvas-app .wk-field input, .canvas-app .wk-field textarea, .canvas-app .wk-field select { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--field-fs); }
 .canvas-app .wk-field :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.canvas-app .wk-row { display: grid; grid-template-columns: 1fr; gap: var(--sp-1); padding-bottom: var(--sp-15); border-bottom: 1px dashed var(--hair); }
+/* A follow-up is two rows: what needs doing with its bin at the end, then who and by when side by side. */
+.canvas-app .wk-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--sp-1); padding-bottom: var(--sp-15); border-bottom: 1px dashed var(--hair); }
 .canvas-app .wk-facilitate { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
 
+.canvas-app .wk-row > input:first-child { grid-column: 1 / 3; }
+.canvas-app .wk-row:not(:has(> .ib)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.canvas-app .wk-row > .ib { grid-area: 1 / 3; }
 /* A select drawn like the kit's Select: no native arrow or popup chrome, a quiet chevron from tokens. */
 .canvas-app .wk-field select, .canvas-app .wk-row select { appearance: none; -webkit-appearance: none; padding-right: var(--sp-8); background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - var(--sp-4)) 50%, calc(100% - var(--sp-3)) 50%; background-size: var(--sp-1) var(--sp-1); background-repeat: no-repeat; }
 
@@ -337,7 +352,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-field .btn.flush { align-self: flex-start; }
 .canvas-app .wk-body > .btn.flush { margin-block: var(--sp-1); }
 .canvas-app .wk-facilitate:empty { display: none; }
-.canvas-app .wk-section > ul:not(.wk-list) { margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-8); }
+.canvas-app .wk-section > ul:not(.wk-list) { margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-8); overflow-wrap: anywhere; }
 .canvas-app .wk-form .chat-note { padding-inline: 0; }
 /* What stands in a section without a form or a row round it (kept drafts, an unpublished decision, earlier outcomes, a retry) lines up
    with the section's heading and notes instead of touching the panel's edge. */
@@ -349,6 +364,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-list > li:not(.wk-item) { padding: var(--sp-05) var(--sp-3); overflow-wrap: anywhere; }
 .canvas-app .wk-list > li:not(.wk-item) > .btn { max-width: calc(100% + var(--sp-2)); margin-inline-start: calc(-1 * var(--sp-2)); padding-block: var(--sp-1); white-space: normal; text-align: start; }
 .canvas-app .wk-section .group { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3); }
+.canvas-app .wk-section .group > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
 .canvas-app .wk-section .group > .chat-note { flex: 1 0 100%; padding: 0; }
 .canvas-app .wk-section > .btn:not(.flush), .canvas-app .wk-section > section > .btn, .canvas-app .wk-section > div:not([class]) > div:not([class]) > .btn { margin: var(--sp-1) 0 var(--sp-1) var(--sp-3); }
 .canvas-app .wk-section > .btn + .btn, .canvas-app .wk-section > section > .btn + .btn { margin-inline-start: var(--sp-1); }
@@ -379,7 +395,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .chat-input textarea, .canvas-app .wk-field textarea { field-sizing: content; max-height: calc(6 * var(--row)); overflow-y: auto; }
 /* Tag a bot on the board (Labs, `labsTagBots`) */
 /* The review queue opens under its button, not beside it. */
-.canvas-app .fb-queue { flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+/* The sentence and each frame's name wrap in the panel's width, so no count is cut off at its edge. */
+.canvas-app .fb-queue { flex-direction: column; align-items: stretch; gap: var(--sp-1); overflow-wrap: anywhere; }
+.canvas-app .fb-queue > .btn { align-self: flex-start; }
+.canvas-app .fb-queue li { display: flex; }
+.canvas-app .fb-queue li > .btn { flex: 0 1 auto; min-width: 0; height: auto; min-height: var(--row); padding-block: var(--sp-05); white-space: normal; text-align: start; }
 .canvas-app .fb-queue :is(p, ul) { margin: 0 0 var(--sp-1); padding: 0; list-style: none; }
 .canvas-app .fb-bots-add { justify-content: flex-end; }
 .canvas-app .fb-bots-add > .chat-note { box-sizing: border-box; flex: 1 0 100%; padding: var(--sp-1); }
@@ -563,6 +583,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .layers-pane, .canvas-app .chat.feedback { position: absolute; inset: auto 0 0 0; width: auto; max-width: none; max-height: 70%; border-left: 0; border-top: 1px solid var(--hair); border-radius: var(--r-xl) var(--r-xl) 0 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); box-shadow: var(--pop-shadow); animation-name: canvas-sheet-in; z-index: 8; } /* style-ok: the narrow chat's layer (8), over the board's markers and notes, under the notices (10) */
   .canvas-app .layers-pane { padding-bottom: var(--safe-bottom, 0px); }
   .canvas-app .chat.feedback { height: 70%; }
+  /* A reply is written in its thread: until it is closed, the sheet's own box and draft line give it the room (their words are kept). */
+  .canvas-app .chat.feedback:has(.fb-thread .chat-compose) > :is(.chat-compose, .fb-draft-line) { display: none; }
   .canvas-app .layers-pane[data-leaving], .canvas-app .chat.feedback[data-leaving] { animation-name: canvas-sheet-out; }
 }
 .canvas-app .main[data-front="layers"] > .layers-pane { z-index: 9; } /* style-ok: with the two sheets up, the one asked for last is on top (8), under the notices (10) */
