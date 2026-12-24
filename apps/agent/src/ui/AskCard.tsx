@@ -288,6 +288,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const words = hint && typeof asked === "object" ? inputHint({ ...asked, id: undefined }) : "";
   const whatCell: ApprovalCell = card ? card.what.text : sameAsTitle(stepTitle, title) ? words || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
     <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
