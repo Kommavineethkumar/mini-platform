@@ -257,6 +257,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   roundup: "Gathers a week's check-ins from everyone into one page to read or copy.",
   whosin: "Says how many people have checked in, and who has not yet.",
   sayitshort: "Shows each check-in as short lists instead of one block of text.",
+  whatholds: "Release gates lists the tasks and sign-offs that stand in the way, not only how many.",
   // Notes
   todos: "Every open to-do from all your notes on one page, ready to tick.",
   todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",
