@@ -94,6 +94,10 @@ export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
   // Reading from other apps (crossApp.ts): the ids in the code become the manifest's `actions.invoke` list, and the person is asked.
   { label: "Other apps", text: CROSS_APP_PLATFORM_ROW.prompt.replace(/^Other apps' data: /, "") },
   {
+    label: "Websites",
+    text: 'mini.open("https://example.com/page") opens a web address in the person\'s browser, with no permission. Mini shows them the address first and they press Open. Call it only from a button press, one address at a time, and use a button styled as a link, never <a href> or window.open. It never fails: it resolves to "" or to one sentence to show next to the button (always in Builder\'s preview, where nothing opens): const note = await mini.open(url). Open an address as it was saved or written; never add other records to it.',
+  },
+  {
     label: "Files",
     text: 'the person can bring a file in and save one out, with no permission. Import: <input type="file"> and FileReader (readAsText). Export: const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = "name.csv"; a.click(). Only a file the person picks or saves; the app cannot open a file or folder by its path.',
   },

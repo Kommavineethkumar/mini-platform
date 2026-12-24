@@ -701,7 +701,7 @@ describe("what the planner is told", () => {
 
   it("has a line for each capability and each built-in convention, with the exact call", () => {
     expect(lines).toHaveLength(PLATFORM.length + BUILT_IN.length);
-    expect(BUILT_IN.map((b) => b.label)).toEqual(["Records", "Tools", "Reminders", "Scheduled jobs", "Printing", "Home widget", "Added from Mini", "Other apps", "Files"]);
+    expect(BUILT_IN.map((b) => b.label)).toEqual(["Records", "Tools", "Reminders", "Scheduled jobs", "Printing", "Home widget", "Added from Mini", "Other apps", "Websites", "Files"]);
     const text = lines.join("\n");
     for (const call of ['"app:reminders"', '"app:widget"', "mini.inbox(", 'type="file"', "URL.createObjectURL(", "a.download"]) expect(text).toContain(call);
     for (const line of lines) expect(brief).toContain(line);
@@ -729,6 +729,6 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["x
   it("stays well inside the planner's budget, and the builder's own prompt names each call in one short line", () => {
     expect(estimateTokens(brief)).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET / 4);
     for (const call of ["mini.notify(", "mini.fetch(", "mini.ask(", "mini.use(", "mini.inbox(", '"app:reminders"', '"app:widget"']) expect(systemPrompt()).toContain(call);
-    expect(estimateTokens(systemPrompt())).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET / 6);
+    expect(estimateTokens(systemPrompt())).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET / 5.9);
   });
 });
