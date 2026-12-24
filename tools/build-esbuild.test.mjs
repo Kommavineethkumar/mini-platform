@@ -89,6 +89,16 @@ test("a part loaded later adds no second copy of the page's styles, and its own 
   assert.ok(pick(files, /\.js$/).length > 1, "the later part is still its own file");
 });
 
+test("a script for beside the window is bundled into the app as text", async (t) => {
+  const w = workspace(t, { one: { main: `import "@mini/kit";\nimport Beside from "./beside.worker?worker&inline";\nconsole.log(new Beside());` } });
+  w.put("apps/one/src/beside.worker.ts", `import { sum } from "./sum";\nself.onmessage = (e: MessageEvent) => { postMessage(sum(e.data, "beside-code")); };`);
+  w.put("apps/one/src/sum.ts", `export const sum = (a: unknown, b: string) => [a, b];`);
+  await buildAppWithEsbuild(w.dir("one"));
+  const files = w.assets("one"), own = files[pick(files, /^index-.*\.js$/)[0]];
+  assert.ok(own.includes("beside-code") && own.includes("createObjectURL"), "its code is in the app, and starts from a blob");
+  assert.ok(!own.includes("?worker"), "no import is left over");
+});
+
 test("a stylesheet with a file of its own is kept", () => {
   const css = (...files) => ({ inputs: Object.fromEntries(files.map((f) => [f, {}])) });
   const outputs = { "out/index.css": css("a.css", "b.css"), "out/same.css": css("b.css"), "out/own.css": css("b.css", "c.css"), "out/index.js": css("a.ts") };
