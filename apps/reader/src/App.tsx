@@ -267,6 +267,7 @@ export function App() {
   const pagesHandle = useRef<PageScrollerHandle | null>(null);
   const studyRef = useRef<ReturnType<typeof useStudy> | null>(null);
   const arrivalRef = useRef<ReturnType<typeof useArrival> | null>(null);
+  const openNotes = useRef<(() => void) | undefined>(undefined);
   const homeRef = useRef<ReturnType<typeof useHome> | null>(null);
   // Turn words into a task, event or card (Labs: the Reader's `labsPassOn`; passon/). Off, nothing of it is loaded.
   const passLab = usePassOnLab(), passOn = useRef(passLab);
@@ -626,6 +627,7 @@ export function App() {
         field.select();
       }, 0);
     },
+    takeNotes: () => { const open = openNotes.current; open?.(); return !!open; },
     toggleReflow: () => change({ view: effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state)) === "reflow" ? "page" : "reflow" }),
     selectionText,
     gotoBlock: (id: string) => { blockTarget.current = id; return true; },
@@ -1533,6 +1535,7 @@ export function App() {
     const at = selectedPages(scroller.current);
     return at && model ? { text: (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text, from: at.from } : at;
   }, popover === "more" && !!passage);
+  openNotes.current = readingNote.open;
   useLayoutEffect(() => {
     if (popover !== "more") return;
     const doc = scroller.current?.ownerDocument;
@@ -1919,7 +1922,6 @@ export function App() {
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           {passage && readingNote.add && <button type="button" role="menuitem" onClick={() => { if (!currentMenuPage()) return; setPopover(""); readingNote.add?.run(); }}><Icon name="note" size={14} />{readingNote.add.words}</button>}
-          {readingNote.open && <button type="button" role="menuitem" onClick={() => { setPopover(""); readingNote.open?.(); }}><Icon name="beside" size={14} />{TAKE_NOTES}</button>}
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
           {aloudChapter && <button type="button" role="menuitem" onClick={() => readInVoice(aloudChapter)}><Icon name="speaker" size={14} />Read this chapter aloud</button>}
           {!aloud.on && !s.textless && <button type="button" role="menuitem" disabled={!model || model.partial} onClick={() => readInVoice(null)}><Icon name="speaker" size={14} />Read aloud from {passage ? "the selection" : s.page > 1 ? "this page" : "the start"}</button>}
@@ -1969,6 +1971,7 @@ export function App() {
               {s.path && <hr />}
               {model && <button type="button" role="menuitem" onClick={() => void sendPage()}><Icon name="send" size={14} />Send page as a picture…</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page, web: home.web?.url }))}><Icon name="note" size={14} />Save PDF to Notes</button>}
+              {readingNote.open && <button type="button" role="menuitem" onClick={() => { setPopover(""); readingNote.open?.(); }}><Icon name="beside" size={14} />{TAKE_NOTES}</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="list" size={14} />Where you used this PDF</button>}
               {s.path && <button type="button" role="menuitem" onClick={addToTask}><Icon name={TASK_LINK_ICON} size={14} />{TASK_LINK_LABEL}</button>}
               {home.web && <button type="button" role="menuitem" onClick={openWebPage}><Icon name="globe" size={14} />Open the web page</button>}

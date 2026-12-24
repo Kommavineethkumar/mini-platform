@@ -195,6 +195,15 @@ describe("agent actions on a real PDF", async () => {
     await expect(fake(three).h["reader.text.v1"]({ fromPage: 3, toPage: 2 })).rejects.toThrow(/`toPage` \(2\) comes before `fromPage` \(3\)/);
   });
 
+  it("opens the note beside the PDF, and says what is missing when there is none to take notes on", async () => {
+    const { h, ui } = fake(structured);
+    await expect(h["reader.notes.beside.v1"]()).rejects.toThrow("Open a PDF from your workspace first.");
+    ui.takeNotes = vi.fn(() => true);
+    expect(await h["reader.notes.beside.v1"]()).toEqual({ opened: true });
+    await expect(h["reader.notes.beside.v1"]({}, { actor: { kind: "agent", appId: "dev.mini.agent" } } as never)).rejects.toThrow("Only you can run this");
+    expect(ui.takeNotes).toHaveBeenCalledOnce();
+  });
+
   it("the topbar actions drive the view", async () => {
     const { h, ui } = fake(structured);
     await h["reader.open.picker.v1"](); await h["reader.find.open.v1"](); await h["reader.reflow.toggle.v1"]();

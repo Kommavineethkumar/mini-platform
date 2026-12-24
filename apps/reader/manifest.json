@@ -568,6 +568,25 @@
       "handler": "ui"
     },
     {
+      "id": "reader.notes.beside.v1",
+      "title": "Take notes beside this PDF",
+      "description": "Opens Notes beside the open PDF, on the note the words selected in it are added to. Needs the Reader view with a PDF from the workspace open.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
       "id": "reader.reflow.toggle.v1",
       "title": "Toggle the reading view",
       "input": {

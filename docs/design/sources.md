@@ -66,8 +66,8 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
 
 ## The note beside what you read
 
-"Take notes beside this" (More… in the page's menus and "Take notes beside this page" in the command bar for the Browser, More in
-the Reader) opens Notes beside the page or PDF, view `beside`. Words selected there then go into that note with one press, "Add to
+"Take notes beside this" (under More… in the page's menus and in the Reader's More menu; "Take notes beside this page" or "this PDF" in
+the command bar) opens Notes beside the page or PDF, view `beside`. Words selected there then go into that note with one press, "Add to
 “Harbour notes”": in the right-click menu on a page and in Reader mode, on Mini's selection card and in More for a PDF. No sheet
 opens. A toast says which note they went to, with Undo add and Open note.
 

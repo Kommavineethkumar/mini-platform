@@ -14,6 +14,8 @@ import { parseSource, sourceKey } from "./source";
 export const READING_NOTES_APP = "dev.mini.notes";
 /** The row that opens the note, in a menu. */
 export const TAKE_NOTES = "Take notes beside this";
+/** The actions of Notes it calls: an app that lists the actions it may invoke names these. */
+export const READING_NOTE_ACTIONS = ["notes.beside.find.v1", "notes.beside.add.v1", "notes.beside.undo.v1"] as const;
 const UNDO_ADD = "Undo add", OPEN_NOTE = "Open note";
 /** How long the note's name is trusted before it is asked again. */
 const FRESH_MS = 1500;
