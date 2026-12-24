@@ -26,7 +26,7 @@ export type { MiniUi, ContextMenuItem, OpenViewOptions, BesideView } from "./ui"
 export type { OccludeUi, OverlayReport } from "./occlude";
 export type { SeamLiftHow, SeamUi, SeamWatchOpts } from "./seam";
 export type { SeamChanged, SeamCrossed, SeamCrossedKind, SeamCrossedVia, SeamLifted, SeamLiftedVia, SeamPlace } from "@mini/types/seam";
-export { SELECTION_MAX, type SelectionReport, type SelectionUi } from "./selection";
+export { SELECTION_MAX, type SelectionFrom, type SelectionOrigin, type SelectionReport, type SelectionUi } from "./selection";
 export { captureRectOf, CAPTURE_COMMAND, type CaptureAreaHandler, type CaptureAreaUi, type CaptureImage, type CaptureRect } from "./capture";
 export { GLASS_MAX_PANELS, type GlassPanel, type MiniGlass } from "./glass";
 export { cleanPartMap, partAt, partsIn, type MiniPoint, type PointPart, type PointPartDef, type AppSettingsSection } from "./pointParts";
@@ -47,6 +47,7 @@ export { makeStatus, type MiniStatus } from "./status";
 export * from "./activities";
 export * from "./link";
 export * from "./kept";
+export * from "./source";
 export * from "./workHere";
 export * from "./workFeedback";
 export * from "./workCards";

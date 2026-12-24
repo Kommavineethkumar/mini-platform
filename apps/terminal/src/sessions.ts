@@ -248,10 +248,16 @@ export function rowName(v: SessionView): string {
 /**
  * Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). A session with a coding agent is
  * flagged like a chat in the Agent app: `agent`, `loading` while it works, `unread` while it waits for the person or
- * (`unseen`) finished while its tab was not being looked at.
+ * (`unseen`) finished while its tab was not being looked at. `placed` says which tab a session is in, so a row reads as its tab
+ * does: the tab's name and number, and the pane when the tab is split.
  */
-export function sidebarEntries(list: SessionView[], activeId: string | null, unseen: ReadonlySet<string> = new Set(), openedFrom: (id: string) => KinLink | undefined = () => undefined): SidebarEntry[] {
-  const running = list.filter((v) => !v.ended), names = running.map(rowName);
+export function sidebarEntries(list: SessionView[], activeId: string | null, unseen: ReadonlySet<string> = new Set(), openedFrom: (id: string) => KinLink | undefined = () => undefined, placed: (id: string) => { name: string; dup: number; pane?: number } | undefined = () => undefined): SidebarEntry[] {
+  const running = list.filter((v) => !v.ended), names = running.map((v) => {
+    const at = placed(v.id), own = rowName(v);
+    if (!at) return own;
+    const name = at.pane ? own : at.name;
+    return `${name}${at.dup && at.name === name ? ` ${at.dup}` : ""}${at.pane ? ` · Pane ${at.pane}` : ""}`;
+  });
   const twice = (name: string) => names.indexOf(name) !== names.lastIndexOf(name);
   return running.map((v, i) => {
     const name = names[i] ?? v.title;

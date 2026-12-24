@@ -1,0 +1,107 @@
+// The dialogs about a whole trip: its name and dates, another one like it, its plan as text, a packing list to keep, deleted trips.
+import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea } from "@mini/kit";
+import { useState } from "preact/hooks";
+import type { TripRow } from "./core";
+import { addYears } from "./days";
+import { planText } from "./plan";
+import { useSaving } from "./parts";
+import { copyText } from "./shared";
+import type { TripList, TripOut } from "./worker";
+
+export interface TripValues { name: string; from: string; to: string; when: string; places: string; note: string }
+
+export function TripForm({ trip, name: start = "", onSave, onClose }: { trip?: TripRow; name?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(trip?.name ?? start);
+  const [dated, setDated] = useState<"yes" | "no">(trip && !trip.from ? "no" : "yes");
+  const [from, setFrom] = useState(trip?.from ?? "");
+  const [to, setTo] = useState(trip?.to ?? "");
+  const [when, setWhen] = useState(trip && !trip.from ? (trip.when === "Dates open" ? "" : trip.when) : "");
+  const [places, setPlaces] = useState(trip?.places ?? "");
+  const [note, setNote] = useState(trip?.note ?? "");
+  const { busy, error, save } = useSaving(async () => {
+    if (dated === "yes" && !from && name.trim()) throw new Error("Give the first day, or pick “Not sure yet”.");
+    await onSave({ name, places, note, ...(dated === "yes" ? { from, to, when: "" } : { from: "", to: "", when }) });
+  });
+  return (
+    <Dialog title={trip ? "Edit trip" : "Add trip"} width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{trip ? "Save changes" : "Add trip"}</BusyButton></>}>
+      <div class="tr-form">
+        <Field label="Name" value={name} onInput={setName} onEnter={save} placeholder="Tuscany" autoFocus />
+        <div class="tr-field"><span class="lbl">Dates</span>
+          <Segmented kind="choice" label="Dates" value={dated} onChange={setDated} items={[{ value: "yes", label: "Dates are set" }, { value: "no", label: "Not sure yet" }]} />
+          {dated === "yes" ? <div class="tr-row">
+            <DateField label="First day" value={from} onInput={(v) => { setFrom(v); if (!to || to < v) setTo(v); }} />
+            <DateField label="Last day" value={to} min={from || undefined} onInput={setTo} />
+          </div> : <Field label="When, roughly" value={when} onInput={setWhen} onEnter={save} placeholder="Some time in May" />}
+          {trip?.from && <p class="hint">What is on the plan keeps its own dates. What no longer fits is shown under the plan, so nothing is lost.</p>}
+        </div>
+        <Field label="Places (optional)" value={places} onInput={setPlaces} onEnter={save} placeholder="Florence, Pisa, Lucca" />
+        <Disclosure title="More details" defaultOpen={!!trip?.note}><TextArea label="Note" value={note} onInput={setNote} rows={3} placeholder="Who is coming, what to ask the neighbours" /></Disclosure>
+        <ErrorNote error={error} />
+      </div>
+    </Dialog>
+  );
+}
+
+/** The same day of the first year that has not gone by. */
+function nextTime(from: string, today: string): string {
+  let n = 0;
+  while (n < 200 && addYears(from, n) < today) n++;
+  return addYears(from, n);
+}
+
+export function DuplicateForm({ trip, today, onSave, onClose }: { trip: TripRow; today: string; onSave: (v: { name: string; from: string }) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(trip.name);
+  const [from, setFrom] = useState(trip.from ? nextTime(trip.from, today) : "");
+  const { busy, error, save } = useSaving(() => onSave({ name, from }));
+  return (
+    <Dialog title="Duplicate trip" sub="With its plan and its packing list. Nothing is ticked, and bookings are left out." width={420} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Duplicating…" onClick={save}>Duplicate</BusyButton></>}>
+      <div class="tr-form">
+        <Field label="Name" value={name} onInput={setName} onEnter={save} autoFocus />
+        <div class="tr-field"><DateField label="First day" value={from} onInput={setFrom} width={170} />
+          <p class="hint">{from ? (trip.days && trip.days > 1 ? `${trip.days} days, like this one. The plan moves along.` : "The plan moves along.") : "Without a first day, everything on the plan waits under Ideas."}</p></div>
+        <ErrorNote error={error} />
+      </div>
+    </Dialog>
+  );
+}
+
+export function CopyPlan({ data, onCopied, onClose }: { data: TripOut; onCopied: () => void; onClose: () => void }) {
+  const [codes, setCodes] = useState(false);
+  const [error, setError] = useState("");
+  const text = planText(data.trip, data, codes);
+  const copy = async () => { if (await copyText(text)) onCopied(); else setError("This window cannot copy. Select the text and copy it yourself."); };
+  return (
+    <Dialog title="Copy the plan" sub="As plain text, to send to someone." width={480} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="copy" onClick={() => void copy()}>Copy</Button></>}>
+      <div class="tr-form">
+        {data.bookings.some((b) => b.code && b.from) && <Checkbox checked={codes} onChange={setCodes} label="Include booking codes" sub="Whoever has a code can often change the booking." />}
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard has to reach it */}
+        <section class="tr-text" tabIndex={0} aria-label="The plan as text">{text}</section>
+        <ErrorNote error={error} />
+      </div>
+    </Dialog>
+  );
+}
+
+export function SaveList({ trip, count, onSave, onClose }: { trip: TripRow; count: number; onSave: (name: string) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const { busy, error, save } = useSaving(() => onSave(name));
+  return (
+    <Dialog title="Save as my list" sub={`Keeps these ${count} things to start another trip from.`} width={400} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save list</BusyButton></>}>
+      <div class="tr-form">
+        <Field label="Name of the list" value={name} onInput={setName} onEnter={save} placeholder={trip.days && trip.days < 5 ? "Weekend away" : "Summer holiday"} hint="A list you saved before under the same name is replaced." autoFocus />
+        <ErrorNote error={error} />
+      </div>
+    </Dialog>
+  );
+}
+
+export function DeletedTrips({ deleted, onRestore, onClose }: { deleted: TripList["deleted"]; onRestore: (id: string) => Promise<void>; onClose: () => void }) {
+  return (
+    <Dialog title="Deleted trips" sub="Kept for 30 days, then gone for good." width={420} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+      <ul class="tr-sources">{deleted.map((d) => <li key={d.id}><div class="tr-grow">{d.name}<span class="muted tr-small"> {d.when}</span></div><Button size="sm" label={`Bring back ${d.name}`} onClick={() => void onRestore(d.id)}>Bring back</Button></li>)}</ul>
+    </Dialog>
+  );
+}

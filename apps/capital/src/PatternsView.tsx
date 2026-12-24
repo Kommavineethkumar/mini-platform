@@ -83,6 +83,7 @@ export function PatternsView({weekly, sentences, hours}: {weekly: Weekly; senten
   const split = (label: string, value: number, r: string) => value === 0 ? null : <li {...ref(r)}>{label} <b>{value}</b></li>;
   const { human, agent, oversight } = weekly.modes;
   const { morning, afternoon, evening } = weekly.timeBands;
+  const unused = shares.filter(s => s.hours === 0);
   const kpi = (r: string) => `kpi${on(r) ? " cw-lit" : ""}`;
   const numbers = <>
     <p>{weekly.recommendation}</p>
@@ -119,12 +120,13 @@ export function PatternsView({weekly, sentences, hours}: {weekly: Weekly; senten
     {shares.length > 0 && <>
     <h3>Categories</h3>
     <ul class="pt-cats" aria-label="Closed hours by category">
-      {shares.map(({ name, hours, share }) => <li key={name} data-ref={`cat:${name}`} class={`cat${on(`cat:${name}`) ? " cw-lit" : ""}`}>
+      {shares.filter(s => s.hours > 0).map(({ name, hours, share }) => <li key={name} data-ref={`cat:${name}`} class={`cat${on(`cat:${name}`) ? " cw-lit" : ""}`}>
         <span>{name}</span>
         <span class="pt-cat-nums"><span class="cat-n">{hours}</span><span class="pt-unit"> h</span><span class="pt-share">{share}%</span></span>
         <span class="pt-bar" aria-hidden="true"><span style={{ width: `${hours ? Math.max(share, 2) : 0}%` }} /></span>
       </li>)}
     </ul>
+    {unused.length > 0 && <p class="pt-rest">No closed hours in {unused.map(s => s.name).join(", ")}.</p>}
     </>}
     {human + agent + oversight > 0 && <>
     <h3>Work modes</h3>

@@ -6,7 +6,8 @@ body { overflow: hidden; background: var(--ground); }
   display: flex; flex-direction: column; height: 100%; min-width: 0; position: relative;
   background: var(--ground); color: var(--ink);
 }
-.br .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
+/* On the body, not on .br: some dialogs are drawn outside it, and their main button looks like every other one. */
+body .btn.primary:not(:disabled) { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 
 /* Toolbar: crisp 38px bar, 28px controls, 7px-radius URL input */
 .br-bar { height: 38px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-2); background: var(--ground); border-bottom: 1px solid var(--hair); position: relative; }
@@ -261,7 +262,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-file { width: 30px; height: 30px; flex: none; border-radius: var(--c-tile-r, 7px); background: var(--fill2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .dl-main { flex: 1; min-width: 0; }
 .dl-name { font-size: var(--fs-body); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.dl-sub { font-size: var(--fs-sm); color: var(--muted); }
+.dl-sub { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 /* One line for the site, however long its name: the rest of it is in the title. */
 .dl-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A row's own button starts where the row's words start; its padding hangs outside. */
@@ -302,11 +303,15 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .bm-layout { display: flex; gap: var(--sp-6); align-items: flex-start; }
 .bm-folder { display: flex; align-items: center; }
 .bm-folders { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-05); }
+.bm-new { margin-top: var(--sp-2); }
 .bm-tools { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
 .bm-search { max-width: 320px; flex: 1; min-width: 0; }
 @container bookmark-manager (max-width: 640px) {
   .bm-layout { flex-direction: column; gap: var(--sp-4); align-items: stretch; }
-  .bm-folders { width: auto; max-block-size: 14rem; overflow-y: auto; padding: var(--sp-05); margin: calc(-1 * var(--sp-05)); /* room for the field's own edge, which a scrolling box would cut off */ }
+  /* Side by side where two fit, so the bookmarks are not pushed half a screen down. */
+  .bm-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr)); gap: var(--sp-05) var(--sp-2); align-items: center; width: auto; max-block-size: 14rem; overflow-y: auto; padding: var(--sp-05); margin: calc(-1 * var(--sp-05)); /* room for the field's own edge, which a scrolling box would cut off */ }
+  .bm-folders > .renaming { grid-column: 1 / -1; }
+  .bm-new { margin-top: 0; }
   .bm-tools { flex-wrap: wrap; }
   .bm-search { flex-basis: min(10rem, 100%); }
 }
@@ -325,6 +330,12 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hist-row .lnk .ho { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 /* The words that were searched for, where they appear in a row. */
 mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; border-radius: var(--r-2xs); }
+/* What the last change did, with its Undo: a quiet line on the rows' own height and inset, so the list only steps down by one row. */
+.said { display: flex; align-items: center; gap: var(--sp-2); min-height: 34px; margin: 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.said > span { min-width: 0; overflow-wrap: anywhere; }
+.said > .btn { flex: none; }
+/* A line under New folder: small, and lined up with the words in the rows above it. */
+.bm-new > p { margin: var(--sp-15) 0 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .hist-found { color: var(--muted); font-size: var(--fs-sm); }
 /* A day in History: a quiet heading with air above it, that stays in sight while its own pages scroll past. */
 .start-sec { position: sticky; top: 0; z-index: 1; /* style-ok: over the rows of its own list only */ padding: var(--sp-3) var(--sp-2) var(--sp-15); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -332,6 +343,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 /* Empty pages: two even lines rather than one long line and a last word alone. */
 .int .mini-empty .es { text-wrap: balance; }
 /* Clear browsing data: one card, with its groups further apart than the choices in them. */
+/* A page's own buttons beside its heading: in a narrow pane they drop under it together, never one alone. */
+.head-acts { display: flex; align-items: center; gap: var(--sp-15); }
 .clear-data { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
 .clear-data-title { margin: 0 0 calc(-1 * var(--sp-2)); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .clear-data-group { width: 100%; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
@@ -341,16 +354,19 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
    screens without hover always show them. */
 .row-acts { display: flex; align-items: center; gap: var(--sp-1); flex: none; opacity: 0; }
 :is(.hist-row, .dl-row, .bm-folder):is(:hover, :focus-within) .row-acts { opacity: 1; }
+/* While a row's menu is open the pointer is on the menu: the row stays lit, so it is clear which page the menu is for. */
+.hist-row:has(.row-acts [aria-expanded="true"]) { background: var(--c-row-hov-c, var(--hover)); }
+.hist-row .row-acts:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none) { .row-acts { opacity: 1; } }
-/* Where rows take a pointer, the hidden controls of a bookmark, a folder or a download keep no room for themselves: the name uses the
+/* Where rows take a pointer, the hidden controls of a page in History, a bookmark, a folder or a download keep no room for themselves: the name uses the
    whole row, and they arrive over its end on the row's own ground. */
 @media (hover: hover) {
   .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--hover), var(--hover)), var(--pop); }
-  :is(.bm-layout .hist-row, .bm-folder):not(.renaming) { position: relative; }
-  :is(.bm-layout .hist-row, .bm-folder):not(.renaming) .row-acts { position: absolute; right: var(--sp-1); }
-  .bm-layout .hist-row:not(.renaming) .row-acts { padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
+  :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) { position: relative; }
+  :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) .row-acts { position: absolute; right: var(--sp-1); }
+  :is(.hist-rows, .bm-layout) .hist-row:not(.renaming) .row-acts { inset-block: 0; border-radius: var(--c-row-r, 7px); padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
   /* The words under them fade out before the first button instead of being cut mid-letter. */
-  :is(.bm-layout .hist-row:not(.renaming), .dl-row) .row-acts::before { content: ""; position: absolute; right: 100%; inset-block: 0; width: var(--sp-6); background: inherit; -webkit-mask-image: linear-gradient(to right, transparent, #000); mask-image: linear-gradient(to right, transparent, #000); /* style-ok: a mask's ink, never drawn */ }
+  :is(:is(.hist-rows, .bm-layout) .hist-row:not(.renaming), .dl-row) .row-acts::before { content: ""; position: absolute; right: 100%; inset-block: 0; width: var(--sp-6); background: inherit; -webkit-mask-image: linear-gradient(to right, transparent, #000); mask-image: linear-gradient(to right, transparent, #000); /* style-ok: a mask's ink, never drawn */ }
   .bm-folder:not(.renaming):is(:hover, :focus-within) .row { padding-right: 60px; /* style-ok: the width of its two buttons */ }
   .bm-folder:not(.renaming):is(:hover, :focus-within) .bm-count { display: none; }
 }
@@ -426,6 +442,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .reader-table :is(th, td) { padding: .5em .9em .5em 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } /* style-ok: grows with the article size */
 .reader-table tbody tr:last-child td { border-bottom: 0; }
 .reader-table th { color: var(--reader-soft); font-weight: var(--fw-semibold); }
+.reader-table:has(+ .reader-table-acts) { margin-bottom: .25em; } /* style-ok: grows with the article size */
+.reader-table-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0 0 1.05em; } /* style-ok: grows with the article size */
 .reader :where(ul, ol) { margin: 0 0 1.05em; padding-left: 1.4em; line-height: 1.65; }
 /* Gathered highlights (Labs): marks in the article, the colour bar over a selection, and the rail beside the article. */
 .reader.gathered { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; container-type: inline-size; }
@@ -519,7 +537,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .qtile.starter { position: relative; padding: 0; }
 
 /* Start page: one centred column, a faint mark, the field as the hero, one row to pick up, and empty space. */
-.int-start { max-width: 640px; margin: 0 auto; padding: 0 var(--sp-5); min-height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
+/* The page itself stays as wide as the pane, so its scroll bar stands at the pane's edge and the wheel works beside the column. */
+.int-start { padding: 0 max(var(--sp-5), calc(50% - 320px + var(--sp-5))); min-height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
 .start { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding-top: clamp(40px, 20vh, 168px); padding-bottom: var(--sp-8); }
 .start-rise { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-5); animation: start-rise var(--dur-base, 240ms) var(--ease) both; }
 @keyframes start-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -611,10 +630,12 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* Pane chrome stays usable at the shell's 280px minimum. */
 .br-bar { min-width: 0; box-sizing: border-box; }
 .br-bar > .ib, .eng-chip { flex-shrink: 0; }
-.engine-progress { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); min-width: 0; font-size: var(--fs-sm); }
+.engine-progress { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); min-width: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .engine-progress.banner { background: var(--fill); border-bottom: 1px solid var(--hair); }
 .engine-progress-detail { flex: 1; min-width: 0; overflow-wrap: anywhere; display: grid; gap: var(--sp-1); }
 .engine-progress progress { width: 100%; height: 4px; accent-color: var(--progress); }
+/* Beside its words in the engine menu, the bar takes the room they leave, not theirs. */
+.engine-progress > progress { flex: 1 1 var(--sp-10); width: auto; min-width: var(--sp-6); }
 /* Drawn with the app's own track: the engine's default one is black on black in dark. */
 .engine-progress progress[value] { appearance: none; -webkit-appearance: none; border: 0; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .engine-progress progress[value]::-webkit-progress-bar { background: var(--fill2); }
@@ -877,6 +898,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .rw-restored-p { margin: var(--sp-1) 0; font-size: var(--fs-body); }
 .rw-tag { font-weight: var(--fw-semibold); font-size: var(--fs-meta); }
 .rw-empty { opacity: .75; font-family: var(--sans); font-size: var(--fs-sm); line-height: 1.5; }
+/* Under the bar the line stands in the note's column, not against the pane's edge; in the form the note starts where the fields do. */
+.rw-status > .rw-empty { max-width: 680px; margin: var(--sp-3) auto 0; padding: 0 var(--sp-6); }
+.rw-ask > .rw-note { max-width: none; margin: 0; padding: 0; }
 .rw-unchecked { margin-top: var(--sp-6); font-family: var(--sans); font-size: var(--fs-sm); line-height: 1.5; }
 .rw-unchecked-sum { cursor: pointer; font-weight: var(--fw-medium); }
 .rw-unchecked-list { padding-left: var(--sp-5); }
@@ -962,7 +986,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .login-offer-note { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
 .login-offer-error { color: var(--danger-ink); }
 .login-offer-retry { padding: var(--sp-1) var(--sp-2) var(--sp-2); }
-.login-offer-acts { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); font-size: var(--fs-micro); }
+.login-offer-acts { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); font-size: var(--fs-meta); }
 .login-offer-acts .muted { flex: 1; }
 /* Offer to save a login (ui/LoginSave.tsx): the question, its three answers, and the way back in Site information. */
 .login-save-q { padding: var(--sp-2) var(--sp-2) var(--sp-1); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
@@ -1031,7 +1055,7 @@ p.err { color: var(--danger-ink); }
 :is(.dl-search, .lff-input)::placeholder { color: var(--faint); opacity: 1; }
 .dl-search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .dl-chips { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.dl-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: 24px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.dl-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: 24px; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .dl-chip:hover { background: var(--hover); color: var(--ink); }
 .dl-chip[aria-pressed="true"] { background: var(--fill2); color: var(--ink); font-weight: var(--fw-medium); }
 .dl-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -1050,3 +1074,10 @@ p.err { color: var(--danger-ink); }
 .bm-suggest-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* A saved page: the star is filled in. Last in the file, after the plainer svg rules. */
 .br-bar .ib[aria-label="Edit bookmark"] svg { fill: currentColor; }
+/* Every fold opens with Mini's small chevron, not the engine's black triangle. It points at what it opens. */
+.dp-more > summary { width: fit-content; color: var(--muted); font-size: var(--fs-sm); }
+.dp-more > summary:hover { color: var(--ink); }
+:is(.dp-more, .sc-more, .rw-unchecked) > summary { display: flex; align-items: center; gap: var(--sp-15); list-style: none; }
+:is(.dp-more, .sc-more, .rw-unchecked) > summary::-webkit-details-marker { display: none; }
+:is(.dp-more, .sc-more, .rw-unchecked) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+:is(.dp-more, .sc-more, .rw-unchecked)[open] > summary::before { transform: rotate(45deg); }

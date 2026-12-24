@@ -57,7 +57,7 @@ describe("beside chips: Controller", () => {
     await c.attachBeside(NOTE);
     await c.attachBeside(NOTE);
     expect(inv).toHaveBeenCalledWith("notes.get.v1", { id: "n1" });
-    expect(c.state.attachments).toEqual([{ kind: "doc", label: "Quarterly plan", refId: "beside:note:n1", text: "Goals", untrusted: true, updatedAt: 1234 }]);
+    expect(c.state.attachments).toEqual([{ kind: "doc", label: "Quarterly plan", refId: "beside:note:n1", text: "Goals", untrusted: true, updatedAt: 1234, from: { kind: "note", id: "n1", title: "Quarterly plan" } }]);
   });
   it("adds a page by reading its tab", async () => {
     const { c, inv } = start(async () => ok({ text: "Prices", tabId: "t1" }));

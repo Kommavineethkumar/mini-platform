@@ -21,6 +21,7 @@ import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
 import { rectOnPage, type PageRect } from "../placeLight";
 import { lineBoxes, type Box, type Hue } from "../study/model";
+import { rangeText } from "../selectionPages";
 
 export interface PageScrollerHandle {
   /** Bring `page` into view. `pos` is a point on the page as fractions of its box (0..1 from the left and from the top);
@@ -59,7 +60,9 @@ export interface ScrollerStudy { marks: StudyMark[]; onPick(id: string): void }
 /** What find marks on the pages: the query and options, and the current hit, marked apart on its page. */
 export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: number; ordinal: number } | null;
   /** One passage on one page to light instead (the Labs tools), with no query. */
-  passage?: Passage & { page: number } }
+  passage?: Passage & { page: number;
+    /** The words of it that run on to the next page. */
+    tail?: { page: number; text: string } } }
 
 /** Which current mark to go to: Find's (and the Labs tools'), or the review note's. */
 export type MarkKind = "find" | "note";
@@ -707,7 +710,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     const box = (b: DOMRect) => ({ left: b.left, top: b.top, width: b.width, height: b.height });
     // Only the boxes on the page the words start on: a selection running on keeps its words, and is lit where it starts.
     const rects = lineBoxes(Array.from(on.r.getClientRects(), box), box(on.at.getBoundingClientRect()));
-    const quote = on.r.toString();
+    const quote = rangeText(on.r);
     return quote.trim() ? { page: on.page, rects, quote } : null;
   }, [pickedOnPage]);
   const selectionEnd = useCallback((): { x: number; y: number; top: number } | null => {
@@ -729,6 +732,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const hitFind = useMemo<PageFind | null>(() => (fq && fOpts && hitOrdinal >= 0 ? { query: fq, opts: fOpts, current: hitOrdinal } : null), [fq, fOpts, hitOrdinal]);
   const passage = find?.passage;
   const litFind = useMemo<PageFind | null>(() => (passage && fOpts ? { query: "", opts: fOpts, current: null, passage } : null), [passage, fOpts]);
+  const tail = passage?.tail;
+  const tailFind = useMemo<PageFind | null>(() => (tail && fOpts ? { query: "", opts: fOpts, current: null, passage: tail } : null), [tail, fOpts]);
 
   const p = pane;
   if (!layout || !p) return <div class="pages" ref={hostRef} data-mini-region="off" />;
@@ -752,7 +757,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
             queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
-            find={litFind && b.page === passage?.page ? litFind : b.page === hitPage ? hitFind : pageFind} over={overDrawn} />
+            find={litFind && b.page === passage?.page ? litFind : tailFind && b.page === tail?.page ? tailFind : b.page === hitPage ? hitFind : pageFind} over={overDrawn} />
         : empty(b))}
       {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} />}
       {over && layout.boxes.map((b) => (near.has(b.page) ? over(b) : null))}

@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { commit } from "../src/core/app/history";
 import { type Pointed, withPointed } from "../src/core/point";
-import { lastAsk } from "../src/ui/Thread";
+import { pastAsks } from "../src/ui/Thread";
 import { ChangesSheet } from "../src/ui/WorkingSheets";
 
 const root = document.createElement("div");
@@ -14,7 +14,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 const pin: Pointed = { path: "main > button:nth-of-type(1)", kind: "button", text: "Add habit", html: '<button id="add" class="button primary">' };
 
 it("Up in the change box brings back the words alone", () => {
-  expect(lastAsk([{ ask: "Make it blue" }, { ask: withPointed("Make it bigger", [pin]) }])).toBe("Make it bigger");
+  expect(pastAsks(["Make it blue", withPointed("Make it bigger", [pin])])).toEqual(["Make it blue", "Make it bigger"]);
 });
 
 it("names what was pointed at", async () => {

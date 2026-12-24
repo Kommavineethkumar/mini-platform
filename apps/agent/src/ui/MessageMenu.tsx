@@ -1,6 +1,6 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
-// does not offer it twice; it offers Copy as plain text instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Save as slides (an answer in sections or with a table), and Fork from here behind a small card that says what the new chat keeps.
+// does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
+// version of the turn), Save as slides (an answer in sections or with a table), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
@@ -8,11 +8,13 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
+import type { Source } from "../core/types";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
 import { copyText } from "./copy";
 import { answerTitle, saveAsSlides } from "./slides";
-import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn } from "./notesFromChat";
+import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
+import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
 
 const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -98,11 +100,15 @@ export interface MessageMenuProps {
    * it selected when the menu opened), citing this chat. Left out for a message, and while the answer is still being written.
    */
   notes?: { id: string; title: string };
+  /** What an answer rests on (core/sources.ts `keptSources`): saved with it, and copied with it by "Copy with sources", which shows only when there are any. */
+  sources?: readonly Source[];
   /**
    * Offered on the chat's last answer while the chat is idle: ask the same message again (same attachments, same model).
    * The answer it replaces is kept as another version of the turn, so nothing is asked first.
    */
   onRegenerate?: () => void;
+  /** Opens Recipes to send this answer's message on a schedule (routineFromChat.ts). Absent: not offered. */
+  onRoutine?: () => void;
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
@@ -132,7 +138,7 @@ export function plainTextOf(md: string): string {
 }
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegenerate }: MessageMenuProps) {
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], onRegenerate, onRoutine }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
   const currentOpen = useRef<MessageOverlay | null>(null);
   const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
@@ -194,23 +200,23 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
     document.addEventListener("pointerdown", away, true);
     return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", away, true); };
   }, [open?.kind, !!open]);
-  const copy = async (plain = false) => {
+  const copy = async (as: "written" | "plain" | "sources" = "written") => {
     if (!open || currentOpen.current !== open || visibleCopyView.current !== copyView) return;
     const chat = c.state.conv?.id;
     const attempt = ++latestMenuCopy;
     const current = () => visibleCopyView.current === copyView && latestMenuCopy === attempt && c.state.conv?.id === chat;
-    const copying = copyText(plain ? plainTextOf(text) : text, current).catch(() => false);
+    const copying = copyText(as === "plain" ? plainTextOf(text) : as === "sources" ? withSources(text.trim(), sources) : text, current).catch(() => false);
     close();
     const ok = await copying;
     if (!current()) return;
-    if (ok) toast(c, plain ? "Copied as plain text" : "Message copied");
+    if (ok) toast(c, as === "plain" ? "Copied as plain text" : as === "sources" ? "Copied with sources" : "Message copied");
     else toastError(c, "Could not copy: the clipboard is not available here.");
   };
   const toNotes = () => {
     const picked = open?.picked;
     close();
     if (!notes) return;
-    const problem = openSaveToNotes(c, notes, text, picked);
+    const problem = openSaveToNotes(c, notes, text, picked, sources);
     if (problem) toastError(c, problem);
   };
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
@@ -230,9 +236,15 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
             <>
               {text && (what === "message" || !!open.at) && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
               {text.trim() && what === "answer" && (
-                <button type="button" role="menuitem" class="mrow" onClick={() => void copy(true)}>
+                <button type="button" role="menuitem" class="mrow" onClick={() => void copy("plain")}>
                   <span class="l"><Icon name="copy" size={13} />Copy as plain text</span>
                   <span class="s">Without Markdown symbols</span>
+                </button>
+              )}
+              {text.trim() && what === "answer" && sources.length > 0 && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void copy("sources")}>
+                  <span class="l"><Icon name="copy" size={13} />Copy with sources</span>
+                  <span class="s">The answer and the {plural(sources.length, "source")} it read</span>
                 </button>
               )}
               {text.trim() && (
@@ -250,6 +262,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
                 <button type="button" role="menuitem" class="mrow" onClick={() => void toSlides()}>
                   <span class="l"><Icon name="present" size={13} />Save as slides</span>
                   <span class="s">A PowerPoint file you can edit</span>
+                </button>
+              )}
+              {onRoutine && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); onRoutine(); }}>
+                  <span class="l"><Icon name="clock" size={13} />{MAKE_ROUTINE_LABEL}</span>
+                  <span class="s">Send the same message on a schedule</span>
                 </button>
               )}
               {onRegenerate && (

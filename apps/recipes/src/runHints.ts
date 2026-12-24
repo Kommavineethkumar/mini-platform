@@ -31,7 +31,11 @@ export interface StepUndo { action: string; input: Record<string, unknown>; titl
 export interface StepMade { name?: string; open?: { app: string; params: Record<string, string> } }
 /** What was taken back from a run: which steps (by index), when, and what was left and why. `final`: another try can't help. */
 export interface RunUndone { at: number; steps: number[]; left?: LeftStep[] }
-export interface LeftStep { step: number; why: string; final?: true }
+export interface LeftStep { step: number; why: string; final?: true; /** A step that went through a list: some of what it did was taken back. */ partly?: true }
+/** Every way back a step has, in the order it did things: one, or one for each thing in a list. */
+export const waysBack = (s: Pick<StepResult, "undo" | "undos">): readonly StepUndo[] => (s.undo ? [s.undo] : s.undos ?? []);
+/** A step without its ways back. */
+export const withoutWays = ({ undo: _u, undos: _l, ...s }: StepResult): StepResult => s;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
@@ -139,17 +143,34 @@ export const knownRead = (action: string): boolean => ONLY_LOOKS.has(action) || 
 
 /**
  * A finished run with each step's way back and what it made, read from its whole answers. `list` is asked only when a step
- * gave a way back; when the host can't say, the ways back are kept and checked when they are used.
+ * gave a way back; when the host can't say, the ways back are kept and checked when they are used. A step that went through a
+ * list (runEach.ts) has gathered one for each thing, also when it stopped partway: as many of the last ones as there is room for are kept.
  */
 export async function withHints<T extends RunRecord | RunOutput>(run: T, list: () => Promise<readonly ListedAction[]>): Promise<T> {
   const found = run.steps.map((s) => (s.status === "ok" && !knownRead(s.action) ? undoHintOf(s.action, s.output) : undefined));
-  const actions = found.some(Boolean) ? await list().catch(() => null) : null;
+  const actions = found.some(Boolean) || run.steps.some((s) => s.undos) ? await list().catch(() => null) : null;
   let room = RUN_HINTS_MAX;
   // Newest first, as they would run: when there is no room for all, the ones that come first in an undo are kept.
   const kept = new Map<number, StepUndo>();
+  const lists = new Map<number, StepUndo[]>();
   for (let i = run.steps.length - 1; i >= 0; i--) {
     const s = run.steps[i];
     const undo = found[i];
+    if (s?.undos) {
+      const list: StepUndo[] = [];
+      let full = false;
+      for (let k = s.undos.length - 1; k >= 0; k--) {
+        const u = s.undos[k];
+        if (!u || (actions && undoProblem(s.action, u, actions))) continue;
+        const size = new TextEncoder().encode(JSON.stringify(u)).length;
+        if (size > room) { full = true; break; }
+        room -= size;
+        list.unshift(u);
+      }
+      lists.set(i, list);
+      if (full) break;
+      continue;
+    }
     if (!s || !undo || (actions && undoProblem(s.action, undo, actions))) continue;
     const size = new TextEncoder().encode(JSON.stringify(undo)).length;
     if (size > room) break;
@@ -157,6 +178,8 @@ export async function withHints<T extends RunRecord | RunOutput>(run: T, list: (
     kept.set(i, undo);
   }
   const steps = run.steps.map((s, i): StepResult => {
+    if (s.undos) { const list = lists.get(i); return { ...withoutWays(s), ...(list?.length ? { undos: list } : {}) }; }
+    if (s.times) return s;
     if (s.status !== "ok" || knownRead(s.action)) return s;
     const undo = kept.get(i);
     const made = madeOf(s.action, s.output, undo);
@@ -176,5 +199,5 @@ export const tooOldToUndo = (run: Pick<RunRecord, "at">, now: number): boolean =
 
 /** The kept runs, with the ways back of those past their time let go. */
 export function lettingGo(runs: readonly RunRecord[], now: number): RunRecord[] {
-  return runs.map((r) => (tooOldToUndo(r, now) && r.steps.some((s) => s.undo) ? { ...r, steps: r.steps.map(({ undo: _u, ...s }) => s) } : r));
+  return runs.map((r) => (tooOldToUndo(r, now) && r.steps.some((s) => waysBack(s).length) ? { ...r, steps: r.steps.map(withoutWays) } : r));
 }

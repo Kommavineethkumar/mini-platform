@@ -1,0 +1,177 @@
+import { checkWidgetData } from "@mini/sdk";
+import { createTestHost } from "@mini/sdk/testing";
+import { checkActionPreview } from "@mini/types/actionPreview";
+import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import manifest from "../manifest.json";
+import worker, { type Actions } from "../src/worker";
+import { misfit, type Schema } from "./schema";
+
+let host: ReturnType<typeof createTestHost>, restore: () => void;
+beforeEach(async () => { host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = host.clock.install(); await run("bills.currency.set.v1", { currency: "INR" }); });
+afterEach(() => restore());
+
+/** Runs an action as the host does and holds its answer to the manifest. */
+async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"]): Promise<Actions[K]["output"]> {
+  const out = await host.run<Actions[K]["output"]>(worker, action, input);
+  const schema = manifest.actions.find((a) => a.id === action)?.output;
+  if (!action.includes("widget") && !action.includes("launcher")) expect(misfit(out, (schema ?? {}) as Schema), action).toBeNull();
+  return out;
+}
+const undo = (u: { action: string; input: Record<string, unknown> }) => host.run(worker, u.action, u.input);
+type Add = Actions["bills.add.v1"]["input"];
+const add = (name: string, amount: number, x: Add = {}) => run("bills.add.v1", { name, amount, howOften: "1 month", next: "2026-12-27", ...x });
+const list = () => run("bills.list.v1", {});
+const names = async () => (await list()).bills.filter((b) => b.group !== "over").map((b) => b.name);
+
+describe("the manifest", () => {
+  it("describes exactly the actions the worker has, with previews that hold", () => {
+    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    for (const a of manifest.actions) {
+      if (a.sideEffect === "none") continue;
+      expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
+    }
+    expect(launcherCommandsOf(manifest).map((c) => c.id)).toEqual(["upcoming", "add"]);
+  });
+  it("says that cancelling here tells nobody", () => {
+    expect(manifest.actions.find((a) => a.id === "bills.cancel.v1")?.description).toContain("does not contact the company");
+  });
+});
+
+describe("adding and changing", () => {
+  it("adds with a sentence that says how it was understood, and takes it back without a trace", async () => {
+    const r = await add("Music", 119);
+    expect(r.message).toBe("Added Music: ₹119 every month, next in 3 days, 27 Dec.");
+    expect(r.bill).toMatchObject({ kind: "Subscription", amount: 119, group: "soon", perYear: 1428 });
+    await undo(r.undo);
+    expect([...host.kv.keys()]).toEqual(["book"]);
+  });
+  it("takes everything the launcher offers, and amounts as they are typed", async () => {
+    for (const o of manifest.launcher.commands[1]?.arguments?.[2]?.options ?? []) await run("bills.add.v1", { name: o.title, amount: "₹1,200", howOften: o.value });
+    expect((await list()).bills.map((b) => b.amount)).toEqual(Array(6).fill(1200));
+  });
+  it("refuses with a sentence that says what to do", async () => {
+    await add("Music", 119);
+    await expect(add("MUSIC", 5)).rejects.toThrow("You already have a bill called “Music”. Give this one another name");
+    await expect(host.run(worker, "bills.add.v1", {})).rejects.toThrow("Type the amount");
+    await expect(run("bills.add.v1", { name: "Gym", amount: 5 })).rejects.toThrow("Say how often");
+    await expect(run("bills.add.v1", { name: "Gym", amount: 5, howOften: "1 month", next: "2027-02-30" })).rejects.toThrow("must be a real day");
+    await expect(run("bills.update.v1", { id: "nope", amount: 5 })).rejects.toThrow("not there any more");
+    await expect(run("bills.paid.v1", { name: "zzz" })).rejects.toThrow("There is no bill called “zzz”.");
+    await expect(run("bills.upcoming.v1", { days: 0 })).rejects.toThrow("from 1 to 366");
+    await expect(run("bills.currency.set.v1", { currency: "zz" })).rejects.toThrow("three-letter code");
+  });
+  it("asks which one when a name fits several", async () => {
+    await add("Car insurance", 1); await add("Home insurance", 1);
+    await expect(run("bills.cancel.v1", { name: "insurance" })).rejects.toThrow("Several bills fit “insurance”: “Car insurance”, “Home insurance”. Say which one.");
+    expect((await run("bills.cancel.v1", { name: "car" })).bill.cancelled).toBe(true);
+  });
+  it("changes a price, keeps the old one, and undoes exactly that", async () => {
+    const { bill } = await add("Music", 499, { next: "2026-01-05" });
+    const r = await run("bills.update.v1", { id: bill.id, amount: 549, priceFrom: "2026-04-01" });
+    expect(r.bill.was).toEqual({ amount: 499, until: "March" });
+    expect((await run("bills.bill.v1", { name: "music" })).prices).toHaveLength(2);
+    await undo(r.undo);
+    expect((await run("bills.bill.v1", { id: bill.id })).prices).toEqual([]);
+    expect((await list()).bills[0]?.amount).toBe(499);
+    await expect(undo(r.undo)).rejects.toThrow("no change left to take back");
+  });
+  it("does not undo over a later change", async () => {
+    const { bill } = await add("Music", 499);
+    const first = await run("bills.update.v1", { id: bill.id, note: "One" });
+    await run("bills.update.v1", { id: bill.id, note: "Two" });
+    await expect(undo(first.undo)).rejects.toThrow("changed again since");
+    expect((await list()).bills[0]?.note).toBe("Two");
+  });
+  it("reads again when someone else changed the bill at the same moment", async () => {
+    const { bill } = await add("Rent", 100, { payMyself: true, next: "2026-12-20" });
+    await Promise.all([run("bills.update.v1", { id: bill.id, note: "Ask Sam" }), run("bills.paid.v1", { id: bill.id })]);
+    expect((await list()).bills[0]).toMatchObject({ note: "Ask Sam", waiting: 0 });
+  });
+  it("stops at 300 bills", async () => {
+    const { bill } = await add("Seed", 1), seed = host.kv.get(`bill:${bill.id}`) as object;
+    for (let i = 0; i < 299; i++) host.kv.set(`bill:x${i}`, { ...seed, id: `x${i}`, name: `Bill ${i}` } as never);
+    await expect(add("One more", 1)).rejects.toThrow("at most 300");
+  });
+});
+
+describe("paying, keeping, cancelling, deleting", () => {
+  it("marks as paid and takes it back", async () => {
+    await add("Rent", 25_000, { payMyself: true, next: "2026-12-20" });
+    const r = await run("bills.paid.v1", { name: "rent" });
+    expect(r).toMatchObject({ message: "Marked as paid: Rent, the payment of 20 Dec.", dates: ["2026-12-20"], bill: { group: "later" } });
+    await undo(r.undo);
+    expect((await list()).bills[0]?.group).toBe("to-pay");
+  });
+  it("writes down what a payment came to", async () => {
+    await add("Electricity", 1800, { changesEachTime: true, next: "2026-12-12" });
+    expect((await run("bills.paid.v1", { name: "electricity", amount: 2140 })).message).toBe("Kept what it came to: Electricity, the payment of 12 Dec.");
+    expect((await run("bills.bill.v1", { name: "electricity" })).payments).toEqual([{ date: "2026-12-12", amount: 2140, estimated: false }]);
+  });
+  it("says in time what to cancel, until it is kept or cancelled", async () => {
+    await add("Music", 119, { howOften: "1 year", next: "2027-01-05", cancelDaysBefore: 3 });
+    expect((await run("bills.upcoming.v1", {})).decisions).toMatchObject([{ name: "Music", until: "by 2 Jan", amount: 119 }]);
+    const kept = await run("bills.keep.v1", { name: "Music" });
+    expect((await list()).decisions).toEqual([]);
+    await undo(kept.undo);
+    const r = await run("bills.cancel.v1", { name: "Music" });
+    expect(r.message).toBe("Marked Music as cancelled here. The company was not told. That is ₹119 less a year.");
+    expect(await names()).toEqual([]);
+    expect((await run("bills.resume.v1", { name: "Music" })).message).toBe("Music is in use again: ₹119 every year, next in 12 days, 5 Jan.");
+  });
+  it("deletes with a way back, and forgets it after 30 days", async () => {
+    const { bill } = await add("Music", 119);
+    const r = await run("bills.delete.v1", { id: bill.id });
+    expect(await names()).toEqual([]);
+    await undo(r.undo);
+    expect(await names()).toEqual(["Music"]);
+    await run("bills.delete.v1", { id: bill.id });
+    const other = (await add("Gym", 5)).bill;
+    host.clock.advance(31 * 86_400_000);
+    await run("bills.delete.v1", { id: other.id });
+    expect([...host.kv.keys()].sort()).toEqual(["book", `was:${other.id}`]);
+  });
+});
+
+describe("what is asked", () => {
+  beforeEach(async () => {
+    await add("Rent", 25_000, { payMyself: true, next: "2026-12-20" });
+    await add("Music", 119, { paidWith: "Visa card" });
+    await add("Tea", 50, { howOften: "1 week", next: "2026-12-24", note: "Two boxes" });
+    await add("Car insurance", 9600, { howOften: "1 year", next: "2027-03-14" });
+  });
+  it("lists every payment ahead", async () => {
+    const r = await run("bills.upcoming.v1", { days: 7 });
+    expect(r.payments.map((p) => [p.name, p.when])).toEqual([["Rent", "was due 20 Dec"], ["Tea", "today"], ["Music", "in 3 days, 27 Dec"], ["Tea", "in 7 days, 31 Dec"]]);
+    expect(r).toMatchObject({ total: 25_219, until: "2026-12-31", summary: "₹25,219 still to come in December.", currency: "INR" });
+  });
+  it("lists the bills with what they cost", async () => {
+    expect(await list()).toMatchObject({ summary: "₹25,219 still to come in December. On average ₹26,136 a month, ₹3,13,628 a year.", perYear: 313_628, currency: { code: "INR", decided: true } });
+    expect((await run("bills.year.v1", {})).months).toHaveLength(12);
+  });
+  it("changes the currency without touching the numbers", async () => {
+    await run("bills.currency.set.v1", { currency: "kwd" });
+    expect((await list()).bills.find((b) => b.name === "Music")?.amount).toBe(119);
+    await add("Half", 0.125);
+    await run("bills.currency.set.v1", { currency: "JPY" });
+    expect((await list()).bills.find((b) => b.name === "Half")?.amount).toBe(0.125);
+  });
+  it("draws a widget without amounts or names in its glance, and says so when there is nothing", async () => {
+    const w = await run("bills.widget.upcoming.v1", {});
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w).toMatchObject({ kind: "list", glance: { text: "3 bills this week" }, items: [{ title: "Rent", subtitle: "Was due 20 Dec · ₹25,000", action: { id: "bills.paid.v1" } }, { title: "Tea" }, { title: "Music" }, { title: "Car insurance" }] });
+    expect(checkWidgetData(manifest.widgets[0]?.preview)).toBeNull();
+    const empty = await createTestHost({ manifest }).run(worker, "bills.widget.upcoming.v1", {});
+    expect(checkWidgetData(empty)).toBeNull();
+    expect(empty).toMatchObject({ kind: "empty", empty: { text: "No bills yet. Open Bills to add the first one." } });
+  });
+  it("answers the launcher with a screen whose actions are its own", async () => {
+    const s = await run("bills.launcher.upcoming.v1", {});
+    expect(checkLauncherScreen(s)).toBeNull();
+    const sections = (s as { sections: { title: string; items: LauncherItem[] }[] }).sections;
+    expect(sections.map((x) => x.title)).toEqual(["To pay", "Next 7 days", "Next month and after"]);
+    for (const a of sections.flatMap((x) => x.items).flatMap((i): LauncherAction[] => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+    expect(sections[0]?.items[0]?.actions?.[0]).toMatchObject({ do: "run", action: "bills.paid.v1" });
+    expect(checkLauncherScreen(await createTestHost({ manifest }).run(worker, "bills.launcher.upcoming.v1", {}))).toBeNull();
+  });
+});
