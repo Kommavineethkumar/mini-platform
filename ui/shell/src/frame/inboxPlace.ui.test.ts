@@ -66,7 +66,7 @@ it("keeps the conversation under More", async () => {
 
 it("marks read only what was opened, and nothing when it did not open", async () => {
   const other = must(itemLink({ app: NOTES, key: "n_2", workspace: "ws_1" })), at = Date.now();
-  const older: OrgNotification[] = [{ ...note("general", `@{user:u} and this one\n${other}`), id: "m2", messageId: "ms_2", createdAt: at - 1000 }, { ...note("general", `@{user:u} see\n${link("ws_1")}`), id: "m3", messageId: "ms_3", createdAt: at - 2000 }];
+  const older: OrgNotification[] = [{ ...note("general", `@{user:u} and this one\n${other}`), id: "m2", createdAt: at - 1000 }, { ...note("general", `@{user:u} see\n${link("ws_1")}`), id: "m3", createdAt: at - 2000 }];
   const unread = () => inboxItems.value.filter((i) => i.note.readAt === null).map((i) => i.note.id);
   await show({ ...note("general", `@{user:u} look\n${link("ws_1")}`), id: "n0" }, ...older);
   press("Open in Notes");
