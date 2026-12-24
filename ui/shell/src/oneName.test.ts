@@ -18,7 +18,7 @@ const RETIRED: readonly { was: RegExp; now: string }[] = [
 ];
 
 /** Words a search listens for, not words on the screen; and the reader's and importers' lists of other programs' names. */
-const LISTENS = /keywords|words:|WORDS|names: \[|alias|@type/i;
+const LISTENS = /keywords|words:|WORDS|names: \[|alias|@type|new RegExp/i;
 const LISTS = new Set(["search.ts", "nav.ts", "appWords.ts", "widgetsFind.ts", "csv.ts", "bring.ts", "bibtex.ts", "scaffold.ts", "sentenceApp.ts", "compareFacts.ts"]);
 
 const TEXT = /"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`|(?<=>)[^<>{}]+(?=[<{])/g;
