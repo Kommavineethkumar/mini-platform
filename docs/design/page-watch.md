@@ -36,11 +36,12 @@ what Mini will do (`means`).
 | `change` | nothing, "when this page changes", "any updates" | Comparing the page's lines with the check before. Dates, times, counters and a paragraph that moved do not count (the filter of [Look again](../../apps/browser/src/core/lookAgain.ts)) |
 | `details` | "when a time, gate or status changes", "when the opening hours change" | Comparing each line that holds a time, or says where or how things stand (`core/pageDetails.ts`), with the same line before: with the same words around the value, or under the same label. It finds what `change` leaves out: "Departure 10:15" to "11:05", "Gate" with "B12" under it. A clock, a countdown and "updated 3 minutes ago" do not count. Times are found in any language, the words for a gate or a status in English |
 | `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
+| `posts` | "when there are new posts", "new jobs", "a new episode" | The site's own feed, or the list of headlines on the page, against the posts that are known ([new-posts.md](new-posts.md)) |
 | `price` | "when it costs ₹1,000 or less", "when the price drops", "when it drops by 10%", "when the price changes" | The shop reader, with no model ([shop-prices.md](shop-prices.md)) |
 | `stock` | "when it’s back in stock", "when size M is back in stock" | The same |
-| `meaning` | everything else: "when tickets go on sale", and every sentence without quotes in another language than English | The person's model, only when the page is different from the last time it was asked |
+| `meaning` | everything else: "when tickets go on sale", and what the words of 16 more languages do not cover ([watch-languages.md](watch-languages.md)) | The person's model, only when the page is different from the last time it was asked |
 
-A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change` and `details`): then it goes on,
+A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`, `details` and `posts`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
 
 When the person hears of a match is decided apart from the watch, in [page-updates.md](page-updates.md): in one summary a day, or right
@@ -232,6 +233,7 @@ other words beside them.
 | `never_kept` | The list of sites whose pages Mini never keeps, asked of the watch's own address before anything is loaded, and of the address the page ends up at. A sign-in address there is `sign_in` | yes |
 | `blocked` | The organisation's policy (`core/orgRules.ts`), asked before the page is, and again before each address a redirect leads to | yes |
 | `not_allowed`, `no_model` | The person or a rule took a permission away; no model is set up | yes |
+| `no_posts` | For watches of new posts: no feed and no list of posts on the page | no |
 | `offline`, `no_site`, `slow`, `site_error`, `slow_down` | No answer, no such name, no answer in time, 5xx or a page "down for maintenance", 429 | no |
 | `empty`, `looks_wrong`, `mini_error`, `model_failed` | Nothing on the page, a check that broke in Mini or at the model | no |
 | `no_connection` | A check pressed while the computer has no way out (by themselves checks then wait); or two or more sites were asked in one go and not one answered. It counts against none of the pages; after three such sites the rest are not asked | no |
@@ -281,6 +283,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.t
 | Setup and managing screens | [The screens](#the-screens) |
 | Watching one part of a page | Done: [One part of a page](#one-part-of-a-page) |
 | Prices and stock | Done: `core/shop.ts`. With one part of a page watched, the reader gets that part's lines alone |
+| New posts of a site | Done: `posts/`, [new-posts.md](new-posts.md) |
 | Dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge` |
 | What is said about failures | `trouble`, `checkedSays` and `note` on every watch; the `trouble` and `recovered` events; `core/trouble.ts` for the words. A feature that finds a new way to fail adds a code there and in `core/types.ts` |
 | A daily summary | Built: [page-updates.md](page-updates.md) |
@@ -339,6 +342,7 @@ that it can tell the person only inside its own window, with the way to turn the
 | What is said about a page that can't be checked | `trouble` from `core/trouble.ts`: its words in the row (`lineOf`), its one `fix` on the row's button (`fixOf` in `ui/WatchedPages.tsx`) |
 | One summary a day, or at once | "When Mini tells you" in More options, in the line under that heading before it is opened, and "Tell me right away" in the row's menu. Certain words, a price or stock are one moment the person waits for, so the form starts with right away; "anything new" starts with the summary |
 | A log in Tables or Notes | The row's own menu, after Edit: Keep a log, which opens `ui/WatchLog.tsx` in a dialog. Undo of a removal brings the log back too |
+| A page behind a sign-in | "Use my sign-in…", where the form says that the page needs one, and in More options for a page in a tab. It opens a form of its own, and its rows stand last in the list, under "With your sign-in" ([watch-signed-in.md](watch-signed-in.md)) |
 | Offers to watch, on or off | The menu for all pages, beside "Watch a page": Offer to watch pages ([watch-offers.md](watch-offers.md)) |
 | Another way into the form | `askWatch({url, title, tabId, ask})`, filled in as far as is known. Nothing is watched until the person presses the button |
 
@@ -380,9 +384,9 @@ once before it takes this version.
 
 ## Not done, and known
 
-* A page behind a sign-in cannot be watched: it is read as a visitor sees it. Reading it in the person's own tab while they have it open
-  would be a way.
-* The sentences are read in English. In other languages words in quotes are not enough by themselves unless they stand alone; the rest is `meaning`.
+* A page behind a sign-in cannot be watched this way: it is read as a visitor sees it. Reading it in the person's own open tab, after a yes
+  for the site, is a feature apart from this one: [watch-signed-in.md](watch-signed-in.md). Nothing in this file applies to it.
+* Sentences are read in English and in the languages of [watch-languages.md](watch-languages.md), whose words no native speaker has checked yet.
 * The built-in engine on macOS and Windows does not hold downloads, so a page that starts one by itself while it is opened out of sight
   would put a file in Downloads.
 
@@ -391,8 +395,9 @@ From a review of every way Mini opens or passes on a page by itself:
 * **What keeps the hidden page from a blocked site and the person's own network** is the engine: `host.webview create {stayOut}` (CONTRACT
   § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
   (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
-  page, which is private, and refuses a `create` with `stayOut`. Still open: a public name that resolves to a private address, a page's own
-  pictures and requests (as in any browser), and an agent's list of allowed sites, which is asked only of the address it ends up at.
+  page, which is private, and refuses a `create` with `stayOut`. A page of a watch
+  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included. Still open: a public name
+  that resolves to a private address, and what a page loads into itself.
 * The same review found nothing to change in these: a recipe that a page started may not put the page's words into a command, and a Bot gets
   them marked as somebody else's; a notice's words are kept nowhere; `web.pdf` asks the organisation's rules again at each redirect; saving
   a page's files and page checks ask them of every address they open.

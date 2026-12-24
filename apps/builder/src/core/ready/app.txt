@@ -196,6 +196,8 @@ let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 let page = null;
 /** The page that was open when its whole table went: sharing the records takes them away for a moment and brings them back. */
 let wasAt = null;
+/** The button's words as the page has them. A view of other records than the first one's names its own. */
+const ADD = { words: $("add").textContent, table: Object.values(VIEWS)[0].table };
 const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, month: drawMonth/*#end*//*#summary*/, summary: drawSummary/*#end*/ };
 
 /** A filter goes by a field, or by what a function says of a record. */
@@ -379,8 +381,13 @@ function openRecord(table, id) {
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
 }
-/** Pressed in Mini's search. While a form is open here, Mini shows the record itself. */
-mini.onOpen((r, table) => ($("editor").open ? false : openRecord(table, r.id)));
+/** Pressed in Mini's search or among what is new. While a form is open here, Mini shows the record itself. */
+mini.onOpen((r, table) => {
+  if ($("editor").open) return false;
+  // A note, or anything else with no page of its own, is on the page of the record it belongs to.
+  const on = PAGES[table] ? [] : Object.keys(PAGES).flatMap((t) => (PAGES[t].lists || []).filter((l) => l.table === table && TABLES[t].get(r[l.by])).map((l) => [t, r[l.by]]));
+  openRecord(...(on[0] || [table, r.id]));
+});
 function drawRecord() {
   const { table, id } = page;
   const r = TABLES[table].get(id);
@@ -538,7 +545,7 @@ function draw() {
   const v = VIEWS[view];
   $("headline").textContent = headline();
   $("add").hidden = !!page || !!v.quick;
-  $("add").textContent = `New ${WORDS[v.table].one}`;
+  $("add").replaceChildren(v.table === ADD.table ? ADD.words : `New ${WORDS[v.table].one}`);
   $("examples").hidden = !!page || !rows(MAIN).some((r) => r.demo);
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
   for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;

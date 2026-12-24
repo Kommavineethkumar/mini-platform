@@ -323,7 +323,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
       <div>
         <h2>{chat.title}</h2>
-        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}{chat.until ? ` · until ${endDay(chat.until, now)}` : ""}{top ? ` · kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
+        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? `\u00a0· updated ${when(chat.updatedAt, now)}` : ""}{"\u00a0· "}{messages(chat.turns)}{chat.until ? `\u00a0· until ${endDay(chat.until, now)}` : ""}{top ? `\u00a0· kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
       </div>
       {may && <IconButton icon="pin" pressed={!!top} active={!!top} label={`Keep at the top for ${host.team}`} title={top ? "Take it off the top" : `Keep at the top for everyone in ${host.team}`} disabled={!host.topLive} onClick={() => void keep()} />}
     </header>

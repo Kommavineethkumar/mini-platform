@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.82.0",
+  "version": "0.82.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -972,7 +972,18 @@
           "time": {"type": "string", "title": "Starts at", "description": "The time it starts, HH:mm, 24-hour, local"},
           "minutes": {"type": "number", "title": "How many minutes", "description": "How long it lasts, at least 5"},
           "title": {"type": "string", "title": "What it is called", "description": "A new name, up to 120 characters"},
-          "notes": {"type": "string", "title": "Notes", "description": "New notes in place of the old ones. Empty takes them away"}
+          "notes": {"type": "string", "title": "Notes", "description": "New notes in place of the old ones. Empty takes them away"},
+          "from": {
+            "type": "object",
+            "description": "Another thing in an app that the event is for now, as in schedule.event.create.v1, such as the trip that stays with the person once a shared one ends. An app can name only its own things",
+            "properties": {
+              "app": {"type": "string", "description": "The app's id, like dev.mini.trips"},
+              "title": {"type": "string", "description": "What the thing is called there"},
+              "view": {"type": "string", "description": "The app's view that opens it"},
+              "params": {"type": "object", "description": "The ids that open it there, such as a trip's id"}
+            },
+            "required": ["app", "title", "view", "params"]
+          }
         },
         "required": ["id"]
       },

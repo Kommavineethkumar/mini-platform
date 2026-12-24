@@ -378,6 +378,12 @@ pub fn shell_run_script(key: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellRun && window.__MINI_SHELL__.shellRun({})", js_string(key))
 }
 
+/// The person pressed one of the Browser's own keys while one of its pages had the keyboard (Windows, Linux):
+/// `window.__MINI_SHELL__.browserKey(key)`, which runs it in the Browser view that has the page.
+pub fn browser_key_script(key: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.browserKey && window.__MINI_SHELL__.browserKey({})", js_string(key))
+}
+
 /// Tell a Browser page that is already open which run keys the person has moved. `event` is the random name its own script
 /// listens for (`assets/automation/page-peek.js`); it is not the page's message nonce, and what it carries is no secret.
 pub fn page_keys_script(event: &str, keys: &[crate::autostate::PageKey]) -> String {

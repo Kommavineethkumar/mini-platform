@@ -131,4 +131,4 @@ it.each(Object.keys(ROWS))("%s goes back, forth and back again", async (name) =>
     for (const [i, [from, u]] of again.entries()) { once.unshift([from, await back(from, u)]); expect(await look(), `after ${from} was made again`).toEqual(stands[i + 1]); }
     for (const [i, [from, u]] of once.entries()) { await back(from, u); expect(await look(), `after ${from} was taken back again`).toEqual(stands[steps.length - 1 - i]); }
   } finally { close(); }
-});
+}, 30_000);

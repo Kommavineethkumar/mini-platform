@@ -122,6 +122,16 @@ describe("on Home", () => {
     await act(async () => { onAskedEvent({ type: "events.lagged" } as never); }); await flush();
     expect(home()).not.toBeNull();
   });
+  it("says who asks by the name the team has for them, not by one they wrote", async () => {
+    await enter();
+    homesUp.n = 0;
+    await heard(asks("a", "u_leo", { byName: "Asha" }));
+    expect(toasts.value.map((t) => t.text)).toEqual([`Leo asks: ${DAY.text}`]);
+    expect(home()?.textContent).toContain("Leo asked");
+    // Whoever has left is known only by what they wrote.
+    await heard(asks("b", "u_gone", { byName: "Mia" }));
+    expect(home()?.textContent).toContain("Mia asked");
+  });
   it("tells of a teammate's new poll once, and never of one's own or an old one", async () => {
     await enter();
     // Home is in front, and shows it already.
