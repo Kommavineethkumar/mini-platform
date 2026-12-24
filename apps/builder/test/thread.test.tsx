@@ -161,6 +161,14 @@ describe("Thread", () => {
     expect(button("Try again")).toBeUndefined();
   });
 
+  it("under the app, offers Show changes from the first change on, not on the version it began with", () => {
+    show({ turns: [turn("a")], head: 0, docked: true, onShowChanges: vi.fn() });
+    expect(root.querySelector(".bd-dock-turn")).toBeTruthy();
+    expect(buttons("Show changes")).toHaveLength(0);
+    show({ turns: [turn("a"), turn("b")], head: 1, docked: true, onShowChanges: vi.fn() });
+    expect(buttons("Show changes")).toHaveLength(1);
+  });
+
   it("opens the changes of the turn asked for", async () => {
     const onShowChanges = vi.fn();
     show({ turns: [turn("a"), turn("b")], head: 1, onShowChanges });
