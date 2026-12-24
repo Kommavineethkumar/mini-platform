@@ -4,6 +4,7 @@ import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetIt
 import { dateText, fullDate } from "./days";
 import { plainMoney, toKept } from "./money";
 import { coming, countsOf, type Coming, search, type ThingRow } from "./rows";
+import { type TeamCopy, teamComing, teamSection } from "./teamGlance";
 import { compareNames } from "./thing";
 
 const APP = "dev.mini.belongings";
@@ -13,9 +14,9 @@ const SCREEN_ROWS = 100;
 
 const KIND_ICON: Record<Coming["kind"], string> = { return: "history", warranty: "shield", back: "users" };
 
-/** `have`: how many things there are in all, so an empty list can say what to do. */
-export function comingWidget(rows: readonly ThingRow[], have: number, today: string): WidgetData {
-  const soon = coming(rows, today), told = new Set(soon.filter((c) => c.kind === "back").map((c) => c.id));
+/** `have`: how many things there are in all, so an empty list can say what to do. `team`: what the team in front shares, when there is one. */
+export function comingWidget(rows: readonly ThingRow[], have: number, today: string, team?: TeamCopy | null): WidgetData {
+  const soon = coming(rows, today), shared = team ? teamComing(team, today) : [], told = new Set(soon.filter((c) => c.kind === "back").map((c) => c.id));
   const lent = rows.filter((r) => r.lent && !r.gone && !told.has(r.id)).sort(compareNames);
   const open = (id: string) => ({ app: APP, view: "main", params: { thing: id } });
   const loans = new Map(rows.flatMap((r) => (r.lent ? [[r.id, r.lent] as const] : [])));
@@ -26,9 +27,10 @@ export function comingWidget(rows: readonly ThingRow[], have: number, today: str
   };
   const items: WidgetItem[] = [
     ...soon.map((c) => ({ id: `${c.kind}:${c.id}`, title: c.name, subtitle: c.text, icon: KIND_ICON[c.kind], open: open(c.id), ...(c.kind === "back" ? back(c.id) : {}) })),
+    ...shared,
     ...lent.flatMap((r) => (r.lent ? [{ id: `lent:${r.id}`, title: r.name, subtitle: `Lent to ${r.lent.to} since ${dateText(r.lent.since, today)}`, icon: "users", open: open(r.id), ...back(r.id) }] : [])),
   ];
-  const out = countsOf(rows).lent, near = soon.length;
+  const out = countsOf(rows).lent, near = soon.length + shared.length;
   const glance = { icon: "box", text: near ? `${near} coming up` : out ? `${out} lent out` : "Nothing coming up" };
   if (!items.length) return { kind: "empty", title: "Belongings", glance, empty: { text: have ? "Nothing to return, no warranty ending soon and nothing lent out." : "Nothing written down yet. Open Belongings to add the first thing." } };
   const more = items.length - WIDGET_ROWS;
@@ -57,10 +59,13 @@ function item(r: ThingRow, today: string, currency: string): LauncherItem {
   };
 }
 
-export function findScreen(rows: readonly ThingRow[], query: string, today: string, currency: string): LauncherAnswer {
+export function findScreen(rows: readonly ThingRow[], query: string, today: string, currency: string, team?: TeamCopy | null): LauncherAnswer {
+  const shared = team?.entries.length ? teamSection(team, query, today, SCREEN_ROWS) : null;
   const found = search(rows, { query }).sort((a, b) => Number(!!a.gone) - Number(!!b.gone) || compareNames(a, b));
+  const mine = found.slice(0, SCREEN_ROWS).map((r) => item(r, today, currency));
   return {
-    screen: "list", search: "app", placeholder: "Name, place, maker, serial number", items: found.slice(0, SCREEN_ROWS).map((r) => item(r, today, currency)),
-    empty: rows.length ? { title: "Nothing fits", text: "Try fewer words, or part of the name." } : { title: "Nothing written down yet", text: "Add the first thing with “Add a belonging”, or open Belongings." },
+    screen: "list", search: "app", placeholder: shared ? "Name, place, or who has it" : "Name, place, maker, serial number",
+    ...(shared ? { sections: [{ title: "My things", items: mine }, shared] } : { items: mine }),
+    empty: rows.length || shared ? { title: "Nothing fits", text: "Try fewer words, or part of the name." } : { title: "Nothing written down yet", text: "Add the first thing with “Add a belonging”, or open Belongings." },
   };
 }

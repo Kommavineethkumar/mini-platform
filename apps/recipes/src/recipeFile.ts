@@ -47,7 +47,7 @@ export interface RecipeFile {
 export const fileDefaults = (recipe: Recipe): { label: string; value: string }[] =>
   recipe.inputs.filter((i) => i.default && !OWN_THINGS.has(i.type) && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
 
-const secretInput = (i: RecipeInput): boolean => secretKey(i.name) || secretKey(i.label);
+export const secretInput = (i: RecipeInput): boolean => secretKey(i.name) || secretKey(i.label);
 
 /** "Digest: May/June" → "Digest May June.mini-recipe.json", a name every system takes. */
 export function recipeFileName(title: string): string {

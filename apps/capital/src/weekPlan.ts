@@ -1,7 +1,7 @@
 // This week by day: which seven days it is, what stands on each, and where an hour lands when it goes to another day. Pure.
 import type { Row } from "./core";
 import { dayHours, hourAt, minutesOf, toMinutes } from "./dayTime";
-import { addDays, freeTime } from "./planTimes";
+import { addDays, freeTime, overlapsHour, type Span } from "./planTimes";
 import { dayOf } from "./todayGlanceModel";
 
 /** The day a week starts on where this device is, 1 for Monday to 7 for Sunday. Monday where the device does not say. */
@@ -21,12 +21,12 @@ export function weekOf(hours: readonly Row[], today: string, firstDay: number): 
   return Array.from({ length: 7 }, (_, i) => { const date = addDays(start, i); return { date, hours: dayHours(hours, date) }; });
 }
 
-/** When an hour can start on another day: at its own time where that is free and still to come, else at the first free hour. Null when the day has none. */
-export function slotOn(hours: readonly Row[], hour: Row, date: string, now: Date): string | null {
+/** When an hour can start on another day: at its own time where that is free and still to come, else at the first free hour. `events` take time too (day/). Null when the day has none. */
+export function slotOn(hours: readonly Row[], hour: Row, date: string, now: Date, events: readonly Span[] = []): string | null {
   const today = dayOf(now), own = toMinutes(hour.startTime);
   if (date < today) return null;
-  if (own !== null && typeof hour.startTime === "string" && (date > today || own >= minutesOf(now)) && !hourAt(hours, date, hour.startTime, hour.id)) return hour.startTime;
-  return freeTime(hours, date, now, hour.id);
+  if (own !== null && typeof hour.startTime === "string" && (date > today || own >= minutesOf(now)) && !hourAt(hours, date, hour.startTime, hour.id) && !events.some(e => overlapsHour(new Date(`${date}T${hour.startTime}:00`).getTime(), e))) return hour.startTime;
+  return freeTime(hours, date, now, { except: hour.id, events });
 }
 
 /** "3 planned, 2 closed this week." */

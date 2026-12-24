@@ -1,7 +1,9 @@
 // The messages of an item's discussion, as pure functions: runs, times, web addresses, mentions and the hand-over's words. Only the
 // open sheet needs them (frame/ItemDiscussion.tsx), so they are apart from the rules the pane header uses (itemDiscussionsLogic.ts).
-import { encodeMentions, type Person } from "@mini/sdk/conversations";
-import type { Address, ChatMessage } from "@mini/types";
+import { encodeMentions, previewText, segments, type Names, type Person } from "@mini/sdk/conversations";
+import type { Address, ChatMessage, Message } from "@mini/types";
+import type { Decision } from "@mini/types/discussionIndex";
+import { SHARED_TITLE_MAX, parseSharedItem } from "@mini/types/sharedItem";
 
 export { HANDOVER_SUBJECT, handoverBody, viaWords } from "@mini/sdk/conversations";
 
@@ -19,6 +21,50 @@ export function saidAt(at: number, now: number): string {
   const clock = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   if (d.toDateString() === today.toDateString()) return clock;
   return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(d.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) })}, ${clock}`;
+}
+
+/** The day of something, without a time: "24 Dec". */
+export const dayAt = (at: number, now: number): string =>
+  new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+
+// ---------------------------------------------------------------- what comes of a message
+
+/** For a message with nothing in it that can be seen. */
+export const NO_WORDS = "A comment";
+type Said = Pick<Message, "body" | "mentions">;
+/** A message as one short line: names for mentions, an item's link in words, cut at a length. Empty when nothing in it can be seen. */
+export function lineOf(m: Said, nameOf: (address: string) => string): string {
+  const names: Names = Object.fromEntries(m.mentions.map((a) => [a, nameOf(a)]));
+  const all = [...previewText(m.body, names, 4 * SHARED_TITLE_MAX)];
+  const cut = all.length > SHARED_TITLE_MAX ? `${all.slice(0, SHARED_TITLE_MAX - 1).join("").trimEnd()}…` : all.join("");
+  return parseSharedItem({ key: "n", title: cut })?.title ?? "";
+}
+
+/** The most of a message that goes into a task's description. The Portal takes 10 000 characters in all. */
+const NOTES_MAX = 8000;
+/** A task's description: where it came from, the whole message when the title is not all of it, and the way back to the item. */
+export function taskNotes(m: Said, nameOf: (address: string) => string, o: { title: string; where: string; link: string | null }): string {
+  const words = segments(m.body).map((s) => ("mention" in s ? `@${nameOf(s.mention)}` : s.text)).join("").trim();
+  const all = [...words];
+  return [o.where, words === o.title ? "" : all.length > NOTES_MAX ? `${all.slice(0, NOTES_MAX).join("")}…` : words, o.link ?? ""].filter(Boolean).join("\n\n");
+}
+
+/**
+ * A decision as it may be shown. `message`: here is the message, and the line is its own words. `noted`: it could not be read, so the
+ * line is only what whoever marked it left. One whose message is not in the discussion is no decision and is left out.
+ */
+export type ShownDecision = { d: Decision; line: string; from: "message" | "noted" };
+/** What was found when a message was looked for: itself, null when the discussion has no such message, `unread` when nobody could say. */
+export type Looked = Readonly<Record<string, Message | null | "unread">>;
+export function shownDecisions(decided: readonly Decision[], messages: readonly Message[], looked: Looked, nameOf: (address: string) => string): { shown: ShownDecision[]; look: Decision[] } {
+  const shown: ShownDecision[] = [], look: Decision[] = [];
+  for (const d of decided) {
+    const m = messages.find((x) => x.id === d.id) ?? looked[d.id];
+    if (m === undefined) look.push(d);
+    else if (m === "unread") shown.push({ d, line: d.text, from: "noted" });
+    else if (m) shown.push({ d, line: lineOf(m, nameOf) || NO_WORDS, from: "message" });
+  }
+  return { shown, look };
 }
 
 const LINK = /https?:\/\/[^\s<>"'`{}|\\^]+/gi;
