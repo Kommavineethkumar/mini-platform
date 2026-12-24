@@ -31,8 +31,8 @@ function Ask({ groupId }: { groupId: string }) {
     return { ...unshared(groupId, tabs.peek().tabs, row), shared: !!row, name: row?.name ?? tabs.peek().groups.find((g) => g.id === groupId)?.name ?? "" };
   });
   const [name, setName] = useState(was.name.slice(0, GROUP_NAME_MAX));
-  // A page whose address may let anybody in waits for the person to tick it.
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(was.offers.filter((o) => !o.code).map((o) => o.url)));
+  // A page whose address may let anybody in, or that likely opens for nobody else, waits for the person to tick it.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(was.offers.filter((o) => !o.code && !o.nearby).map((o) => o.url)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pressed = useRef(false);

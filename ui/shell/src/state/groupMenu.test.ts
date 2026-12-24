@@ -63,14 +63,14 @@ describe("groupMenuOf", () => {
   });
 
   it("puts sharing with the team above Ungroup, in the Browser's own words", () => {
-    const share = { id: SHARE_GROUP_ACTION, label: "Share 2 more pages…" };
+    const share = { id: SHARE_GROUP_ACTION, label: "Share 2 more with the team…" };
     const m = groupMenuOf([tab("a"), tab("b", { actions: [...ALL, share] })]);
     expect(m?.items.map((i) => i.kind)).toEqual(["rename", "copy", "share", "ungroup", "close"]);
-    expect(m?.items[2]).toMatchObject({ label: "Share 2 more pages…", action: SHARE_GROUP_ACTION, entry: { id: "b" }, sep: false });
+    expect(m?.items[2]).toMatchObject({ label: "Share 2 more with the team…", action: SHARE_GROUP_ACTION, entry: { id: "b" }, sep: false });
   });
 
   it("names the actions only a header shows", () => {
-    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, COMPARE_ACTION, SHARE_GROUP_ACTION]);
+    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, COMPARE_ACTION]);
   });
 
   it("offers Compare these pages for the members the Browser can compare, once there are two", () => {

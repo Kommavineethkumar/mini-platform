@@ -950,8 +950,8 @@ describe("Share group with the team (tab action, used by the group header menu)"
   const row = (id: string, shareGroups?: ReadonlyMap<string, string>) => buildEntries(trip(), { now: 5000, shareGroups }).find((e) => e.id === id)?.actions?.find((a) => a.id === SHARE_GROUP_ACTION);
 
   it("is offered in its own words on the tabs of a group that has something to share", () => {
-    const can = new Map([["g1", "Share 2 more pages…"]]);
-    expect(row("b", can)?.label).toBe("Share 2 more pages…");
+    const can = new Map([["g1", "Share 2 more with the team…"]]);
+    expect(row("b", can)?.label).toBe("Share 2 more with the team…");
     expect(row("a", can)).toBeUndefined();
     expect(row("b")).toBeUndefined();
   });

@@ -124,7 +124,7 @@ describe("sharing a group", () => {
     expect(teamGroups.value[0]?.pages.map((p) => p.url)).toEqual(["https://s.example/plan?id=7"]);
     await act(async () => { await open("later", { group: "gtrip" }); await wait(); });
     expect(teamGroups.value[0]?.pages).toHaveLength(1);
-    expect(offered("a")).toBe("Share 2 more pages…");
+    expect(offered("a")).toBe("Share 2 more with the team…");
   });
 
   it("does not tick a page whose address may let anyone in", async () => {

@@ -10,13 +10,13 @@ import { GROUP_RENAME_ACTION, canRenameGroup } from "./renameTab";
 export const CLOSE_GROUP_ACTION = "closeGroup";
 export const COPY_LINKS_GROUP_ACTION = "copyLinks:group";
 export const UNGROUP_ACTION = "ungroup";
-/** "Share group with the team…" or "Share 2 more pages…": the Browser words it, and shows what would go before anything does. */
+/** "Share group with the team…" or "Share 2 more with the team…": the Browser words it, and shows what would go before anything does. */
 export const SHARE_GROUP_ACTION = "shareGroup";
 /** Compare pages (the Browser's lab): on each tab it can compare, sent with the `ids` of all that are meant. */
 export const COMPARE_ACTION = "comparePages";
 
 /** Actions only a group's header menu shows (and the menu of picked tabs): a tab's own menu leaves them out. */
-export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION, COMPARE_ACTION, SHARE_GROUP_ACTION];
+export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION, COMPARE_ACTION];
 /** The ones of these tabs the Browser can set side by side; none unless there are two or more. */
 export const comparable = (rows: readonly SbEntry[]): SbEntry[] => { const some = rows.filter((e) => ownWebTab(e) && e.actions?.some((a) => a.id === COMPARE_ACTION)); return some.length >= 2 ? some : []; };
 

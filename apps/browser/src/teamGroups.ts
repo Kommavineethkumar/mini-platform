@@ -33,7 +33,7 @@ export const shareGroupRows = computed<ReadonlyMap<string, string>>(() => {
   for (const g of groups) {
     if (!canShareGroup(g, list)) continue;
     const row = teamGroups.value.find((r) => r.id === g.id), n = unshared(g.id, list, row).offers.length;
-    if (n) out.set(g.id, row ? `Share ${n === 1 ? "1 more page" : `${n} more pages`}…` : "Share group with the team…");
+    if (n) out.set(g.id, row ? `Share ${n} more with the team…` : "Share group with the team…");
   }
   return out;
 });

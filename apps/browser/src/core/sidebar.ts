@@ -197,7 +197,7 @@ export const UNGROUP_ACTION = "ungroup";
  */
 export const COMPARE_ACTION = "comparePages";
 /**
- * "Share group with the team…" or "Share 2 more pages…" in a group's header menu (../teamGroups.ts): it opens the dialog that lists
+ * "Share group with the team…" or "Share 2 more with the team…" in a group's header menu (../teamGroups.ts): it opens the dialog that lists
  * what would be shared. The shell keeps it out of a tab's own menu, as it does "Ungroup".
  */
 export const SHARE_GROUP_ACTION = "shareGroup";
