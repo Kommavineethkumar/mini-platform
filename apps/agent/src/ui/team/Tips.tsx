@@ -1,10 +1,11 @@
 // The messages teammates suggest for a shared chat: the dialog that writes one, and the list under the chat's name where its owner
 // uses or dismisses them. docs/design/agent-shared-chats.md
-import { ago, Avatar, Banner, Button, Dialog, LinkButton, TextArea } from "@mini/kit";
+import { ago, Avatar, Banner, Button, Dialog, LinkButton, TextArea, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shareWords } from "../../core/team/jobs";
 import type { SharedChat } from "../../core/team/shared";
 import { type Tip, TIP_CHARS } from "../../core/team/tips";
+import { useRoom } from "../motion";
 import type { TeamHost } from "./useTeamChats";
 
 /** Past this a suggestion is cut until it is asked for in full. */
@@ -39,7 +40,11 @@ export function TipList({ host, chat, now, mine, canUse, onUse, onError }: { hos
   const { waiting, used } = host.tips(chat);
   // A teammate sees what became of their own. The rest of the used ones are the owner's past, not news.
   const told = used.filter((t) => t.by.id === host.me?.id).slice(0, 3);
-  if (!waiting.length && !told.length) return null;
+  const rows = [...waiting, ...told];
+  // One that is used, dismissed or taken back goes and the rest close up; the last one takes the part with it.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, rows.map((t) => t.id));
+  const room = useRoom(rows.length ? "tips" : "");
   const act = async (tip: Tip, work: (tip: Tip) => Promise<void>) => {
     setBusy(tip.id);
     onError("");
@@ -47,7 +52,7 @@ export function TipList({ host, chat, now, mine, canUse, onUse, onError }: { hos
   };
   const row = (tip: Tip, state?: string) => {
     const own = tip.by.id === host.me?.id, name = own ? "You" : tip.by.name;
-    return <li key={tip.id} class="tc-tip">
+    return <li key={tip.id} data-flip-key={tip.id} class="tc-tip">
       <Avatar name={tip.by.name} size={24} />
       <div>
         <p class="tc-who"><strong>{name}</strong><small>{state ?? ago(tip.at, now)}</small></p>
@@ -59,10 +64,10 @@ export function TipList({ host, chat, now, mine, canUse, onUse, onError }: { hos
       </div>
     </li>;
   };
-  return <section class="tc-stood" aria-label="Suggested messages">
-    <h3>{waiting.length + told.length === 1 ? "Suggested message" : "Suggested messages"}</h3>
-    <ul class="tc-tips">{waiting.map((t) => row(t))}{told.map((t) => row(t, `${chat.by.name} used this ${ago(t.usedAt, now).replace(/^Just/, "just")}`))}</ul>
-  </section>;
+  return <div ref={room} class="ag-room">{rows.length > 0 && <section class="tc-stood" aria-label="Suggested messages">
+    <h3>{rows.length === 1 ? "Suggested message" : "Suggested messages"}</h3>
+    <ul ref={list} class="tc-tips">{waiting.map((t) => row(t))}{told.map((t) => row(t, `${chat.by.name} used this ${ago(t.usedAt, now).replace(/^Just/, "just")}`))}</ul>
+  </section>}</div>;
 }
 
 function TipText({ text }: { text: string }) {

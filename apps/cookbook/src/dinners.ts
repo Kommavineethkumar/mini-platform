@@ -223,10 +223,10 @@ export const dayFull = (dinners: readonly Dinner[], date: string, more = 1): boo
  *  nobody can write another person's word again. `lostOps` clears them later. */
 export const removeOps = (entries: readonly { id: string }[], dinners: ReadonlySet<string>): DinnersOp[] =>
   entries.flatMap((e): DinnersOp[] => { const k = dinnerOf(e.id); return k && (k.kind === "d" || k.kind === "r") && dinners.has(k.dinner) ? [{ op: "del", id: e.id }] : []; });
-/** What is left of dinners that were taken off, and who ate along, brought something had some of what was left or said thanks more than a week ago: that is many small entries, and nobody plans from them. */
-export function lostOps(entries: readonly Pick<DinnersEntry, "id" | "value">[], today: string): DinnersOp[] {
+/** What is left of dinners that were taken off, unless Undo may still bring them back (`justGone`), and who ate along, brought something had some of what was left or said thanks more than a week ago: that is many small entries, and nobody plans from them. */
+export function lostOps(entries: readonly Pick<DinnersEntry, "id" | "value">[], today: string, justGone: (dinner: string) => boolean = () => false): DinnersOp[] {
   const days = new Map(entries.flatMap((e) => { const k = dinnerOf(e.id); return k?.kind === "d" ? [[k.dinner, (e.value as DinnerValue).date] as const] : []; })), before = addDays(today, -WEEK);
-  return entries.flatMap((e): DinnersOp[] => { const k = dinnerOf(e.id), date = k && days.get(k.dinner); return k && (!date || ("ebhlt".includes(k.kind) && date < before)) ? [{ op: "del", id: e.id }] : []; });
+  return entries.flatMap((e): DinnersOp[] => { const k = dinnerOf(e.id), date = k && days.get(k.dinner); return k && (date ? "ebhlt".includes(k.kind) && date < before : !justGone(k.dinner)) ? [{ op: "del", id: e.id }] : []; });
 }
 
 /** What has to go so that `more` dinners fit: the oldest that are over, or null when there are not enough of them. */

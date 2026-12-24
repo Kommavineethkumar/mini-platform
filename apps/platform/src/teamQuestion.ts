@@ -98,13 +98,13 @@ async function questionAt(ctx: WorkerCtx, input: ItemInput & { seq?: unknown; te
   return { at, m, q, slots, names, decided: !!seen.entry?.decided?.some((d) => d.id === m.id) };
 }
 
-const strings = (v: unknown, what: string): string[] => {
+export const strings = (v: unknown, what: string): string[] => {
   if (!Array.isArray(v) || v.some((a) => typeof a !== "string")) throw coded("invalid_input", `${what} must be a list of words.`);
   return (v as string[]).map((a) => a.trim());
 };
 
 /** When it closes by itself, as the agent gave it. Undefined when whoever asked closes it. */
-function endOf(v: unknown, last = Date.now() + OPEN_MS): number | undefined {
+export function endOf(v: unknown, last = Date.now() + OPEN_MS): number | undefined {
   if (v === undefined) return undefined;
   const until = typeof v === "string" ? Date.parse(v) : Number.NaN;
   if (!(until > Date.now() && until < last)) throw coded("invalid_input", `closes must be a time from now until ${last > Date.now() ? new Date(last).toISOString() : "30 days after it was asked"}, as in 2027-01-08T17:00:00+01:00.`);

@@ -9,7 +9,7 @@ import { createContext, type ComponentChildren, type JSX, type RefObject } from 
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
-import type { FanoutChild, Mode, Run, Step } from "../core/types";
+import type { FanoutChild, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { ReceiptCard } from "./ReceiptCard";
 import { reviewOf } from "../core/receipt";
@@ -1195,7 +1195,7 @@ function RunFooter({ run, c, menu, actions }: { run: Run; c: Controller; menu?: 
       {/* The steps, price, tokens and model are the facts' tooltip and are read aloud; the steps themselves wait behind See steps. */}
       <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{aloud.length > 0 && <span class="visually-hidden">{` · ${aloud.join(" · ")}`}</span>}</span>
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
-      <AppsUsed c={c} run={run} dot={!!summary} read={false} />
+      <AppsUsed c={c} run={run} dot={!!summary} />
       {(summary || apps.length > 0) && <Dot />}
       <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>See steps</LinkButton>
     </div>
@@ -1498,7 +1498,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       {!one && buttons && <div class="msg-actions">{buttons}</div>}
       {run.status === "interrupted" && (
         <div class="run-stopped">
-          <span>Interrupted. Resume from the last saved step?</span>
+          <span>Interrupted before it finished. It can go on from the last saved step.</span>
           <TranscriptRunRecovery c={c} run={run} />
         </div>
       )}

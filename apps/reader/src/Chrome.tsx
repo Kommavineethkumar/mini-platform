@@ -89,7 +89,7 @@ function onMenuKey(e: KeyboardEvent) {
   if (!items.length) return;
   const at = items.indexOf(document.activeElement as HTMLElement);
   const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
-    : e.key === "ArrowDown" ? (at + 1) % items.length : ((at < 0 ? 0 : at) - 1 + items.length) % items.length;
+    : e.key === "ArrowDown" ? (at + 1) % items.length : (Math.max(at, 0) - 1 + items.length) % items.length;
   items[to].focus();
 }
 

@@ -22,14 +22,26 @@ export function openMade(c: Pick<Controller, "mini">, t: MadeThing): void {
   openView(c, { app: t.app, view: t.view, slot: "pane", params: t.params, ...(context ? { context } : {}) });
 }
 
+/** The runs being read, by controller: two parts of one answer that need the same sub-agent's run read it once. */
+const reading = new WeakMap<Controller, Set<string>>();
+export function readRuns(c: Controller, ids: readonly string[]): void {
+  if (typeof c.loadRun !== "function") return;
+  const now = reading.get(c) ?? new Set<string>();
+  reading.set(c, now);
+  for (const id of ids) {
+    if (now.has(id)) continue;
+    now.add(id);
+    void c.loadRun(id).catch(() => undefined).finally(() => now.delete(id));
+  }
+}
+
 /** What an ended run made. The sub-agents' runs this view lacks are read once, so what they made is listed too. */
 export function useMade(c: Controller, run: Run, ended: boolean): MadeThing[] {
   const s = c.state as UiState | undefined;
   const runs = s?.runs, actions = s?.actions;
   const unread = useMemo(() => (ended ? unreadRuns(run, runs).join(",") : ""), [ended, run, runs]);
   useEffect(() => {
-    if (!unread || typeof c.loadRun !== "function") return;
-    for (const id of unread.split(",")) void c.loadRun(id).catch(() => undefined);
+    if (unread) readRuns(c, unread.split(","));
   }, [c, unread]);
   return useMemo(() => (ended ? madeThings(run, runs, actions) : []), [ended, run, runs, actions]);
 }

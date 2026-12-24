@@ -461,7 +461,7 @@ describe("milestones", () => {
     expect(customer.value).toBe(rawCustomer);
     expect(title.value).toBe(rawTitle);
     if (draft !== "composition") expect(document.activeElement).toBe(title);
-    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Finish this task draft or choose Done before adding in another column.");
+    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Finish this task draft or choose Close before adding in another column. What you typed waits there.");
     expect(seen()).toHaveLength(requests);
 
     if (draft === "composition") {

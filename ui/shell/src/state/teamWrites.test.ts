@@ -1,0 +1,60 @@
+// @vitest-environment happy-dom
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ContextsTree } from "@mini/types";
+import { contexts } from "./store";
+import { mayRun, runnable } from "./teamWrites";
+
+const APPS = join(__dirname, "../../../../apps");
+const manifests = readdirSync(APPS).flatMap((d) => { try { return [JSON.parse(readFileSync(join(APPS, d, "manifest.json"), "utf8")) as { actions?: { id: string; sideEffect?: string }[] }]; } catch { return []; } });
+const all = manifests.flatMap((m) => m.actions ?? []);
+
+type Roles = { org?: string; ws?: string; prj?: string };
+const at = (roles: Roles, project = false, own = false) => {
+  contexts.value = {
+    local: [{ id: "home", name: "Home" }],
+    accounts: [{ id: "acc", portalUrl: "https://portal.example", user: { id: "u1", email: "asha@example.com", name: "Asha" }, orgs: [{ id: "org", name: "Acme", role: roles.org ?? "member", workspaces: [{ id: "ws", name: "Studio", ...(roles.ws ? { role: roles.ws } : {}), projects: [{ id: "prj", name: "Launch", ...(roles.prj ? { role: roles.prj } : {}) }] }] }] }],
+    active: own ? { workspace: "home" } : { account: "acc", org: "org", workspace: "ws", ...(project ? { project: "prj" } : {}) },
+  } as unknown as ContextsTree;
+};
+const left = () => runnable(all).map((a) => a.id);
+const gone = () => all.map((a) => a.id).filter((id) => !mayRun({ id }));
+
+afterEach(() => { contexts.value = null; });
+
+const TASK = "teamboard.task.create.v1", SEND = "platform.team.message.send.v1", STATUS = "platform.team.status.set.v1", CHECKIN = "checkin.post.v1", ASK = "platform.team.question.ask.v1";
+
+describe("what a person may run here", () => {
+  it("is everything for a member, in a workspace of their own, and before a place is known", () => {
+    expect(runnable(all)).toBe(all);
+    at({ ws: "member" }); expect(runnable(all)).toBe(all);
+    at({ ws: "member", prj: "member" }, true); expect(runnable(all)).toBe(all);
+    at({ org: "guest" }, false, true); expect(runnable(all)).toBe(all);
+  });
+  it("leaves out every team write for a guest, and keeps what is read and what is their own", () => {
+    at({ org: "guest" });
+    const ids = left();
+    for (const id of [TASK, "teamboard.task.update.v1", "teamboard.task.comment.v1", SEND, STATUS, ASK]) expect(ids).not.toContain(id);
+    for (const id of ["notes.create.v1", "notes.todo.add.v1", "schedule.event.create.v1", "teamboard.tasks.list.v1", "platform.team.items.v1", "platform.team.search.v1", CHECKIN]) expect(ids).toContain(id);
+    // Nothing that only reads is ever left out.
+    expect(all.filter((a) => a.sideEffect === "none" && !ids.includes(a.id))).toEqual([]);
+    // A new way to write to the team needs a place in one of the lists.
+    expect(all.filter((a) => a.id.startsWith("platform.team.") && a.sideEffect !== "none").map((a) => a.id).filter((id) => ids.includes(id))).toEqual([]);
+  });
+  it("lets a viewer still write to a teammate", () => {
+    at({ ws: "viewer" });
+    expect(mayRun({ id: SEND })).toBe(true);
+    for (const id of [TASK, STATUS, ASK]) expect(mayRun({ id })).toBe(false);
+  });
+  it("goes by the project for what is the project's, and by its workspace for a status", () => {
+    at({ ws: "member", prj: "viewer" }, true);
+    for (const id of [TASK, CHECKIN, ASK]) expect(mayRun({ id })).toBe(false);
+    expect(mayRun({ id: STATUS })).toBe(true);
+  });
+  it("names only actions that there are", () => {
+    at({ org: "guest", prj: "viewer" }, true);
+    expect(gone().length).toBeGreaterThan(20);
+    for (const id of [TASK, SEND, STATUS, CHECKIN, ASK]) expect(gone()).toContain(id);
+  });
+});

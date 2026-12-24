@@ -12,6 +12,7 @@ import { DiffView } from "./DiffView";
 import { keptWords } from "./keptWords";
 import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
+import { landWords } from "./motion";
 import { type AskPart, useAskHere } from "./team/askHere";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
@@ -716,12 +717,13 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
     const picked = (reply.picks ?? []).flatMap((i) => part.choices[i] ?? []), ids = picked.map((x) => x.id);
     if (part.id === undefined) {
       // A choice with a remark goes in as words, whole: the remark alone would lose what they chose.
-      if (reply.text) { writeText([...picked.map((x) => x.label), reply.text].join(". ")); root.current?.querySelector<HTMLInputElement>(".ask-text input")?.focus(); }
+      if (reply.text) { writeText([...picked.map((x) => x.label), reply.text].join(". ")); const box = root.current?.querySelector<HTMLInputElement>(".ask-text input"); box?.focus(); landWords(box); }
       return;
     }
     const q = parts.find((x) => x.id === part.id);
     if (!q) return;
     if (ids.length) setPicked(q, ids);
+    landWords(root.current?.querySelectorAll<HTMLElement>(".ask-part")[parts.indexOf(q)]);
     if (part.text && reply.text) writePart(q.id, reply.text.replace(/\s+/g, " ").slice(0, PART_TEXT_MAX));
   });
   const typed = multi ? Object.values(texts).join("\n") : text;

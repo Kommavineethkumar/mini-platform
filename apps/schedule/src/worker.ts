@@ -23,7 +23,7 @@ import { readLeft } from "./cameOfIt";
 import { homesOf, readTalk, type TalkEntry } from "./talk";
 import { listBlocks, mayReadBlocks, mayReadFit, mayReadTodos, type BlockList } from "./blocksList";
 import { LENGTHS_KEY, parseLengths } from "./fitTasks";
-import type { Occurrence, Person, Stored } from "./model";
+import type { Occurrence, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
 import { isTurnsId, readTurns, turnsId, type Turns } from "./turns";
