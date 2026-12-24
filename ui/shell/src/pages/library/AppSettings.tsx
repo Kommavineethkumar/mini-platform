@@ -5,8 +5,9 @@ import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio,
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
+import "../common/techDetails.css";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldSince, lastUsedByAgent, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
+import { FEW_ACTIONS, REVOKED_RESTORABLE, actionWords, actionsByApp, agentUse, andList, heldLines, heldSince, lastUsedByAgent, namedActions, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
@@ -409,8 +410,12 @@ export function AppSettings(props: {
               // The plain name leads, with what it is for under it; the exact id is the name's tip, for whoever needs it. The cell
               // wraps, so in a narrow pane the decision and its button stay in sight.
               { key: "cap", title: "Permission", render: (r) => {
-                const i = capabilityInfo(r.id, m.capabilities.find((c) => c.id === r.id));
-                return <span class="lib-cap"><b title={r.id}>{i.title}</b><span class="muted">{hereWords(i.sentence)}</span></span>;
+                const c = m.capabilities.find((x) => x.id === r.id);
+                const i = capabilityInfo(r.id, c);
+                // Which actions of other apps: the map's own sentence, and past a few, every one of them listed by app under it.
+                const only = namedActions({ id: r.id, constraints: c });
+                return <span class="lib-cap"><b title={r.id}>{i.title}</b><span class="muted" title={only.length ? only.join(", ") : undefined}>{hereWords(only.length ? actionWords(only) : i.sentence)}</span>
+                  {only.length > FEW_ACTIONS && <EachAction ids={only} />}</span>;
               } },
               { key: "dec", title: "Decision", render: (r) => <Pill kind={!r.allowed ? "neutral" : r.grant?.decision === "allow" ? "ok" : "warn"}>{!r.allowed ? "Not allowed" : r.grant?.decision === "allow" ? "Allowed" : "Asks"}</Pill> },
               // Only a yes given on a request ends by itself.
@@ -624,6 +629,18 @@ export function lightAppSetting(root: ParentNode, section: string, row?: string,
   setTimeout(() => el.classList.remove("app-set-flash"), ms);
   rowEl?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
   return el;
+}
+
+/** Every action of other apps an app may use, by app and in words; the exact id is each one's tip. */
+export function EachAction({ ids }: { ids: readonly string[] }) {
+  return (
+    <details class="tech-disc lib-each" data-testid="each-action">
+      <summary>{`Show all ${ids.length}`}</summary>
+      <dl>{actionsByApp(ids).map(({ app, actions }) => (
+        <div key={app}><dt>{app.charAt(0).toUpperCase() + app.slice(1)}</dt><dd>{actions.map((x, n) => <span key={x.id} title={x.id}>{n > 0 ? ", " : ""}{x.words}</span>)}</dd></div>
+      ))}</dl>
+    </details>
+  );
 }
 
 /** Round one hundred and forty-five: the area ids an open of this page names (`areas` in its params): strings only, each once. */
