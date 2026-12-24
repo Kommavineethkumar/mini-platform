@@ -70,6 +70,8 @@ export function FirstGoals({ goals, art, chosen, waitingFor, onPick, onLook }: {
   );
   return (
     <div data-onb-goals>
+      {/* A button that changes its words while it has the keyboard is not read again. */}
+      <div class="sr-only" role="status">{chosen && waitingFor ? `Getting ${waitingFor} ready` : ""}</div>
       <ul class="onb-goals" aria-label="What do you want to do first">
         {goals.slice(0, GOALS_IN_SIGHT).map(row)}
         {rest > 0 && !all && fold}
