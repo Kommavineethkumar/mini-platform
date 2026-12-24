@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.59.0",
+    "version": "1.60.0",
     "sha256": "43e3b0e8e9a3507bb52243928fb4b77fbdf419b48f15d7346cbffdabb3561135",
     "size": 2120936,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.59.0",
+      "version": "1.60.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15051,14 +15051,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.47.0",
+    "version": "1.48.0",
     "sha256": "b346651a6775bddccc0b87ce0ceb7e8606eb34b176f02a1e5e5c2974123f2f67",
     "size": 1316051,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.47.0",
+      "version": "1.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18297,6 +18297,29 @@
           "handler": "ui"
         },
         {
+          "id": "browser.page.takeNotes.v1",
+          "title": "Take notes beside this page",
+          "description": "Opens Notes beside the page in the front tab, on the note its words are added to. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens Notes beside this page"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
           "id": "browser.page.readAloud.v1",
           "title": "Read this page aloud",
           "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
@@ -19388,7 +19411,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",
@@ -20892,14 +20915,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.21.0",
+    "version": "0.22.0",
     "sha256": "4bac5c60aa50e6f6e84eb1b4f01fa1bbad37f0ab1a9290cf61175d75bf19b377",
     "size": 827561,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20961,7 +20984,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
+          "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
         },
         {
           "id": "model",
@@ -20969,7 +20992,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Write up as a note or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -21821,6 +21844,73 @@
             },
             "required": [
               "on"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.dates.list.v1",
+          "title": "Give Schedule its dates",
+          "description": "For the person's Schedule: what stands on a timeline of a board, by its first line, its days and the timeline's name. Never what else is written on it. Schedule asks only when the person picked Canvas there; other apps and assistants are refused. Empty while Time on the board (Labs) is off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "icon": {
+                "type": "string"
+              },
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    },
+                    "until": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "open": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "day",
+                    "open"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dates"
             ]
           },
           "sideEffect": "none",
@@ -22699,7 +22789,7 @@
           "key": "labsBoardTime",
           "type": "boolean",
           "title": "Labs: Time on the board",
-          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
+          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Add a timeline in the command menu is a frame that knows the days it covers: a note on it is on the day it stands on, dragging it changes its date, and Schedule shows those dates once you pick Canvas under Dates from your apps. Needs Schedule for all but the timeline. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -22793,6 +22883,10 @@
       ],
       "minHost": "0.1.0",
       "provides": [
+        {
+          "id": "dates.items",
+          "version": "1.0.0"
+        },
         {
           "id": "kept.items",
           "version": "1.2.0",
@@ -47898,14 +47992,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.50.0",
+    "version": "1.51.0",
     "sha256": "cbef5badef4694d689ee7cdc4dd0c8e98d7f84dcff46cdb1c7ce9630fc8ea7c9",
     "size": 891285,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.50.0",
+      "version": "1.51.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47935,6 +48029,16 @@
             "pane",
             "sidebar-panel",
             "dock"
+          ],
+          "default": "pane",
+          "unlisted": true
+        },
+        {
+          "id": "beside",
+          "title": "Notes beside a page or PDF",
+          "slots": [
+            "pane",
+            "sidebar-panel"
           ],
           "default": "pane",
           "unlisted": true
@@ -48006,6 +48110,10 @@
               "kinPage": {
                 "type": "string",
                 "description": "Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out"
+              },
+              "back": {
+                "type": "object",
+                "description": "For an app that made the note of something it can open again: its own view and params, as { view, params }. Kept beside the note on this device and shown as the way back, never in its text. Agents leave it out"
               }
             },
             "required": [
@@ -50136,6 +50244,143 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.beside.find.v1",
+          "title": "Find the note beside a page or PDF",
+          "description": "For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. Any other app and an agent hear that none is chosen.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "The page or PDF to answer the note of"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "note": {
+                "type": "object",
+                "description": "The note: its id, its title and, when other people read it, the name of the team or project",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "team": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "keys"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.beside.add.v1",
+          "title": "Add words to the note beside a page or PDF",
+          "description": "For the Browser and the Reader only, when the person presses Add: puts the words they selected into the note they chose for this page or PDF, as a quote with its source. Quotes from one place share one source line, and the same words are added once. To write in a note, an agent uses notes.append.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "reading": {
+                "type": "object",
+                "description": "The page (url, title) or the PDF (path, page, title and, when it came from the web, web) the words are from"
+              },
+              "text": {
+                "type": "string",
+                "description": "The words"
+              }
+            },
+            "required": [
+              "reading",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "added",
+                  "there",
+                  "view",
+                  "none",
+                  "closed"
+                ],
+                "description": "added; there: the note has these words from this place; view: a team's note, which the Notes view writes; none: no note is chosen; closed: the note is marked so that other apps only read it"
+              },
+              "note": {
+                "type": "object",
+                "description": "The note: its id, its title and, when other people read it, the name of the team or project",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "team": {
+                    "type": "string"
+                  }
+                }
+              },
+              "undo": {
+                "type": "string",
+                "description": "For notes.beside.undo.v1"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.beside.undo.v1",
+          "title": "Take back the last words added beside a page or PDF",
+          "description": "Takes the last words added with notes.beside.add.v1 back out of the note, while they still read as they were added.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The undo the words were added with"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "removed"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -60381,14 +60626,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.19.0",
+    "version": "1.20.0",
     "sha256": "cdec48ffae8026f3943383bac6da8b24e489a367e5688bd7e46477d2f0045b5b",
     "size": 1224926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61207,6 +61452,25 @@
           "handler": "ui"
         },
         {
+          "id": "reader.notes.beside.v1",
+          "title": "Take notes beside this PDF",
+          "description": "Opens Notes beside the open PDF, on the note the words selected in it are added to. Needs the Reader view with a PDF from the workspace open.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "opened": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
           "id": "reader.reflow.toggle.v1",
           "title": "Toggle the reading view",
           "input": {
@@ -61489,7 +61753,7 @@
           "key": "labsReferences",
           "type": "boolean",
           "title": "Labs: See what a reference points to",
-          "description": "Rest on a reference such as Table 3, Section 4.2, Appendix B, footnote 7 or [12] to see what it points to: the caption, the heading and its first lines, the note or the source, with its page and a way there and back. The reading view marks the first use on each page. A card comes only when the PDF has exactly one match, and references are read in English only. Found on this device. Off by default; also in Settings › Labs.",
+          "description": "Rest on a reference such as Table 3, Section 4.2, Appendix B, footnote 7 or [12] to see what it points to: the caption, the heading and its first lines, the note or the source, with its page and a way there and back. For [12] the card can also open, get or look for that paper when you press. The reading view marks the first use on each page. A card comes only when the PDF has exactly one match, and references are read in English only. Found on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -61606,12 +61870,15 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "For ten Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Keep a PDF's dates: a duty you make a task goes to Board the same way. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. See a review through: Schedule gets a length to find an open time, and the title and open comments of the review in the new event you ask for; Board gets nothing about the review. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file is never sent, and where you keep it is told only to Notes",
+          "reason": "For ten Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Keep a PDF's dates: a duty you make a task goes to Board the same way. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. See a review through: Schedule gets a length to find an open time, and the title and open comments of the review in the new event you ask for; Board gets nothing about the review. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file is never sent, and where you keep it is told only to Notes. Not a Lab: when you press Add, the words you select go into the note you take beside the PDF, in Notes, with its title, page and where it is in your workspace, and Undo add takes them back",
           "actions": [
             "files.pdf.keep.v1",
             "files.picture.keep.v1",
             "files.create.v1",
             "files.folder.create.v1",
+            "notes.beside.find.v1",
+            "notes.beside.add.v1",
+            "notes.beside.undo.v1",
             "teamboard.task.create.v1",
             "teamboard.tasks.list.v1",
             "schedule.event.create.v1",
@@ -61643,7 +61910,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Send to Notes or a note that quotes the PDF, or send it a piece you cut out, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there, or Schedule when you choose Open Schedule after you keep a date"
+          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Take notes beside this, Send to Notes or a note that quotes the PDF, or send it a piece you cut out, or save references there, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose to open a web page or to search the web for a paper a PDF refers to, and, with a Labs switch of Reader on, the app you added something to when you go to it there, or Schedule when you choose Open Schedule after you keep a date"
         },
         {
           "id": "shell.sidebar",
