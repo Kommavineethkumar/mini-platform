@@ -105,6 +105,7 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 - Privacy: `key` and `title` are only what the app said through `mini.shared.show`. Without a shared item only the app is named, and not even that for Mini's own pages, Vault, Capital, an app the person installed for themselves, or an app working in a personal copy.
 - Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
 - What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
+- On the phone: a phone paired with this Mini lists "Your team" on its Controls: who is here with what they say or show, and, once it is opened, everybody else in the place. A press on a name writes them a direct message, sent by the computer with the person's own rights, once. Nothing is there while Mini is locked, and a phone that may only read sends nothing. `ui/shell/src/state/phoneMates.ts`, `apps/remote/src/mates.ts`.
 
 ### On the item itself
 

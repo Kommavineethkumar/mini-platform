@@ -136,7 +136,7 @@ function trialSaid(what: string, results: { pass: boolean }[], left: number): st
 /** Codes where someone else decides (a rule, a policy, a sign-in, a grant): never staged over. */
 const NOT_OURS = new Set(["denied_by_rule", "forbidden", "unauthenticated", "capability_not_granted", "capability_not_declared", "request_denied"]);
 
-const DEFAULT_ROUTE = "Provider default";
+const DEFAULT_ROUTE = "Default model";
 
 // ---------------------------------------------------------------- models.routing
 
@@ -174,7 +174,7 @@ export function routingError(ctx: Pick<RoutingFixContext, "routing" | "providers
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return {
     source: "models.routing", code: "stale_route",
-    message: `${stale.length === 1 ? "A task is" : `${stale.length} tasks are`} routed to ${list}, which no connected provider offers, so ${stale.length === 1 ? "it fails" : "they fail"} when they run.`,
+    message: `${stale.length === 1 ? "A task is" : `${stale.length} tasks are`} routed to ${list}, which no connected AI service offers, so ${stale.length === 1 ? "it fails" : "they fail"} when they run.`,
     detail: { keys: stale.map((s) => s.key) },
   };
 }
@@ -199,24 +199,24 @@ function planRouting(err: FixError, ctx: RoutingFixContext): StagedFix | undefin
   return {
     id: `models.routing:${stale.map((s) => `${s.key}=${s.value}`).join(",")}`,
     summary: stale.length === 1
-      ? `Send ${routeTitle(stale[0].key)} back to the provider default. Your providers and keys are not touched.`
-      : `Send these ${stale.length} tasks back to the provider default. Your providers and keys are not touched.`,
+      ? `Send ${routeTitle(stale[0].key)} back to the default model. Your AI services and keys are not touched.`
+      : `Send these ${stale.length} tasks back to the default model. Your AI services and keys are not touched.`,
     diff: stale.flatMap((s) => [`− ${routeTitle(s.key)}: ${s.value}`, `+ ${routeTitle(s.key)}: ${DEFAULT_ROUTE}`]),
-    done: stale.length === 1 ? `${routeTitle(stale[0].key)} now uses the provider default.` : "These tasks now use the provider default.",
+    done: stale.length === 1 ? `${routeTitle(stale[0].key)} now uses the default model.` : "These tasks now use the default model.",
     ...(parts.length > 1 ? {
       parts,
       doneFor: (picked: readonly string[]) => {
         const keys = pickedOf(parts, picked);
-        return keys.length === parts.length ? "These tasks now use the provider default."
-          : `Sent ${listWords(keys.map((p) => p.label))} back to the provider default. The others are as they were.`;
+        return keys.length === parts.length ? "These tasks now use the default model."
+          : `Sent ${listWords(keys.map((p) => p.label))} back to the default model. The others are as they were.`;
       },
       // The copy: the routing as the host has it now, with only the ticked routes sent back, then the page's own check again.
       trial: async (picked: readonly string[]) => {
         const copy = sendBack(ctx.read ? await ctx.read() : { ...ctx.routing }, picked);
         const still = new Set(staleRoutes({ routing: copy, providers: ctx.providers, registrations: ctx.registrations }).map((s) => s.key));
         const results = pickedOf(parts, picked).map((p) => still.has(p.key)
-          ? { key: p.key, pass: false, note: `${p.label} is still routed to “${copy[p.key]}”, which no connected provider offers.` }
-          : { key: p.key, pass: true, note: copy[p.key] ? `${p.label} was changed since to “${copy[p.key]}”, which a provider offers, so it is left as it is.` : `${p.label} would use the provider default, which a connected provider answers.` });
+          ? { key: p.key, pass: false, note: `${p.label} is still routed to “${copy[p.key]}”, which no connected AI service offers.` }
+          : { key: p.key, pass: true, note: copy[p.key] ? `${p.label} was changed since to “${copy[p.key]}”, which an AI service offers, so it is left as it is.` : `${p.label} would use the default model, which a connected AI service answers.` });
         return { pass: results.length > 0 && results.every((r) => r.pass), parts: results, said: trialSaid("routing", results, parts.length - results.length) };
       },
     } : {}),
@@ -499,7 +499,7 @@ const hostOf = (url: string) => { try { return new URL(url).host; } catch { retu
 async function removeConnected(added: ConnectedProvider, ctx: Pick<ConnectFixContext, "list" | "remove">): Promise<void> {
   const now = (await ctx.list()).find((p) => p.id === added.id);
   if (!now) return; // removed already: nothing left to undo
-  if (now.kind !== added.kind || (now.baseUrl ?? "") !== (added.baseUrl ?? "")) throw new Error("That provider was changed since, so Mini left it as it is.");
+  if (now.kind !== added.kind || (now.baseUrl ?? "") !== (added.baseUrl ?? "")) throw new Error("That AI service was changed since, so Mini left it as it is.");
   await ctx.remove(added.id);
 }
 
@@ -514,7 +514,7 @@ function planConnect(err: FixError, ctx: ConnectFixContext): StagedFix | undefin
   return {
     id: `models.connect:${r.kind}@${r.baseUrl}`,
     summary: `Connect ${r.label} on this computer, with its ${n === 1 ? "model" : `${n} models`}, so the agent can think. Nothing leaves this computer, and no key is stored.`,
-    diff: ["− Providers: none", `+ Providers: ${r.label} at ${hostOf(r.baseUrl)} (${shown})`],
+    diff: ["− AI services: none", `+ AI services: ${r.label} at ${hostOf(r.baseUrl)} (${shown})`],
     done: `${r.label} is connected, so the agent can think. Its models stay on this computer.`,
     undoFor: UNDO_HORIZON_MS,
     apply: async () => { added = await ctx.connect(r.kind); },
