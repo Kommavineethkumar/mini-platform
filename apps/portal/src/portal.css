@@ -854,6 +854,15 @@
 .portal-policy-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .portal-policy-main { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
 .portal-policy-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.portal-policy-affects { margin-top: var(--sp-05); font-size: var(--fs-sm); }
+.portal-policy-change { margin-top: var(--sp-05); color: var(--ink); }
+.portal-policy-changes { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-lg); background: var(--wash); }
+.portal-policy-changes > p { margin: 0; font-size: var(--fs-sm); }
+.portal-policy-changes > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.portal-policy-delta { gap: var(--sp-1); font-size: var(--fs-sm); }
+.portal-policy-delta > li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); overflow-wrap: anywhere; }
+.portal-policy-delta-what { flex: 0 1 240px; font-weight: var(--fw-medium); }
+.portal-policy-delta-how { flex: 1 1 200px; min-width: 0; }
 .portal-policy-pick { display: none; }
 .portal-policy-pick select { width: 100%; }
 @container (max-width: 640px) {
