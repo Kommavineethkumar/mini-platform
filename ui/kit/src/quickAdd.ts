@@ -297,7 +297,7 @@ function readWhen(line: string, { now, order }: Reading, rules: Rules): When {
 
   if (!out.day) {
     // "In 1h30", "in 1 hour 30 minutes" and "in an hour and a half" are one length.
-    cut(`\\bin\\s+(?:(\\d{1,2})h(\\d{2})|(half\\s+an|\\d{1,3}(?:\\.\\d{1,2})?|an?|one|two|three|four)\\s*(?:(${HOUR})(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*(?:${MIN})|(\\s+and\\s+a\\s+half))?|(${MIN})|(days?)|(weeks?)|(months?)))${WORD_END}`, ([clockHours, clockMinutes, n = clockHours ?? "", hours, more = clockMinutes, plusHalf, m, d, w, mo], x) => {
+    cut(`\\bin\\s+(?:(\\d{1,2})h(\\d{2})|(half\\s+an|\\d{1,3}(?:\\.\\d{1,2})?|an?|one|two|three|four)\\s*(?:(${HOUR})(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*(?:${MIN})|(\\s+and\\s+a\\s+half))?|(${MIN})|(days?)|(weeks?)|(months?)))${WORD_END}`, ([clockHours, clockMinutes, n = clockHours ?? "", hours, more = clockMinutes, plusHalf, , d, w, mo], x) => {
       const h = hours ?? clockHours, half = /^half/i.test(n), many = half ? 0.5 : count(n);
       const edge = !/[^\s]/.test(out.text.slice(0, x.index)) || /^\s*(?:$|[.!])/.test(after(x));
       if (d || w || mo) return !Number.isInteger(many) || many < 1 ? null : day("in", { on: "day", at: mo ? addMonths(today, many) : addDays(today, many * (w ? 7 : 1)) });
@@ -405,10 +405,10 @@ function momentOf(w: When, now: number, notes: string[], how: { guess: boolean; 
   if (!w.clocks.length && (!how.guess || (!w.day && !w.part))) return null;
   const minutes = w.clocks.length ? w.clocks : [partAt(w.part)], first = minutes[0] ?? 0;
   if (!w.day || (w.day.on === "day" && w.day.at === today)) {
-    // "Tonight at 1" is the night that starts today.
+    // "Tonight at 1" is the night that starts today, or after midnight the one that is going on.
     if (w.tonight && w.clocks.length) {
       const early = minutes.map((m) => m % 720).find((m) => m < 5 * 60);
-      if (early !== undefined && (minutes.length > 1 || first < 5 * 60)) return { at: atMinute(addDays(today, 1), early), needsTime: false };
+      if (early !== undefined && (minutes.length > 1 || first < 5 * 60)) return { at: atMinute(atMinute(today, early) > now ? today : addDays(today, 1), early), needsTime: false };
     }
     const ahead = minutes.filter((m) => atMinute(today, m) > now);
     // Only a time said without AM or PM has a second meaning, and today it may be the one still ahead.

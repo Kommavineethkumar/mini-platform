@@ -76,6 +76,8 @@ describe("an event", () => {
     expect(say(event("drinks tomorrow night at 1").start)).toBe("2026-12-26 01:00");
     expect(say(event("drinks saturday night at 12:30").start)).toBe("2026-12-27 00:30");
     expect(say(event("drinks saturday night at 1am").start)).toBe("2026-12-27 01:00");
+    // Said after midnight, tonight is the night that is going on.
+    expect(say(event("drinks tonight at 1", at(2027, 1, 1, 0, 20)).start)).toBe("2027-01-01 01:00");
     expect(say(event("drinks saturday night at 9").start)).toBe("2026-12-26 21:00");
   });
   it("says when the weekday and the date do not match, and which next Friday it took", () => {

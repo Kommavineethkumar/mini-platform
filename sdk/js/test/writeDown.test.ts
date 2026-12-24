@@ -37,6 +37,8 @@ describe("whenIn", () => {
     expect(start("Run tomorrow morning at 6")).toBe("2026-12-25T06:00");
     expect(start("Club tonight at 1")).toBe("2026-12-25T01:00");
     expect(start("Tonight at 12 fireworks")).toBe("2026-12-25T00:00");
+    // Said after midnight, tonight is the night that is going on.
+    expect(whenIn("Club tonight at 1", new Date(2027, 0, 1, 0, 20).getTime())?.start).toBe("2027-01-01T01:00");
     expect(start("Dinner tonight at 8pm")).toBe("2026-12-24T20:00");
   });
   it("reads the year, the day after tomorrow, weeks ahead and the 30th", () => {
@@ -49,7 +51,7 @@ describe("whenIn", () => {
     expect(start("Party 29 Feb")).toBe("2028-02-29");
   });
   it("puts no time on today when the line names a day it cannot read", () => {
-    for (const s of ["Call Ana 31 Feb 3pm", "Call Ana Feb 30 at 3", "Dentist 25/12 3pm", "Dentist 25/12/26 3pm", "Dentist 25.12.2026 3pm", "Dentist in 2 months 3pm", "We met yesterday at 3pm", "We met last Friday at 3pm"]) expect(start(s), s).toBeUndefined();
+    for (const s of ["Call Ana 31 Feb 3pm", "Call Ana Feb 30 at 3", "Dentist 25/12 3pm", "Dentist 25/12/26 3pm", "Dentist 25.12.2026 3pm", "Dentist 25.12. 3pm", "Dentist in 2 months 3pm", "We met yesterday at 3pm", "We met last Friday at 3pm"]) expect(start(s), s).toBeUndefined();
     expect(start("Mix 1/2 cup at 3pm")).toBe("2026-12-24T15:00");
   });
   it("reads days", () => {

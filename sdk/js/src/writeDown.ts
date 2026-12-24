@@ -80,7 +80,7 @@ function timeIn(s: string): number | null {
 }
 
 /** A day that is no day here, or over, or can be read two ways: a time beside it is not today's. */
-const UNREAD = new RegExp(`(?<![\\d./-])\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?(?![\\d/]|\\s*(?:of|cups?|kg|full|done|hours?)\\b)|(?<![\\d.])\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}(?![\\d.])|\\bin\\s+(?:\\d{1,2}|an?|two|three)\\s+(?:months?|years?)\\b|\\byesterday\\b(?!['’])|\\blast\\s+(?:${DAYS.join("|")})\\b`, "i");
+const UNREAD = new RegExp(`(?<![\\d./-])\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?(?![\\d/]|\\s*(?:of|cups?|kg|full|done|hours?)\\b)|(?<![\\d.])\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\d.])|\\bin\\s+(?:\\d{1,2}|an?|two|three)\\s+(?:months?|years?)\\b|\\byesterday\\b(?!['’])|\\blast\\s+(?:${DAYS.join("|")})\\b`, "i");
 const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
 
 /** `null`: it names none. "unread": it names one that cannot be used. */
@@ -117,11 +117,12 @@ export function whenIn(text: string, now: number): When | undefined {
   const s = text.slice(0, 400).replace(/\b(?:https?:\/\/|www\.)\S+/gi, " "), at = new Date(now);
   const day = dayIn(s, at), time = timeIn(s);
   if (day === "unread" || (!day && time === null)) return undefined;
-  // "Tonight at 1" is an hour of tomorrow.
-  const next = time !== null && time >= 1440, min = next ? time - 1440 : time;
+  // "Tonight at 1" is an hour of tomorrow, unless it is past midnight and that night is going on.
+  const late = time !== null && time >= 1440, min = late ? time - 1440 : time, clock = at.getHours() * 60 + at.getMinutes();
+  const next = late && !(min !== null && min > clock && (!day || day.toDateString() === at.toDateString()));
   let d = day ?? new Date(at.getFullYear(), at.getMonth(), at.getDate());
   // A time on its own is the next time the clock shows it.
-  if (next || (!day && min !== null && min <= at.getHours() * 60 + at.getMinutes())) d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+  if (next || (!day && min !== null && min <= clock)) d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
   const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const said = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === at.getFullYear() ? {} : { year: "numeric" }) });
   if (min === null) return { start: date, said };
