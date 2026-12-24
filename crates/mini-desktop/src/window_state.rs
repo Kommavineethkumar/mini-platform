@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-pub const MIN_WIDTH: f64 = 960.0;
+/// Half of a 1440 pt laptop screen, so Mini can stand beside another window there. Under 1100 the shell folds its sidebar away.
+pub const MIN_WIDTH: f64 = 720.0;
 pub const MIN_HEIGHT: f64 = 600.0;
 pub const DEFAULT_WIDTH: f64 = 1280.0;
 pub const DEFAULT_HEIGHT: f64 = 820.0;
@@ -1075,7 +1076,7 @@ mod tests {
     fn the_strip_has_its_own_minimum_and_the_full_stage_comes_back() {
         assert_eq!(strip_width(Some(300.0), MIN_WIDTH), 300.0);
         assert_eq!(strip_width(None, MIN_WIDTH), STRIP_DEFAULT_WIDTH);
-        assert_eq!(strip_width(Some(50.0), MIN_WIDTH), STRIP_MIN_WIDTH, "the strip minimum is 200, not 960");
+        assert_eq!(strip_width(Some(50.0), MIN_WIDTH), STRIP_MIN_WIDTH, "the strip minimum is 200, not the full stage's");
         assert_eq!(strip_width(Some(5000.0), MIN_WIDTH), MIN_WIDTH, "wider than the full-stage minimum is no strip");
         assert_eq!(strip_width(Some(f64::NAN), MIN_WIDTH), STRIP_DEFAULT_WIDTH);
         assert_eq!(strip_width(Some(600.0), POP_MIN_WIDTH), POP_MIN_WIDTH);
@@ -1085,7 +1086,7 @@ mod tests {
         assert_eq!(full_stage_width(None, 1200.0, MIN_WIDTH, None), 1200.0, "already full: unchanged");
         assert_eq!(full_stage_width(Some(700.0), 300.0, MIN_WIDTH, None), MIN_WIDTH);
         assert_eq!(full_stage_width(Some(3000.0), 300.0, MIN_WIDTH, Some(1920.0)), 1920.0, "the screen got smaller");
-        assert_eq!(full_stage_width(Some(1400.0), 300.0, MIN_WIDTH, Some(800.0)), 800.0, "a screen narrower than the minimum");
+        assert_eq!(full_stage_width(Some(1400.0), 300.0, MIN_WIDTH, Some(700.0)), 700.0, "a screen narrower than the minimum");
         assert_eq!(full_stage_width(Some(f64::NAN), f64::NAN, MIN_WIDTH, None), MIN_WIDTH);
     }
 
