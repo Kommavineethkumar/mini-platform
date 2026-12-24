@@ -244,7 +244,7 @@ describe("Run Details Attempts", () => {
     expect(rows).toHaveLength(2);
     expect(timing(must(rows[0]))).toBe("fixture-primary · 2s");
     expect(must(rows[0]).textContent).toContain("Temporary error");
-    expect(must(rows[1]).textContent).toContain("Fallback model");
+    expect(must(rows[1]).textContent).toContain("Backup model");
     expect(must(rows[1]).textContent).not.toMatch(/\b(?:OK|Error|failed)\b/i);
     expect(tool).not.toHaveBeenCalled();
     expect(model).not.toHaveBeenCalled();
@@ -261,7 +261,7 @@ describe("Run Details Attempts", () => {
     const rows = attempts();
     expect(rows).toHaveLength(2);
     expect(timing(must(rows[1]))).toBe(status === "done" ? "fixture-backup · 5s" : "fixture-backup · going");
-    expect(must(rows[1]).textContent).toContain("Fallback model");
+    expect(must(rows[1]).textContent).toContain("Backup model");
     expect(must(rows[1]).textContent?.includes("OK")).toBe(status === "done");
     expect(tool).not.toHaveBeenCalled();
     expect(model).not.toHaveBeenCalled();
