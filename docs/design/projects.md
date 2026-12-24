@@ -23,7 +23,7 @@ Until now "project" meant three different things, and none of them could hold a 
 | Where does it live? | In one workspace, personal or team. Switching workspace switches the list. |
 | What does it hold? | Pointers: the app, the app's own id, the name it had when last seen, and for a page its address. Never a copy. |
 | Can a thing be in two projects? | Yes. Taking it out of one leaves it in the other. |
-| What happens when a thing moves, is renamed or goes to another page? | The pointer follows it while it is open. |
+| What happens when a thing moves, is renamed or goes to another page? | The pointer follows it while it is open. A file or folder renamed or moved in Files, or from Mini's bar, is followed open or not, in every project of its workspace, and what is in a moved folder goes with it. |
 | What happens when it is closed? | It stays in the project, and a press opens it. A page opened again under another tab is found by its address. |
 | What happens when it is deleted in its app? | The app says it cannot find it, and Mini offers to take it out. Mini never guesses that a thing is gone. |
 | What happens when a project is deleted? | Nothing in it is closed or deleted, and there is an Undo. |
@@ -43,9 +43,16 @@ to drop on, so loose things are sorted without going back and forth. What is put
 
 While the sidebar is a project, the apps that list things show the project's first, under "In <its name>": the notes in Notes, the apps in
 Builder, the sessions in Creative (after what is on now), the PDFs in Reader, the files on the Editor's welcome screen, and its pages on
-the Browser's new tab page. The Browser and the Editor show closed ones too. Canvas and Files keep no list of their own: their boards and
-places are the sidebar's rows, which the project already lists. A search still
-looks through everything. The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
+the Browser's new tab page. The Browser and the Editor show closed ones too. Canvas keeps no list of its own: its boards are the
+sidebar's rows, which the project already lists. A search still looks through everything.
+
+Files keeps a tray. At the workspace's top folder, with no search running, the project's files and folders lie above the list as
+small papers with a corner folded in the project's colour, wherever they are kept and open or not: six, then "Show all" in place. A
+press opens one and leaves the tray where it is. One that is gone says "Moved or deleted", from one listing for each folder. When the
+project's environment has a folder inside the workspace's own, that comes first, as "Project folder"; Files is told it as a path in
+the workspace, and nothing of a folder anywhere else. Coming into a project opens nothing and goes nowhere.
+
+The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 
 **Reader's shelf.** In a project, Reader's start screen shows every PDF of the project as a book on a shelf, each where the project has
@@ -164,7 +171,9 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   each app, then its things by app, open ones first. "Everything" goes back.
 * **Adding.** Drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
   The plus in a project lists what is open and the apps, and from two letters on also finds notes, chats, files, tasks, bookmarks
-  and visited pages that are not open, with the search the palette uses. "New note" inside a project puts the note in it.
+  and visited pages that are not open, with the search the palette uses. A file is listed once, with its folder and the app that opens
+  it: Reader for a PDF it knows, else Files, else the Editor, unless the project has it under one of them already. "New note" inside a
+  project puts the note in it.
 * **Not in this project yet.** What is in front, and what was opened since the person came in, is offered under the list with one
   press to add it. It is never put in by itself.
 * **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again (twelve at most

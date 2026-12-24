@@ -15,7 +15,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { labProjects } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
@@ -157,6 +157,21 @@ effect(() => {
   projectsState.value = next;
   if (!followTimer) followTimer = setTimeout(write, FOLLOW_DELAY);
 });
+
+/**
+ * The person renamed or moved a file or folder of `ws` in Files: the projects of that workspace go on pointing at it, all of them.
+ * Another workspace's are changed where they are kept, never in what this window shows. Nothing is said: Files has said it.
+ */
+export function followFileMove(ws: string, from: string, to: string): boolean {
+  if (!labProjects.peek() || !ws) return false;
+  if (ws === loadedWs) {
+    const next = followMoves(projectsState.peek(), from, to);
+    return !projectsLocked.peek() && next !== projectsState.peek() && commit(next);
+  }
+  const was = read(ws), next = followMoves(was.state, from, to);
+  if (was.keep || next === was.state) return false;
+  try { local?.setItem(projectsKey(ws), serializeProjects(next)); return true; } catch { return false; }
+}
 
 // ---------------------------------------------------------------- things made from inside a project
 
