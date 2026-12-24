@@ -8,9 +8,10 @@ import { newUpdates, updateOfNews, updateTitle, updateWhat } from "../core/pageU
 import { passageLink } from "../core/copySource";
 import { isSignInPage } from "../core/noteText";
 import { hostOf } from "../core/url";
-import { keepUrl, looksSecret } from "../pagecheck/core/redact";
+import { looksSecret } from "../pagecheck/core/redact";
 import { readUpdates, type UpdatesCtx } from "./updates";
 import { sourceUrl } from "@mini/sdk";
+import { carriesSignIn } from "@mini/types/pageAddress";
 
 /** The person's choice, in the Browser's settings and on Page updates. On unless they turned it off. */
 export const PHONE_KEY = "updatesOnPhone";
@@ -26,7 +27,7 @@ export interface PhoneUpdate { id: string; title: string; what: string; site: st
  */
 export function phoneLink(url: string, quote?: string): string | null {
   const plain = sourceUrl(url);
-  if (!plain || isSignInPage(url) || !keepUrl(url) || looksSecret(plain)) return null;
+  if (!plain || isSignInPage(url) || carriesSignIn(url) || looksSecret(plain)) return null;
   return (quote && passageLink(url, quote)) || plain;
 }
 

@@ -2,35 +2,17 @@
 // view…", and only while something is filtered or grouped; else it names the list, or the view that is on and whether the board was
 // changed since. Its menu opens a view and, for whoever may edit, saves, names and removes one.
 import type { JSX } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Dialog, Field, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Ctx } from "./core";
 import { NAME_MAX, cleanName, goneWords, isPlain, nameTaken, readView, showingKey, takeView, viewWords, type BoardFacts, type SavedView, type Showing } from "./savedViews";
 import { useViewStore, type TakeBack } from "./useSavedViews";
+import { useTakeBack } from "./useTakeBack";
 import "./savedViews.css";
 
-const UNDO_MS = 10_000;
 /** Rows before "More views…". */
 const ROWS = 6;
-
-/** Says what was done with an Undo beside it, for as long as the message stays. A second one takes its place. */
-function useTakeBack(): (text: string, back: TakeBack) => void {
-  const last = useRef<(() => void) | null>(null);
-  useEffect(() => () => last.current?.(), []);
-  return useCallback((text, back) => {
-    last.current?.();
-    const off = mini.on("command", (c) => {
-      if (c.name !== "toast.action" || (c.args as { action?: unknown } | undefined)?.action !== "Undo") return;
-      over();
-      void back();
-    });
-    const late = setTimeout(() => over(), UNDO_MS);
-    const over = () => { off(); clearTimeout(late); if (last.current === over) last.current = null; };
-    last.current = over;
-    mini.ui.toast(text, "Undo");
-  }, []);
-}
 
 function NameDialog({ title, sub, keeps, given, button, taken, onName, onClose }: { title: string; sub: string; keeps?: { shows: string; own: string }; given: string; button: string; taken: (name: string) => boolean; onName: (name: string) => Promise<boolean>; onClose: () => void }) {
   const [name, setName] = useState(given), [busy, setBusy] = useState(false);

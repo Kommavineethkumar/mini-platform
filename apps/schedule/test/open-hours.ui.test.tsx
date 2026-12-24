@@ -319,3 +319,23 @@ it("a new offer starts from the person's own working hours, only while they have
   expect([field("Day").value, field("From").value, field("To").value]).toEqual([day(8), "14:00", "16:00"]);
   expect(lab.open.update).not.toHaveBeenCalled();
 });
+
+it("asks before a form that was filled in is lost to Escape, and not for one that was only opened", async () => {
+  const pressEscape = () => act(async () => { need(document.activeElement, "focus").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  await start();
+  await click(await more("Offer times to meet"), "the row");
+  await pressEscape();
+  expect(dialog()).toBeNull();
+  await click(await more("Offer times to meet"), "the row");
+  field("What it is for (optional)").focus();
+  await type("What it is for (optional)", "Back soon");
+  await pressEscape();
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await press("Keep editing");
+  expect(field("What it is for (optional)").value).toBe("Back soon");
+  // As it was opened again: nothing to lose.
+  await type("What it is for (optional)", "");
+  await pressEscape();
+  expect(dialog()).toBeNull();
+  expect(lab.open.update).not.toHaveBeenCalled();
+});

@@ -34,14 +34,16 @@ So this is a list for when the phone is in the hand. It does not say "we will te
 
 1. **Less than the computer shows.** One line for a page, never what it said before nor what the person asked Mini to look for. At most 20
    pages, and a number for the rest. The Browser decides what leaves (`apps/browser/src/watch/phone.ts`).
-2. **Asked for only when somebody can read it.** With no phone paired at full or read-only access, the shell does not even ask the Browser.
-3. **Locked means nothing.** While Mini is locked the phone hears that something is new and no more.
-4. **"Seen" is the watcher's one time per page.** It counts up to the news that was in front of the person: a page that changed again stays
+2. **Never a page watched with the person's sign-in** ([watch-signed-in.md](watch-signed-in.md)). Those stay in the tab they are read in; the
+   phone's list is of the pages Mini looks at as a visitor.
+3. **Asked for only when somebody can read it.** With no phone paired at full or read-only access, the shell does not even ask the Browser.
+4. **Locked means nothing.** While Mini is locked the phone hears that something is new and no more.
+5. **"Seen" is the watcher's one time per page.** It counts up to the news that was in front of the person: a page that changed again stays
    new. The phone's own clock is never trusted for it.
-5. **Quiet means quiet.** While the page is in front, one the person marked "Tell me right away" is named once at the foot of the screen, with
+6. **Quiet means quiet.** While the page is in front, one the person marked "Tell me right away" is named once at the foot of the screen, with
    a short buzz at most every ten minutes. Nothing of that in the Browser's quiet hours or in Do Not Disturb, nor for what waits for the
    daily summary. Then it is only in the list. The computer's own notices are as before.
-6. **The workspace in front**, as everything on the phone.
+7. **The workspace in front**, as everything on the phone.
 
 ## When things go wrong
 

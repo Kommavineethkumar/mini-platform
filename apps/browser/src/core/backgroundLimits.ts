@@ -53,6 +53,8 @@ export interface Conditions {
   cpuUsedPct?: number;
   /** "Pause background work" is on, or the organization does not allow it. */
   paused?: boolean;
+  /** False when the computer has no way out to any site. */
+  online?: boolean;
 }
 
 export interface Load {
@@ -69,7 +71,7 @@ export interface Ledger {
   open: Load[];
 }
 
-export type Hold = "paused" | "saving" | "memory" | "open" | "data" | "busy";
+export type Hold = "paused" | "offline" | "saving" | "memory" | "open" | "data" | "busy";
 export type Verdict = { go: true; loadMs: number; loadBytes: number } | { go: false; why: Hold; retryAt: number };
 
 export interface Ask {
@@ -112,6 +114,7 @@ export function admit(ledger: Ledger, ask: Ask, now: number, c: Conditions = {})
   const hold = (why: Hold, ms: number): Verdict => ({ go: false, why, retryAt: now + ms });
   if (!ask.byPerson) {
     if (c.paused) return hold("paused", L.everyMs);
+    if (c.online === false) return hold("offline", L.slotMs);
     if (c.power === "saving") return hold("saving", L.everyMs);
   }
   const free = num(c.availableMemoryBytes);

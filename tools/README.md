@@ -4,6 +4,7 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 
 | Path | What it does |
 | --- | --- |
+| `chromium-pack.mjs` | The Chromium pack's pinned version: `check` (in the gate) fails when it is 22 days old, `pnpm chromium:update` moves it to the current stable one and tries it. See [chromium-update.md](../docs/dev/chromium-update.md) |
 | `pack-apps.mjs` | Zips built apps into `packages/.local/<appId>.minipkg` and writes `packages/.local/catalog.json` |
 | `create-app.mjs` | Scaffolds a new app from `templates/app` |
 | `pack-sdk.mjs` | Packs `@mini/types`, `@mini/sdk` and `@mini/kit` as installable files, for an app outside this repository (`developer/outside.md`) |
