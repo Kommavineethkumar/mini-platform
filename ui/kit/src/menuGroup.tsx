@@ -72,6 +72,7 @@ export function MenuGroup({ id, label, icon, groups, flat, children }: { id: str
         <span class="t">{label}</span>
         <span class="mi-ic mi-group-chev"><Icon name="right" size={12} /></span>
       </button>
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset changes the menu's Tab-to-leave behavior into form navigation */}
       {open && <div ref={box} id={rowsId} class="mi-group-rows" role="group" aria-label={label}>{children}</div>}
     </div>
   );
