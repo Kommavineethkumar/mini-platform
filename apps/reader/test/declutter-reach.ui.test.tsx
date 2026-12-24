@@ -153,6 +153,8 @@ describe("a scan is not offered what needs its words", () => {
     await act(() => { session().state = { ...session().state, textless: true }; session().observe(151); });
     for (const row of ROWS) expect(byText(row), row).toBeNull();
     expect(byText("Save a copy")).not.toBeNull();
+    // The session outlives a test: the next one reads a PDF with words again.
+    await act(() => { session().state = { ...session().state, textless: false }; session().observe(152); });
   });
 });
 
