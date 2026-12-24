@@ -346,7 +346,7 @@ export function App() {
 
   /** Which chat waits for a command to run again (sameChat.ts), and how it went, for the Agent (checksLink.ts). */
   const checks = useRef<ReturnType<typeof checksLink> | null>(null);
-  const same = useRef(new SameChat({ session: (id) => live.current.get(id), changed: () => checks.current?.changed() })).current;
+  const same = useRef(new SameChat({ session: (id) => { const s = live.current.get(id); return s?.last ? s : undefined; }, changed: () => checks.current?.changed() })).current;
   /** The errors of the last run, for the Editor while it asks (lastRunLink.ts). */
   const lastRuns = useRef<LastRunLink | null>(null);
 
