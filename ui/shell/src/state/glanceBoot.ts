@@ -1,6 +1,7 @@
 // Connects the glance relay to the main shell's state: what is published to the menu bar popover and the notch island, and which
 // existing shell functions carry out what the person presses there. Only the main window runs this; it is the single owner of live
 // state (islandActivities.ts), so the surfaces outside it are told what to show rather than keeping lists of their own.
+import * as MINI from "@mini/types/appIds";
 import { countedDown, countsDownTo, saysLeft, widgetCount } from "@mini/kit";
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { WidgetAction, WidgetData } from "@mini/types";
@@ -54,10 +55,10 @@ export const glanceRefused = signal<Readonly<Record<string, readonly OfferId[]>>
 const WIDGET_HOLDER = "menubar";
 /** The longest the answer to a widget's button waits for the widget to be read again. */
 const WIDGET_REREAD_MS = 1500;
-const NOTES_APP = "dev.mini.notes";
+const NOTES_APP = MINI.notes;
 /** The entry Voice keeps while a session is open. */
 const VOICE_ENTRY = `${VOICE_ID}/voice.session`;
-const FOCUS_WIDGET = { app: "dev.mini.focus", widget: "active" };
+const FOCUS_WIDGET = { app: MINI.focus, widget: "active" };
 const ASK_APP: Record<GlanceAskTo, string> = { agent: AGENT_APP, builder: BUILDER_APP, notes: NOTES_APP };
 
 /** The conversation held in the menu bar and what its box last made. In memory only: the Agent, the Builder and Notes keep their own. */

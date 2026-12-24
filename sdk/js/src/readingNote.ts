@@ -9,9 +9,10 @@
 // The app keeps nothing: Notes holds which note belongs to which page or PDF, and does the writing (`notes.beside.*`). Notes is
 // asked which places have a note, and only for one that has is its note asked for, so it never hears of the other pages a
 // person selects words in. A private tab has no reading: the app refuses before it builds one.
+import * as MINI from "@mini/types/appIds";
 import { parseSource, sourceKey } from "./source";
 
-export const READING_NOTES_APP = "dev.mini.notes";
+export const READING_NOTES_APP = MINI.notes;
 /** The row that opens the note, in a menu. */
 export const TAKE_NOTES = "Take notes beside this";
 /** The actions of Notes it calls: an app that lists the actions it may invoke names these. */

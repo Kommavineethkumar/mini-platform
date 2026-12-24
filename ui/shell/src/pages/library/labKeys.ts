@@ -1,6 +1,7 @@
 // An app's settings form in the Library leaves out the keys that are labs: each of those already has its switch in
 // Settings › Labs (state/labs.ts), so a lab is shown once. Only the form's rows are filtered; saving still sends every
 // setting, so a lab's value is never dropped by a save from the Library.
+import * as MINI from "@mini/types/appIds";
 import type { SettingDef } from "@mini/types";
 import { LABS, type Lab } from "../../state/labs";
 import { RUN_COST_KEYS } from "../settings/runCostsModel";
@@ -17,15 +18,15 @@ export function isAppLabKey(appId: string, key: string, labs: readonly Lab[] = L
  * A setting shows in one place, and Settings search finds it there.
  */
 const OWNED_ELSEWHERE: Readonly<Record<string, ReadonlySet<string>>> = {
-  "dev.mini.browser": new Set<string>(TAB_KEYS), "dev.mini.agent": new Set<string>(RUN_COST_KEYS),
+  [MINI.browser]: new Set<string>(TAB_KEYS), [MINI.agent]: new Set<string>(RUN_COST_KEYS),
 };
 
 /** Rows an app's page keeps behind "More options": the ones nobody needs on a first visit. */
 const FOLDED: Readonly<Record<string, ReadonlySet<string>>> = {
-  "dev.mini.browser": new Set(["blockThirdPartyCookies", "linkSafety", "askBeforeEngineSwitch", "pdfLinks", "updatesSummary", "updatesSummaryAt", "updatesQuiet", "updatesQuietFrom", "updatesQuietTo",
+  [MINI.browser]: new Set(["blockThirdPartyCookies", "linkSafety", "askBeforeEngineSwitch", "pdfLinks", "updatesSummary", "updatesSummaryAt", "updatesQuiet", "updatesQuietFrom", "updatesQuietTo",
     // On for everyone since they came out of Labs: here for whoever wants one off.
     "labsMarkup", "labsCollect", "labsDownloads", "labsGathered"]),
-  "dev.mini.agent": new Set([
+  [MINI.agent]: new Set([
     "memoryNeverHosts", "memoryMaxSavesPerRun", "memoryEpisodeDays", "memoryKeptDays", "memoryFactDays",
     "memoryFading", "memoryDreamModel", "memoryOnePagerTokens", "memoryDigestWeeklyDays",
   ]),

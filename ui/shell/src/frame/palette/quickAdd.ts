@@ -1,6 +1,7 @@
 // The launcher's "Add" rows: what `state/quickAdd.ts` read in the typed sentence, as rows that make it on Return. Each row says
 // in full what was understood, and only an app that is installed gets one. Pure: the palette runs the row through its own `verb`
 // path (an action that shares or deletes asks first), and `quickAddMade.ts` says afterwards what was made.
+import * as MINI from "@mini/types/appIds";
 import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { daysSaid, repeatSaid as saidOfRepeat } from "@mini/types/reminderDays";
@@ -198,7 +199,7 @@ const LEADING: ReadonlySet<string> = new Set(["calc", "quicklink"]);
  */
 export function placeQuickAdd(groups: PaletteGroup[], items: PaletteItem[], typed: string, keep = 0): PaletteGroup[] {
   if (!items.length) return groups;
-  const rest = items.some((i) => i.id.startsWith(`${PREFIX}task`)) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task" && i.id !== "typed:launch:dev.mini.teamboard/add") })).filter((g) => g.items.length) : groups;
+  const rest = items.some((i) => i.id.startsWith(`${PREFIX}task`)) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task" && i.id !== `typed:launch:${MINI.teamboard}/add`) })).filter((g) => g.items.length) : groups;
   let at = Math.min(keep, rest.length);
   rest.forEach((g, i) => {
     if (i < keep) return;

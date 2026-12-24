@@ -9,6 +9,7 @@
 //
 // While the window is in a project (labs.projects) the page is the project's: its head, what to start in it, its part of "Right
 // now" and its things (frame/HomeProject.tsx). The question and the apps stay where they are.
+import * as MINI from "@mini/types/appIds";
 import { AppIcon, Button, Icon, ago, useKeepFocus } from "@mini/kit";
 import type { ApprovalRequest } from "@mini/types";
 import { sharedKeyOf } from "@mini/types/sharedItem";
@@ -94,7 +95,7 @@ function askHere(column: number, text: string): boolean {
     ...(shown ? { placement: "beside" as const } : { slot: "pane" as const, placement: "replace" as const, column }),
   });
   if (id === null) return false;
-  if (agent.id !== "dev.mini.agent") for (const f of framesOf(agent.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
+  if (agent.id !== MINI.agent) for (const f of framesOf(agent.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
   return true;
 }
 

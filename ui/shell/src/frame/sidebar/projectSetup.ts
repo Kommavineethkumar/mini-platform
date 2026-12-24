@@ -1,6 +1,7 @@
 // Terminals started from a project (labs.projects): its setup, and a plain one in its folder with its variables set. On the person's
 // press only, as one line typed into a new Terminal session they see, through Terminal's own actions, asked as the person. Mini does not
 // follow how it goes: Terminal shows it. The session goes in the project, as a note made from inside it does.
+import * as MINI from "@mini/types/appIds";
 import type { ProjectEnv } from "@mini/types/projectEnv";
 import { api } from "../../api/client";
 import { setupLine } from "../../state/projectEnv";
@@ -9,7 +10,7 @@ import { expectMade } from "../../state/projectsStore";
 import { shortcutOs } from "../../state/shortcuts";
 import { appById, openView, toast } from "../../state/store";
 
-const TERMINAL = "dev.mini.terminal";
+const TERMINAL = MINI.terminal;
 const hasTerminal = (): boolean => !!appById.value.get(TERMINAL)?.enabled;
 /** The line is written for a Unix shell, so it is not offered on Windows. */
 export const canRunSetup = (): boolean => shortcutOs !== "windows" && hasTerminal();
