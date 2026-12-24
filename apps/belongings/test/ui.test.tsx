@@ -11,12 +11,22 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), cap: (_op: string, _args: { keys: string[] }): Promise<unknown> => Promise.resolve(), reads: [] as string[],
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, schedule: [] as { op: string; args: Record<string, unknown> }[], entries: [] as Record<string, unknown>[], refuse: "",
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.belongings" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
-    typed: () => ({ call }), call, cap: (_capability: string, op: string, args: { keys: string[] }) => { shell.reads.push(...args.keys); return shell.cap(op, args); },
+    typed: () => ({ call }), call, cap: async (capability: string, op: string, args: { keys: string[] }) => {
+      if (capability !== "schedule") { shell.reads.push(...args.keys); return shell.cap(op, args); }
+      if (shell.refuse) throw new Error(shell.refuse);
+      const entry = args as unknown as Record<string, unknown>;
+      if (op === "list") return { schedules: shell.entries };
+      shell.schedule.push({ op, args: entry });
+      shell.entries = op === "set" ? [{ id: entry.id, enabled: true, tzOffsetMinutes: entry.tzOffsetMinutes, spec: { kind: "daily", at: entry.daily } }] : [];
+      return {};
+    },
+    get settings() { return shell.settings; }, updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
@@ -72,7 +82,7 @@ beforeEach(() => {
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.cap = (op, args) => host.ctx.cap("storage.kv", op, args);
-  shell.listeners.clear(); shell.ticks.length = 0; shell.reads.length = 0; shell.setTitle.mockClear();
+  shell.listeners.clear(); shell.ticks.length = 0; shell.reads.length = 0; shell.setTitle.mockClear(); Object.assign(shell, { settings: {}, schedule: [], entries: [], refuse: "" });
   wide = false;
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
   root = document.createElement("div"); document.body.append(root);
@@ -332,6 +342,44 @@ describe("under More", () => {
     await press("Delete for good");
     expect(top()?.textContent).toContain("Nothing left to bring back.");
     expect([...host.kv.keys()].filter((k) => k.startsWith("bin:"))).toEqual([]);
+  });
+});
+
+describe("the morning reminder", () => {
+  const sets = () => shell.schedule.filter((s) => s.op === "set").map((s) => s.args);
+  const offset = -new Date(2026, 11, 24, 10).getTimezoneOffset();
+  const menu = async () => { await press("More"); await press("Remind me in the morning"); };
+  it("is off until it is turned on, then runs once each day at the time given, and can be turned off", async () => {
+    await run("belongings.add.v1", { name: "Boots" });
+    await mount();
+    expect(shell.schedule).toEqual([]);
+    await menu();
+    const box = top()?.querySelector<HTMLInputElement>("input[type=checkbox]");
+    expect(box?.checked).toBe(false); expect(top()?.textContent).toContain("Only while Mini is open.");
+    await act(async () => { box?.click(); });
+    await type("At", "08:15"); await press("Save");
+    expect(shell.settings).toEqual({ remind: true, remindAt: "08:15" });
+    expect(sets()).toEqual([{ id: "morning", action: "belongings.remind.v1", daily: "08:15", enabled: true, label: "Morning reminder", tzOffsetMinutes: offset }]);
+    expect(text()).toMatch(/Reminder on, at 0?8:15/);
+    await menu();
+    await act(async () => { top()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.click(); }); await press("Save");
+    expect(shell.schedule.at(-1)).toEqual({ op: "remove", args: { id: "morning" } }); expect(shell.settings).toMatchObject({ remind: false });
+  });
+  it("is set again after a clock change, and left alone otherwise", async () => {
+    shell.settings = { remind: true, remindAt: "09:00" };
+    shell.entries = [{ id: "morning", enabled: true, tzOffsetMinutes: offset, spec: { kind: "daily", at: "09:00" } }];
+    await mount();
+    expect(shell.schedule).toEqual([]);
+    shell.entries = [{ id: "morning", enabled: true, tzOffsetMinutes: offset - 60, spec: { kind: "daily", at: "09:00" } }];
+    await act(async () => { send("visibility", true); }); await settle();
+    expect(sets()).toMatchObject([{ daily: "09:00", tzOffsetMinutes: offset }]);
+  });
+  it("stays as it was, and says why, when Mini refuses", async () => {
+    await run("belongings.add.v1", { name: "Boots" });
+    await mount(); await menu();
+    await act(async () => { top()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.click(); });
+    shell.refuse = "Mini did not allow it."; await press("Save");
+    expect(top()?.textContent).toContain("Mini did not allow it."); expect(shell.settings).toEqual({});
   });
 });
 
