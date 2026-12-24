@@ -284,7 +284,8 @@ try {
     assert.deepEqual(await t.out("platform.reminder.fire.v1", { id: "water" }), { shown: true });
     // Fired for a reminder that does not exist, it shows nothing: calling it directly gives an agent nothing new.
     assert.deepEqual(await t.out("platform.reminder.fire.v1", { id: "nobody" }), { shown: false });
-    assert.deepEqual(await t.out("platform.reminder.remove.v1", { id: "water" }), { removed: true });
+    const gone = await t.out("platform.reminder.remove.v1", { id: "water" });
+    assert.deepEqual([gone.removed, gone.undo?.action], [true, "platform.reminder.restore.v1"]);
     assert.deepEqual(await t.out("platform.reminder.remove.v1", { id: "water" }), { removed: false });
     assert.deepEqual((await t.out("platform.reminder.list.v1", {})).reminders.map((r) => r.id), ["standup"]);
     await t.out("platform.reminder.remove.v1", { id: "standup" });
