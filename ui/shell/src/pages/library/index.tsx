@@ -1,5 +1,6 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx, Waiting } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
@@ -55,6 +56,7 @@ import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
+import { bestFirst, findIn, hitsIn, whyFound } from "./findApps";
 import { noteSeen } from "./newApps";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { labGroupId } from "../settings/labsGroups";
@@ -367,7 +369,7 @@ export function LibraryPage(props: PageProps) {
   // Library › Apps: the order the person chose (kept on this device), and how many show out of how many.
   useEffect(() => { if (sort === "used") void loadUsage(); }, [sort]);
   const opens = useMemo(() => new Map((usageInfo.value?.apps ?? []).map((u) => [u.app, u.opens])), [usageInfo.value]); // eslint-disable-line react-hooks/exhaustive-deps
-  const listed = useMemo(() => (tab === "apps" ? sortCatalog(shown, sort, opens) : shown), [shown, sort, opens, tab]);
+  const listed = useMemo(() => (tab !== "apps" ? shown : sort === "suggested" && query.trim() ? bestFirst(shown, query) : sortCatalog(shown, sort, opens)), [shown, sort, opens, tab, query]);
   // Apps people here share that are not added yet: on top of the Apps tab, where someone told about one looks first.
   const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && !e.installed && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, purpose, tree.data]);
   // What came to the catalogue since this device first saw it: read from a full answer only, never from the quick local preview.
@@ -435,7 +437,7 @@ export function LibraryPage(props: PageProps) {
     return s.text === "On" || s.text === "Disabled" ? undefined : s;
   };
   const installedAll = dedupedApps(tree.data);
-  const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
+  const installedApps = installedAll.filter(({ app: a }) => findIn({ name: a.manifest.name, description: a.manifest.description, id: a.id, manifest: a.manifest }, query));
   const notices = installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => ({ a, n })));
 
   // With a search typed, the one next step is clearing it; with none, getting a first app.
@@ -572,8 +574,8 @@ export function LibraryPage(props: PageProps) {
           }}>
             {forChips.length > 0 && <button type="button" class="kind-chip" aria-pressed={purpose === "all" && kind === "all"} onClick={() => pickPurpose("all")}>All<span class="num"> {counts.all}</span></button>}
             {forChips.map((c) => <button key={c.value} type="button" class="kind-chip" aria-pressed={purpose === c.value} onClick={() => pickPurpose(c.value)}>{c.label}<span class="num"> {c.count}</span></button>)}
-            {hasMoreKinds && kind === "all" && <button type="button" class="kind-chip lib-more-kinds" aria-expanded={moreKinds} onClick={() => setMoreKinds(!moreKinds)}>{moreKinds ? "Fewer kinds" : "More kinds"}</button>}
             {kindRow.map((c) => <button key={c.value} type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => pickKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
+            {hasMoreKinds && kind === "all" && <button type="button" class="kind-chip lib-more-kinds" aria-expanded={moreKinds} onClick={() => setMoreKinds(!moreKinds)}>{moreKinds ? "Fewer kinds" : "More kinds"}</button>}
           </div>
         )}
         {/* A standing notice is part of the page, not news: a note, so it is not read out on every visit. Its button names the app. */}
@@ -722,6 +724,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
   const block = labLibBlocked.value && !dev ? blockLine(e, installedApp) : undefined;
   // An engine pack's card already says what it is and whether it runs here; its asks are on the details sheet.
   const can = engine ? undefined : canSummary(e);
+  const why = whyFound(e, query);
   const tags = appTags(e, hostStatus.value?.capabilityAvailability);
   // One update control per card: when the "Update" button (review flow) shows, the one-click icon steps aside.
   // It is still on the launcher tile, the sidebar and the Updates tab rows; UpdateStatus below still shows progress and retry.
@@ -751,7 +754,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
             : <Button size="sm" label={`Get ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Get</Button>}
         </>}
       </div>
-      <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
+      <div id={`${id}-sum`} class="lib-sum muted">{why && <span class="lib-why"><Hit text={why} query={query} />. </span>}<Hit text={e.summary || e.description || ""} query={query} /></div>
       {engine && <EngineFacts engine={engine} />}
       {e.installed && !dev && showUpdate && <UpdateStatus appId={e.packageId} name={e.name} offer={offer} mayStart={mayStartUpdate} />}
       {block && <BlockWords id={`${id}-blk`} block={block} />}
@@ -789,10 +792,10 @@ function CardsLoading() {
   );
 }
 
-/** A name with the first part the search matches marked, so a person sees why a card is in the results. */
+/** A text with the parts the search meets marked, so a person sees why a card is in the results. */
 function Hit({ text, query }: { text: string; query?: string }) {
-  const q = query?.trim().toLowerCase();
-  const at = q ? text.toLowerCase().indexOf(q) : -1;
-  if (!q || at < 0) return <>{text}</>;
-  return <>{text.slice(0, at)}<mark class="lib-hit">{text.slice(at, at + q.length)}</mark>{text.slice(at + q.length)}</>;
+  const out: ComponentChildren[] = [];
+  let at = 0;
+  for (const [from, to] of hitsIn(text, query)) { out.push(text.slice(at, from), <mark key={from} class="lib-hit">{text.slice(from, to)}</mark>); at = to; }
+  return <>{out}{text.slice(at)}</>;
 }

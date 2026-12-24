@@ -56,7 +56,7 @@ describe("browse by what an app is for", () => {
     await show(MANY);
     press("Building");
     press("More kinds");
-    expect(chips().map((c) => c.textContent).slice(6)).toEqual(["Fewer kinds", "Services 1", "Packs 1", "Themes 1"]);
+    expect(chips().map((c) => c.textContent).slice(6)).toEqual(["Services 1", "Packs 1", "Themes 1", "Fewer kinds"]);
     press("Services");
     expect(names()).toEqual(["Sync"]);
     expect(pressed()).toEqual(["Services 1"]);
@@ -111,5 +111,19 @@ describe("what you do not have yet", () => {
     act(() => render(null, root));
     await show([...have, own("chores", "Chores", { installed: true })]);
     expect(root.querySelector(".lib-new")).toBeNull();
+  });
+});
+
+describe("a search by need", () => {
+  const search = (v: string) => { const i = must(root.querySelector<HTMLInputElement>(".lib-search input")); act(() => { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
+
+  it("finds an app by what it helps with, best first, and the card says why", async () => {
+    await show([entry("com.acme.log", "Log", { manifest: { actions: [{ title: "See the rent" }] } } as never), ...MANY]);
+    search("rent");
+    expect(names()).toEqual(["Bills", "Log"]);
+    expect([...root.querySelectorAll(".lib-why")].map((w) => w.textContent)).toEqual(["Helps with rent. ", "Can do: See the rent. "]);
+    expect(root.querySelector(".lib-why mark")?.textContent).toBe("rent");
+    search("bills");
+    expect(root.querySelector(".lib-why")).toBeNull();
   });
 });

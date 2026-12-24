@@ -377,6 +377,8 @@
 .lib-id { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
 .lib-id-t { font-family: var(--mono); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: all; }
 
+/* Why a search found this app, before what the app says about itself. */
+.lib-why { color: var(--ink); }
 /* The part of a card's name the search matched (index.tsx `Hit`): a soft accent wash, the text keeps its colour. */
 .lib-hit { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: var(--r-xs); padding: 0 1px; }
 /* Once the box has focus the "/" hint has done its job: it steps back so the typed text has the room. */

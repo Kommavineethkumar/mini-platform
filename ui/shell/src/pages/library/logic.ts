@@ -6,6 +6,7 @@ import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
 import { capabilityInfo } from "../common/capabilities";
 import { bytes, clock } from "../common/format";
+import { findIn, type Findable } from "./findApps";
 import { engineBlock } from "@mini/types/kinds";
 import { extensionPointsOf } from "@mini/types/extensionPoints";
 
@@ -222,11 +223,7 @@ export function matchesScope(e: CatalogEntry, filter: string, tree: ContextsTree
   return true;
 }
 
-export function matchesQuery(e: { name: string; description?: string; publisher?: string; packageId?: string; id?: string; summary?: string | null; keywords?: string[] }, q: string): boolean {
-  const s = q.trim().toLowerCase();
-  if (!s) return true;
-  return [e.name, e.description, e.publisher, e.packageId, e.id, e.summary, ...(e.keywords ?? [])].some((x) => x?.toLowerCase().includes(s));
-}
+export const matchesQuery = (e: Findable, q: string): boolean => findIn(e, q) !== undefined;
 
 export function filterCatalog(entries: CatalogEntry[], o: { tab: LibTab; scope: string; query: string; tree?: ContextsTree; kind?: KindFilter }): CatalogEntry[] {
   return entries.filter((e) => (o.tab !== "updates" || e.updateAvailable) && matchesKind(e, o.kind ?? "all") && matchesScope(e, o.scope, o.tree) && matchesQuery(e, o.query));
