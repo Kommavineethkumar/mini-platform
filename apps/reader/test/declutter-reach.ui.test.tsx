@@ -134,7 +134,7 @@ describe("Zoom keeps the fits up front", () => {
 });
 
 describe("More keeps the everyday rows and folds the rest behind More…", () => {
-  const ROWS = ["Print", "Present", "Save PDF to Notes", "Notes about this PDF", "Properties", "Keyboard shortcuts"];
+  const ROWS = ["Print", "Present", "Save PDF to Notes", "Notes about this PDF", "Add to a task…", "Properties", "Keyboard shortcuts"];
 
   it.each(ROWS)("%s: hidden at rest, two presses away", async (row) => {
     await press(must(host.querySelector<HTMLElement>('button[aria-label="More"]')));
