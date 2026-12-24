@@ -20,7 +20,7 @@ const DAY = 86_400_000;
 export { dateWords };
 // The same words as the leash's dates, from the same formatter.
 const dayMonth = defaultFormatDay;
-const clockWords = dateWords({ hour: "2-digit", minute: "2-digit" }, true);
+const clockWords = dateWords({ hour: "numeric", minute: "2-digit" }, true);
 
 export interface Struck { rule: Rule; struckAt: number }
 
@@ -675,7 +675,7 @@ export function renewRefusal(e: unknown): string | undefined {
   const reason = reasonOf(e);
   if (reason === "gone") return RENEW_GONE;
   if (reason === "confirm_mismatch") return lineRefusal(e);
-  if (reason === "renew_by_proposal") return "The earned leash widened this permission, so it renews only when you accept a new proposal.";
+  if (reason === "renew_by_proposal") return "This permission was given more room, so it renews only when you accept a new proposal.";
   if (reason === "use_restore") return "This permission was removed and can still be restored. Use Restore instead.";
   if (reason === "not_renewable") return "This permission can't be renewed here.";
   if (reason === "bad_expiry") return "That end is too long for this permission.";

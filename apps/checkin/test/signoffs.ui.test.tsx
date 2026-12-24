@@ -54,7 +54,7 @@ const alertText = () => root.querySelector('.signs [role="alert"], main > [role=
 const pill = () => must([...root.querySelectorAll("h2")].find(h => h.textContent === "Readiness")?.nextElementSibling, "pill").textContent;
 const addField = () => must(root.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]'), "add field");
 const focused = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
-const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 it("says who signed and what still waits, and readiness goes by that list and says so", async () => {
   line("a", "QA pass"); line("b", "Docs");

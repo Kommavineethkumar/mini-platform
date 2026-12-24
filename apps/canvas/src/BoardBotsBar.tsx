@@ -146,16 +146,3 @@ export function tagChoices(tags: readonly BoardBot[] | undefined, text: string, 
   const bots = suggestBots(tags, at.query);
   return bots.length ? { at, bots } : null;
 }
-
-export function TagList({ bots, active, onPick }: { bots: readonly BoardBot[]; active: number; onPick(b: BoardBot): void }) {
-  return (
-    <ul class="fb-taglist" aria-label="Bots to tag">
-      {bots.map((b, i) => (
-        <li key={b.key}>
-          <button type="button" class="fb-tag" tabIndex={-1} aria-current={i === active ? "true" : undefined}
-            onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(b)}>@{botLabel(b)}</button>
-        </li>
-      ))}
-    </ul>
-  );
-}

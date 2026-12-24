@@ -2,7 +2,7 @@
 // button. Importing only ever adds: an event already in the schedule is never overwritten. The last import can be taken back here.
 import { BringFiles, type BroughtFile } from "@mini/bring/drop";
 import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, Segmented } from "@mini/kit";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
 import { readCalendars, withDayFirst } from "./calendarFiles";
 import { ASK_FROM, ROOM_MAX, chosenEvents, type Calendar, type LastImport } from "./calendarPlan";
@@ -10,6 +10,8 @@ import { planImport, skippedSaid, type IcsEvent } from "./ics";
 import { startOfDay, type Person, type ScheduleEvent } from "./model";
 
 export interface ImportDialogProps {
+  /** A file already chosen elsewhere in Mini: read at once. */
+  file?: File | null;
   host: Person;
   /** Looks an id up where the events would be kept, and how many events are there. */
   existing: (id: string) => ScheduleEvent | undefined;
@@ -29,7 +31,7 @@ export interface ImportDialogProps {
 const LISTED = 20;
 const dayWords = (ts: number): string => new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
-export function ImportDialog({ host, existing, held, onlyMe, othersSeeBusy, last, onAdd, onTakeBack, onClose }: ImportDialogProps) {
+export function ImportDialog({ file = null, host, existing, held, onlyMe, othersSeeBusy, last, onAdd, onTakeBack, onClose }: ImportDialogProps) {
   const [calendars, setCalendars] = useState<Calendar[] | null>(null);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [range, setRange] = useState<"today" | "all" | null>(null);
@@ -72,6 +74,7 @@ export function ImportDialog({ host, existing, held, onlyMe, othersSeeBusy, last
     setRange(null);
     setListOpen(false);
   }
+  useEffect(() => { if (file) void choose([{ file, path: file.name }]); }, [file]);
   function tick(key: string, on: boolean): void {
     const next = new Set(off);
     if (on) next.delete(key);

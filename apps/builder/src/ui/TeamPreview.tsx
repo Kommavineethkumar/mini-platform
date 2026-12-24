@@ -1,6 +1,6 @@
 // The app on the teammate's screen (TeamAppView.tsx): in the same sealed frame as every preview, with a part to press for a comment,
 // and what is different from another version of it, walked through in the app itself (core/whereChanged.ts).
-import { Button, IconButton } from "@mini/kit";
+import { Button, IconButton, peerHue, peerShape } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { DEFAULT_BLUEPRINT, draftOf } from "../core/blueprints";
 import { pinLabel, readPointed } from "../core/point";
@@ -37,7 +37,7 @@ export interface TeamPreviewProps {
   /** The parts that people commented on, and a press on the mark of one. */
   spots?: readonly Spot[];
   onSpot?: (s: Spot) => void;
-  /** For an app that keeps records: what everyone who tries it together adds to it. */
+  /** Those who try it together: what they add, in an app that keeps records, and which part each has selected. */
   together?: Together;
   onPointed: (p: TeamPart) => void;
   onPointOff: () => void;
@@ -49,7 +49,7 @@ export function TeamPreview({ open, theme, pointing, part, glow, compare, spots 
   const [found, setFound] = useState<string>();
   const name = useRef(compare?.name);
   // Only what the page says it keeps is shared, and only while this person tries it together.
-  const tables = useMemo(() => tablesOf(open.page.html), [open]), live = tables.length ? together?.live : undefined;
+  const tables = useMemo(() => tablesOf(open.page.html), [open]), here = together?.live, live = tables.length ? here : undefined;
   const serving = useRef<ReturnType<typeof serveTry>>(), [refused, setRefused] = useState<string>();
   const p = usePreview(draft, theme, true, true, 0, undefined, {
     point: true, where: true, spots: true, ...(live ? { together: live.me } : {}),
@@ -71,11 +71,21 @@ export function TeamPreview({ open, theme, pointing, part, glow, compare, spots 
     serving.current = s;
     return () => { s.stop(); serving.current = undefined; };
   }, [live, tables, command]);
+  // The part that this person selects is there for those who try it with them, and theirs is here.
+  const version = open.app.version, points = here?.points(version) ?? [], pointed = JSON.stringify(points);
+  useEffect(() => { here?.point(part ?? undefined, version); }, [here, part?.path, version]);
+  useEffect(() => () => here?.point(undefined, version), [here, version]);
+  const people = useCallback(() => {
+    const css = getComputedStyle(document.documentElement), colour = (name: string, or: string) => css.getPropertyValue(name).trim() || or;
+    command("people", { people: points.map((p) => ({ path: p.path, name: `${peerShape(p.hue)} ${p.by}`, colour: colour(`--peer-${peerHue(p.hue)}`, "currentColor"), on: colour("--on-peer", "Canvas") })) });
+  }, [command, pointed, theme]);
+  useEffect(people, [people]);
+  const light = (path: string) => { command("reach", { path }); command("glow", { paths: [path] }); };
   // The frame forgets everything on a reload, so where the pointer stands is said again on every load.
   const [marked, setMarked] = useState(true), marks = marked ? spots.map((s) => s.path) : [];
   const sync = useCallback(() => { command("spots", { paths: marks }); command("point", { on: pointing }); command("pins", { paths: part ? [part.path] : [], plain: true }); }, [command, pointing, part?.path, marks.join("\n")]);
   useEffect(sync, [sync]);
-  useEffect(() => { if (glow) command("glow", { paths: [glow.path] }); }, [glow?.key]);
+  useEffect(() => { if (glow) light(glow.path); }, [glow?.key]);
   // The other version is drawn once, unseen, when someone asks; after that its parts are known.
   const parts = useRef<{ of: string; marks: Mark[] }>();
   const of = compare && `${compare.open.app.key} ${compare.open.app.version}`;
@@ -95,18 +105,19 @@ export function TeamPreview({ open, theme, pointing, part, glow, compare, spots 
   };
   const line = pointing ? "Press a part of the app to comment on it. Esc stops."
     : step === "drawing" ? "Comparing the two versions" : step === "late" ? "The two versions could not be compared. Try again."
-      : p.errors.length ? "Something in this version doesn't work. Tell whoever made it." : refused || p.toast || found || together?.problem || (together?.opening ? "Getting what your team added" : live ? togetherLine(live) : "What you type in it stays here and is not kept.");
+      : p.errors.length ? "Something in this version doesn't work. Tell whoever made it." : refused || p.toast || found || together?.problem || (together?.opening ? "Getting what your team added" : here ? togetherLine(here, points, tables.length > 0) : "What you type in it stays here and is not kept.");
   return (
     <>
       <div class="bd-team-frame" {...(pointing ? { "data-pointing": "" } : {})}>
         {step === "drawing" && compare && of && <Unseen key={of} open={compare.open} theme={colours.current} onMarks={(marks) => { parts.current = { of: `${of} ${colours.current}`, marks }; walk(marks); }} />}
-        <iframe ref={p.frame} title={`${open.app.name}, to try`} sandbox={TEAM_SANDBOX} srcDoc={p.doc} onLoad={() => { p.loaded(); colours.current = theme; sync(); }} />
+        <iframe ref={p.frame} title={`${open.app.name}, to try`} sandbox={TEAM_SANDBOX} srcDoc={p.doc} onLoad={() => { p.loaded(); colours.current = theme; sync(); people(); }} />
       </div>
       <div class="bd-team-under">
         <p class="muted small" role="status">{line}</p>
+        {points.length === 1 && <Button kind="ghost" size="sm" onClick={() => light(points[0].path)}>Go to it</Button>}
         {compare && <Button kind="ghost" size="sm" disabled={step === "drawing"} title={`Shows in the app what is new or changed compared with ${compare.name}`} onClick={show}>Show what changed</Button>}
         {spots.length > 0 && <IconButton icon="chat" size={14} label="Mark the comments on the app" pressed={marked} onClick={() => setMarked(!marked)} />}
-        {together && tables.length > 0 && <TogetherButtons name={open.app.name} together={together} />}
+        {together && <TogetherButtons name={open.app.name} together={together} keeps={tables.length > 0} />}
         <IconButton icon="refresh" size={14} label="Start the app again" onClick={p.reload} />
       </div>
     </>

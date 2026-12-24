@@ -51,7 +51,7 @@ describe("the words around an install", () => {
     expect(keepCurrentText(undefined, "", true)).toBe("Nothing was installed. The update stays in Updates until you accept it.");
   });
   it("says what a just-installed app can reach", () => {
-    expect(reachSentence(["storage.kv", "notify", "shell.sidebar", "notify"])).toBe("It can reach its own storage and Notifications. Nothing else.");
+    expect(reachSentence(["storage.kv", "notify", "shell.sidebar", "notify"])).toBe("It can reach its own storage and Notifications, and nothing else.");
     expect(reachSentence([])).toBe("It reaches nothing outside itself.");
   });
 });

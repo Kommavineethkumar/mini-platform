@@ -7,7 +7,7 @@ import { taskBlock } from "../src/river";
 import { listEvents } from "../src/agentEvents";
 import {
   blockSaid, blocksOf, boardTasks, dueSaid, fitBlock, focusMinutes, freeable, noTimeSaid, setAside, shortSaid, slippedBlocks, slippedSaid, sortTasks, timesSaid, whenSaid, withoutTime,
-  type BoardTask,
+  type PlanTask,
 } from "../src/taskBlocks";
 
 // Wednesday 7 February 2024.
@@ -17,13 +17,16 @@ const me = { id: "u1", name: "Rico" };
 const forTask = (task: string, title = "Write it") => ({ about: { app: "dev.mini.teamboard", task, title } });
 const block = (o: Partial<ScheduleEvent> = {}): ScheduleEvent => ({ title: "Write it", kind: "build", start: at(8, 10), end: at(8, 11), host: me, attendees: [], ...forTask("t1"), ...o });
 const mine = (id: string, o: Partial<ScheduleEvent> = {}): Stored => ({ id, value: block(o), private: true, readOnly: false });
-const task = (id: string, o: Partial<BoardTask> = {}): BoardTask => ({ id, title: id, column: "To do", done: false, mine: true, ...o });
+const task = (id: string, o: Partial<PlanTask> = {}): PlanTask => ({ id, title: id, done: false, mine: true, ...o });
 const COLUMNS = [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }];
 
 describe("the task on an event", () => {
   it("is what the event is for, when that is a Board task", () => {
     expect(boardTaskOf(block())).toBe("t1");
     expect(boardTaskOf(block({ about: { app: "dev.mini.notes", task: "n1", title: "A note" } }))).toBeNull();
+    const shape = { about: { app: "dev.mini.canvas", task: "go=ab12:3&ws=ws1", title: "A shape" } };
+    expect(boardTaskOf(block(shape))).toBeNull();
+    expect(blocksOf([mine("c", shape), mine("e")], true, now).map((b) => b.of[0]?.task)).toEqual(["t1"]);
     const { about: _, ...plain } = block();
     expect(boardTaskOf(plain)).toBeNull();
   });
@@ -39,8 +42,8 @@ describe("the task on an event", () => {
 
   it("is on the blocks made here, as on the River's", () => {
     const at_ = { start: at(8, 10), end: at(8, 11) };
-    expect(fitBlock({ taskId: "t9", title: "  A ", me, at: at_ })).toMatchObject({ title: "A", ...forTask("t9", "A"), attendees: [], kind: "build" });
-    expect(fitBlock({ taskId: "t9", title: "A", me, at: { start: at(8, 10), end: at(8, 10) } })).toBeNull();
+    expect(fitBlock({ of: [{ app: "dev.mini.teamboard", task: "t9", title: "  A " }], me, at: at_ })).toMatchObject({ title: "A", ...forTask("t9", "A"), attendees: [], kind: "build" });
+    expect(fitBlock({ of: [{ app: "dev.mini.teamboard", task: "t9", title: "A" }], me, at: { start: at(8, 10), end: at(8, 10) } })).toBeNull();
     expect(boardTaskOf(taskBlock({ title: "A", open: { app: "dev.mini.teamboard", view: "main", params: { task: "t9" } } }, me, at(8), { from: 600, to: 660 }))).toBe("t9");
   });
 });

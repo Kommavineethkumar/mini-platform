@@ -673,6 +673,64 @@ describe("words and pages from any app, into Creative", () => {
   });
 });
 
+describe("words and pages, while a session is open", () => {
+  const note = { intent: "share.text", from: "dev.mini.notes", data: { title: "Launch plan", text: "- Pick a date\n- Book the room\n- Ask Rico about lunch" } };
+  const sheet = () => document.body.querySelector<HTMLElement>(".creative-offer");
+  const button = (name: string, within: ParentNode | null = sheet()) => [...(within?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent?.trim() === name);
+  const press = async (el: HTMLElement | undefined) => { expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+  const send = async (p: unknown) => { await act(async () => { await fx.params?.(p, {}); }); await flush(); };
+  const mount = async (readOnly = false) => {
+    const sessions = fakeRoom([{ id: "s-offsite", value: { title: "Offsite ideas", kind: "brainstorm", by, at: 1 } }]), session = board();
+    sessions.readOnly = readOnly;
+    fx.rooms.set("sessions", sessions); fx.rooms.set("*", session);
+    await act(async () => { render(<App />, root); });
+    await flush();
+    await send({ session: "s-offsite", title: "Offsite ideas", kind: "brainstorm" });
+    expect(root.querySelector("main.session")).not.toBeNull();
+    sessions.update.mockClear();
+    return { sessions, session };
+  };
+  const added = (room: ReturnType<typeof fakeRoom>) => room.update.mock.calls.map((c) => c[1] as { text: string; lane: string }).map((v) => [v.lane, v.text]);
+
+  it("go into it as cards, in the lane the person picks, with the session still behind the sheet", async () => {
+    const { sessions, session } = await mount();
+    await send(note);
+    expect(sheet()?.textContent).toContain("Add to this session");
+    expect(root.querySelector("main.session")).not.toBeNull();
+    expect(sheet()?.querySelector('input[type="text"]')).toBeNull();
+    await press([...(sheet()?.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"], button') ?? [])].find((b) => b.textContent?.trim() === "Decided"));
+    await act(async () => { sheet()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]?.click(); });
+    expect(session.update).not.toHaveBeenCalled();
+    await press(button("Add 2 cards"));
+    expect(sheet()).toBeNull();
+    expect(added(session)).toEqual([["decided", "Pick a date"], ["decided", "Ask Rico about lunch"]]);
+    expect(root.textContent).toContain("2 cards from Notes added to Decided");
+    expect(button("Undo", root)).toBeTruthy();
+    expect(sessions.update).not.toHaveBeenCalled();
+    // The same send again is a fresh press, and adds once more only when asked to.
+    await send(note);
+    await press(button("Cancel"));
+    expect(added(session)).toHaveLength(2);
+  });
+
+  it("start a session of their own instead, when the person says so", async () => {
+    const { sessions, session } = await mount();
+    await send(note);
+    await press([...(sheet()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent?.trim() === "A new session"));
+    expect(sheet()?.querySelector<HTMLInputElement>("input")?.value).toBe("Launch plan");
+    await press(button("Start session"));
+    expect(sessions.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ title: "Launch plan" }));
+    expect(added(session).map(([lane]) => lane)).toEqual(["ideas", "ideas", "ideas"]);
+  });
+
+  it("offer no lane where the person can only look", async () => {
+    await mount(true);
+    await send(note);
+    expect(sheet()?.textContent).toContain("You can only view the sessions here");
+    expect(sheet()?.textContent).not.toContain("Add to this session");
+  });
+});
+
 describe("one card", () => {
   const back = { view: "main", params: { session: "s-offsite", card: "c1" } };
   const last = () => fx.send.mock.calls.at(-1)?.[0] as { intent: string; choose?: boolean; data: Record<string, unknown> };

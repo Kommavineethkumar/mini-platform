@@ -1,7 +1,8 @@
 // What the person's actions on an activity do in the real shell (state/islandActivities.ts `routeAct` takes this as a parameter).
 import type { RouteEnv } from "../../state/islandActivities";
 import { applyIsland } from "../../state/island";
-import { focusView, islands, layout, navigate, openView, reviewRequestId, livePending, failToast, toast } from "../../state/store";
+import { appById, focusView, islands, layout, navigate, openView, reviewRequestId, livePending, failToast, toast } from "../../state/store";
+import { buttonAllowed } from "../../state/widgetsModel";
 import { getPages } from "../../state/pages";
 import { appCommand } from "../appCommand";
 import { api } from "../../api/client";
@@ -19,7 +20,8 @@ export const routeEnv: RouteEnv = {
   },
   dropLegacy: (appId) => { islands.value = applyIsland(islands.value, { appId, state: "rest" }); },
   toast: (text) => toast(text),
-  // A proactive activity's button runs an action of the app as the person (AK18); what happens next is the usual: approvals, rules.
+  declares: (appId, action) => buttonAllowed(appById.peek().get(appId), action),
+  // A live entry's button that names an action, and a proactive activity's, runs an action of the app as the person (AK18); what happens next is the usual: approvals, rules.
   invoke: async (_appId, action, input) => {
     try {
       const r = await api.invoke({ action, input });

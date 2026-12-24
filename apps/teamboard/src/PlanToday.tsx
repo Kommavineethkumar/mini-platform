@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
-import { Button, Disclosure, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, useFocusScope, useListMotion } from "@mini/kit";
+import { formatShortcut, Button, Disclosure, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, useFocusScope, useListMotion } from "@mini/kit";
 import { namesById } from "./boardPeople";
 import { assignedUserId, assigneeKind, assigneeName, explain, indexFromY } from "./core";
 import type { Column, Person, Task } from "./core";
@@ -495,8 +495,8 @@ export function PlanToday(p: PlanTodayProps) {
         return <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={menuTask.task.title} onClose={close}>
           <MenuItem icon="note" onClick={() => { close(); p.onOpen(menuTask.task); }}>Open task</MenuItem>
           {around.focus && !menuTask.done && <MenuItem icon="play" onClick={() => { close(); void startFocus(menuTask); }}>Start focus</MenuItem>}
-          {i > 0 && <MenuItem icon="up" shortcut="Alt+↑" onClick={() => { close(); step(id, -1, button()); }}>Move up</MenuItem>}
-          {i < list.length - 1 && <MenuItem icon="down" shortcut="Alt+↓" onClick={() => { close(); step(id, 1, button()); }}>Move down</MenuItem>}
+          {i > 0 && <MenuItem icon="up" shortcut={formatShortcut("Alt+ArrowUp")} onClick={() => { close(); step(id, -1, button()); }}>Move up</MenuItem>}
+          {i < list.length - 1 && <MenuItem icon="down" shortcut={formatShortcut("Alt+ArrowDown")} onClick={() => { close(); step(id, 1, button()); }}>Move down</MenuItem>}
           <MenuItem icon="x" onClick={() => { close(); remove(menuTask); }}>Remove from Today</MenuItem>
         </Popover>;
       })()}

@@ -37,6 +37,8 @@ import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find"
 import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { applyLinear, invert, turnOf } from "./transform";
 
+/** How long a board that is not on screen waits after the last change before it is drawn. */
+export const PARKED_MS = 1000;
 /** A change that takes more shapes than this off the board at once is not animated. */
 const MAX_GHOSTS = 200;
 /** An Align, Distribute or Tidy that moves more shapes than this puts them in place at once, without gliding. */
@@ -70,6 +72,8 @@ export interface DrawLoopHost {
   studyPinsRef?: { current: HTMLDivElement | null };
   /** Tasks made from the board (TaskMark.tsx): where each stands, placed below its shape's bottom-right corner. */
   taskPinsRef?: { current: HTMLDivElement | null };
+  /** The times this person set aside for shapes (PlanTime.tsx), placed as the task marks are, one row lower where both show. */
+  planPinsRef?: { current: HTMLDivElement | null };
   /** Where a shape came from (useShapeSources.tsx): the button under the one selected shape, placed the same way. */
   sourcePinsRef?: { current: HTMLDivElement | null };
   /** The theme's colours as last read; null to read them again at the next paint. */
@@ -220,7 +224,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     // "Made in Builder" marks (Labs) just below a frame's bottom-left one, and task marks below any shape's bottom-right one.
-    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"], [host.taskPinsRef?.current ?? null, "br"]] as const) {
+    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"], [host.taskPinsRef?.current ?? null, "br"], [host.planPinsRef?.current ?? null, "br"]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
         const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);
@@ -693,6 +697,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   };
   const paint = () => {
     frameReq.current = 0;
+    if (parked.current) { clearTimeout(parked.current); parked.current = undefined; }
     if (!dirty.current) return;
     dirty.current = false;
     motionNow.current = reducedMotion();
@@ -806,7 +811,17 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
   paintRef.current = paint;
-  const invalidate = () => { dirty.current = true; if (!frameReq.current) frameReq.current = raf(() => paintRef.current()); };
+  // A board nobody can see (another tab, the spare the shell keeps ready) hears every change made in the one that is open, and both
+  // draw on one thread. It waits until the changes stop, so it never costs the open board a frame. Shown again, its document
+  // loses the mark that says it is hidden, and the observer below asks for a frame at once.
+  const parked = useRef<ReturnType<typeof setTimeout>>();
+  const invalidate = () => {
+    dirty.current = true;
+    if (frameReq.current) return;
+    if (!frameHidden()) { frameReq.current = raf(() => paintRef.current()); return; }
+    if (parked.current) clearTimeout(parked.current);
+    parked.current = setTimeout(() => { parked.current = undefined; paintRef.current(); }, PARKED_MS);
+  };
   /** Paint now, instead of at the next frame (which is no longer asked for). */
   const paintNow = () => {
     if (frameReq.current) { unraf(frameReq.current); frameReq.current = 0; }
@@ -841,6 +856,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       window.removeEventListener("resize", clearRect);
       window.removeEventListener("scroll", clearRect, true);
       // A frame still waiting would paint a board that is gone.
+      if (parked.current) { clearTimeout(parked.current); parked.current = undefined; }
       if (frameReq.current) { unraf(frameReq.current); frameReq.current = 0; }
     };
   }, []);

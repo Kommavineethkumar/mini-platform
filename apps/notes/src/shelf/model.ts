@@ -70,15 +70,17 @@ export const kitIcon = (name: string | undefined, fallback = "box"): string => (
  * library has one, or it is the filter in use), then a group per app that answered, named after it, one entry per source
  * with its count when it gave one and a lock when only the person can read it. An app that did not answer has no entry.
  */
-export function railGroups(notes: readonly { kind?: unknown }[] | null, activeKind: NoteKind | null, providers: readonly RailProvider[], current: ShelfKey | null = null): RailGroup[] {
+export function railGroups(notes: readonly { kind?: unknown }[] | null, activeKind: NoteKind | null, providers: readonly RailProvider[], current: ShelfKey | null = null, total?: number): RailGroup[] {
   const counts = new Map<NoteKind, number>();
   for (const n of notes ?? []) { const k = kindOf(n); counts.set(k, (counts.get(k) ?? 0) + 1); }
   const known = notes !== null;
   const count = (n: number) => (known ? { count: n } : {});
-  const kindEntry = (k: NoteKind): RailEntry => ({ kind: "notes", id: `kind:${k}`, filter: k, label: KIND_PLURAL[k], icon: KIND_ICON[k], ...count(counts.get(k) ?? 0) });
+  // Only the newest notes are here: how many of each kind there are is not known, how many in all is.
+  const kindCount = (n: number) => (total === undefined ? count(n) : {});
+  const kindEntry = (k: NoteKind): RailEntry => ({ kind: "notes", id: `kind:${k}`, filter: k, label: KIND_PLURAL[k], icon: KIND_ICON[k], ...kindCount(counts.get(k) ?? 0) });
   const offered = (k: NoteKind) => ALWAYS.has(k) || counts.has(k) || k === activeKind;
   const groups: RailGroup[] = [
-    { id: "all", label: "", entries: [{ kind: "notes", id: "all", filter: null, label: ALL_NOTES_LABEL, icon: "layers", ...count(notes?.length ?? 0) }] },
+    { id: "all", label: "", entries: [{ kind: "notes", id: "all", filter: null, label: ALL_NOTES_LABEL, icon: "layers", ...count(total ?? notes?.length ?? 0) }] },
     { id: "written", label: "Written", entries: WRITTEN.filter(offered).map(kindEntry) },
     { id: "captured", label: "Captured", entries: CAPTURED.filter(offered).map(kindEntry) },
   ];

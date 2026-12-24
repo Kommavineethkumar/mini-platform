@@ -184,6 +184,12 @@ export function Appearance(props: PageProps) {
             sidebarToggleStyle.value = v;
             if (v === "overlay") setSidebarCollapsed(true);
           }} items={[{ value: "instant", label: "Instant" }, { value: "overlay", label: "Overlay" }, { value: "slide", label: "Slide" }]} />} />}
+        <Setting id="side-panel" title="Side panel" sub="Where a view you keep beside your work sits. In a narrow window it moves into the sidebar."
+          control={<Segmented<ToolsSide> kind="choice" label="Side panel" value={toolsSide.value} onChange={setToolsSide} items={[{ value: "right", label: "Right of the window" }, { value: "left", label: "Inside the sidebar" }]} />} />
+        {/* Windows only, and always there on Windows: it used to show only with the "Accessibility that previews" lab off. */}
+        {windows && <Setting id="window-backdrop" title="Window backdrop" sub={backdropNote(backdropState.value, backdropPref.value) ?? "What shows behind the sidebar. Takes effect the next time Mini starts."} help="Mica needs Windows 11; Acrylic lags while the window is moved or resized."
+          control={<Segmented<WindowBackdrop> kind="choice" label="Window backdrop" value={backdropPref.value} onChange={setWindowBackdrop} items={[{ value: "none", label: "None" }, { value: "mica", label: "Mica" }, { value: "acrylic", label: "Acrylic" }]} />} />}
+        <MoreOptions name="sidebar-more" summary="More options · show on hover, colour, separate windows, what each row shows" open={sidebarExtrasSet}>
         {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge." help="Off while presenting, while locked and while Mini hides details from others."
           control={<Segmented<"on" | "off"> kind="choice" label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />}
         {can("colour") && <Setting id="sidebar-color" title="Sidebar colour" sub="Tint the glass."
@@ -211,7 +217,7 @@ export function Appearance(props: PageProps) {
             control={<Toggle label="Voice button in the top bar" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
         </>}
         {topBar && <Setting id="island" title="Live activity in the top bar" sub={island.text}
-          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Get Island"}</Button>} />}
+          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Install Island"}</Button>} />}
       </SettingGroup>
       <ErrorNote error={cs.error} />
     </>

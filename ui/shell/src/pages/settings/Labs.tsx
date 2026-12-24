@@ -8,6 +8,7 @@ import { Button, Chip, EmptyPanel, Field, Icon, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, appLabOn, labById, labCameOn, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { LAB_SETS, findsSet, type LabSetInfo } from "../../state/labSets";
 import { labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
 import { apps, boot, readSetting } from "../../state/store";
@@ -18,6 +19,7 @@ import { AppIcon } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
+import { LabSet } from "./LabSet";
 import { CablesNow } from "./LabCables";
 import { FledgeApps } from "./LabFledge";
 import { StainHealth } from "./LabStain";
@@ -352,6 +354,14 @@ export function Labs(props: PageProps) {
     );
   };
 
+  const labSet = (s: LabSetInfo) => (
+    <LabSet key={s.id} set={s} labs={s.labs.map(labById).filter((l): l is Lab => !!l)} ready={!!now} isOn={isOn} needs={(l) => labNeeds(l, installed)}
+      flip={flipAll} was={(l) => (l.comesWith && !load.data?.own.has(l.id) ? null : isOn(l))} toast={props.toast} row={(l) => row(l, true)} />
+  );
+  // A set shows under the find field when its name is typed, over the switches that match.
+  const setsFound = LAB_SETS.filter((s) => findsSet(s, q));
+  const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once.">{list.map(labSet)}</SettingGroup>;
+
   const finding = !!q.trim() || !!onlyOn || onlyNew;
   const found = finding ? findLabs([...parts, ...appGroups], q, (l) => (!onlyOn || onlyOn.has(l.id) || isOn(l)) && (!onlyNew || fresh.has(l.id))) : [];
   const n = found.reduce((sum, g) => sum + g.labs.length, 0);
@@ -371,13 +381,15 @@ export function Labs(props: PageProps) {
       {onlyOn && moved.length > 0 && (
         <div class="lab-back"><span>{moved.length === 1 ? "1 switch is" : `${moved.length} switches are`} not how Mini came.</span><Button size="sm" busy={putting} onClick={(e) => { handOn(e, () => bar.current?.querySelector<HTMLElement>("button[aria-pressed]")); putBack(moved); }}>{moved.length === 1 ? "Put it back" : "Put them back"}</Button></div>
       )}
+      {finding && setsHere(setsFound)}
       {finding ? (
-        found.length ? found.map((g) => <SettingGroup key={g.place} title={<span class="lab-found">{lead(g)}{g.name}</span>} sub={g.app && missing(g) ? `${g.name} is ${appIsOff(g.app) ? "turned off" : "not installed"}, so ${g.labs.length === 1 ? "this" : "these"} cannot be turned on yet.` : undefined}>{g.labs.map((l) => row(l, false, told(g)))}</SettingGroup>)
+        setsFound.length && !found.length ? null : found.length ? found.map((g) => <SettingGroup key={g.place} title={<span class="lab-found">{lead(g)}{g.name}</span>} sub={g.app && missing(g) ? `${g.name} is ${appIsOff(g.app) ? "turned off" : "not installed"}, so ${g.labs.length === 1 ? "this" : "these"} cannot be turned on yet.` : undefined}>{g.labs.map((l) => row(l, false, told(g)))}</SettingGroup>)
           : <EmptyPanel size="compact" icon={null} title={q.trim() ? <>No switches match "{q.trim()}".</> : "No switches to show."} body={q.trim() ? (onlyOn || onlyNew ? "Only some of the switches are being looked through." : "Try a shorter word, or the name of the app it is in.") : undefined}
               action={{ label: "Show every group", onClick: () => { showAll(); bar.current?.querySelector("input")?.focus(); } }} />
       ) : (
         <>
           {tryFirst.length > 0 && <SettingGroup title="Good ones to try first" sub="Easy to see at work, and easy to turn off again.">{tryFirst.map((l) => row(l, true))}</SettingGroup>}
+          {setsHere(LAB_SETS)}
           {turnedOn.length > 0 && (
             <SettingGroup id="labs-on" title="Turned on">
               <LongList rows={turnedOn} idOf={(l) => l.id} words={(l) => l.name} noun={["switch", "switches"]} find={false}>{(l) => row(l, true)}</LongList>

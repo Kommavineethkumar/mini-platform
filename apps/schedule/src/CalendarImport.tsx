@@ -15,6 +15,8 @@ const SAVE_EVERY = 250;
 
 export interface CalendarImportProps<R extends ImportRoom> {
   open: boolean;
+  /** A file brought to Schedule from elsewhere in Mini: read as soon as the window is open. */
+  file?: File | null;
   onClose: () => void;
   /** Where an import goes here: this person's Only me events, their own personal schedule, or nowhere. Never a shared one. */
   to: "private" | "own" | null;
@@ -96,7 +98,7 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
   // The room it was opened for went away (another workspace, a closed schedule): the window goes with it.
   const showing = o.open && target && here(target) ? target : null;
   return showing && (
-    <ImportDialog host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy}
+    <ImportDialog file={o.file ?? null} host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy}
       last={last} onAdd={(events, from, left, onProgress) => add(showing, events, from, left, onProgress)} onTakeBack={() => void takeBack()} onClose={close} />
   );
 }

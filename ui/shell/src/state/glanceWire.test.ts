@@ -250,3 +250,19 @@ describe("a talk in the menu bar window", () => {
     vi.useRealTimers();
   });
 });
+
+describe("a widget's row that opens in place", () => {
+  const w = { appId: "app", widget: "w" };
+  const m = model(0, { widgets: [{ ...w, title: "W", text: "1" }], unfolds: ["app/w"], unfolded: { ...w, appName: "App", rows: [{ key: "r", title: "Row", button: { id: "a.done.v1", label: "Done" } }], actions: [], add: { id: "a.add.v1", label: "Add" } } });
+
+  it("opens, ticks and takes a line in the menu bar window, and nothing of it from the notch island", async () => {
+    const acts = [{ kind: "unfold", ...w, on: false }, { kind: "widget", ...w, id: "a.done.v1", label: "Done", row: "r" }, { kind: "widgetAdd", ...w, id: "a.add.v1", text: "Milk" }];
+    const e = env({ pressWidget: vi.fn(async () => {}), unfold: vi.fn(), addToWidget: vi.fn(async () => {}) });
+    for (const act of acts) expect((await performGlanceAct(m, act, e, "island")).ok, act.kind).toBe(false);
+    for (const f of [e.unfold, e.pressWidget, e.addToWidget]) expect(f).not.toHaveBeenCalled();
+    for (const act of acts) expect(await performGlanceAct(m, act, e, "menubar"), act.kind).toEqual({ ok: true });
+    expect(e.unfold).toHaveBeenCalledExactlyOnceWith("app", "w", false);
+    expect(e.pressWidget).toHaveBeenCalledExactlyOnceWith("app", "w", { id: "a.done.v1", label: "Done", row: "r" });
+    expect(e.addToWidget).toHaveBeenCalledExactlyOnceWith("app", "w", "a.add.v1", "Milk");
+  });
+});

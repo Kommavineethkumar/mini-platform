@@ -11,6 +11,9 @@ export function dayOf(ms: number): number {
   return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
 }
 
+/** "2026-12-24" */
+export const dateText = (day: number): string => new Date(day * DAY_MS).toISOString().slice(0, 10);
+
 /** When the next local day begins. */
 export function nextMidnight(ms: number): number {
   const d = new Date(ms);

@@ -68,7 +68,7 @@ describe("Settings › Labs", () => {
   it("opens as a short list of groups, all closed, with every lab once under its app or its part of Mini", async () => {
     await mount();
     const { parts, apps: appGroups } = labGroups();
-    expect([...root.querySelectorAll(".set-group-head .t")].map((t) => t.textContent)).toEqual(["Good ones to try first", "Turned on", "Parts of Mini", "Mini apps"]);
+    expect([...root.querySelectorAll(".set-group-head .t")].map((t) => t.textContent)).toEqual(["Good ones to try first", "Sets", "Turned on", "Parts of Mini", "Mini apps"]);
     // Simple first: the groups themselves wait under one fold.
     const every = must(root.querySelector<HTMLDetailsElement>('details[data-more="labs-all"]'), "All experiments");
     expect(every.open).toBe(false);

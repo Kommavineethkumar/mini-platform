@@ -4,11 +4,13 @@
 // It sits beside its control and off what the person is reading (pane bodies, an open palette): `placeHint` picks the side;
 // only when no side is free does it cover part of a page, and then it holds occlusion so a native page steps aside.
 // It never takes focus. Screen readers hear it once through the shell's polite announcer, so the chip itself is a plain
-// note (no live region of its own, or it would be read twice). The close button is a real button with a name. The pointer
+// note (no live region of its own, or it would be read twice). A moment (state/moments.ts) is the same chip with one button
+// that does the thing it speaks of; it stands above the sidebar's footer, where it covers no page, or in the top bar. The close button is a real button with a name. The pointer
 // or focus on it holds it past its time. Reduced motion: it appears without the slide (firstHint.css).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, Kbd } from "@mini/kit";
-import { dismissHint, hintLost, hintPlaced, holdHint, shownHint, type ShownHint } from "../state/firstHints";
+import { Button, Icon, Kbd } from "@mini/kit";
+import { dismissHint, hintLost, hintPlaced, holdHint, pressMoment, shownHint, type ShownHint } from "../state/firstHints";
+import { isDesktop } from "../state/popWindows";
 import { overlapArea, placeHint, type Placement, type Rect } from "../state/firstHintsModel";
 import { occlude } from "../state/occlusion";
 import "./firstHint.css";
@@ -45,8 +47,11 @@ function FirstHint({ hint }: { hint: ShownHint }) {
       const size = { width: el.offsetWidth, height: el.offsetHeight };
       const reading = readingRects();
       const p = placeHint(anchor, size, { width: window.innerWidth, height: window.innerHeight }, reading);
+      const over = reading.some((r) => overlapArea({ left: p.left, top: p.top, ...size }, r) > 0);
+      // A moment stays for a while: it never turns a live page into a picture for that long. It waits for another time instead.
+      if (over && hint.moment && isDesktop()) { hintLost(); return; }
       setAt(p);
-      setCovers(reading.some((r) => overlapArea({ left: p.left, top: p.top, ...size }, r) > 0));
+      setCovers(over);
       hintPlaced(hint.line.id);
     };
     place();
@@ -55,14 +60,19 @@ function FirstHint({ hint }: { hint: ShownHint }) {
     window.addEventListener("resize", place);
     return () => { clearTimeout(again); window.removeEventListener("resize", place); };
   }, [hint]);
-  const { line } = hint;
+  const { line, moment } = hint;
+  // On the sidebar's footer it is as wide as the footer, with its button on a line of its own; by the top bar it is one line.
+  const stand = moment ? hint.anchor() : null;
+  const inSidebar = !!stand && stand.top > window.innerHeight / 2;
   return (
-    <div ref={ref} class="first-hint" role="note" aria-label="Tip" data-hint={line.id} data-side={at?.side} data-placed={at ? "" : undefined}
-      style={at ? { left: `${at.left}px`, top: `${at.top}px` } : undefined}
+    <div ref={ref} class={`first-hint${moment ? " moment" : ""}`} role="note" aria-label="Tip" data-hint={line.id} data-side={at?.side} data-placed={at ? "" : undefined}
+      data-in={inSidebar ? "sidebar" : undefined}
+      style={{ ...(at ? { left: `${at.left}px`, top: `${at.top}px` } : {}), ...(inSidebar && stand ? { width: `${stand.width}px` } : {}) }}
       onPointerEnter={() => holdHint(true)} onPointerLeave={() => holdHint(false)}
       onFocusIn={() => holdHint(true)} onFocusOut={() => holdHint(false)}>
-      <Icon name="keyboard" size={14} />
-      <span class="first-hint-text">{line.lead} <span class="first-hint-keys" aria-hidden="true">{line.keys.map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span><span class="sr-only">{line.spokenKeys}</span></span>
+      <Icon name={moment ? "info" : "keyboard"} size={14} />
+      <span class="first-hint-text">{line.lead}{line.keys.length > 0 && <> <span class="first-hint-keys" aria-hidden="true">{line.keys.map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span><span class="sr-only">{line.spokenKeys}</span></>}</span>
+      {moment && <Button size="sm" onClick={pressMoment}>{hint.line.action}</Button>}
       <button type="button" class="ib first-hint-close" aria-label="Close tip" title="Close tip" onClick={dismissHint}><Icon name="x" size={12} /></button>
     </div>
   );

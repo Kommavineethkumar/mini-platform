@@ -2,7 +2,7 @@ import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Condensed, Empty, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, textPx, useZoomLevel } from "@mini/kit";
+import { Banner, Button, Condensed, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, textPx, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -12,9 +12,10 @@ import type { FanoutChild, Mode, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
+import { dur, kTokens, openRun, openView } from "./common";
 import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
+import { stepTitleWords } from "../core/virtual-names";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
@@ -664,9 +665,9 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   }, [c, checkRun, step.id]);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of the step's note and its presses, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : botmem ? "Customs: the bot's memory kept in another room" : stores ? `Customs: items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Tool results kept in another room" : botmem ? "The bot's memory kept in another room" : stores ? `Items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Terminal sessions kept in another room" : panes ? `${stop.itemId === "tab" ? "Tabs" : stop.itemId === "file" ? "Workspace files" : stop.itemId === "session" ? "Terminal sessions" : "Notes"} you put in another room` : files ? "Workspace files kept in another room" : notes ? "Notes in Notes kept in another room" : "Kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
-      <Pill kind="warn" icon="lock">Customs</Pill>
+      <Pill kind="warn" icon="lock">Other room</Pill>
       <span class="muted">{customsChipText(stop)}</span>
       {hallway
         ? <span class="muted">{background ? BACKGROUND_WALL : "A run outside your rooms reads only what belongs to no room."}</span>
@@ -696,8 +697,8 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
  * A step's title, with the task a sub-agent was given cut on a word and closed with an ellipsis where the engine cut it
  * mid-word ("Explore · List every note… Report the titles o" reads "…Report the titles…"). Any other title is as it is.
  */
-export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
-  const title = step.title;
+export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "virtual"> & Partial<Pick<Step, "kind" | "action">>): string {
+  const title = stepTitleWords(step);
   if (!step.subRunId && step.virtual !== "delegate" && step.virtual !== "handoff") return title;
   const given = rec(step.input).task;
   if (typeof given !== "string") return title;
@@ -718,7 +719,7 @@ export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "
  * A sub-agent's step as the task alone ("List every note and say which ones are still open…"), for a row drawn above
  * the sub-agent's own card: the card's head names who does it, how it stands and how long it took.
  */
-export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
+export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "virtual"> & Partial<Pick<Step, "kind" | "action">>): string {
   const title = subTaskTitle(step);
   const given = rec(step.input).task;
   if (typeof given !== "string") return title;
@@ -1083,6 +1084,8 @@ export interface RunHooks {
   onApplyFix?: (run: Run, prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
   /** The ⋯ menu under a finished run (Save to Notes, Fork from here; the copy icon is beside it), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;
+  /** The row under the chat's latest answer when it is a list of things to do or one moment (AnswerNext.tsx). */
+  next?: (run: Run, reply: string) => ComponentChildren;
 }
 
 /**
@@ -1309,7 +1312,7 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   );
 }
 
-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, next, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -1366,6 +1369,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {!compact && reply && next?.(run, reply)}
       {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
@@ -1402,16 +1406,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   );
 }
 
-export function NoModels({ c }: { c: Controller }) {
-  return (
-    <Empty
-      icon="cpu"
-      title={<h2 style={{ font: "inherit", margin: 0 }}>Choose a model to start</h2>}
-      sub="The agent talks to a model you set up in Settings › Models. Keys stay in Mini's vault and never reach the agent."
-      action={<Button kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open Settings › Models</Button>}
-    />
-  );
-}
+export { NoModels } from "./NoModel";
 
 /** A finished reply: as it is, or shortened when the chat is pinched (only inside a ZoomRegion with the lab on). */
 function ZoomedReply({ text }: { text: string }) {

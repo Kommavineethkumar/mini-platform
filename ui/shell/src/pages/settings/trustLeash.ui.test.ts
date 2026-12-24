@@ -143,7 +143,7 @@ describe("an earned row", () => {
     lines = [earned()];
     await mount();
     const row = root.querySelector<HTMLElement>(".tl-row")!;
-    expect(row.querySelector('.lp-beads[role="img"]')?.getAttribute("aria-label")).toBe("Leash: Runs without asking");
+    expect(row.querySelector('.lp-beads[role="img"]')?.getAttribute("aria-label")).toBe("How much the Agent may do: Runs without asking");
     const end = new Date(Date.now() + 20 * DAY).toLocaleDateString([], { day: "numeric", month: "long" });
     expect(row.querySelector(".tl-leash")?.textContent).toBe(`Runs without askingEnds ${end}`);
     expect(row.querySelector(".tl-chip.end")?.textContent).toContain(end);

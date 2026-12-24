@@ -40,6 +40,13 @@ describe("an answer as blocks", () => {
     expect(words(hit("note", "dev.mini.notes"), "odd")).toEqual([]);
     expect(words(hit("chat", "dev.mini.agent"), { text: "You: hi" })).toEqual([]);
   });
+  it("shows what is in a folder, folders first, and says how much; nothing Files hides", () => {
+    const e = (name: string, kind = "file", over = {}) => ({ path: `docs/${name}`, name, kind, ...over });
+    const f = hit("folder", "dev.mini.files", { ref: "docs" }), show = (entries: unknown[]) => peekBlocks(f, { entries }, { query: "", actions: [] });
+    expect(show([e("a.md"), e(".env"), e("old", "dir")])).toEqual([{ is: "about", text: "1 folder and 1 file." }, { is: "item", depth: 0, mark: "•", spans: [{ t: "old/" }] }, { is: "item", depth: 0, mark: "•", spans: [{ t: "a.md" }] }]);
+    expect(show(Array.from({ length: 20 }, (_, i) => e(`f${i}`))).at(-1)).toEqual({ is: "about", text: "And 6 more." });
+    expect(show([])).toEqual([{ is: "about", text: "This folder is empty." }]);
+  });
   it("shows a file's own lines, and says the size and kind of one that has none", () => {
     const f = hit("file", "dev.mini.files", { ref: "a/data.json", line: 2 });
     expect(peekBlocks(f, { size: 20, preview: { kind: "json", source: '{"a":1,\n"plan":2}', content: "reworked" } }, W)[0]).toMatchObject({ is: "code", lines: ['{"a":1,', '"plan":2}'], from: 1, hit: 2 });

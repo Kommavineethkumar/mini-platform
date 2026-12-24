@@ -1,26 +1,34 @@
 // Apps shown to the team while they are being made (core/teamApps.ts), for the App: opened after the first frame and only in a
 // workspace or project, with the app a teammate is looked at in, what is new since the maker last read, and the open app named as
 // one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open and hand it on.
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { MiniShared } from "@mini/sdk";
 import { TEAM_KEY } from "../core/teamBase";
 import type { TeamAnswer, TeamApp, TeamApps, TeamComment } from "../core/teamApps";
+import { type TellDid, tellingTeam } from "../core/teamDid";
+import type { TeamHand } from "../core/teamHand";
 import type { TeamPick } from "../core/teamPicks";
 
 export interface TeamHost {
   /** The apps shown in the workspace or project that Builder is open in; null in a person's own copy. */
   teamApps?: () => Promise<TeamApps | null>;
+  /** Says when the workspace or project in front is another one: Mini has closed the rooms of the one before. */
+  onTeam?: (f: () => void) => () => void;
   /** When the person last read what was said about each of their apps, by its key, kept on this device. */
   teamSeen?: { get(): Promise<unknown>; set(v: Record<string, number>): Promise<void> };
   /** `mini.shared`. Absent outside Mini. */
-  shared?: Pick<MiniShared, "show" | "onOpen"> & Partial<Pick<MiniShared, "handOver" | "onInfo">>;
+  shared?: Pick<MiniShared, "show" | "onOpen"> & Partial<Pick<MiniShared, "handOver" | "onInfo" | "did">>;
 }
+
+/** How long something that was just done waits for its app to be the one on screen. */
+const SOON_MS = 5000;
 
 const readSeen = (v: unknown): Record<string, number> =>
   v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === "number")) : {};
 
 /** What is new for the maker, in one line: a version to try first, then comments, since each may need something done; undefined when nothing is. */
-export function teamNews(comments: readonly TeamComment[], answers: readonly TeamAnswer[], since = 0, suggested: readonly TeamApp[] = [], usedBy?: string, picks: readonly TeamPick[] = []): string | undefined {
+export function teamNews(comments: readonly TeamComment[], answers: readonly TeamAnswer[], since = 0, suggested: readonly TeamApp[] = [], usedBy?: string, picks: readonly TeamPick[] = [], hand?: TeamHand): string | undefined {
+  if (hand?.next && hand.next.at > since) return `${hand.next.by} carries on with this app.`;
   const versions = suggested.filter((a) => !a.mine && !a.used && a.at > since);
   if (versions.length) return versions.length === 1 ? `${versions[0].by} suggests a version of this app.` : `Your team suggests ${versions.length} versions of this app.`;
   if (usedBy) return `${usedBy} used the version you suggested.`;
@@ -40,7 +48,7 @@ export function sinceSeen(app: Pick<TeamApp, "at" | "mine">, comments: readonly 
 }
 
 /** What teammates said since `since`, that the maker has not dealt with. */
-export const newComments = (comments: readonly TeamComment[], since = 0): number => comments.filter((c) => !c.mine && !c.done && c.at > since).length;
+export const newComments = (comments: readonly TeamComment[], since = 0): number => comments.filter((c) => !c.mine && !c.done && !c.from && c.at > since).length;
 
 export interface TeamAppsUi {
   /** Null until it is open, and always in a person's own copy. */
@@ -53,6 +61,10 @@ export interface TeamAppsUi {
   picks: TeamPick[];
   /** The versions of it that teammates suggest. */
   suggested: TeamApp[];
+  /** Where it stands, once its maker hands it over. */
+  hand?: TeamHand;
+  /** The app that the open one carries on from: who made it, and their note. */
+  carries?: { by: string; note: string };
   /** What is new about the open app since the maker last read, in one line. */
   news?: string;
   /** How many comments on one of the person's apps they have not read. */
@@ -75,33 +87,49 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   const [team, setTeam] = useState<TeamApps | null>(null);
   const [, redraw] = useState(0);
   const [seen, setSeen] = useState<Record<string, number>>({});
+  const [place, setPlace] = useState(0);
+  // Mini lists what is said about the item on show only. A first version is on show a moment after it was shown.
+  const onShow = useRef<string>(), soon = useRef<{ key: string; words: string; at: number }>();
+  const tell = useCallback<TellDid>((key, words) => { if (onShow.current === key) host.shared?.did?.(words); else soon.current = { key, words, at: Date.now() }; }, [host]);
+  // An app that was open there is no app here, and in a person's own copy there is none at all.
+  useEffect(() => host.onTeam?.(() => { setTeam(null); view(null); setPlace((n) => n + 1); }), [host]);
   useEffect(() => {
     if (!host.teamApps) return;
     let gone = false, stop: (() => void) | undefined, mine: TeamApps | null = null;
     const wait = setTimeout(() => {
       void Promise.all([host.teamApps?.() ?? null, host.teamSeen?.get().catch(() => null)]).then(([opened, kept]) => {
         if (gone) { opened?.close(); return; }
+        const told = opened && tellingTeam(opened, tell);
         mine = opened;
         // What was read while this was on its way stays read.
         setSeen((now) => ({ ...readSeen(kept), ...now }));
         if (opened) stop = opened.onChange(() => redraw((n) => n + 1));
-        setTeam(opened);
+        else view(null);
+        setTeam(told);
       }, () => { if (!gone) view(null); /* no team to show: Builder is as it is for one person */ });
     }, 0);
     return () => { gone = true; clearTimeout(wait); stop?.(); mine?.close(); };
-  }, [host]);
+  }, [host, place]);
 
   const key = team && open ? team.keyOf(open) : undefined;
   const card = team && key ? team.list().find((a) => a.key === key) : undefined;
   const comments = team && card ? team.comments(card.key) : [], answers = team && card ? team.answers(card.key) : [], picks = team && card ? team.picks(card.key) : [];
   const suggested = team && card ? team.suggested(card.key) : [];
+  const hand = team && card ? team.hand(card.key) : undefined, before = team && key ? team.handedFrom(key) : undefined;
   const usedNow = card?.used && card.used.at > (seen[card.key] ?? 0) ? (team?.list().find((a) => a.key === card.of?.app)?.by ?? "The maker") : undefined;
-  const news = card && teamNews(comments, answers, seen[card.key], suggested, usedNow, picks);
+  const news = card && teamNews(comments, answers, seen[card.key], suggested, usedNow, picks, hand);
 
   // Only an app that the team has is named to them.
   const item = viewing ? team?.list().find((a) => a.key === viewing) : card;
   const itemKey = item?.key, title = item?.name;
-  useEffect(() => { host.shared?.show(itemKey && title ? { key: itemKey, title } : null); }, [host, itemKey, title]);
+  useEffect(() => {
+    host.shared?.show(itemKey && title ? { key: itemKey, title } : null);
+    onShow.current = title ? itemKey : undefined;
+    const late = soon.current;
+    if (!late || late.key !== itemKey) return;
+    soon.current = undefined;
+    if (Date.now() - late.at < SOON_MS) host.shared?.did?.(late.words);
+  }, [host, itemKey, title]);
   const [canTell, setCanTell] = useState(false);
   useEffect(() => host.shared?.onInfo?.((i) => setCanTell(i.available)), [host]);
   // A key is a teammate's word: the view looks it up in the list, and says so when the app is not there.
@@ -122,11 +150,14 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   }, [team, seen]);
   const read = useCallback((k: string) => {
     const app = team?.list().find((a) => a.key === k);
-    const last = Math.max(app?.at ?? 0, app?.used?.at ?? 0, ...(team ? [...team.comments(k), ...team.answers(k), ...team.picks(k), ...team.suggested(k)] : []).map((c) => c.at));
+    // What the person wrote themselves is no news to them, and has this computer's time until it is sent: with a clock that is ahead,
+    // what a teammate says after it would count as read.
+    const taken = team?.hand(k)?.next, others = [...(app ? [app] : []), ...(taken ? [taken] : []), ...(team ? [...team.comments(k), ...team.answers(k), ...team.picks(k), ...team.suggested(k)] : [])].filter((c) => !c.mine);
+    const last = Math.max(app?.used?.at ?? 0, ...others.map((c) => c.at));
     if (!last || last <= (seen[k] ?? 0)) return;
     const next = { ...seen, [k]: last };
     setSeen(next);
     void host.teamSeen?.set(next).catch(() => { /* shown as new once more the next time */ });
   }, [host, team, seen]);
-  return { team, ...(card ? { card } : {}), comments, answers, picks, suggested, ...(news ? { news } : {}), fresh, since, unopened: (a) => a.at > (seen[a.key] ?? 0), read, ...(canTell && card && host.shared?.handOver ? { tell: () => host.shared?.handOver?.() } : {}) };
+  return { team, ...(card ? { card } : {}), comments, answers, picks, suggested, ...(hand ? { hand } : {}), ...(team && before ? { carries: { by: before.by, note: team.hand(before.key)?.note ?? "" } } : {}), ...(news ? { news } : {}), fresh, since, unopened: (a) => a.at > (seen[a.key] ?? 0), read, ...(canTell && card && host.shared?.handOver ? { tell: () => host.shared?.handOver?.() } : {}) };
 }

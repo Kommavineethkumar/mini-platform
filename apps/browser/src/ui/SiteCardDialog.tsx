@@ -1,7 +1,7 @@
 // Live cards for websites (Labs): the dialog where a person makes a card for the site in front, or changes the one it has. They
 // click parts of the page (siteCardEdit.ts), name them, and see the card filled from the open page, drawn as the sidebar draws it.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Icon, IconButton, PageCopyView, Segmented, Select, Toggle, WidgetBody, copyText, type WgData } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Icon, IconButton, PageCopyView, Segmented, Select, Toggle, WidgetBody, copyText, useKeepFocus, type WgData } from "@mini/kit";
 import { MAX_PARTS, READY_KINDS, READY_WORDS, SAY, answerFor, type CardAnswer, type SiteCard } from "../core/siteCards";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -10,10 +10,12 @@ import {
   type AddOutcome, type CardDraft, type Where,
 } from "../siteCardEdit";
 import { cardIncoming, openCardFile, saveCardFile } from "../siteCardFile";
+import { startParts } from "../cardParts";
 import { loadOffers, offers, setAgentPicks, setOffersOn } from "../cardOffer";
 import { copyPage, readPage, removeSiteCard, setAwakeSite, setReadyCard, siteCards } from "../siteCards";
 import { useOcclusion } from "../tabActions";
 import { SiteCardFileDialog } from "./SiteCardFileDialog";
+import { useFocusBack } from "./focusFell";
 import "./SiteCardDialog.css";
 
 /** How often the preview reads the page again while the dialog is open. */
@@ -35,6 +37,16 @@ export function SiteCardDialog({ front }: { front: string | undefined }) {
   if (cardIncoming.value) return <SiteCardFileDialog front={front} />;
   if (!draft || cardPicking.value || draft.tabId !== front) return null;
   return <Editor draft={draft} />;
+}
+
+/** What is said of a card made of parts picked on the page. */
+export function pickedNote(d: Pick<CardDraft, "picked" | "want" | "id">): string {
+  const p = d.picked, want = d.want?.trim();
+  const how = p?.by === "agent" ? `The agent chose this from the parts you picked${want ? `, for “${want}”` : ""}.`
+    : p?.by === "fallback" ? "The agent didn't choose, so these are the parts as you picked them."
+    : d.id ? "The parts you picked are on this page's card." : "These are the parts you picked.";
+  const left = p?.left ? ` ${p.left === 1 ? "One part" : `${p.left} parts`} didn't fit: a card shows up to ${MAX_PARTS}.` : "";
+  return `${how}${left} Check the card, then save it.`;
 }
 
 /** What the card would show now, read from the open page and again every few seconds. */
@@ -79,7 +91,7 @@ function Preview({ draft }: { draft: CardDraft }) {
   return (
     <section class="sc-preview" data-wide={own && draft.look === "page" ? "" : undefined} aria-label="Preview of the card">
       {a === "reading" ? <p class="sc-say">Reading the page…</p>
-        : !a ? <p class="sc-say">{own ? "Mini couldn't read the page just now." : "Pick a part of the page and it shows here."}</p>
+        : !a ? <p class="sc-say">{own ? "Mini couldn't read the page just now." : "Pick parts of the page and they show here."}</p>
         : <>
           <strong class="sc-name">{a.name}</strong>
           {a.state === "say" ? <p class="sc-say">{a.note === SAY.changed ? "None of these parts are on this page." : a.note}</p>
@@ -94,6 +106,10 @@ function Preview({ draft }: { draft: CardDraft }) {
 function Editor({ draft }: { draft: CardDraft }) {
   useOcclusion(true, "site-card");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
+  // A part, a card or a question that goes takes its button with it: the keyboard goes on beside it.
+  const body = useRef<HTMLDivElement>(null);
+  useKeepFocus(body);
   const [error, setError] = useState("");
   const [dropping, setDropping] = useState(false);
   const [allowing, setAllowing] = useState(false);
@@ -111,6 +127,12 @@ function Editor({ draft }: { draft: CardDraft }) {
     // Picked parts are work: ask once before they go.
     if (draft.changed && draft.parts.length && !dropping) { setDropping(true); return; }
     closeCardDraft();
+  };
+  /** Pick on the page itself, several at once, with the words typed here in the bar's box (cardParts.ts). */
+  const pickOnPage = async () => {
+    const words = want;
+    closeCardDraft();
+    if (!(await startParts(draft.tabId, { want: words }).catch(() => false))) mini.ui.toastError("Mini couldn't read this page. Wait for it to load, then try again.");
   };
   const add = async () => { setDropping(false); tellAdd(await addPart().catch((): AddOutcome => "unavailable")); };
   const save = async () => {
@@ -153,11 +175,12 @@ function Editor({ draft }: { draft: CardDraft }) {
         {draft.id && !draft.changed && <Button kind="ghost" onClick={() => { const c = saved.cards.find((x) => x.id === draft.id); if (c) share(c); }} disabled={busy}>Save as a file</Button>}
         <span style={{ flex: 1 }} />
         <Button onClick={close} disabled={busy}>Cancel</Button>
-        {draft.parts.length === 0 ? <Button kind="primary" onClick={add} disabled={busy}>Pick a part of the page</Button> : <Button kind="primary" onClick={save} disabled={busy || !ready}>Save card</Button>}
+        {draft.parts.length === 0 ? <Button kind="primary" onClick={() => void pickOnPage()} disabled={busy}>Pick parts of the page</Button> : <Button kind="primary" onClick={save} disabled={busy || !ready}>Save card</Button>}
       </>}>
-      <div class="sc">
+      <div ref={body} class="sc">
         <Preview draft={draft} />
         {draft.suggested && <p class="sc-note"><Icon name={draft.suggested === "mini" ? "eye" : "agent"} size={13} /> {draft.suggested === "mini" ? "Mini" : "The agent"} suggested this card. Check it, then save it or close it.</p>}
+        {draft.picked && <p class="sc-note" role={draft.picked.by === "fallback" ? "status" : undefined}><Icon name={draft.picked.by === "agent" ? "agent" : "eye"} size={13} /> {pickedNote(draft)}</p>}
         {draft.parts.length > 0 && <>
           <Segmented kind="choice" label="How it looks" value={draft.look} onChange={lookCard} items={[{ value: "page", label: "As on the page" }, { value: "facts", label: "Only the facts" }]} />
           <Field label="Card name" value={draft.name} onInput={nameCard} disabled={busy} />

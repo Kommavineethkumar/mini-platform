@@ -12,6 +12,7 @@ import { DiffView } from "./DiffView";
 import { keptWords } from "./keptWords";
 import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
+import { type AskPart, useAskHere } from "./team/askHere";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
 function expiresIn(at?: number): string {
@@ -146,7 +147,6 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
   return conv?.bot ? conv.title.trim() || "This bot" : "Agent";
 }
 
-/** The line under a request card: where else it is waiting, and where it is answered. */
 /**
  * Why a change inside Mini still asks in a chat set to make changes (Vibe): the host uses the stricter of the chat's mode and
  * Mini's own agent mode, which starts as Ask, and rules can ask too. The run's own drop to Ask first (a page tried to
@@ -155,7 +155,10 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
 export const heldByMini = (run: Pick<Run, "mode" | "guard"> | undefined, risk: RiskClass | undefined): boolean =>
   run?.mode === "full" && !run.guard?.downgradedFrom && risk === "write_local";
 
-export const REQUEST_NOTE = "This is also in Requests. You allow or deny it in the review.";
+/** The line under a request card: where else it is waiting. */
+export const REQUEST_NOTE = "This is also in Requests.";
+/** The card's one primary button. This pane never decides: the button says that the answer is given in the review it opens. */
+const REVIEW_LABEL = "Review to allow or deny";
 
 /**
  * Whether a What cell only says the card's title again ("What: Create a note" under "Create a note"): such a row is left
@@ -296,7 +299,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
         undo={card ? card.undo.text : undo.text} undoState={card ? card.undo.state : undo.state}
         expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
         attrs={{ "data-card": card ? "host" : "step" }}
-        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel="Review"
+        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel={REVIEW_LABEL}
         note={<>
           {card?.agentId && (
             <span class="req-agent-id" data-outside={card.agentId.outside ? "" : undefined} title={card.agentId.agent}>
@@ -549,8 +552,11 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
     if (!canEdit()) return;
     const prev = latest.current.picks;
     const had = prev[q.id] ?? [];
-    const selected = !partAllowsMultiple(q) ? [id] : had.includes(id) ? had.filter(x => x !== id) : [...had, id];
-    const next = { ...prev, [q.id]: selected };
+    setPicked(q, !partAllowsMultiple(q) ? [id] : had.includes(id) ? had.filter(x => x !== id) : [...had, id]);
+  };
+  const setPicked = (q: AskQuestionPart, selected: string[]) => {
+    if (!canEdit()) return;
+    const next = { ...latest.current.picks, [q.id]: selected };
     latest.current.picks = next;
     setPicks(next);
     keep();
@@ -588,6 +594,21 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
     }
     void send("answer", { text }, "all");
   };
+  // In a team, a teammate can be asked too. What they answer is filled in here for the person to send, never sent for them.
+  const askParts: AskPart[] = multi ? parts.map((q) => ({ id: q.id, prompt: q.prompt, choices: partChoices(q), many: partAllowsMultiple(q), text: q.allowText === true }))
+    : [{ prompt: ask?.prompt ?? "", choices, many: false, text: allowText }];
+  const team = useAskHere(c, step, askParts, shellHere && !state.done && !kind, (part, reply) => {
+    const picked = (reply.picks ?? []).flatMap((i) => part.choices[i] ?? []), ids = picked.map((x) => x.id);
+    if (part.id === undefined) {
+      // A choice with a remark goes in as words, whole: the remark alone would lose what they chose.
+      if (reply.text) { writeText([...picked.map((x) => x.label), reply.text].join(". ")); root.current?.querySelector<HTMLInputElement>(".ask-text input")?.focus(); }
+      return;
+    }
+    const q = parts.find((x) => x.id === part.id);
+    if (!q) return;
+    if (ids.length) setPicked(q, ids);
+    if (part.text && reply.text) writePart(q.id, reply.text.replace(/\s+/g, " ").slice(0, PART_TEXT_MAX));
+  });
   const typed = multi ? Object.values(texts).join("\n") : text;
   // Round two hundred and fifty-four: the agent's own words (its question, each part's question, every choice's label and
   // description) are shown with a card or routing number masked (`numbersMasked`), as the request card shows a call's; the
@@ -614,6 +635,7 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
             <div class="ask-acts">
               <Button type="submit" size="sm" kind="primary" disabled={busy || composing}>{state.busy === "all" ? "Sending…" : parts.length === 1 ? "Send answer" : "Send answers"}</Button>
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
+              {team.button}
               {parts.length > 1 && <span class="muted num" style={{ fontSize: "var(--fs-meta)" }}>{parts.length - missing} of {parts.length} answered</span>}
               <span style={{ flex: 1 }} />
               <LinkButton onClick={requests}>Open in Requests</LinkButton>
@@ -647,6 +669,7 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
             <div class="ask-acts">
               {handoff && <Button size="sm" kind="primary" disabled={busy} onClick={() => void send("answer", { done: true }, "done")}>{state.busy === "done" ? "Sending…" : "Done"}</Button>}
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
+              {team.button}
               <span style={{ flex: 1 }} />
               <LinkButton onClick={requests}>Open in Requests</LinkButton>
             </div>
@@ -655,6 +678,7 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
         {shellHere && !state.done && allowText && (multi ? parts.some((q) => q.allowText === true) : true) && (looksLikeSecret(typed)
           ? <div class="ask-note ask-warn" role="status"><Icon name="warn" size={12} /> This looks like a key or password. The agent sees it as plain text: send it only if you mean to.</div>
           : <div class="muted ask-note">Never type passwords here.</div>)}
+        {team.below}
         {state.done && <div class="muted ask-note" role="status"><Icon name="check" size={12} /> {state.done}</div>}
         {state.error && <div class="ask-error" role="alert">{state.error}</div>}
         {state.unconfirmed && <div class="ask-error" role="alert">

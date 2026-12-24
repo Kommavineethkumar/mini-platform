@@ -104,7 +104,12 @@ export function Notebook(p: SurfaceProps) {
   if (!pages || !pick) return <div class="sf sf-center"><Spinner /></div>;
 
   const select = (id: string) => { setPick({ id, chosen: true }); setMissing(undefined); setProblem(""); };
-  const add = (created: Page) => { book.add(created); select(created.id); };
+  const add = (created: Page) => {
+    book.add(created); select(created.id);
+    // Import as new page and Duplicate page leave with the page they were on: the new page's title has the keyboard then. New
+    // page in the list stays and keeps it, and an empty page takes it into its first text.
+    focusAfter(titleField);
+  };
   const change = (next: Page) => {
     book.edit({ ...next, updated: Date.now() });
     if (!chosen) setPick({ id: next.id, chosen: true });

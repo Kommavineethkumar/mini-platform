@@ -9,7 +9,7 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | --- | --- | --- | --- |
 | Greeting | "Good morning", with the account's name, and the date | This device's clock and the signed-in account | Never. Without an account there is no name |
 | The question | Asks the Agent, as many lines as it takes (Shift+Enter for a new one), sent as the command bar sends it, in this pane | The Agent app | No Agent is installed |
-| Right now | Requests waiting for an answer, rows that wait on the person, runs that stopped early, chats and sessions that finished and were not looked at since, then what is at work, with the step it is on. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
+| Right now | Requests waiting for an answer, rows that wait on the person, what is on now or starts within 15 minutes (a live session), runs that stopped early, chats and sessions that finished and were not looked at since, then what is at work, with the step it is on. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
 | With your team | What teammates did in this workspace or project since the person last looked: who has a shared item open now, discussions with new messages, unread inbox rows of this place, a changed team layout. Four, then "Show more". Last, one line for the items teammates changed that no row above names: "Priya and Sam changed 5 things since you were here", which opens "What changed" | Who is here, the discussions' index, the inbox, the team layout and the list of what changed, which Mini keeps already | A personal workspace, or no news |
 | Team shelf | The first three things on the shelf of this workspace or project, one line each: its name, then the line a teammate wrote, or its app and who kept it. "See the shelf" when it has more | The team shelf (`shelfRows`), which Mini keeps already | A personal workspace, an empty shelf, or nothing on it that opens here and is not on the page already |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
@@ -32,6 +32,10 @@ the other suggestions.
   takes at most three places in Pick up while another has something to show. What is in Right now is not in With your team, and
   what is in With your team is not in Pick up. There an item is one row too: its discussion says who is
   at it now. The team shelf leaves out what those two show, and Pick up leaves out what the shelf shows.
+* **What is on now is one press away.** A row its app gave a time (`time`, `state/rowTime.ts`) is in Right now from 15 minutes
+  before it starts until it ends, in any app, also while that app is closed: "Creative · Brainstorm · 12 min left" and "Join"
+  while it is on, "In 5 min" before. It comes and goes by Mini's own half-minute clock. What is on stands before what is about to
+  start, then the one that ends or starts first. A snoozed one is not shown, nor is the one open beside the page.
 * **News is what was not seen here.** With your team keeps a mark for each workspace or project on this computer. A row is seen
   once it was in view for two seconds and the person still moved, typed or pressed after that; the mark is written when the page
   is left (something opens in its pane, the window is hidden or locked, another workspace), so nothing goes while it is being

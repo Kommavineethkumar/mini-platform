@@ -66,7 +66,7 @@ function commit(t: TapeRecord) {
   if (write(t)) { saveWarned = false; return; }
   if (saveWarned) return;
   saveWarned = true;
-  toast("Mini couldn't keep the tape on this computer, so it will be gone when you close Mini.", { icon: "warn" });
+  toast("Mini couldn't keep the desk history on this computer, so it will be gone when you close Mini.", { icon: "warn" });
 }
 
 /** Drop what is past its 30 days from what is stored, whether or not the lab is on. Nothing is written when nothing is dropped. */
@@ -144,7 +144,7 @@ export function forgetTapeSpan(kind: "hour" | "today", now = Date.now()): number
   if (standing) standing.sig = null;
   tapePreview.value = null;
   const gone = before - deskTape.peek().moments.length;
-  toast(gone ? `Deleted ${gone === 1 ? "one moment" : `${gone} moments`} from ${kind === "hour" ? "the last hour" : "today"}.` : `Nothing on the tape from ${kind === "hour" ? "the last hour" : "today"}.`, { icon: "check" });
+  toast(gone ? `Deleted ${gone === 1 ? "one moment" : `${gone} moments`} from ${kind === "hour" ? "the last hour" : "today"}.` : `Nothing kept from ${kind === "hour" ? "the last hour" : "today"}.`, { icon: "check" });
   return gone;
 }
 
@@ -165,7 +165,7 @@ export function forgetTape(): void {
  */
 export function restoreMoment(id: string, now = Date.now()): boolean {
   const m = tapeRecord(now).moments.find((x) => x.id === id);
-  if (!m) { toast("That moment is no longer on the tape.", { icon: "warn" }); return false; }
+  if (!m) { toast("That moment is no longer kept.", { icon: "warn" }); return false; }
   if (!restorable(m)) { toast("Every pane in that moment was private, so there is nothing to put back.", { icon: "info" }); return false; }
   const r = savedLayoutFor(layout.peek(), momentToSaved(m), bundleEnv());
   if (r.layout === layout.peek()) { toast("Nothing in that moment can be opened here.", { icon: "warn" }); return false; }
