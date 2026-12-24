@@ -1,8 +1,11 @@
 // Focus fits between your meetings: what is next on the person's Schedule today, and what that means for a block or a break.
 // Pure, and read only: NextEventView.tsx asks Schedule and draws the one line. Schedule's own answer decides what may be
-// said: an event only the person can see arrives as a busy block with no title, and one it cannot tell is theirs is called
-// the team's.
+// said: an Only me event comes with its title unless the person turned that off in Schedule's settings, when it is a busy
+// block with no title, and an event it cannot tell is theirs is called the team's.
 
+/** The day with its titles, which Schedule gives to Mini's own screens only. */
+export const DAY_ACTION = "schedule.day.v1";
+/** What a Schedule without it answers to any app: an Only me event is a busy block there. */
 export const EVENTS_ACTION = "schedule.events.list.v1";
 const MIN = 60_000;
 /** How far ahead the idle screen looks. */
@@ -25,7 +28,7 @@ export function lineOf(v: unknown): string {
 }
 
 /** `YYYY-MM-DDTHH:mm`, local time, in ms; null for anything else. */
-export function localTime(v: unknown): number | null {
+function localTime(v: unknown): number | null {
   const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v) : null;
   if (!m) return null;
   const [y = 0, mo = 0, d = 0, h = 0, mi = 0] = m.slice(1).map(Number);
@@ -48,10 +51,23 @@ export function eventsOf(answer: unknown, shared: boolean): DayEvent[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((x): DayEvent[] => {
     const e = rec(x), start = localTime(e?.start);
-    if (!e || start === null || e.yours === false) return [];
+    // `mine` in the day, `yours` in the list: the same word on whose it is.
+    const own = e?.mine ?? e?.yours;
+    if (!e || start === null || own === false) return [];
     const busy = e.busy === true;
-    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && e.yours !== true }];
+    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && own !== true }];
   }).sort((a, b) => a.start - b.start || Number(a.team) - Number(b.team) || Number(!a.title) - Number(!b.title));
+}
+
+/** The first event that runs at some point between `from` and `to`: the person's own before one that may be someone else's. */
+export function clashOf(answer: unknown, shared: boolean, from: number, to: number): DayEvent | undefined {
+  const list = rec(answer)?.events;
+  const during = (Array.isArray(list) ? list : []).filter((x) => {
+    const start = localTime(rec(x)?.start), end = localTime(rec(x)?.end);
+    return start !== null && start < to && Math.max(end ?? start, start + MIN) > from;
+  });
+  const found = eventsOf({ events: during }, shared);
+  return found.find((e) => !e.team) ?? found[0];
 }
 
 /** The first event still to start, at most `within` ms from now. */
@@ -106,6 +122,10 @@ export function idleWords(e: DayEvent, minutes: number | null, now: number, time
   const what = e.title || (e.team ? "something" : SOMETHING);
   return `${a(minutes)} ${minutes} minute block would run into ${what} at ${at}${e.team ? ", on the team schedule" : ""}.`;
 }
+
+/** Before a block is planned for the time of an event. */
+export const clashWords = (e: DayEvent, timeOf: (ms: number) => string): string =>
+  e.team ? `${e.title || "Something"} is on the team schedule at ${timeOf(e.start)}.` : `You have ${e.title || SOMETHING} at ${timeOf(e.start)}.`;
 
 export const runningWords = (e: DayEvent, timeOf: (ms: number) => string): string => `${starts(e, timeOf(e.start))}, before this block ends.`;
 

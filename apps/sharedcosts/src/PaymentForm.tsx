@@ -1,0 +1,58 @@
+// A payment between two people, new or to change. What is left after it is said while the person types.
+import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, Select, TextArea } from "@mini/kit";
+import { useState } from "preact/hooks";
+import { type PaymentFields, paymentFrom, type Place } from "./costs";
+import { currencyOf } from "./currencies";
+import { ME, NOTE_MAX } from "./group";
+import { decimalsToShow, example } from "./money";
+import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
+import { called, capital, stateWords } from "./words";
+
+export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
+  desk: Desk; group: GroupFull; entry?: EntryOut; onSave: (fields: PaymentFields) => Promise<void>; onDelete?: () => void; onClose: () => void;
+}) {
+  const [next] = g.payments, write = (n: number): string => n.toFixed(decimalsToShow(minorOf(n, g.currency), g.currency));
+  const [from, setFrom] = useState(entry?.from ?? next?.from ?? g.people[0]?.name ?? ""), [to, setTo] = useState(entry?.to ?? next?.to ?? g.people[1]?.name ?? "");
+  const [amount, setAmount] = useState(entry ? write(entry.amount) : next ? write(next.amount) : ""), [date, setDate] = useState(entry?.date ?? desk.today), [note, setNote] = useState(entry?.note ?? "");
+  const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), [busy, setBusy] = useState(false);
+  const fields: PaymentFields = { from: personCalled(g, from)?.id, to: personCalled(g, to)?.id, amount, date, note };
+  const read = paymentFrom(fields, within(g), desk.today, { id: "", at: 0 });
+
+  /** Each one's balance once this is written down. A payment being changed no longer counts as it was. */
+  const left = (name: string, way: 1 | -1): string => {
+    const p = personCalled(g, name), was = !entry ? 0 : entry.from === name ? entry.amount : entry.to === name ? -entry.amount : 0;
+    return `${called(p)} ${stateWords(minorOf((p?.balance ?? 0) - was, g.currency) + ("ok" in read ? way * read.ok.amount : 0), !!p?.me, g.currency, desk.say)}`;
+  };
+  async function save(): Promise<void> {
+    if ("help" in read) { setProblem(read); return; }
+    setBusy(true);
+    try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); setBusy(false); }
+  }
+  const change = (run: () => void): void => { setProblem(null); run(); };
+  const marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "payment-says" } : {});
+  const people = g.people.map((p) => ({ value: p.name, label: p.me ? ME : p.name }));
+  return (
+    <Dialog title={entry ? "Edit payment" : "Record a payment"} sub="Write down money one of you gave another. Mini moves no money." width={440} onClose={onClose} footer={
+      <>
+        <p id="payment-says" class="sentence" data-problem={problem ? "" : undefined} role={problem ? "alert" : "status"}>{problem?.help ?? ("ok" in read ? `${capital(`after this ${left(from, 1)}`)}; ${left(to, -1)}.` : "")}</p>
+        {onDelete && <Button kind="ghost" class="to-start" icon="trash" onClick={onDelete}>Delete</Button>}
+        <Button onClick={onClose}>Cancel</Button>
+        <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{entry ? "Save" : "Record payment"}</BusyButton>
+      </>
+    }>
+      <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        {problem?.at === "all" && <ErrorNote error={problem.help} />}
+        <div class="pair">
+          <Select label="Who paid" value={from} options={people} onChange={(v) => change(() => setFrom(v))} {...marks("paid")} />
+          <Select label="Who got it" value={to} options={people} onChange={(v) => change(() => setTo(v))} {...(problem?.at === "to" ? { invalid: true } : {})} />
+        </div>
+        <div class="pair">
+          <Field label={`Amount (${currencyOf(g.currency).symbol})`} value={amount} placeholder={example(g.currency)} onInput={(v) => change(() => setAmount(v))} {...marks("amount")} />
+          <DateField label="Day" value={date} onInput={(v) => change(() => setDate(v))} {...marks("date")} />
+        </div>
+        <TextArea label="Note" value={note} onInput={setNote} rows={2} maxLength={NOTE_MAX} />
+        <button type="submit" hidden>Save</button>
+      </form>
+    </Dialog>
+  );
+}

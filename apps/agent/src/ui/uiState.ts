@@ -1,5 +1,6 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
+import type { KeptAnswer } from "../core/kept-answers";
 import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
@@ -316,7 +317,8 @@ export interface SearchHit {
 
 export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
-export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
+/** `kept` lists the kept answers (core/kept-answers.ts) in place of chats. */
+export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread" | "kept";
 /** The inspector's tabs: the open run, the sub-agents it started, the plan, changed files, what is in the context, the open bot. */
 export type InspectorTab = "run" | "agents" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "issues" | "bot";
 /** A sub-agent picked out for the Agents tab: the run that started the family, and the piece opened in it. */
@@ -346,12 +348,16 @@ export interface SkillsSheetState {
 
 /** A skill read from a file and not saved yet. `clash` is a name of the person's own skill that Save would write over. */
 export interface SkillAddState {
-  phase: "reading" | "preview" | "saving";
+  /** `choose`: a package held several skills, and the person picks the one to read. */
+  phase: "reading" | "choose" | "preview" | "saving";
+  /** Every skill of that package, kept while one is read, so Back can show them again. */
+  choices?: import("../core/skillPackage").PackedSkill[];
   draft?: SkillDraft;
   /** Header lines the file had that Mini does not use. */
   ignored?: string[];
-  /** Its folder held other files: only the instructions are taken. */
+  /** Its folder, or its package (`packed`), held other files: only the instructions are taken. */
   others?: boolean;
+  packed?: boolean;
   clash?: string | undefined;
   error?: string | undefined;
 }
@@ -637,6 +643,12 @@ export interface UiState {
   queuedMessages: Record<string, QueuedMessage[]>;
   /** Prompt templates: the person's saved ones first, then the built-in ones. */
   templates: PromptTemplate[];
+  /** The answers the person kept, newest first (core/kept-answers.ts). Absent until read. */
+  keptAnswers?: KeptAnswer[];
+  /** A kept answer the thread is to scroll to once its chat is on screen. */
+  keptOpen?: { chat: string; item: string };
+  /** What was just removed, with the way to put it back (UndoNote.tsx). */
+  undoNote?: { id: number; text: string; undo: () => Promise<void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
   /** Why the last read of `deadLetters` failed, so a list that could not be read is not shown as an empty one. */

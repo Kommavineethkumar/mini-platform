@@ -4,7 +4,7 @@ import { RAIL_W } from "./sidebarSlide";
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
-import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion } from "@mini/kit";
+import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
@@ -43,9 +43,11 @@ import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced, type PlacedInfo } from "./layer/placed";
-import { mountedFrames, rememberTitle } from "../state/frames";
+import { markUnsaved, mountedFrames, rememberTitle, unsavedViews } from "../state/frames";
 import { viewForgot, viewSaid } from "../state/viewRows";
-import { NO_SHARED_INFO } from "@mini/types/sharedItem";
+import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
+import { takesPages } from "../state/pageTakers";
+import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
 import { askShared, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
@@ -220,9 +222,11 @@ export function AppFrame(props: AppFrameProps) {
     const go = () => { savedFor.current = next; letGo((n) => n + 1); };
     const ctx = frameById(item.id);
     if (!ctx?.ready) { go(); return; } // nothing is running that could save
-    let t: ReturnType<typeof setTimeout> | undefined, gone = false;
-    void tellToSave(ctx, item.viewId, surface).then(() => { if (!gone) t = setTimeout(go, SAVE_MS); });
-    return () => { gone = true; clearTimeout(t); };
+    let t: ReturnType<typeof setTimeout> | undefined, gone = false, stop: (() => void) | undefined;
+    // What its page could not save even now is only there: the new version waits until it is saved, or the page is reloaded or closed.
+    const ready = () => { stop = effect(() => { if (!unsavedViews.value.has(item.id)) queueMicrotask(() => { if (!gone) go(); }); }); };
+    void tellToSave(ctx, item.viewId, surface).then(() => { if (!gone) t = setTimeout(ready, SAVE_MS); });
+    return () => { gone = true; clearTimeout(t); stop?.(); };
   }, [saving, next, item.id]);
   if (!binding.current || (!isParked && !held && !saving)) {
     binding.current = { app, context: contextOverride ?? activeContext.value };
@@ -247,6 +251,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   // notice over the page, which stays; a page left blank gets the error state. Dismissing the notice silences the page until it is reloaded.
   const [fault, setFault] = useState<{ blank: boolean; message: string; again?: boolean } | null>(null);
   const faultQuiet = useRef(false);
+  // An app made in Builder before 1.8.0 whose page could not save, or read what it had saved: only Mini can say so.
+  const [oldUnsaved, setOldUnsaved] = useState<"saving" | "reading" | null>(null);
   // Pre-mended (STA-11 after start): when this frame's page was last left blank by an error, so a stop after a reload says "again".
   const lastStop = useRef<LastStop | undefined>(undefined);
   // Apps that never say hello (no SDK) still lose the boot placeholder a moment after their page loaded.
@@ -320,7 +326,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let rectOn = false;
     let raf = 0;
     let gone = false;
-    faultQuiet.current = false; setFault(null);
+    faultQuiet.current = false; setFault(null); setOldUnsaved(null);
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
     // False while the iframe still waits for its address (`viaGrant` without a cached grant): the empty document's `load` is not the app's.
     let opened = !viaGrant || initialGrantedSrc !== undefined;
@@ -568,7 +574,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it
-          sharedSent = ""; sharedForgot(item.id); // ...and the item it showed
+          sharedSent = ""; sharedForgot(item.id); takesPages(item.id, null); // ...and the item it showed
+          phonePadForgot(item.id); // ...and its pad on the phone
           dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
           setKeepClear(item.id, null); // ...and its message box
           clearLassoSelection(a.id); // ...and so did its selection
@@ -580,7 +587,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!repeat) handoffDoc = { doc: msg.doc };
           const thisDoc = handoffDoc!;
           // Until this document has its init, the old document's `ready` no longer holds.
-          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); faultQuiet.current = false; setFault(null); }
+          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); faultQuiet.current = false; setFault(null); setOldUnsaved(null); markUnsaved(it.id, false); }
           try {
             const prefetchedSettings = initialSettingsP;
             initialSettingsP = null;
@@ -680,9 +687,22 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "shared.show":
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
+        case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
+          phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
+          break;
         case "shared.ask": // a hidden view opens nothing
           if (!hid) askShared(it.id, msg.act);
           break;
+        case "shared.open": {
+          if (hid) break;
+          // Opened as this app: the host checks its `shell.views` grant and that the item's app is in that workspace, picks the
+          // app's first view, and says why not in words. The key is all the item's app is given.
+          const context = msg.context ?? otherPaneOf(layout.peek(), it.id)?.other.context;
+          void tokenR.then((initial) => {
+            if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId: msg.app, params: { [SHARED_PARAM]: msg.key }, ...(context ? { context } : {}) });
+          }).catch((e) => failToast(e));
+          break;
+        }
         case "toolbar.state":
           // The Browser names its tab here. The band keeps the rest (state/toolbar.ts), but a window of its own has no band to keep it.
           if (msg.state?.tabId !== undefined) viewSaid(it.id, msg.state.tabId);
@@ -902,6 +922,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             setFault((cur) => (cur?.blank ? cur : { blank: msg.blank, message: msg.message, again }));
           }
           break;
+        case "unsaved":
+          markUnsaved(it.id, msg.on);
+          break;
+        case "old.unsaved":
+          setOldUnsaved((cur) => (cur === "reading" ? cur : msg.reading ? "reading" : "saving"));
+          break;
         case "announce": // a hidden view does not speak; a visible one at most once per 500 ms
           if (!hid) announceFromFrame(it.id, msg.text, msg.priority);
           break;
@@ -931,7 +957,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           setLassoSelection({
             app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
             rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
+            ...(msg.editable ? { editable: true } : {}),
             ...(place ? { place } : {}),
+            ...(msg.whereFrom ? { whereFrom: true as const } : {}),
           });
           break;
         }
@@ -1049,7 +1077,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
-      stop(); stopScope(); stopShared(); sharedForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      markUnsaved(item.id, false);
+      stop(); stopScope(); stopShared(); sharedForgot(item.id); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
@@ -1079,7 +1108,17 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote app={app} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
-      {phase === "ready" && fault && !fault.blank && !faultQuiet.current && (
+      {phase === "ready" && oldUnsaved && !fault?.blank && (
+        <div class="mini-toast frame-fault" role="alert">
+          <span class="ti"><Icon name="warn" size={15} /></span>
+          {oldUnsaved === "saving"
+            ? <span class="tt">Your latest change in {app.manifest.name} may not be saved<span class="ts">Keep it open, copy what you need, then make the change again.</span></span>
+            : <span class="tt">{app.manifest.name} couldn't open what you saved<span class="ts">Reload it before you add anything. What you add now isn't kept.</span></span>}
+          {oldUnsaved === "reading" && <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>}
+          <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => setOldUnsaved(null)}><Icon name="x" size={13} /></button>
+        </div>
+      )}
+      {phase === "ready" && fault && !fault.blank && !faultQuiet.current && !oldUnsaved && (
         <div class="mini-toast frame-fault" role="status">
           <span class="ti"><Icon name="warn" size={15} /></span>
           {labPremended.value
@@ -1133,13 +1172,21 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   );
 }
 
-/** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). */
+/** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). Both fade off the
+ *  app's first picture (kit exit.ts), each from as much of it as had come in, so a quick start shows no icon at all. */
 function BootNote({ app }: { app: ShellApp }) {
   const layers = useIconLayers(app);
+  const ground = useRef<HTMLDivElement>(null);
+  const mark = useRef<HTMLDivElement>(null);
+  useExit(ground);
+  useExit(mark);
   return (
-    <div class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`}>
-      <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" layers={layers} play="open" />
-      <Spinner size={14} color="var(--muted)" />
-    </div>
+    <>
+      <div ref={ground} class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`} />
+      <div ref={mark} class="fl-boot-mark" aria-hidden="true">
+        <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" layers={layers} play="open" />
+        <Spinner size={14} color="var(--muted)" />
+      </div>
+    </>
   );
 }

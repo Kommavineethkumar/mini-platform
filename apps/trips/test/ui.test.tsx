@@ -1,0 +1,505 @@
+// @vitest-environment happy-dom
+// The real view over the real worker, on the test host: what a person sees and presses.
+import { createTestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { fakeSchedule } from "./schedule";
+
+type Listener = (v: unknown) => void;
+const shell = vi.hoisted(() => ({
+  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
+  listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), params: {} as Record<string, unknown>,
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown, openView: vi.fn(),
+}));
+vi.mock("@mini/sdk", () => {
+  const call = (action: string, input: unknown) => shell.call(action, input);
+  const on = (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
+  return { mini: {
+    app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, ui: { setTitle: shell.setTitle, openView: shell.openView }, typed: () => ({ call }), call, on,
+    onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
+    get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
+    request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+  } };
+});
+import { App } from "../src/App";
+
+let host: ReturnType<typeof createTestHost>, plan: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement, copied: string[];
+const settle = async (ms = 0) => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
+const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
+const run = <T = { trip: { id: string } }>(action: string, input: unknown) => { host.clock.advance(1); return host.run<T>(worker, action, input); };
+const nameOf = (e: Element) => e.getAttribute("aria-label") ?? (e as HTMLElement).textContent?.replace(/\s+/g, " ").trim() ?? "";
+const buttons = () => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")];
+function button(name: string): HTMLElement {
+  const hit = buttons().find((b) => nameOf(b) === name) ?? buttons().find((b) => nameOf(b).startsWith(name));
+  if (!hit) throw new Error(`No “${name}” among ${buttons().map(nameOf).join(" | ")}`);
+  return hit;
+}
+const has = (name: string) => buttons().some((b) => nameOf(b) === name);
+const press = async (name: string) => { const b = button(name); await act(async () => { b.focus(); b.click(); }); await settle(20); };
+function field(label: string): HTMLInputElement {
+  const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea,select")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent?.trim().startsWith(label)) || i.getAttribute("aria-label") === label);
+  if (!el) throw new Error(`No field “${label}”`);
+  return el;
+}
+async function type(label: string, value: string) {
+  const el = field(label);
+  await act(async () => { el.focus(); el.value = value; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); });
+  return el;
+}
+const key = async (el: Element | null, k: string, more: KeyboardEventInit = {}) => { await act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await settle(20); };
+const text = () => root.textContent?.replace(/\u00a0/g, " ") ?? "";
+const part = (title: string) => root.querySelector(`section[aria-label="${title}"]`)?.textContent?.replace(/\u00a0/g, " ") ?? "";
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const save = async () => { await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle(20); };
+const focused = () => nameOf(document.activeElement ?? root);
+async function mount(params: Record<string, unknown> = {}) { shell.params = params; await act(async () => { render(<App />, root); }); await settle(20); }
+async function tuscany(from = "2027-05-14", to = "2027-05-21") { return (await run("trips.add.v1", { name: "Tuscany", from, to, places: "Florence, Pisa" })).trip.id; }
+
+beforeEach(() => {
+  plan = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2027, 4, 5, 10), caps: plan.caps });
+  shell.settings = {}; shell.apps = []; shell.openView.mockClear(); shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
+  restore = host.clock.install();
+  shell.call = (action, input) => host.run(worker, action, input);
+  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear();
+  copied = [];
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); });
+
+describe("the trips", () => {
+  it("starts with one thing to do, and opens the trip that was added", async () => {
+    await mount();
+    expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
+    await press("Add trip");
+    await type("Name", "Tuscany");
+    await key(field("Name"), "Enter");
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Give the first day");
+    await type("First day", "2027-05-14");
+    expect(field("Last day").value).toBe("2027-05-14");
+    await type("Last day", "2027-05-16");
+    await key(field("Name"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(text()).toContain("In 9 days · 14 to 16 May");
+    expect(focused()).toBe("Tuscany");
+    expect(shell.setTitle).toHaveBeenLastCalledWith("Trips", "Tuscany: In 9 days");
+    await press("Undo");
+    expect(text()).toContain("Where to next?");
+  });
+  it("takes a trip without dates, from a starter", async () => {
+    await mount();
+    await press("Family visit");
+    expect(field("Name").value).toBe("Family visit");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Not sure yet")?.click(); });
+    await type("When, roughly", "Some time in May");
+    await save();
+    expect(text()).toContain("Some time in May");
+    expect(text()).toContain("Add the dates to plan day by day.");
+  });
+  it("shows the next one large, and folds past ones away", async () => {
+    const id = await tuscany();
+    await run("trips.add.v1", { name: "Lisbon", from: "2027-08-01", to: "2027-08-03" });
+    await run("trips.add.v1", { name: "Copenhagen", from: "2026-08-01", to: "2026-08-03" });
+    await run("trips.plan.add.v1", { trip: id, text: "10:15 Flight to Pisa", day: "2027-05-14" });
+    await mount();
+    expect(part("Tuscany")).toContain("In 9 days");
+    expect(part("Tuscany")).toContain("Fri 14 May, 10:15Flight to Pisa");
+    expect(text()).toContain("Later");
+    expect(button("Past trips (1)").getAttribute("aria-expanded")).toBe("false");
+    await press("In 9 days");
+    await press("All trips");
+    expect(focused()).toContain("Tuscany");
+  });
+  it("deletes from the menu, and brings back from the toast and from the list of deleted ones", async () => {
+    await tuscany();
+    await mount();
+    await press("In 9 days"); await press("More"); await press("Delete trip");
+    expect(text()).toContain("Where to next?");
+    await press("Undo");
+    expect(part("Tuscany")).toContain("In 9 days");
+    await press("In 9 days"); await press("More"); await press("Delete trip");
+    await press("More"); await press("Deleted trips…"); await press("Bring back Tuscany");
+    expect(part("Tuscany")).toContain("In 9 days");
+  });
+  it("follows changes made elsewhere, midnight, and a link to a trip", async () => {
+    const id = await tuscany();
+    await mount();
+    await run("trips.update.v1", { trip: id, name: "Tuscany and Umbria" });
+    await act(async () => send("storage.changed", { appId: "dev.mini.trips", workspace: "local:ws_1", key: `trip:${id}` })); await settle(80);
+    expect(text()).toContain("Tuscany and Umbria");
+    host.clock.set(new Date(2027, 4, 6, 0, 1));
+    await act(async () => { for (const t of shell.ticks) t(); }); await settle(20);
+    expect(text()).toContain("In 8 days");
+    await act(async () => send("params", { trip: id, tab: "packing" })); await settle(20);
+    expect(text()).toContain("Nothing on the packing list yet");
+    await run("trips.delete.v1", { trip: id });
+    await act(async () => send("visibility", true)); await settle(80);
+    expect(text()).toContain("That trip is not there any more.");
+    expect(text()).toContain("Where to next?");
+  });
+});
+
+describe("when reading fails", () => {
+  it("says so, and tries again", async () => {
+    const id = await tuscany(), call = shell.call;
+    shell.call = () => Promise.reject(new Error("Mini is starting. Try again in a moment."));
+    await mount({ trip: id });
+    expect(text()).toContain("Mini is starting.");
+    await press("All trips");
+    shell.call = call;
+    await press("Try again");
+    expect(part("Tuscany")).toContain("In 9 days");
+  });
+});
+
+describe("the plan", () => {
+  it("adds line after line under a day, by keyboard", async () => {
+    await mount({ trip: await tuscany() });
+    expect(text()).toContain("Press Add beside a day");
+    await press("Add to Sat 15 May");
+    await type("Add to Sat 15 May", "13:00 lunch"); await key(document.activeElement, "Enter");
+    expect(document.activeElement?.tagName).toBe("INPUT");
+    await type("Add to Sat 15 May", "9:30 train to Pisa"); await key(document.activeElement, "Enter");
+    expect(part("Sat 15 May")).toMatch(/09:30Train to Pisa.*13:00Lunch/);
+    await key(document.activeElement, "Escape");
+    expect(focused()).toBe("Add to Sat 15 May");
+    expect(document.querySelector("input")).toBeNull();
+  });
+  it("moves an item by menu, by keyboard and to Ideas, with a way back", async () => {
+    const id = await tuscany();
+    await run("trips.plan.add.v1", { trip: id, text: "Uffizi", day: "2027-05-15" });
+    await mount({ trip: id });
+    await press("More for Uffizi"); await press("Move to Sun 16 May");
+    expect(part("Sun 16 May")).toContain("Uffizi");
+    expect(focused()).toBe("Uffizi");
+    await key(document.activeElement, "ArrowUp", { altKey: true });
+    expect(part("Sat 15 May")).toContain("Uffizi");
+    await press("More for Uffizi"); await press("Move to another day…"); await press("Fri 21 May");
+    expect(part("Fri 21 May")).toContain("Uffizi");
+    await press("More for Uffizi");
+    expect(has("Move to Sat 22 May")).toBe(false);
+    await press("Move to Ideas");
+    expect(part("Ideas")).toContain("Uffizi");
+    await press("Undo"); // the newest message is on top
+    expect(part("Fri 21 May")).toContain("Uffizi");
+  });
+  it("edits in a form, and gives the keyboard to the next row after a delete", async () => {
+    const id = await tuscany();
+    for (const t of ["10:00 Uffizi", "12:00 Lunch"]) await run("trips.plan.add.v1", { trip: id, text: t, day: "2027-05-15" });
+    await mount({ trip: id });
+    await press("10:00Uffizi");
+    await type("Note", "Door 1"); await type("Time", "11:00");
+    await save();
+    expect(part("Sat 15 May")).toContain("11:00UffiziDoor 1");
+    await press("More for Uffizi"); await press("Delete");
+    expect(part("Sat 15 May")).not.toContain("Uffizi");
+    expect(focused()).toBe("More for Lunch");
+  });
+  it("opens at today while the trip is on, with the days before it folded", async () => {
+    const id = await tuscany("2027-05-03", "2027-05-08");
+    await run("trips.plan.add.v1", { trip: id, text: "Arrive", day: "2027-05-03" });
+    await mount({ trip: id });
+    expect(part("Wed 5 May")).toContain("Today");
+    const fold = button("2 earlier days");
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector('section[aria-label="Mon 3 May"]')?.closest("[hidden]")).not.toBeNull();
+  });
+  it("keeps what falls outside new dates, and offers to move it", async () => {
+    const id = await tuscany();
+    await run("trips.plan.add.v1", { trip: id, text: "Lucca", day: "2027-05-20" });
+    await mount({ trip: id });
+    await press("More"); await press("Edit trip…");
+    await type("Last day", "2027-05-17");
+    await save();
+    expect(part("Outside these dates")).toContain("Lucca20 May");
+    expect(document.body.textContent).toContain("Outside the new dates: 1 thing");
+    await press("Move Lucca to another day"); await press("Mon 17 May");
+    expect(part("Mon 17 May")).toContain("Lucca");
+    expect(text()).not.toContain("Outside these dates");
+  });
+  it("takes the plan along when the whole trip moves, and says so first", async () => {
+    const id = await tuscany();
+    await run("trips.plan.add.v1", { trip: id, text: "10:15 Train", day: "2027-05-15" });
+    await mount({ trip: id });
+    await press("More"); await press("Edit trip…");
+    expect(dialog()?.textContent).not.toContain("Move the plan along");
+    await type("First day", "2027-05-28");
+    expect(field("Last day").value).toBe("2027-06-04"); // as long as it was
+    expect(dialog()?.textContent).toContain("1 thing on the plan goes 14 days later. Bookings keep their dates.");
+    await save();
+    expect(part("Sat 29 May")).toContain("10:15Train");
+    await press("Undo");
+    expect(part("Sat 15 May")).toContain("10:15Train");
+    // One day more in front is not another trip: the plan stays, unless the person says so.
+    await press("More"); await press("Edit trip…"); await type("First day", "2027-05-13");
+    expect(dialog()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).toBe(false);
+    await save();
+    expect(part("Sat 15 May")).toContain("10:15Train");
+  });
+  it("copies the plan as text, with codes only when ticked", async () => {
+    const id = await tuscany();
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", fromTime: "15:00", code: "HX7K2P" });
+    await mount({ trip: id });
+    await press("More"); await press("Copy the plan…"); await press("Copy");
+    expect(copied[0]).toContain("Fri 14 May\n15:00 Hotel Giotto (check in)");
+    expect(copied[0]).not.toContain("HX7K2P");
+    await press("More"); await press("Copy the plan…");
+    await act(async () => field("Include booking codes").click());
+    await press("Copy");
+    expect(copied[1]).toContain("code HX7K2P");
+  });
+  it("duplicates the trip, a year on, and opens the copy", async () => {
+    const id = await tuscany("2026-05-14", "2026-05-16");
+    await run("trips.plan.add.v1", { trip: id, text: "Uffizi", day: "2026-05-15" });
+    await mount({ trip: id });
+    await press("More"); await press("Duplicate trip…");
+    expect(field("First day").value).toBe("2027-05-14");
+    await save();
+    expect(text()).toContain("In 9 days · 14 to 16 May");
+    expect(part("Sat 15 May")).toContain("Uffizi");
+  });
+});
+
+describe("bookings", () => {
+  it("adds one, guesses its kind from the title, copies its code and shows it on the plan", async () => {
+    await mount({ trip: await tuscany(), tab: "bookings" });
+    await press("Add booking");
+    await type("Title", "Hotel Giotto");
+    expect(field("Kind").value).toBe("stay");
+    await type("Check in, day", "2027-05-14"); await type("Check in, time", "15:00"); await type("Check out, day", "2027-05-17"); await type("Booking code", "HX7K2P");
+    await save();
+    expect(text()).toContain("Fri 14 May, 15:00 to Mon 17 May");
+    expect(text()).toContain("Times are local to each place.");
+    await press("Copy the code of Hotel Giotto");
+    expect(copied).toEqual(["HX7K2P"]);
+    expect(button("Copy the code of Hotel Giotto").textContent).toBe("Copied");
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="tab"]')][0]?.click()); await settle(20);
+    expect(part("Fri 14 May")).toContain("Booking · Check in · Code HX7K2P");
+    expect(has("More for Hotel Giotto")).toBe(false);
+    await press("15:00Hotel Giotto");
+    expect(focused()).toBe("Hotel Giotto");
+    expect(text()).toContain("Paste a booking");
+  });
+  it("fills the form from a pasted mail, says what was not found, and saves nothing by itself", async () => {
+    await mount({ trip: await tuscany(), tab: "bookings" });
+    await press("Paste a booking");
+    await type("Text of the confirmation mail", "Your booking at Hotel Giotto is confirmed.\nCheck-in: 14 May from 15:00\nCheck-out: 17 May until 11:00");
+    await press("Read the text");
+    expect(field("Title").value).toBe("Hotel Giotto");
+    expect(field("Check in, day").value).toBe("2027-05-14");
+    expect(field("Booking code").value).toBe("");
+    expect(dialog()?.textContent).toContain("Not found: the booking code.");
+    expect(dialog()?.textContent).toContain("The text gives no year.");
+    expect((await run<{ bookings: unknown[] }>("trips.get.v1", {})).bookings).toEqual([]);
+    await press("Back to the text");
+    expect(field("Text of the confirmation mail").value).toContain("Hotel Giotto");
+    await press("Read the text");
+    await save();
+    expect(text()).toContain("Fri 14 May, 15:00 to Mon 17 May, 11:00");
+  });
+  it("asks before Escape throws away a form that was filled in", async () => {
+    const id = await tuscany();
+    await mount({ trip: id, tab: "bookings" });
+    await press("Add booking"); await key(field("Title"), "Escape");
+    expect(dialog()).toBeNull();
+    await press("Add booking"); await type("Title", "Hotel Giotto"); await key(field("Title"), "Escape");
+    expect(text()).toContain("What you typed here will be lost.");
+    await press("Keep editing");
+    expect(field("Title").value).toBe("Hotel Giotto");
+    await key(field("Title"), "Escape"); await press("Discard"); await settle(40);
+    expect(dialog()).toBeNull();
+    expect(focused()).toBe("Add booking");
+  });
+  it("deletes one with a way back", async () => {
+    const id = await tuscany();
+    await run("trips.booking.add.v1", { trip: id, title: "Museum", code: "M1" });
+    await mount({ trip: id, tab: "bookings" });
+    await press("More for Museum"); await press("Delete");
+    expect(text()).toContain("What you need at the counter");
+    await press("Undo");
+    expect(text()).toContain("M1");
+  });
+});
+
+describe("packing", () => {
+  const box = (name: string) => [...root.querySelectorAll<HTMLLabelElement>("label.mini-check")].find((l) => l.textContent?.startsWith(name))?.querySelector("input") as HTMLInputElement;
+  const tick = async (name: string) => { await act(async () => { box(name).focus(); box(name).click(); }); await settle(20); };
+  it("makes a list from the questions, and takes it back", async () => {
+    await mount({ trip: await tuscany(), tab: "packing" });
+    await press("Make a list");
+    expect(field("How many nights").value).toBe("7");
+    await press("Beach");
+    await press("Add 3");
+    expect(text()).toMatch(/0 of 3\d packed/);
+    expect(part("Clothes")).toContain("Underwear, × 8");
+    expect(part("Clothes")).toContain("Swimwear");
+    await press("Undo");
+    expect(text()).toContain("Nothing on the packing list yet");
+  });
+  it("ticks, shows what is left first on request, and unticks all for the way home", async () => {
+    const id = await tuscany();
+    await run("trips.packing.add.v1", { trip: id, items: ["Hat", "Socks", "Map"], group: "Clothes" });
+    await mount({ trip: id, tab: "packing" });
+    await tick("Hat");
+    expect(text()).toContain("1 of 3 packed");
+    await press("Left to pack first");
+    expect(part("Already packed")).toContain("Hat");
+    await tick("Socks"); // keeps its place
+    expect(part("Clothes")).toContain("Socks");
+    expect(document.activeElement).toBe(box("Socks"));
+    await tick("Map");
+    expect(text()).toContain("All 3 packed");
+    await press("Untick all");
+    expect(text()).toContain("0 of 3 packed");
+    await press("Undo");
+    expect(text()).toContain("All 3 packed");
+  });
+  it("adds under a group, refuses what is there, and takes a group of one's own", async () => {
+    await mount({ trip: await tuscany(), tab: "packing" });
+    await press("Write my own");
+    await type("Add to Clothes", "3 socks"); await key(document.activeElement, "Enter");
+    expect(part("Clothes")).toContain("Socks, × 3");
+    await type("Add to Clothes", "Socks"); await key(document.activeElement, "Enter");
+    expect(part("Clothes")).toContain("“Socks” is on the list already.");
+    expect(field("Add to Clothes").value).toBe("Socks");
+    await press("Add a group");
+    await type("Name of the group", "Snorkelling"); await key(document.activeElement, "Enter");
+    await type("Add to Snorkelling", "Fins"); await key(document.activeElement, "Enter");
+    expect(part("Snorkelling")).toContain("Fins");
+  });
+  it("keeps a list of one's own and starts the next trip from it", async () => {
+    const id = await tuscany();
+    await run("trips.packing.add.v1", { trip: id, items: ["Hat", "Kite"] });
+    await run("trips.packing.tick.v1", { trip: id, item: "Hat" });
+    const next = (await run("trips.add.v1", { name: "Lisbon", from: "2027-08-01", to: "2027-08-03" })).trip.id;
+    await mount({ trip: id, tab: "packing" });
+    await press("More"); await press("Save as my list…");
+    await type("Name of the list", "Beach week"); await key(document.activeElement, "Enter");
+    await act(async () => send("params", { trip: next, tab: "packing" })); await settle(20);
+    await press("Make a list");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "My lists")?.click(); });
+    expect(dialog()?.textContent).toContain("Beach week2 things");
+    await press("Add the list");
+    expect(text()).toContain("0 of 2 packed");
+  });
+});
+
+describe("the morning reminder", () => {
+  it("is turned on from the trips' own menu", async () => {
+    await tuscany();
+    await mount();
+    await press("More"); await press("Remind me in the morning"); await press("Morning reminder"); await type("Time", "07:30"); await save();
+    expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
+    expect(shell.settings).toEqual({ remind: true, remindAt: "07:30" });
+  });
+});
+
+describe("Schedule", () => {
+  const asked: unknown[] = [];
+  const answer = (output: unknown) => { const own = shell.call; asked.length = 0; shell.apps = [{ id: "dev.mini.schedule" }]; shell.call = async (action, input) => { if (!action.startsWith("schedule.")) return own(action, input); asked.push(input); return output; }; };
+  let id = "";
+  beforeEach(async () => { id = await tuscany(); await run("trips.plan.add.v1", { trip: id, text: "09:30 Uffizi", day: "2027-05-15" }); await run("trips.plan.add.v1", { trip: id, text: "Dinner", day: "2027-05-15" }); });
+  it("is not spoken of when it is not here", async () => {
+    await mount({ trip: id }); await press("More for Uffizi");
+    expect(has("Add to Schedule")).toBe(false);
+  });
+  it("takes a plan item that has a time, by this computer's time, and says so", async () => {
+    answer({ created: true });
+    await mount({ trip: id });
+    await press("More for Dinner"); expect(has("Add to Schedule")).toBe(false);
+    await key(document.activeElement, "Escape");
+    await press("More for Uffizi"); await press("Add to Schedule");
+    expect(dialog()?.textContent).toContain("Sat 15 May, 09:30, for 1 hour");
+    expect(dialog()?.textContent).toContain("Schedule goes by this computer's time.");
+    await save();
+    expect(asked).toEqual([{ title: "Uffizi", date: "2027-05-15", time: "09:30", minutes: 60 }]);
+    expect(text()).toContain("Added to Schedule: Uffizi");
+  });
+  it("takes a booking without its code, and says why when it could not", async () => {
+    await run("trips.booking.add.v1", { trip: id, type: "train", title: "Train to Florence", from: "2027-05-14", fromTime: "10:15", toTime: "12:40", code: "HX7K2P" });
+    answer({ created: false, message: "That is already on your schedule." });
+    await mount({ trip: id, tab: "bookings" });
+    await press("More for Train to Florence"); await press("Add to Schedule"); await save();
+    expect(asked).toEqual([{ title: "Train to Florence", date: "2027-05-14", time: "10:15", minutes: 145 }]);
+    expect(dialog()?.textContent).toContain("That is already on your schedule.");
+  });
+});
+
+describe("text from another app", () => {
+  const picked = (label: string) => (field(label) as unknown as HTMLSelectElement).selectedOptions[0]?.textContent;
+  const MAIL = "Your booking at Hotel Giotto is confirmed.\nCheck-in: 14 May 2027, 15:00\nCheck-out: 17 May 2027, 11:00\nBooking reference: HX7K2P";
+  const hand = async (data: unknown, intent = "share.text") => { await act(async () => { send("intent", { intent, data, from: "dev.mini.notes" }); }); await settle(20); };
+  it("waits in Paste a booking for the next trip, which can be changed, and is saved only by the person", async () => {
+    await tuscany();
+    const { trip } = await run("trips.add.v1", { name: "Lisbon", from: "2027-08-01", to: "2027-08-03" });
+    await mount(); await hand({ text: MAIL });
+    expect(picked("Trip")).toBe("Tuscany, 14 to 21 May");
+    expect(field("Text of the confirmation mail").value).toBe(MAIL);
+    await type("Trip", trip.id);
+    await press("Read the text");
+    expect(field("Booking code").value).toBe("HX7K2P");
+    expect((await run<{ bookings: unknown[] }>("trips.get.v1", { trip: trip.id })).bookings).toEqual([]);
+    await save();
+    expect(dialog()).toBeNull();
+    expect(text()).toContain("Hotel Giotto");
+    expect(text()).toContain("Added to Lisbon: Hotel Giotto");
+    expect(shell.openView).toHaveBeenLastCalledWith({ view: "main", slot: "pane", params: { trip: trip.id, tab: "bookings" } });
+  });
+  it("asks for the trip first when none is coming up", async () => {
+    await mount(); await hand({ text: MAIL });
+    expect(dialog()?.textContent).toContain("Add the one this text is for");
+    await type("Name", "Tuscany"); await type("First day", "2027-04-14"); await save();
+    expect(picked("Trip")).toContain("Tuscany");
+    await press("Cancel");
+    expect(dialog()).toBeNull();
+    expect(shell.openView).toHaveBeenLastCalledWith({ view: "main", slot: "pane", params: {} });
+  });
+  it("opens as usual when what arrives is nothing it can use", async () => {
+    await tuscany(); await mount();
+    for (const data of [null, {}, { text: 5 }, { text: "  " }]) await hand(data);
+    await hand({ text: "x" }, "share.url");
+    expect(dialog()).toBeNull();
+  });
+});
+
+describe("what moves", () => {
+  const keys = () => [...root.querySelectorAll<HTMLElement>("[data-flip-key]")].map((e) => e.dataset.flipKey);
+  it("gives every row of the plan a name of its own, that goes with it to another day", async () => {
+    const id = await tuscany();
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", to: "2027-05-16" });
+    await run("trips.plan.add.v1", { trip: id, text: "Climb the tower", day: "2027-05-14" });
+    await mount({ trip: id });
+    const before = keys(), row = () => root.querySelector<HTMLElement>("li:has([aria-label='More for Climb the tower'])")?.dataset.flipKey;
+    expect(before).toHaveLength(3);
+    expect(new Set(before).size).toBe(3);
+    const was = row();
+    await press("More for Climb the tower"); await press("Move to Sat 15 May");
+    expect(part("Sat 15 May")).toContain("Climb the tower");
+    expect(row()).toBe(was);
+  });
+  it("leaves the trips on screen while one is read, and settles it into place", async () => {
+    await tuscany();
+    await mount();
+    const played: Element[] = [];
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (this: HTMLElement) { played.push(this); return { cancel() {}, finished: Promise.resolve() } as unknown as Animation; });
+    let answer = () => {};
+    const call = shell.call;
+    shell.call = async (action, input) => { if (action === "trips.get.v1") await new Promise<void>((r) => { answer = r; }); return call(action, input); };
+    await act(async () => { root.querySelector<HTMLElement>(".tr-main-open")?.click(); }); await settle();
+    expect(text()).toContain("Add trip");
+    await settle(220);
+    expect(root.querySelector(".tr-column")?.getAttribute("aria-busy")).toBe("true");
+    expect(text()).not.toContain("Add trip");
+    await act(async () => answer()); await settle(20);
+    expect(root.querySelector("h1")?.textContent).toBe("Tuscany");
+    expect(played).toContain(root.querySelector(".tr-trip-head"));
+    vi.restoreAllMocks();
+  });
+});

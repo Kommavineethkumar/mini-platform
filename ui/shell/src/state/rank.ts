@@ -1,4 +1,8 @@
 // Command palette ranking. Pure.
+import type { ActionInfo } from "@mini/types";
+import { backstageOf, type Backstage } from "./backstage";
+import { OTHER_WORDS } from "./otherWords";
+import { fold as norm, meantWord, variantsOf, wordsIn } from "./words";
 /**
  * `calc` and `quicklink` lead the list; `tab` … `bot` come from other apps (P3, P5, P6) and are never ranked here;
  * `launch` is a command an app adds or the person made (frame/picker/rows.ts);
@@ -84,10 +88,6 @@ export function recentItems(items: readonly PaletteItem[], usage: UsageCounts | 
 
 const KIND_RANK: Record<PaletteKind, number> = Object.fromEntries(KIND_ORDER.map((k, i) => [k, i])) as Record<PaletteKind, number>;
 
-// Fast ASCII path avoids expensive NFKD Unicode decomposition + combining mark strip on 99% of strings.
-const NON_ASCII = /[\x80-\uffff]/;
-const norm = (s: string) => (NON_ASCII.test(s) ? s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "") : s.toLowerCase());
-
 const WORD_SEP = /[\s./_\-:]/;
 function isSep(ch: string): boolean {
   return ch === " " || ch === "\t" || ch === "\n" || ch === "." || ch === "/" || ch === "_" || ch === "-" || ch === ":" || WORD_SEP.test(ch);
@@ -104,48 +104,83 @@ function asciiMask(s: string): number {
   return mask;
 }
 
-/**
- * In-order subsequence match: "tms" matches "Terminal session", "trminal" matches "Terminal". It starts where a word starts, and
- * a longer query may skip letters only a few times: almost any sentence holds the letters of "terminal" in order somewhere.
- * Returns a small score or 0.
- */
-function subsequence(q: string, t: string): number {
-  const ql = q.length, tl = t.length, first = q.charCodeAt(0);
-  const most = ql < 5 ? ql : (ql + 1) >> 1;
-  for (let s = 0; s <= tl - ql; s++) {
-    if (t.charCodeAt(s) !== first || (s > 0 && !isSep(t[s - 1]))) continue;
-    let i = 1, gaps = 0, last = s;
-    for (let j = s + 1; j < tl && i < ql; j++) {
-      if (t.charCodeAt(j) === q.charCodeAt(i)) { if (j - last > 1) gaps++; last = j; i++; }
-    }
-    if (i < ql) return 0; // a later start holds no more letters
-    if (gaps <= most) return Math.max(1, 12 - gaps * 2);
+// How well a name (a title, a keyword) holds a typed word. An exact word beats a beginning, and so on down.
+const EXACT = 100, START = 80, WORD = 62, JOINED = 58, INSIDE = 45;
+/** Two letters are inside half the titles there are. */
+const INSIDE_SHORT = 12;
+/** Initials ("gtw" for "Go to workspace"): of the title from its start, of words in a row further on, and with words left out or letters between. */
+const INITIALS = 28, INITIALS_LATER = 22, INITIALS_LOOSE = 14;
+/** A word of a description, near its start and deep in it. */
+const PROSE = 14, PROSE_DEEP = 8, PROSE_NEAR = 100;
+/** A word that is only a part of an id. */
+const ID_PART = 10;
+
+const PARTS = /[^a-z0-9]+/;
+const partsOf = (t: string): string[] => t.split(PARTS).filter(Boolean);
+
+const ARTICLES: ReadonlySet<string> = new Set(["a", "an", "the", "my"]);
+/** `token` runs over two words or more of a name as if nothing stood between them: "todo" for "To-do", "fullscreen" for "Full
+ *  screen", "createnote" for "Create a note". */
+function joinedStart(token: string, words: readonly string[]): boolean {
+  return runsOver(token, words) || (words.some((w) => ARTICLES.has(w)) && runsOver(token, words.filter((w) => !ARTICLES.has(w))));
+}
+function runsOver(token: string, words: readonly string[]): boolean {
+  for (let from = 0; from + 1 < words.length; from++) {
+    let at = 0, w = from;
+    while (w < words.length && token.startsWith(words[w], at)) { at += words[w].length; w++; if (at === token.length) return true; }
+    if (w > from && w < words.length && words[w].startsWith(token.slice(at))) return true;
   }
-  return 0;
+  return false;
 }
 
-/** Score one normalized query token against an already-normalized string without regex split allocations. */
-function tokenScoreNorm(token: string, t: string, tokenHasSep: boolean): number {
+/**
+ * A short abbreviation of a title: the first letters of words in a row ("nn", "gtw"), or a few consonants of it in order ("tms"
+ * for "Terminal session"). Letters with a vowel among them make a word, so they count only when every one starts a word in a row.
+ */
+function initials(q: string, words: readonly string[]): number {
+  if (q.length < 2 || q.length > 8 || !words.some((w) => w[0] === q[0])) return 0;
+  for (let from = 0; from + q.length <= words.length; from++) {
+    let i = 0;
+    while (i < q.length && words[from + i][0] === q[i]) i++;
+    if (i === q.length) return from ? INITIALS_LATER : INITIALS;
+  }
+  if (q.length < 3 || !/^[a-z][^aeiou\W\d_]+$/.test(q)) return 0;
+  // `i` letters are placed, the last of them at `c` in word `w`.
+  const rest = (i: number, w: number, c: number): boolean => {
+    if (i === q.length) return true;
+    for (let k = words[w].indexOf(q[i], c + 1); k > 0; k = words[w].indexOf(q[i], k + 1)) if (rest(i + 1, w, k)) return true;
+    for (let v = w + 1; v < words.length; v++) if (words[v][0] === q[i] && rest(i + 1, v, 0)) return true;
+    return false;
+  };
+  return words.some((w, k) => w[0] === q[0] && rest(1, k, 0)) ? INITIALS_LOOSE : 0;
+}
+
+/** Score one normalized query token against an already-normalized name, without regex split allocations. */
+function nameScore(token: string, t: string, tokenHasSep: boolean, words?: readonly string[]): number {
   if (!t) return 0;
-  if (t === token) return 100;
-  if (t.startsWith(token)) return 80;
+  if (t === token) return EXACT;
+  if (t.startsWith(token)) return START;
   let pos = t.indexOf(token);
-  if (pos < 0) return subsequence(token, t);
+  if (pos < 0) return words && token.length >= 4 && !tokenHasSep && joinedStart(token, words) ? JOINED : 0;
   if (!tokenHasSep) {
     while (pos >= 0) {
-      if (pos === 0 || isSep(t[pos - 1])) return 62;
+      if (pos === 0 || isSep(t[pos - 1])) return WORD;
       pos = t.indexOf(token, pos + 1);
     }
   }
-  return 45;
+  return token.length < 3 ? INSIDE_SHORT : INSIDE;
 }
+const titleScore = (token: string, t: string, hasSep: boolean, words = partsOf(t)): number => nameScore(token, t, hasSep, words) || initials(token, words);
 
-/** A row's second line is a sentence, so a word counts there only as it is typed, never by its letters scattered over the sentence. */
-const subScore = (tk: PreparedToken, sub: string): number => (sub.includes(tk.text) ? Math.round(tokenScoreNorm(tk.text, sub, tk.hasSep) * 0.5) : 0);
+/** A word of a sentence counts where a word starts, never inside one, and little. */
+function proseScore(token: string, t: string): number {
+  for (let at = t.indexOf(token); at >= 0; at = t.indexOf(token, at + 1)) if (at === 0 || isSep(t[at - 1]) || /\W/.test(t[at - 1])) return at < PROSE_NEAR ? PROSE : PROSE_DEEP;
+  return 0;
+}
 
 /** Score one query token against one string. */
 export function tokenScore(token: string, text: string): number {
-  return tokenScoreNorm(token, norm(text), WORD_SEP.test(token));
+  return titleScore(token, norm(text), WORD_SEP.test(token));
 }
 
 /**
@@ -158,9 +193,16 @@ export function titleMatch(query: string, title: string): 0 | 1 | 2 | 3 {
   if (!q || !t) return 0;
   if (t === q) return 3;
   if (t.startsWith(q)) return 2;
-  const worst = Math.min(...prepareTokens(q).map((w) => tokenScoreNorm(w.text, t, w.hasSep)));
-  return worst >= 62 ? 2 : worst >= 45 ? 1 : 0;
+  const words = partsOf(t);
+  const held = (w: PreparedToken): number => Math.max(nameScore(w.text, t, w.hasSep, words), t.includes(w.text) ? INSIDE : 0, ...(w.variants ?? []).map(held));
+  const worst = Math.min(...prepareTokens(q).map(held));
+  return worst >= JOINED ? 2 : worst >= INSIDE ? 1 : 0;
 }
+
+/** What a keyword is: a word or a few that name the row, a sentence about it, or an id. */
+type KeywordSort = 0 | 1 | 2;
+const NAMES = 0, SENTENCE = 1, ID = 2;
+const sortOf = (k: string): KeywordSort => (!/\s/.test(k) ? (/[./:_]/.test(k) ? ID : NAMES) : /[.!?]$/.test(k) || k.split(/\s+/, 9).length > 8 ? SENTENCE : NAMES);
 
 interface NormItem {
   title: string;
@@ -168,14 +210,28 @@ interface NormItem {
   titleMask: number;
   sub: string;
   subMask: number;
+  /** The second line is a sentence about the row (an app's description), and not a place or a short name. */
+  subTells: boolean;
+  /** Its own keywords, then the ordinary words people use for it (state/otherWords.ts). */
   keywords: readonly string[] | undefined;
   kwMasks: readonly number[] | undefined;
+  kwSorts: readonly KeywordSort[] | undefined;
   allMask: number;
+  backstage: Backstage;
+  /** The words of the title and of each keyword, once something asks for them. */
+  parts: string[];
+  kwParts: (string[] | undefined)[];
   titleWords?: string[];
   keywordSet?: Set<string>;
 }
 
 const normCache = new WeakMap<PaletteItem, NormItem>();
+/** Is `query` an ordinary word for the row (state/otherWords.ts), and not one of its own? */
+export const isOtherWord = (item: PaletteItem, query: string): boolean => {
+  const said = norm(query).trim().replace(/\s+/g, " ");
+  return !!said && !norm(item.title).includes(said) && [said, ...variantsOf(said)].some((w) => otherWordsOf(item).includes(w));
+};
+const otherWordsOf = (item: PaletteItem): readonly string[] => (Object.hasOwn(OTHER_WORDS, item.id) ? OTHER_WORDS[item.id] : []);
 
 function normalizedOf(item: PaletteItem): NormItem {
   let cached = normCache.get(item);
@@ -185,81 +241,168 @@ function normalizedOf(item: PaletteItem): NormItem {
     const titleMask = asciiMask(title);
     const sub = item.sub ? norm(item.sub) : "";
     const subMask = sub ? asciiMask(sub) : 0;
-    let keywords: string[] | undefined;
-    let kwMasks: number[] | undefined;
-    let kwAll = 0;
-    if (item.keywords?.length) {
-      keywords = new Array<string>(item.keywords.length);
-      kwMasks = new Array<number>(item.keywords.length);
-      for (let i = 0; i < item.keywords.length; i++) {
-        const kn = norm(item.keywords[i]);
-        keywords[i] = kn;
-        const m = asciiMask(kn);
-        kwMasks[i] = m;
-        kwAll |= m;
-      }
-    }
-    cached = { title, titleClean, titleMask, sub, subMask, keywords, kwMasks, allMask: titleMask | subMask | kwAll };
+    const keywords = [...(item.keywords ?? []), ...otherWordsOf(item)].map(norm);
+    const kwMasks = keywords.map(asciiMask);
+    cached = {
+      title, titleClean, titleMask, sub, subMask, subTells: sortOf(sub) === SENTENCE,
+      ...(keywords.length ? { keywords, kwMasks, kwSorts: keywords.map(sortOf) } : { keywords: undefined, kwMasks: undefined, kwSorts: undefined }),
+      allMask: kwMasks.reduce((a, m) => a | m, titleMask | subMask),
+      parts: partsOf(title), kwParts: [],
+      backstage: item.kind === "action" ? backstageOf(item.data as ActionInfo | undefined) : 0,
+    };
     normCache.set(item, cached);
   }
   return cached;
 }
 
-interface PreparedToken {
+export interface PreparedToken {
   text: string;
   mask: number;
   hasSep: boolean;
+  /** The other ways it may be written, tried where it is not found as typed. */
+  variants?: PreparedToken[];
 }
 
-function prepareTokens(query: string): PreparedToken[] {
-  const raw = norm(query).split(/\s+/);
-  const out: PreparedToken[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    const text = raw[i];
-    if (text) out.push({ text, mask: asciiMask(text), hasSep: WORD_SEP.test(text) });
-  }
-  return out;
+const prepared = (text: string): PreparedToken => ({ text, mask: asciiMask(text), hasSep: WORD_SEP.test(text) });
+export function prepareTokens(query: string): PreparedToken[] {
+  return norm(query).split(/\s+/).filter(Boolean).map((text) => {
+    const variants = variantsOf(text).map(prepared);
+    return variants.length ? { ...prepared(text), variants } : prepared(text);
+  });
 }
 
 /** Total score of an item for a query (every token must match somewhere). 0 = no match. */
 export function scoreItem(item: PaletteItem, query: string, usage?: UsageCounts): number {
-  return scorePrepared(item, prepareTokens(query), usage);
+  const tokens = prepareTokens(query);
+  return tokens.length ? scorePrepared(item, tokens, usage)?.total ?? 0 : 1;
 }
 
-function scorePrepared(item: PaletteItem, tokens: PreparedToken[], usage?: UsageCounts): number {
-  if (!tokens.length) return 1;
-  const n = normalizedOf(item);
-  let total = 0;
-  for (let ti = 0; ti < tokens.length; ti++) {
-    const tk = tokens[ti];
-    const mask = tk.mask;
-    if ((n.allMask & mask) !== mask) return 0;
-    const title = (n.titleMask & mask) === mask ? tokenScoreNorm(tk.text, n.title, tk.hasSep) : 0;
-    // An exact keyword can contribute at most 60, and a subtitle at most 50.
-    if (title >= 60) { total += title; continue; }
-    const sub = n.sub && (n.subMask & mask) === mask ? subScore(tk, n.sub) : 0;
-    let kw = 0;
-    if (n.keywords && n.kwMasks) {
-      for (let ki = 0; ki < n.keywords.length; ki++) {
-        if ((n.kwMasks[ki] & mask) !== mask) continue;
-        const s = tokenScoreNorm(tk.text, n.keywords[ki], tk.hasSep);
-        if (s > kw) {
-          kw = s;
-          if (kw === 100) break;
-        }
-      }
+/** The least a word must score to be what the row is called or known by, and not a chance likeness. */
+const KNOWN_BY = 36;
+/** A short word in the middle of another is chance ("lock" in "block"): what it scores in a title, a keyword and a second line. */
+const CHANCE_LENGTH = 4, INSIDES: ReadonlySet<number> = new Set([INSIDE, Math.round(INSIDE * 0.6), Math.round(INSIDE * 0.5)]);
+
+interface Scored {
+  total: number;
+  /** Per word typed, without the bonuses of habit and kind. */
+  each: number;
+  /** Every word typed names the row. */
+  solid: boolean;
+  /** A word typed is only in its description, a part of its id or a few letters inside another word; or it is an agent's and shares a word. */
+  loose: boolean;
+}
+
+const partsOfKeyword = (n: NormItem, ki: number, k: string): string[] => {
+  const parts = n.kwParts[ki] ?? partsOf(k);
+  n.kwParts[ki] = parts;
+  return parts;
+};
+
+function fieldScore(n: NormItem, tk: PreparedToken): number {
+  const mask = tk.mask;
+  if ((n.allMask & mask) !== mask) return 0;
+  // An exact keyword can contribute at most 60, and a subtitle at most 50.
+  let best = (n.titleMask & mask) === mask ? titleScore(tk.text, n.title, tk.hasSep, n.parts) : 0;
+  if (best >= 60) return best;
+  // One or two letters inside a word say nothing outside a title.
+  const outside = (s: number) => (s === INSIDE_SHORT ? 0 : s);
+  if (n.sub && (n.subMask & mask) === mask) best = Math.max(best, n.subTells ? proseScore(tk.text, n.sub) : Math.round(outside(nameScore(tk.text, n.sub, tk.hasSep)) * 0.5));
+  if (n.keywords && n.kwMasks && n.kwSorts) {
+    for (let ki = 0; ki < n.keywords.length; ki++) {
+      if ((n.kwMasks[ki] & mask) !== mask) continue;
+      const k = n.keywords[ki], sort = n.kwSorts[ki];
+      const s = sort === SENTENCE ? proseScore(tk.text, k) : Math.round(outside(nameScore(tk.text, k, tk.hasSep, sort === ID ? undefined : partsOfKeyword(n, ki, k))) * 0.6);
+      best = Math.max(best, sort === ID && !tk.hasSep && !k.startsWith(tk.text) ? Math.min(s, ID_PART) : s);
+      if (best >= 60) return best;
     }
-    const best = Math.max(title, sub, Math.round(kw * 0.6));
-    if (!best) return 0;
-    total += best;
   }
-  return total + KIND_BONUS[item.kind] + frecencyBoost(usage?.get(item.id));
+  return best;
+}
+
+function scorePrepared(item: PaletteItem, tokens: PreparedToken[], usage?: UsageCounts): Scored | null {
+  const n = normalizedOf(item);
+  let total = 0, solid = true, loose = false, named = tokens.length > 1;
+  for (const tk of tokens) {
+    let s = fieldScore(n, tk);
+    if (s < KNOWN_BY && tk.variants) for (const v of tk.variants) s = Math.max(s, Math.round(fieldScore(n, v) * 0.9));
+    if (!s) return null;
+    const abbreviated = s < KNOWN_BY && s === initials(tk.text, n.parts);
+    const chance = tk.text.length <= CHANCE_LENGTH && INSIDES.has(s);
+    if (chance || (s < KNOWN_BY && !(abbreviated && s > INITIALS_LOOSE))) solid = false;
+    if (chance || (s <= PROSE && !abbreviated)) loose = true;
+    if (n.backstage && s < INSIDE) named = false;
+    total += s;
+  }
+  // What is made for an agent or a widget is found by its name, not by a word it shares with things a person does.
+  if (n.backstage && !named && !(tokens.length === 1 && (n.titleClean === tokens[0].text || tokens[0].hasSep))) {
+    total = Math.max(1, Math.round(total * (n.backstage === 2 ? 0.3 : 0.6)));
+    if (n.backstage === 2) { solid = false; loose = true; }
+  }
+  return { total: total + KIND_BONUS[item.kind] + frecencyBoost(usage?.get(item.id)), each: total / tokens.length, solid, loose };
+}
+
+// ---------------------------------------------------------------- one slip from a word
+
+/** What each word of a row's name stands for when a slip could mean two: a place before a thing that is done there. */
+const MEANT: Partial<Record<PaletteKind, number>> = { app: 4, setting: 3, view: 3, launch: 3, sysapp: 3, system: 3 };
+const vocabularies = new WeakMap<readonly PaletteItem[], Map<string, number>>();
+
+/** Every word the rows are called or known by. Built once for a list, and only when something typed finds nothing. */
+function vocabularyOf(items: readonly PaletteItem[]): Map<string, number> {
+  let known = vocabularies.get(items);
+  if (known) return known;
+  known = new Map<string, number>();
+  for (const item of items) {
+    const n = normalizedOf(item);
+    const weight = n.backstage === 2 ? 0 : MEANT[item.kind] ?? 1;
+    const add = (text: string, w: number) => { for (const word of wordsIn(text)) if (word.length > 3 && (known.get(word) ?? -1) < w) known.set(word, w); };
+    add(n.title, weight);
+    n.keywords?.forEach((k, i) => { if (n.kwSorts?.[i] === NAMES) add(k, Math.min(weight, 0.5)); });
+    for (const w of otherWordsOf(item)) add(w, 2);
+  }
+  vocabularies.set(items, known);
+  return known;
+}
+
+/** `query` with each word that nothing here is called turned into the one it is a slip from, or null when none is. */
+function meantQuery(items: readonly PaletteItem[], tokens: readonly PreparedToken[]): string | null {
+  const known = vocabularyOf(items);
+  let changed = false;
+  const words = tokens.map(({ text }) => {
+    if (text.length < 4) return text;
+    for (const w of known.keys()) if (w.startsWith(text)) return text;
+    const meant = meantWord(text, known);
+    if (meant) changed = true;
+    return meant ?? text;
+  });
+  return changed ? words.join(" ") : null;
+}
+
+const meantFor = new WeakMap<readonly PaletteItem[], string>();
+/** The words `rankItems` looked for instead, when nothing here has the ones typed and one slip explains them ("calendar" for "calender"). */
+export const rankedAs = (ranked: readonly PaletteItem[]): string | null => meantFor.get(ranked) ?? null;
+
+/** Rows that say less than this share of what the best row says (at most a title that begins with it) are chance likenesses. */
+const FLOOR = 0.4;
+/** When nothing is called what was typed, at most this many rows that only mention it. */
+const LOOSE_MAX = 6;
+/** Past this many rows for one word nobody reads on, so the weakest actions are left out: a second word brings each of them up.
+ *  Apps, pages and commands always stay. */
+const LIST_MAX = 40;
+
+/** How a listed row came by its place: it is called or known by the words, it only mentions them, or they are not in it at all (it stands for a slip). */
+export function heldBy(item: PaletteItem, tokens: PreparedToken[]): "named" | "mentioned" | "not" {
+  const s = scorePrepared(item, tokens);
+  return !s ? "not" : s.loose ? "mentioned" : "named";
 }
 
 /**
  * Rank items for a query inside a scope. With an empty query the items keep their given order, grouped by kind
  * (and capped per kind so the list stays short); otherwise the best scores come first, grouped by kind order only
  * through ties. `usage` adds the bounded frecency boost, so what a person uses often rises among similar matches.
+ * Rows far below the best are left out, and rows that only mention the words are when any row is called by them. One word
+ * that names more than `LIST_MAX` rows leaves out the weakest actions. When
+ * nothing matches, one slip a word is forgiven (`rankedAs` says what was looked for instead).
  */
 export function rankItems(items: PaletteItem[], query: string, scope: Scope = "all", perKindCap = 6, usage?: UsageCounts): PaletteItem[] {
   const kinds = SCOPE_KINDS[scope];
@@ -286,18 +429,35 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
     return out;
   }
   const tokens = prepareTokens(query);
-  const matches: { item: PaletteItem; s: number; k: number }[] = [];
+  const inScope = (item: PaletteItem) => (singleKind !== null ? item.kind === singleKind : !kinds || kinds.includes(item.kind));
+  const found = rankTokens(items, tokens, inScope, usage);
+  if (found.length) return found;
+  const pool = kinds ? items.filter(inScope) : items;
+  const meant = meantQuery(pool, tokens);
+  const near = meant ? rankTokens(pool, prepareTokens(meant), inScope, usage) : found;
+  if (meant && near.length) meantFor.set(near, meant);
+  return near;
+}
+
+function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inScope: (item: PaletteItem) => boolean, usage?: UsageCounts): PaletteItem[] {
+  let matches: { item: PaletteItem; s: Scored; k: number }[] = [];
+  let best = 0, solid = false;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    if (singleKind !== null ? item.kind !== singleKind : kinds && !kinds.includes(item.kind)) continue;
+    if (!inScope(item)) continue;
     const s = scorePrepared(item, tokens, usage);
-    if (s > 0) matches.push({ item, s, k: KIND_RANK[item.kind] });
+    if (!s) continue;
+    if (s.each > best) best = s.each;
+    if (s.solid) solid = true;
+    matches.push({ item, s, k: KIND_RANK[item.kind] });
   }
+  matches = matches.filter(({ s }) => s.each >= Math.min(best, START) * FLOOR && !(solid && s.loose));
   // The stable sort preserves source order for equal scores within a kind.
-  matches.sort((a, b) => b.s - a.s || a.k - b.k);
-  const out = new Array<PaletteItem>(matches.length);
-  for (let i = 0; i < matches.length; i++) out[i] = matches[i].item;
-  return out;
+  matches.sort((a, b) => b.s.total - a.s.total || a.k - b.k);
+  let mentions = 0;
+  const listed = matches.filter(({ s }) => !s.loose || ++mentions <= LOOSE_MAX).map((m) => m.item);
+  let actions = LIST_MAX - listed.filter((i) => i.kind !== "action").length;
+  return tokens.length > 1 || listed.length <= LIST_MAX ? listed : listed.filter((i) => i.kind !== "action" || --actions >= 0);
 }
 
 /**
@@ -310,6 +470,7 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
  * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox"), and
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
  * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
+ * Last comes the row an ordinary word stands for ("web" opens the Browser, state/otherWords.ts).
  * Otherwise the groups are returned unchanged.
  */
 export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] {
@@ -328,7 +489,9 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     if (command(i) && n.keywords?.includes(q)) kwHits++;
     else if (` ${n.titleClean}`.includes(` ${q}`)) kwHits += 2;
   }
-  const rank = (i: PaletteItem): number => {
+  const said = new Set([q, ...variantsOf(q)]);
+  const rank = (i: PaletteItem): number => Math.max(titleRank(i), otherWordsOf(i).some((w) => said.has(w)) ? 0.5 : 0);
+  const titleRank = (i: PaletteItem): number => {
     const page = i.id.startsWith("page:");
     // an app named in full ("Vault", "Notes") opens the app, not an action that mentions it
     const app = i.kind === "app" && i.id.startsWith("app:");
@@ -342,7 +505,8 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     if (!page && tailNeedle && t.endsWith(tailNeedle)) return 2;
     // a command named in its own words, in any order ("toggle theme" for "Toggle Light / Dark Appearance", whose
     // keywords say "theme"): every word starts a title word or is one of its keywords, and at least one is in the title
-    if (oneWord && kwHits === 1 && command(i) && n.keywords?.includes(q)) return 2;
+    // (no title word begins with it then, so only the words of state/otherWords.ts go before it)
+    if (oneWord && kwHits === 1 && command(i) && n.keywords?.includes(q)) return 0.4;
     if (!page && multiWordEligible) {
       n.titleWords ??= t.split(/[\s./_\-:]+/).filter(Boolean);
       n.keywordSet ??= new Set(n.keywords ?? []);

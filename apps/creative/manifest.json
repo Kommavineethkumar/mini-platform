@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.6.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -32,7 +32,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, and open the board or app a new session came from"
+      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Notes when you choose Make a note, with the recap for you to save, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from"
     },
     {
       "id": "shell.sidebar",
@@ -41,9 +41,10 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Read only.",
+      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap. Read only.",
       "actions": [
-        "schedule.live.upcoming.v1"
+        "schedule.live.upcoming.v1",
+        "teamboard.work.tasks.v1"
       ]
     }
   ],

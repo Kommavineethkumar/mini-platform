@@ -7,7 +7,9 @@ import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
+import { dueGroups } from "./dueGroups";
 import { useLiveSync } from "./live";
+import { HandedOver } from "./HandedOver";
 
 const POLL_PLAIN_MS = 15_000;
 const POLL_LIVE_MS = 30_000;
@@ -69,7 +71,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       if (scope.active && ticket === scope.accessTicket) setQuickAddUser("");
     }
   }, [api, ctx.account, scope]);
-  const refresh = () => { void load(); void refreshQuickAdd(); };
+  const [asked, setAsked] = useState(0);
+  const refresh = () => { void load(); void refreshQuickAdd(); setAsked(n => n + 1); };
 
   // a task assigned to me, moved or finished anywhere in the organisation shows up as it happens
   const live = useLiveSync({ enabled: true, scope: { account: ctx.account, orgId: bare(ctx.org) }, onChange: () => void load() });
@@ -91,18 +94,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const today = dayString(new Date());
   const open = (tasks ?? []).filter((t) => !t.done);
   const checkingEmpty = checkingScope === scope && tasks !== null && open.length === 0;
-  const groups = useMemo(() => {
-    const g: { key: string; label: string; items: MyTask[] }[] = [
-      { key: "overdue", label: "Overdue", items: [] }, { key: "today", label: "Today", items: [] },
-      { key: "soon", label: "Upcoming", items: [] }, { key: "none", label: "No date", items: [] },
-    ];
-    for (const t of open) {
-      const d = dueInfo(t.due, today);
-      g[d ? (d.tone === "overdue" ? 0 : d.tone === "today" ? 1 : 2) : 3]!.items.push(t);
-    }
-    for (const x of g) if (x.key !== "none") x.items.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
-    return g.filter((x) => x.items.length);
-  }, [tasks, today]);
+  const groups = useMemo(() => dueGroups(open, today), [tasks, today]);
 
   const listRef = useRef<HTMLDivElement>(null);
   // A task added here settles in under its heading, and the ones below make room.
@@ -232,6 +224,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             })}
           </div>
         ))}
+        {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} />}
       </div>
     </div>
   );

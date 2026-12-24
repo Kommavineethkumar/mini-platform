@@ -1,0 +1,1663 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.spending",
+  "name": "Spending",
+  "version": "0.2.1",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Write down what you spend in a few seconds, and see where the month's money goes.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Spending",
+      "keepAlive": true,
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel",
+        "dock"
+      ],
+      "default": "pane"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep what you write down, on this computer"
+    }
+  ],
+  "actions": [
+    {
+      "id": "spending.add.v1",
+      "title": "Add spending",
+      "description": "Writes down something the person spent. Use this when they say what they paid. Give either text the way they would type it (“12.50 lunch”, “₹120 auto yesterday”), or amount with what, category and date. The answer says how it was understood.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday. With the word refund it is money back."
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "How much, above 0, in the app's currency, like 12.5."
+          },
+          "what": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "What it was for, like lunch."
+          },
+          "category": {
+            "type": "string",
+            "description": "A category by its name, like Food. Without it, one is chosen from the words."
+          },
+          "date": {
+            "type": "string",
+            "description": "The day it was spent, like 2026-12-03. Without it, today."
+          },
+          "moneyBack": {
+            "type": "boolean",
+            "description": "True for money that came back, like a refund: it lowers the total."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "ISO 4217 code of the amount, when the caller cannot be sure: refused when Spending keeps another currency."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Only for another app that writes entries by itself: its own name for this entry. The same key from the same app is written once; later calls give back the entry that is there. The category is then a suggestion: one the person chose for the same words comes first."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "moneyBack": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what",
+              "category",
+              "moneyBack"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          },
+          "already": {
+            "type": "boolean",
+            "description": "True when an entry with this key was here, so nothing was added."
+          }
+        },
+        "required": [
+          "entry",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes down {text}"
+      }
+    },
+    {
+      "id": "spending.month.v1",
+      "title": "See a month's spending",
+      "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "Like 2026-12. Without it, this month."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2500,
+            "description": "Most entries to return (50 without it)."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "symbol",
+              "decimals"
+            ]
+          },
+          "total": {
+            "type": "number"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "comparison": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limitNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "compared": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "now": {
+                "type": "number"
+              },
+              "before": {
+                "type": "number"
+              }
+            },
+            "description": "Both months up to the same day, or whole once the month is over."
+          },
+          "byCategory": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "total",
+                "count",
+                "limit"
+              ]
+            }
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day, like 2026-12-03."
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "ISO 4217 code."
+                },
+                "what": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "moneyBack": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The app that wrote it for the person, like Bills."
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "amount",
+                "currency",
+                "what",
+                "category",
+                "moneyBack"
+              ]
+            }
+          },
+          "more": {
+            "type": "integer",
+            "description": "Entries left out by limit."
+          },
+          "text": {
+            "type": "string",
+            "description": "The total, how it compares and each category in words, to keep in a note. No single entries. Empty for a month without any"
+          }
+        },
+        "required": [
+          "month",
+          "currency",
+          "total",
+          "count",
+          "limit",
+          "comparison",
+          "limitNote",
+          "compared",
+          "byCategory",
+          "entries",
+          "more",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.search.v1",
+      "title": "Search spending",
+      "description": "Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. Use this to find an entry's id, or when the person asks what they spent on something.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2500,
+            "description": "Most entries to return (50 without it)."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day, like 2026-12-03."
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "ISO 4217 code."
+                },
+                "what": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "moneyBack": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The app that wrote it for the person, like Bills."
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "amount",
+                "currency",
+                "what",
+                "category",
+                "moneyBack"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "more": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "count",
+          "total",
+          "currency",
+          "more"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.update.v1",
+      "title": "Change an entry",
+      "description": "Changes the fields given and leaves the others. Use this when the person corrects an amount, a day or a category. Find the id with spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "How much, above 0, in the app's currency, like 12.5."
+          },
+          "what": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "What it was for, like lunch."
+          },
+          "category": {
+            "type": "string",
+            "description": "A category by its name, like Food."
+          },
+          "date": {
+            "type": "string",
+            "description": "The day it was spent, like 2026-12-03."
+          },
+          "moneyBack": {
+            "type": "boolean",
+            "description": "True for money that came back, like a refund: it lowers the total."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "moneyBack": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what",
+              "category",
+              "moneyBack"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "entry",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes one entry; Undo puts it back as it was"
+      }
+    },
+    {
+      "id": "spending.delete.v1",
+      "title": "Delete an entry",
+      "description": "Deletes one entry. spending.restore.v1 brings it back for 7 days. Find the id with spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "moneyBack": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what",
+              "category",
+              "moneyBack"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "entry",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes one entry; Undo brings it back"
+      }
+    },
+    {
+      "id": "spending.restore.v1",
+      "title": "Bring back a deleted entry",
+      "description": "Brings back an entry deleted in the last 7 days, as it was.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "moneyBack": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what",
+              "category",
+              "moneyBack"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Brings back the entry that was deleted"
+      }
+    },
+    {
+      "id": "spending.linked.v1",
+      "title": "See what an app wrote here",
+      "description": "For an app that writes entries with a key: the currency amounts are in and, with prefix, the entries it wrote itself. It never sees any other entry.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The entries whose key starts with this; an empty text for all of them. Left out, only the currency is read."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "changed": {
+                  "type": "boolean",
+                  "description": "The person changed its day, amount or words since: the app leaves it alone."
+                }
+              },
+              "required": [
+                "key",
+                "id",
+                "date",
+                "amount",
+                "what",
+                "changed"
+              ]
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "entries"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.linked.update.v1",
+      "title": "Change what an app wrote here",
+      "description": "For an app that writes entries with a key: changes or removes the entry it wrote with that key. An entry the person changed since stays as they left it. A removed one can be brought back for 7 days.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "ISO 4217 code of the amount."
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0
+          },
+          "what": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "date": {
+            "type": "string",
+            "description": "Like 2026-12-03."
+          },
+          "remove": {
+            "type": "boolean",
+            "description": "True: takes the entry out."
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "removed",
+              "kept",
+              "gone"
+            ],
+            "description": "kept: the person changed the entry, so it stays as it is; gone: there is no such entry any more"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes an entry this app wrote, unless you changed it since"
+      }
+    },
+    {
+      "id": "spending.setup.v1",
+      "title": "See categories, limits and currency",
+      "description": "Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. Use this before setting a limit or a category.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer"
+              },
+              "decided": {
+                "type": "boolean",
+                "description": "False until a currency was kept."
+              },
+              "keptDecimals": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "symbol",
+              "decimals",
+              "decided",
+              "keptDecimals"
+            ]
+          },
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "hidden": {
+                  "type": "boolean"
+                },
+                "limit": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "hidden",
+                "limit"
+              ]
+            }
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "learned": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Words of recent entries and the id of the category chosen for them."
+          },
+          "lastImport": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "at": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "limit",
+          "categories",
+          "months",
+          "learned",
+          "lastImport"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.limit.set.v1",
+      "title": "Set a monthly limit",
+      "description": "Sets how much the person wants to spend in a month at most, for everything or for one category. null takes the limit away. A limit only shows what is left; it never stops an entry.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Above 0, in the app's currency, or null for no limit."
+          },
+          "category": {
+            "type": "string",
+            "description": "A category by its name. Without it, the limit is for everything."
+          }
+        },
+        "required": [
+          "limit"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "limit",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Sets the monthly limit to {limit}"
+      }
+    },
+    {
+      "id": "spending.currency.set.v1",
+      "title": "Change the currency",
+      "description": "Changes the currency all amounts are in. The numbers stay as they are: nothing is converted.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "ISO 4217 code, like INR."
+          }
+        },
+        "required": [
+          "currency"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "symbol",
+              "decimals"
+            ]
+          }
+        },
+        "required": [
+          "currency"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Shows all amounts in {currency}; the numbers stay, nothing is converted"
+      }
+    },
+    {
+      "id": "spending.category.save.v1",
+      "title": "Add or change a category",
+      "description": "Without category, adds a new one called name. With category (its present name), renames it to name, or hides or shows it. Entries keep a hidden category.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "The present name of the category to change."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The new name."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "True: not offered for new entries."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "hidden": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "hidden",
+              "limit"
+            ]
+          }
+        },
+        "required": [
+          "category"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds or changes the category {name}"
+      }
+    },
+    {
+      "id": "spending.export.v1",
+      "title": "Export spending as CSV",
+      "description": "Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "Like 2026-12. Without it, everything."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "csv": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "csv",
+          "rows"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.import.preview.v1",
+      "title": "Check a CSV file before importing",
+      "description": "Says what importing a CSV file would add, which rows are already here and which are left out and why. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1000000,
+            "description": "The content of the CSV file."
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+          },
+          "spentHasMinus": {
+            "type": "boolean",
+            "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "adds": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "alreadyHere": {
+            "type": "integer"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "leftReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leftRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line",
+                "reason",
+                "text"
+              ]
+            }
+          },
+          "newCategories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sample": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day, like 2026-12-03."
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "ISO 4217 code."
+                },
+                "what": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "moneyBack": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The app that wrote it for the person, like Bills."
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "amount",
+                "currency",
+                "what",
+                "category",
+                "moneyBack"
+              ]
+            }
+          },
+          "dayFirst": {
+            "type": "boolean"
+          },
+          "dayExample": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            }
+          },
+          "spentHasMinus": {
+            "type": "boolean"
+          },
+          "signsMixed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adds",
+          "message",
+          "alreadyHere",
+          "leftOut",
+          "leftReasons",
+          "leftRows",
+          "newCategories",
+          "sample",
+          "dayFirst",
+          "dayExample",
+          "spentHasMinus",
+          "signsMixed"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.import.v1",
+      "title": "Import a CSV file",
+      "description": "Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1000000,
+            "description": "The content of the CSV file."
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+          },
+          "spentHasMinus": {
+            "type": "boolean",
+            "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The file's name, to show the person."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "alreadyHere": {
+            "type": "integer"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "added",
+          "alreadyHere",
+          "leftOut",
+          "months",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the entries of {name}; Undo takes them back"
+      }
+    },
+    {
+      "id": "spending.import.undo.v1",
+      "title": "Take back an import",
+      "description": "Removes the entries one import added. Entries the person changed since then stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The import's id, from spending.import.v1 or spending.setup.v1."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the entries that import added, except the ones changed since"
+      }
+    },
+    {
+      "id": "spending.launcher.month.v1",
+      "title": "Show this month in the launcher",
+      "description": "This month's spending as a screen of Mini's launcher. To read it, use spending.month.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ],
+        "additionalProperties": true
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.widget.month.v1",
+      "title": "This month's spending widget",
+      "description": "This month's total, what is left of the limit and the largest categories, as a Dashboard widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": true
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "add",
+        "title": "Add spending",
+        "subtitle": "An amount and what it was for, like 12.50 lunch",
+        "icon": "plus",
+        "keywords": [
+          "expense",
+          "spent",
+          "paid",
+          "money",
+          "cost"
+        ],
+        "mode": "run",
+        "action": "spending.add.v1",
+        "arguments": [
+          {
+            "name": "text",
+            "title": "12.50 lunch",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "month",
+        "title": "This month's spending",
+        "subtitle": "The total, each category and the latest entries",
+        "icon": "chart",
+        "keywords": [
+          "expenses",
+          "budget",
+          "money",
+          "how much"
+        ],
+        "mode": "screen",
+        "action": "spending.launcher.month.v1"
+      }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "month",
+      "title": "This month's spending",
+      "description": "The month's total, what is left of your limit and the largest categories",
+      "action": "spending.widget.month.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "detail": {
+        "view": "main"
+      },
+      "preview": {
+        "kind": "metric",
+        "title": "Spending",
+        "glance": {
+          "text": "2 entries today",
+          "icon": "chart"
+        },
+        "value": "$1,240",
+        "caption": "$760 left of $2,000, about $63 a day",
+        "footer": {
+          "text": "Food $420 · Home $380 · Transport $160"
+        },
+        "add": {
+          "id": "spending.add.v1",
+          "label": "Add spending",
+          "field": "text",
+          "placeholder": "12.50 lunch",
+          "done": "Written down"
+        }
+      }
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

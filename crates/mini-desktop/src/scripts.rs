@@ -364,6 +364,17 @@ pub fn shell_run_script(key: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellRun && window.__MINI_SHELL__.shellRun({})", js_string(key))
 }
 
+/// Tell a Browser page that is already open which run keys the person has moved. `event` is the random name its own script
+/// listens for (`assets/automation/page-peek.js`); it is not the page's message nonce, and what it carries is no secret.
+pub fn page_keys_script(event: &str, keys: &[crate::autostate::PageKey]) -> String {
+    format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {} }}))", js_string(event), page_keys_json(keys))
+}
+
+/// The keys as the page's script reads them, safe inside a script.
+pub fn page_keys_json(keys: &[crate::autostate::PageKey]) -> String {
+    serde_json::to_string(keys).unwrap_or_else(|_| "[]".into()).replace('<', "\\u003c")
+}
+
 /// Update the shell's selected view on every press. Only menu dismissal is debounced.
 pub fn native_page_press_script(instance: &str, dismiss: bool) -> String {
     let mut script = format!("window.__MINI_SHELL__?.nativePageFocus?.({})", js_string(instance));
@@ -500,6 +511,11 @@ pub fn menubar_shown_script(shown: bool, kept: bool, snapshot: &Value, unfold: O
 pub fn menubar_pictures_script(offered: &[crate::screen_picture::Want]) -> String {
     let ids: Vec<&str> = offered.iter().map(|w| w.id()).collect();
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarPictures && window.__MINI_SHELL__.menubarPictures({})", js_json(&json!(ids)))
+}
+
+/// Hand the menu bar popover one part of what the person picked in the file dialog (`crate::menubar_files::answers`).
+pub fn menubar_files_script(answer: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarFiles && window.__MINI_SHELL__.menubarFiles({})", js_json(answer))
 }
 
 /// Hand the menu bar popover the picture it asked for, or why there is none (`crate::screen_picture::answer`).

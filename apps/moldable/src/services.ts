@@ -2,6 +2,7 @@
 import type { Session } from "./core/session";
 import type { FolderGate } from "./folderGate";
 import type { OpenPages } from "./openPages";
+import type { TeamBook } from "./teamBook";
 
 /** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
 export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
@@ -49,8 +50,10 @@ export interface Services {
    * Moldable's page in the Library. Absent where Mini sends no word.
    */
   folder?: FolderAccess;
-  /** The notebook pages open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
+  /** The pages, code files and script open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
   openPages?: OpenPages;
+  /** The notebook pages a team shares (teamBook.ts). Absent outside Mini. */
+  team?: TeamAccess;
   /**
    * Tells which storage key another view, the worker or this view changed; no key when any may have (words were missed). Returns
    * a function that stops it. Absent where storage sends no word.
@@ -64,6 +67,18 @@ export interface FolderAccess {
   openLibrary(): void;
   /** Opens Settings where a workspace gets its folder. */
   chooseFolder?(): void;
+}
+
+export interface TeamAccess {
+  /** The team this Moldable is open in, or null in a personal workspace. */
+  where(): { key: string; name: string } | null;
+  onWhere(f: () => void): () => void;
+  open(): Promise<TeamBook>;
+  /**
+   * A workbench for scripts others wrote, apart from the person's own: such a script sees none of the variables from Play, puts no
+   * example among theirs, and a view it defines is not saved as a tool until they add it.
+   */
+  session(): Session;
 }
 
 /** Moldable's Labs switches (its own manifest settings), followed live. */

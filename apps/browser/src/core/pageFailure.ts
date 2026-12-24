@@ -14,8 +14,8 @@
 // The raw words stay behind Details. Pure: no preact, no SDK.
 
 export type PageFailureKind =
-  | "dns" | "offline" | "interrupted" | "refused" | "timeout" | "reset" | "cert" | "tls" | "proxy" | "redirects" | "blocked" | "invalid"
-  | "crash" | "stopped" | "closed" | "engine" | "grant" | "other";
+  | "dns" | "youStopped" | "offline" | "interrupted" | "refused" | "timeout" | "reset" | "cert" | "tls" | "proxy" | "redirects" | "blocked" | "invalid"
+  | "crash" | "stopped" | "closed" | "engine" | "grant" | "app" | "other";
 
 /** What a button does. Each runs only on the person's press. */
 export type PageFix = "retry" | "reload" | "builtin";
@@ -37,7 +37,7 @@ export interface PageFailure {
   secondary?: PageFailureButton;
   /** The engine's own words, behind Details. */
   details?: string;
-  tone: "error" | "warn" | "blocked";
+  tone: "error" | "warn" | "info" | "blocked";
 }
 
 export interface PageFailureInput {
@@ -80,6 +80,8 @@ const REDIRECTS = /\bERR_TOO_MANY_REDIRECTS\b|too many redirects/i;
 const BLOCKED = /\bERR_BLOCKED_BY_(?:CLIENT|ADMINISTRATOR|RESPONSE)\b/;
 const INVALID = /\bERR_(?:INVALID_URL|UNKNOWN_URL_SCHEME|DISALLOWED_URL_SCHEME|ADDRESS_INVALID|FILE_NOT_FOUND|INVALID_REDIRECT)\b|unsupported URL/i;
 
+/** A private, agent or project tab where Mini runs without its desktop app (pages.ts `iframeIsolationError`). */
+const NEEDS_APP = /only in the Mini desktop app/;
 /** The Browser's own sentence for a missing grant (pages.ts GRANT_HINT). */
 const GRANT = /^Mini hasn't allowed the Browser to show web pages\b/;
 /** The advice engineFailureText (engines/model.ts) puts after an engine's failure; the card gives it as buttons instead. */
@@ -100,6 +102,8 @@ const sentence = (s: string) => { const t = s.trim(); return /[.!?”"]$/.test(t
 
 /** Engine reasons the host gives a page that closed (crates/mini-host/src/engines/chromium.rs `closed`). */
 export const CRASHED = "crashed";
+/** The person pressed Stop before the site answered (pages.ts `control`). */
+export const STOPPED_BY_YOU = "You stopped it before the site answered.";
 const STOPPED = "engine_stopped", TARGET_CLOSED = "target_closed";
 
 /** What a `loadError` leaves in PageInfo.failed. When the engine went away under the page (CEF's `helper_restarted`,
@@ -171,6 +175,15 @@ export function pageFailure(input: PageFailureInput): PageFailure {
     };
   }
 
+  if (raw === STOPPED_BY_YOU) {
+    return {
+      kind: "youStopped", tone: "info", title: "You stopped this page",
+      happened: `${Site} had not answered yet, so there is nothing to show.`,
+      todo: "Try again, or go to another address.",
+      action: retry,
+    };
+  }
+
   const code = codeOf(raw);
   const withCode = (d?: string) => (code && d && !d.includes(code) ? `${d} (${code})` : d);
 
@@ -194,7 +207,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
   if (DNS.test(raw)) {
     return {
       kind: "dns", tone: "error", title: `${Site} can’t be found`,
-      happened: `Mini could not look up the address of ${site}, so the page did not open.`,
+      happened: `Mini could not find a site at the address ${site}, so the page did not open.`,
       safe: nothingSent,
       todo: "Check the spelling of the address, or try again once your connection is back.",
       action: retry, details: withCode(details),
@@ -281,6 +294,14 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       safe: "Nothing was sent anywhere, and your other tabs keep working.",
       todo: "Check the address.",
       details: withCode(details),
+    };
+  }
+  if (NEEDS_APP.test(raw)) {
+    return {
+      kind: "app", tone: "blocked", title: "This tab needs the Mini desktop app",
+      happened: raw,
+      safe: nothingSent,
+      todo: input.url ? "Open this page in the Mini desktop app, or in an ordinary tab here." : "Open the Mini desktop app.",
     };
   }
   if (GRANT.test(raw)) {

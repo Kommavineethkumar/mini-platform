@@ -28,9 +28,11 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 
 **Long lists scroll in their own box.** With sixty tabs under Browser, the apps below it were a long scroll away. The items of an app now give up room first and scroll by themselves, down to four rows, so the rows of the other open apps stay in view.
 
+**Many open apps above a list are icons.** Rows are the clearer way to show a few apps, but five of them and "More" took a third of a 820 px window, and a dozen open apps left three rows of tabs. So above a list an app has a row while the rows take about a fifth of the window's height (three in a low window, four at 820 px, at most five). With more apps open they all stand side by side as icons, six to a line, in the same order: a dozen take two lines, and the list keeps nine rows where it had three. An icon has what a row has: a press, a drag, the marks for working and waiting, its name and what it shows as a tip, and in its menu (right click or the menu key) the plus of its row and Close. A middle press closes it too. The button on the heading shows the names again, five before "More" (three in a low window), and that choice is kept on this device.
+
 **The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
 
-The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. Five show there before "More", three in a low window, to leave the room to the list. When widgets take room too, the open apps and the widgets shrink and scroll, and the list always keeps three rows. The icon rail shows the open apps that are not pinned, up to five.
+The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. When widgets take room too, the open apps and the widgets shrink and scroll, and the list always keeps three rows. The icon rail keeps half of its height for the tabs (seven of them at 820 px). The rest holds the pinned apps, and an open app that is not among them takes the place of the last of them: the one in front first, then those that wait for the person, then the ones used last (`railApps`). All the others are behind All apps.
 
 ## Keys
 
@@ -39,12 +41,13 @@ The rows are the list itself in the Browser layout. The other layouts sort items
 | Ctrl+` | Back to the last app; again, and you are back where you were |
 | Ctrl+Shift+` | Into the sidebar, on the row in front; again, and you are back where you were, or in what you opened meanwhile. A hidden sidebar comes up over the page for it (`frame/sidebarKey.ts`) |
 | no key | Next and previous open app, in the sidebar's order (Settings › Shortcuts can give them one) |
+| Hyper+E, with the Hyper lab | The launcher on everything that is open, the view used last first. Typing "go to", "switch" or "open" there does the same (`frame/palette/openNow.ts`). It has no plain key by default, since every one that would suit it belongs to an app or a terminal |
 
-They are Control on a Mac too: ⌘` belongs to macOS and switches windows. The keys work while an app has the keyboard, the Terminal included. They also work while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`), and going back from the sidebar gives the page the keyboard again. A page that uses a key itself keeps it, and a page knows only the default keys. The agent's own pages hand over no key.
+They are Control on a Mac too: ⌘` belongs to macOS and switches windows. The keys work while an app has the keyboard, the Terminal included. They also work while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`), and going back from the sidebar gives the page the keyboard again. A page that uses a key itself keeps it, and a key moved in Settings works there too. In a window of its own, the sidebar's key goes to that window's sidebar. The agent's own pages hand over no key.
 
 F6, the usual key for going from part to part of a window, is not used for the sidebar: terminal programs and web pages have it, and a bare key is never taken from an app.
 
-In the sidebar, Up and Down go from row to row, from the open apps into the list below them too, Home and End go to the ends of a list, Left and Right fold and unfold, Enter opens, and Shift+F10 or the Menu key opens a row's menu. Opening or closing a row leaves the keyboard on that row, or on the one that took its place.
+In the sidebar, Up and Down go from row to row, from the open apps into the list below them too (among icons the four arrows go by where they stand), Home and End go to the ends of a list, Left and Right fold and unfold, Enter opens, and Shift+F10 or the Menu key opens a row's menu. Opening or closing a row leaves the keyboard on that row, or on the one that took its place.
 
 ## Items of more apps
 
@@ -65,15 +68,19 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 **Boards of your own.** Canvas had one board per workspace or project. A new board is a room on this device, the same kind that Copy already made; until now such a copy could not be found again once its pane was closed. Boards have a name, changed in the header or with Rename… in the row's menu. Delete board takes it off the list at once, offers Undo for ten seconds, and then empties it. These boards are not shared with a team; the shared board stays the place for that.
 
-**One view for each thing open** (`sdk/js/src/openItems.ts`). Files, Reader, Moldable, Recipes and Board share one small module for this. A view shows one thing (a folder, a PDF, a page, a recipe being written, a task) and says so with a row it owns. A press on the row of something else never takes its place: that opens in a view of its own, and the first stays as it was, with what was typed in it. A row stays when its view goes, and opens the thing again. What the Agent, another app or a link opens in Files or Reader goes into a view that is there, and what that view showed keeps its row. At most 20 are kept, the ones left alone longest go first. An app that lists other rows as well publishes those with `setRest`, because `set` would take the open ones away.
+**One view for each thing open** (`sdk/js/src/openItems.ts`). Files, Reader, Moldable, Recipes and Board share one small module for this. A view shows one thing (a folder, a PDF, a page, a recipe being written, a task) and says so with a row it owns. A press on the row of something else never takes its place: that opens in a view of its own, and the first stays as it was, with what was typed in it. A row stays when its view goes, and opens the thing again. What the Agent, another app or a link opens in Files or Reader goes into a view that is there, and what that view showed keeps its row. A task on another project's board opens in a pane beside when the open task has unsaved words, since showing it here would take the whole window to that board. At most 20 are kept, the ones left alone longest go first. An app that lists other rows as well publishes those with `setRest`, because `set` would take the open ones away.
 
-**Long lists fold.** Past the newest five, an app's open items wait behind "More", under an open app and in every layout's own list, whether the app is open or not. The one on screen, and one that works or waits for the person, always shows.
+**Long lists fold.** Past the newest five, an app's items wait behind "More", under an open app and in every layout's own list, whether the app is open or not. The one on screen, and one that works or waits for the person, always shows. In the layouts that go by time (Day, To do and the Tabs view) that counts for each app, so forty Builder apps do not bury the rest of the day.
+
+**What the person pinned stays in sight.** A row its app says is pinned (it offers `unpin`: a note, a file, a board, a PDF, a chat) carries a pin and folds after the others, however long ago it was used: up to five of them show, with at least the two newest others. Before, a pinned note went behind "More" as soon as five others were newer.
+
+**The way to the rest comes last.** A list can end with a row that opens all of it in the app ("All notes"): no time, no words beside its name and no actions (CONTRACT § 3.4). It stands after "More", is not counted among the items and has nothing to snooze. The layouts that go by time leave it out.
 
 | App | A row for | The plus on its row |
 | --- | --- | --- |
 | Files | Each folder or file the person went to, one per view; going on to another folder renames it | Open another folder |
 | Reader | Each open PDF of the workspace; a pinned one keeps its pin's row only | Open a PDF |
-| Moldable | Each notebook page the person opened | New page |
+| Moldable | Each notebook page and code file the person opened, and the script in Play once it is edited or run | New page |
 | Recipes | A recipe being written or changed and not saved yet, beside the running and recent ones | New recipe |
 | Board | An open task that is not one of the person's own, which have a row already | New task |
 | Terminal | Each session, by its folder and the program that runs in it, counted when two read the same. They all keep running in one view | New session |

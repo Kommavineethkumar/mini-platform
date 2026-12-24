@@ -17,7 +17,7 @@ draws, edits and shares mind maps. MarginNote has to build its own mind map insi
 two apps one study space, so the map is a real board: you can draw on it, link it to other boards, comment, review it
 with a team or send it on to Builder or Creative.
 
-- **Excerpt, not highlight.** Select words on a page and press **Excerpt** beside them, or `E`. The passage stays
+- **Excerpt, not highlight.** Select words on a page, or in the reading view, and press **Excerpt** beside them, or `E`. The passage stays
   softly lit on its page and becomes a card in the Study panel, under the PDF's own chapter (the outline the PDF ships
   with). One gesture, and nothing to file.
 - **Cards you can shape.** Each card holds the passage, your own words under it, and a colour. `Alt →` hangs a card
@@ -33,11 +33,29 @@ with a team or send it on to Builder or Creative.
   page with the passage lit. The way back is kept on this device, never on the board: a teammate on a shared board sees
   the map, not a button to a PDF that is on your computer.
 
+- **Excerpts leave the Reader.** More in the panel's foot sends the study to Notes, asks the Agent about it or copies it; More
+  on a card copies or sends that one. A note has the PDF's title, its chapters as headings, your own words first and each
+  passage as a quote with its own source line (`> — Source: Title · papers/a.pdf, page 3 · via Reader`), so Notes can open it
+  again. It goes through Notes' "Save to Notes" sheet, and nothing is saved until you press Save there. The Agent gets one
+  attachment for each PDF, with the way back to it, and a first question you can change. Copies name the PDF and page, never
+  the file's path.
+- **All PDFs.** Once a second PDF of the workspace has excerpts, the panel offers *This PDF* and *All PDFs*. All PDFs lists every
+  excerpt by PDF, with a search over the passages and your own words. Press one and its PDF opens there; tick some, or
+  everything found, and send them on as one set. A PDF that is not where it was says so. *Find it* looks through the
+  workspace folder, offers the very same file first, and puts the excerpts with the one you choose; until then they can still be
+  copied and sent.
+- **In Notes.** Notes lists them under Excerpts, and "Kept about this" shows a PDF's own, each opening at its passage.
+
 ## Choices
 
 - **Excerpts live with the PDF, on this device.** Stored in the Reader's own storage, keyed by workspace and file path
   (`mini.reader.study.v1:<workspace>:<path>`). A PDF outside the workspace cannot keep excerpts, and the panel says so.
-  Nothing goes to a server or another person until you map it onto a board you chose.
+  A PDF renamed or moved in Files keeps them: the Reader knows the file again by its fingerprint (`src/home/`) when it opens at
+  its new path and nothing is at the old one, brings the excerpts, their reviews, the pin and the page along, and says so once
+  with Undo. A copy, with the first file still there, starts with none.
+  Nothing goes to a server or another person until you send it yourself: onto a board, into a note, or to the Agent.
+- **Private to you and Notes.** `kept.items` gives excerpts to the Notes app acting for you, and to nobody else: no agent run,
+  no other app, and nothing while Study is off.
 - **Positions are page fractions.** An excerpt keeps its lines as fractions of the page, plus the rotation they were
   taken at, so it lands in the same place at any zoom, in any pane size and after the page is turned.
 - **Calm by default.** The Excerpt button shows only while words are selected on a page. On the board, only selected
@@ -74,4 +92,5 @@ a sentence was on the page.
 - **One way, Reader to Canvas.** Editing the map in Canvas does not change the cards in the Reader. Mapping again adds
   a new map rather than updating the old one.
 - **PDF only.** No EPUB, and no excerpts of pictures or regions, only selected text.
-- **No cross-book study.** Each PDF has its own study; MarginNote can gather several books into one notebook.
+- **No cross-book map.** Each PDF has its own study and map. Excerpts of several books can be searched and sent together, but
+  MarginNote can also arrange them in one notebook.

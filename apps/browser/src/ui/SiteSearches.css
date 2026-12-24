@@ -1,0 +1,19 @@
+/* Site searches: a calm list of sites with their words, and one short form. Tokens only. */
+.ss-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.ss-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; padding: var(--sp-1) 0; }
+.ss-row + .ss-row { border-top: var(--bw) solid var(--hair); }
+.ss-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); margin-left: var(--sp-1); }
+.ss-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.ss-row[data-off] .ss-n { color: var(--muted); }
+.ss-w { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.ss-word { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-meta); }
+.ss-h { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-note { margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.ss-problem { margin: 0 0 var(--sp-2); color: var(--danger-ink); font-size: var(--fs-sm); }
+.ss-said { flex: 1 1 240px; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ss-said:empty { flex-basis: 0; }
+.ss-gap { flex: 1; }
+.ss-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ss-more summary { width: fit-content; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.ss-more[open] summary { margin-bottom: var(--sp-2); }
+.ss-dialog .df { flex-wrap: wrap; }

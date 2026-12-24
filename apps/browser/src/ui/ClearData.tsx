@@ -13,7 +13,10 @@ import { DATA_KINDS, KIND_LABELS, clearArgs, clearStart, clearDone, clearProblem
 import { identityOf, storeOf } from "../core/identity";
 import { hostOf } from "../core/url";
 import { forgetSiteAnswers } from "../live";
-import { currentEngine } from "../engines/registry";
+import { KV } from "../core/types";
+import { mini } from "../mini";
+import { shortName, usable } from "../engines/model";
+import { currentEngine, engineById, engines } from "../engines/registry";
 import { wv } from "../webview";
 import { clearSummary } from "./clearSummary";
 
@@ -27,6 +30,9 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
   const [kinds, setKinds] = useState<DataKind[]>(start.kinds);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
+  // Only one engine is cleared. It is named where there is another one that keeps its own data, and nowhere else.
+  const engine = engineById(currentEngine.value ?? "system");
+  const only = engine && engines.value.filter(usable).length > 1 ? (engine.builtIn ? "the built-in engine" : shortName(engine)) : undefined;
   const name = useId();
   const summaryId = useId();
   const origins = scope === "site" ? siteOrigins(site) : undefined;
@@ -38,7 +44,9 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
     setBusy(true);
     setOutcome(undefined);
     try {
-      await wv.clearData(clearArgs({ store: "personal", kinds, range, origins: origins ?? undefined }));
+      const args = clearArgs({ store: "personal", kinds, range, origins: origins ?? undefined });
+      await wv.clearData(args);
+      if (kinds.includes("storage")) await forgetCompared(args.origins, args.since);
       setOutcome({ ok: true, text: clearDone(kinds, range, origins ? hostOf(origins[0]) : undefined) });
     } catch (e) {
       setOutcome({ ok: false, text: clearProblem(e) });
@@ -49,19 +57,19 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
   return (
     <section aria-label="Clear browsing data" class="clear-data">
       <h2 class="clear-data-title">Clear browsing data</h2>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>In your personal profile, in the engine Mini browses with. History stays: Clear history deletes it.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{`Removes what sites stored on this device for your personal tabs${only ? ` in ${only}` : ""}. Your history stays: to delete it, use Clear history.`}</div>
       {/* The group names are plain lines, not legends: in a column like this one WebKit counts a legend's height twice, which left an
           empty band under the buttons. */}
       <fieldset aria-labelledby={`${name}-time`} style={{ border: 0, margin: 0, padding: 0, display: "flex", gap: "var(--sp-1) var(--sp-25)", flexWrap: "wrap" }}>
         <span id={`${name}-time`} class="clear-data-group">Time</span>
         {HISTORY_RANGES.map((r) => <Radio key={r.value} name={`${name}-range`} checked={range === r.value} disabled={busy} onChange={() => setRange(r.value)} label={r.label} />)}
       </fieldset>
-      <fieldset aria-labelledby={`${name}-sites`} style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+      <fieldset aria-labelledby={`${name}-sites`} style={{ border: 0, margin: 0, padding: 0, display: "flex", gap: "var(--sp-1) var(--sp-25)", flexWrap: "wrap" }}>
         <span id={`${name}-sites`} class="clear-data-group">Sites</span>
         <Radio name={`${name}-scope`} checked={scope === "all"} disabled={busy} onChange={() => setScope("all")} label="All sites" />
         <Radio name={`${name}-scope`} checked={scope === "site"} disabled={busy} onChange={() => setScope("site")} label="One site" />
-        {scope === "site" && <Field ariaLabel="Site to clear" value={site} placeholder="example.com" disabled={busy} onInput={setSite} onEnter={() => void clear()}
-          invalid={siteBad} error={siteBad ? "Type a site such as example.com." : undefined} />}
+        {scope === "site" && <div style={{ flex: "1 1 100%" }}><Field ariaLabel="Site to clear" value={site} placeholder="example.com" disabled={busy} onInput={setSite} onEnter={() => void clear()}
+          invalid={siteBad} error={siteBad ? "Type a site such as example.com." : undefined} /></div>}
       </fieldset>
       <fieldset aria-labelledby={`${name}-what`} style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
         <span id={`${name}-what`} class="clear-data-group">What to clear</span>
@@ -83,6 +91,17 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
 type SiteTab = { id: string; url: string; private: boolean; agent: boolean; profile?: string };
 
 /**
+ * What Mini itself kept from pages set side by side (Compare pages, Labs) goes with their site data: the pages from the sites named,
+ * or every comparison of that time. Its code loads only when there is something to forget.
+ */
+async function forgetCompared(origins?: readonly string[], since?: number): Promise<void> {
+  try {
+    if (!(await mini.kv.get(KV.comparePages))) return;
+    await (await import("../comparePages")).forgetCompared({ ...(origins ? { origins } : {}), ...(since !== undefined ? { since } : {}) });
+  } catch { /* nothing kept, or out of reach: each comparison can still be deleted where it is shown */ }
+}
+
+/**
  * Forget one site in one tab's profile: its cookies and site data in the tab's engine, then the permission answers kept for it.
  * When the engine refuses, nothing is forgotten (the answers stay too) and the refusal is returned in words.
  */
@@ -95,6 +114,7 @@ export async function forgetSite(tab: SiteTab, engine?: string): Promise<Outcome
     return { ok: false, text: clearProblem(e) };
   }
   forgetSiteAnswers(new URL(tab.url).origin, tab.profile);
+  await forgetCompared(origins);
   return { ok: true, text: `Forgot ${hostOf(tab.url)}. You are signed out of it here.` };
 }
 

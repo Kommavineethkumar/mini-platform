@@ -33,7 +33,7 @@ const entries: SbEntry[] = [
 
 describe("layouts and lenses", () => {
   it("offers Thread first, Rooms next, and keeps the old layouts", () => {
-    expect(LAYOUTS.map((l) => l.id)).toEqual(["thread", "rooms", "browser", "day", "stacks", "zero", "sites"]);
+    expect(LAYOUTS.map((l) => l.id)).toEqual(["thread", "rooms", "browser", "day", "stacks", "zero"]);
     expect(LAYOUTS[0]!.label).toBe("Classic");
     // The old names stay as search words.
     expect(LAYOUTS[0]!.aka).toEqual(["Thread + Lens", "Lens"]);
@@ -229,6 +229,12 @@ describe("Stacks lens", () => {
     ]);
     expect(buildLensStacks(entries, NOW, name, ctx).groups.map((g) => g.forward)).toEqual([true, true, true, true, false]);
   });
+  it("opens the focused app's own list though none of it is on screen, and never a group of tabs for that alone", () => {
+    const quiet = entries.map((e) => ({ ...e, selected: false, state: undefined }));
+    const open = (appId: string) => buildLensStacks(quiet, NOW, name, appContext(appId, [], quiet)).groups.filter((g) => g.active).map((g) => g.pile.title);
+    expect(open(NOTES)).toEqual(["Notes"]);
+    expect(open(BROWSER)).toEqual([]);
+  });
   it("leaves out favourites, and counts a selected loose tab", () => {
     const s = buildLensStacks([...entries, tab("Pinned", { pinned: true }), tab("Here", { selected: true })], NOW, name);
     expect(titles(s.loose)).not.toContain("Pinned");
@@ -389,5 +395,14 @@ describe("paneMap", () => {
       expect(m.paneOf(own(BROWSER, "x", undefined, { state: { active: true } }))).toBeNull();
       expect(m.paneOf(own(AGENT, "x", undefined, { state: { active: true } }))).toBeNull();
     });
+  });
+});
+
+describe("many items of one app in the Tabs lens", () => {
+  const notes = Array.from({ length: 9 }, (_, i): SbEntry => ({ appId: NOTES, id: `n${i}`, kind: "item", title: `Note ${i}`, lastActiveAt: t(15, 40 - i) }));
+  it("shows the newest few and folds the rest, and leaves out the way to all of them", () => {
+    const m = buildLensTabs([tab("Lo-fi", { lastActiveAt: t(15, 20) }), ...notes, { appId: NOTES, id: "all", kind: "item", title: "All notes" }], NOW, name);
+    expect(titles(m.rows.map((r) => r.entry))).toEqual(["Note 0", "Note 1", "Note 2", "Note 3", "Note 4", "Lo-fi"]);
+    expect(titles(m.earlier!.rows.map((r) => r.entry))).toEqual(["Note 5", "Note 6", "Note 7", "Note 8"]);
   });
 });

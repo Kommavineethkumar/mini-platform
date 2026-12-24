@@ -199,6 +199,14 @@ pub(crate) async fn call_in(
         }
     }
 
+    // Said before the rules below, so nobody is asked about a request that is certain to be refused.
+    if cap == "net.fetch" {
+        if let Err(e) = crate::net_ask::refuse_agents(&actor, &args) {
+            state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Refused {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
+            return Err(e);
+        }
+    }
+
     // Rules and agent mode apply when the agent drives its own app (the agent app's view or
     // worker). When another app's worker implements an action the agent already got through the
     // dispatcher, that action's decision covers its implementation; grants still apply.
@@ -548,6 +556,7 @@ async fn ask_for_capability(
                 asked
             }
         }
+        ("vault", "list") => format!("{who} wants to see the names of your saved logins and keys"),
         ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
         _ => format!("{who} wants to use {cap} ({op})"),
@@ -836,7 +845,7 @@ fn open_view_here(
 
 /// Validate and emit `view.open`.
 /// Core pages the shell can open for `appId: "core"` (settings may carry a sub-route, e.g. `settings/accounts`).
-const CORE_PAGES: [&str; 8] = ["settings", "library", "requests", "activity", "onboarding", "map", "vault", "widgets"];
+const CORE_PAGES: [&str; 9] = ["settings", "library", "requests", "activity", "onboarding", "map", "reminders", "vault", "widgets"];
 
 /// The context a `view.open` targets (`args.context`, CONTRACT § 5 `openView`). Without one it is the caller's context.
 /// With one it must be a workspace the person has: a local workspace, or an account/org/workspace/project from the
@@ -1407,6 +1416,7 @@ mod tests {
         assert_eq!(out["context"]["org"], "org_b");
         let ev = rx.try_recv().unwrap();
         assert_eq!(ev.kind, "view.open");
+        assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "reminders" }), &Actor::User).is_ok());
         let plain = open_view(&h.state, &here(), "core", &json!({ "viewId": "library" }), &Actor::User).unwrap();
         assert!(plain.get("context").is_none());
         assert!(open_view(&h.state, &here(), "dev.mini.teamboard", &json!({ "context": { "workspace": "local:ws_nope" } }), &Actor::User).is_err());
@@ -1760,6 +1770,35 @@ mod tests {
         }
         // `status` still says what is missing.
         assert!(call(&h.state, Actor::User, "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, "status", json!({})).await.is_ok());
+    }
+
+    /// What a rule or a mode decides about `host.git` rests on each op's class: an agent may look without asking, and
+    /// asks before it changes anything, talks to another computer or throws work away.
+    #[test]
+    fn an_agent_looks_at_git_freely_and_asks_before_anything_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(std::sync::Arc::new(mini_caps::git::GitCap)).build().unwrap();
+        let st = &host.state;
+        let agent = Actor::Agent { run_id: "run_1".into(), app_id: "dev.mini.editor".into() };
+        let verdict = |op: &str, mode: &str| dispatch::evaluate_with_mode(st, &agent, &format!("cap:host.git.{op}"), side_effect_of(st, "host.git", op), None, &here(), Some(mode)).unwrap();
+        let looks = ["status", "diff", "branches", "worktrees", "log", "show", "commitInfo", "blame", "conflicts", "mergeState"];
+        let remote = ["push", "pushBranch", "fetch", "pull"];
+        let loses = ["discard", "worktreeRemove", "mergeAbort", "stash"];
+        let here_only = ["stage", "unstage", "stageHunk", "unstageHunk", "commit", "merge", "worktreeAdd", "switchBranch", "resolve", "mergeContinue"];
+        for (ops, side) in [(&looks[..], SideEffect::None), (&remote[..], SideEffect::External), (&loses[..], SideEffect::Destructive), (&here_only[..], SideEffect::Local)] {
+            for op in ops {
+                assert_eq!(side_effect_of(st, "host.git", op), side, "{op}");
+                let looking = side == SideEffect::None;
+                assert_eq!((matches!(verdict(op, "read"), Verdict::Allow), matches!(verdict(op, "read"), Verdict::Deny(_))), (looking, !looking), "{op} in read mode");
+                assert_eq!((matches!(verdict(op, "ask"), Verdict::Allow), matches!(verdict(op, "ask"), Verdict::Ask)), (looking, !looking), "{op} in ask mode");
+            }
+        }
+        // Every op is in one of the lists: a new one has to be put in its class here too.
+        let mut all: Vec<&str> = [&looks[..], &remote[..], &loses[..], &here_only[..]].concat();
+        let mut known = st.caps.get("host.git").unwrap().ops().to_vec();
+        all.sort_unstable();
+        known.sort_unstable();
+        assert_eq!(all, known);
     }
 
     /// A per-use vault card lives only as long as the call waiting on it: once the caller gives up, the card is

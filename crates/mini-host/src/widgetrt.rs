@@ -294,14 +294,15 @@ impl Hub {
     }
 
     /// An action of `app_id` that changes something succeeded: what its widgets on screen say may be old. They are read again soon
-    /// instead of at their next period, which for a list of tasks is minutes away. What is not on screen is read when it is shown.
+    /// instead of at their next period, which for a list of tasks is minutes away. What is not on screen costs nothing now, but is due,
+    /// so it is read when it is shown rather than showing what was true before the change.
     pub fn touched(&self, app_id: &str) {
         let sooner = {
             let mut inner = self.lock();
             let now = self.now();
             let Inner { entries, holders, .. } = &mut *inner;
             let shown: HashSet<&String> = holders.values().flatten().collect();
-            entries.iter_mut().filter(|(k, e)| e.app_id == app_id && shown.contains(k)).fold(false, |any, (_, e)| e.touch(now) || any)
+            entries.iter_mut().filter(|(_, e)| e.app_id == app_id).fold(false, |any, (k, e)| (e.touch(now) && shown.contains(k)) || any)
         };
         if sooner {
             self.poke();
@@ -754,6 +755,17 @@ async fn refresh_once(state: &S, ek: &str, why: Why) -> Option<Value> {
 
 // ---------------------------------------------------------------- public operations
 
+impl Hub {
+    /// Waits for a widget's first data while another caller's run of it is under way, so a reader never gets an empty answer for a
+    /// widget that is about to have one. Gives up after the time one run may take.
+    async fn first_data(&self, ek: &str) {
+        let until = tokio::time::Instant::now() + Duration::from_millis(budget::TIMEOUT_MS);
+        while self.lock().entries.get(ek).is_some_and(|e| e.in_flight && e.data.is_none()) && tokio::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
 /// `POST /widgets/read`: the widget's state, running it first when it is due (or `force`).
 pub async fn read(state: &S, ctx: &Context, app_id: &str, widget_id: &str, input: &Value, force: bool) -> MiniResult<Value> {
     let input = norm_input(Some(input));
@@ -780,6 +792,8 @@ pub async fn read(state: &S, ctx: &Context, app_id: &str, widget_id: &str, input
         };
         if due {
             refresh(state, &ek, if force { Why::Force } else { Why::Due }).await;
+        } else {
+            hub.first_data(&ek).await;
         }
     }
     Ok(hub.snapshot(&ek, declared, off))
@@ -1091,6 +1105,27 @@ mod tests {
         assert!(!Hub::visible(&hub.lock(), &ek), "nothing watched: hidden");
     }
 
+    /// The Dashboard reads a widget it just added while the host's own first run of it is still going: it waits for that run's data.
+    #[tokio::test]
+    async fn a_read_waits_for_the_first_data_of_a_run_that_is_under_way() {
+        let hub = Arc::new(Hub::default());
+        let ek = hub.watch("dash", &Context::default(), &[("a".to_string(), "w".to_string(), json!({}))]).remove(0);
+        hub.lock().entries.get_mut(&ek).unwrap().in_flight = true;
+        let (run, key) = (hub.clone(), ek.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            let mut inner = run.lock();
+            let e = inner.entries.get_mut(&key).unwrap();
+            e.data = Some(json!({ "n": 1 }));
+            e.in_flight = false;
+        });
+        hub.first_data(&ek).await;
+        assert_eq!(hub.lock().entries[&ek].data, Some(json!({ "n": 1 })));
+        // Nothing under way, or data already there: no wait.
+        hub.lock().entries.get_mut(&ek).unwrap().in_flight = true;
+        tokio::time::timeout(Duration::from_millis(15), hub.first_data(&ek)).await.expect("no wait when there is data");
+    }
+
     /// Leak: entries of closed contexts and old inputs, and old push stamps, go once idle; what is shown, in flight or
     /// paused stays; a dropped widget comes back with no data.
     #[test]
@@ -1200,6 +1235,18 @@ mod tests {
         hub.skew(400_000);
         hub.touched("b");
         assert!(hub.due_keys().is_empty(), "nothing on screen, nothing read");
+        // Shown again after a change it did not see: read at once, not at its next period.
+        let now = hub.now();
+        for e in hub.lock().entries.values_mut() {
+            e.throttled = false;
+            e.apply(now, 300, ok(), 0.0);
+        }
+        hub.skew(20_000);
+        hub.touched("a");
+        hub.watch("menubar", &ctx, &[("a".into(), "w".into(), json!({})), ("b".into(), "w".into(), json!({}))]);
+        let due = hub.due_keys();
+        assert_eq!(due.len(), 1, "only the app that changed while its widget was hidden");
+        assert!(due[0].contains("#a/w/"));
     }
 
     #[tokio::test]

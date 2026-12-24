@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.moldable",
   "name": "Moldable",
-  "version": "0.8.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples.",
+  "description": "Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples. In a team workspace, write pages together.",
   "icon": "icon.svg",
   "category": "developer",
   "kind": "app",
@@ -31,7 +31,7 @@
     {
       "id": "moldable.eval.v1",
       "title": "Run a script and look at the result",
-      "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/treemap, defineView({title, when, build}).",
+      "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/line/treemap, defineView({title, when, build}).",
       "input": {
         "type": "object",
         "properties": {
@@ -530,7 +530,7 @@
     {
       "id": "shell.sidebar",
       "create": "New page",
-      "reason": "Show the notebook pages you have open in Mini's sidebar",
+      "reason": "Show the pages, files and script you have open in Mini's sidebar",
       "privacy": "private"
     }
   ],
@@ -538,7 +538,7 @@
     {
       "id": "recent",
       "title": "Recent pages",
-      "description": "The notebook pages you edited last, with how many scripts and examples each has. Page titles stay hidden when Mini is locked.",
+      "description": "The notebook pages you edited last, each opening at a press, and a way to start a new one. Page titles stay hidden when Mini is locked.",
       "action": "moldable.widget.recent.v1",
       "sizes": [
         "s",
@@ -563,6 +563,8 @@
           "text": "12 pages",
           "icon": "code"
         },
+        "value": 12,
+        "subtitle": "pages",
         "items": [
           {
             "id": "p_a",
@@ -602,7 +604,7 @@
           }
         ],
         "footer": {
-          "text": "9 more in the notebook",
+          "text": "New page",
           "open": {
             "app": "dev.mini.moldable",
             "view": "main"

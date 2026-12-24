@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.6.0",
+  "version": "1.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -70,6 +70,22 @@
               90,
               180,
               270
+            ]
+          },
+          "back": {
+            "type": "object",
+            "description": "Puts a forgotten PDF back in the recent list where it was, as last read then. Does nothing when it was opened again since.",
+            "properties": {
+              "index": {
+                "type": "integer"
+              },
+              "updatedAt": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "index",
+              "updatedAt"
             ]
           }
         },
@@ -240,8 +256,8 @@
       "sideEffect": "none",
       "handler": "worker"
     },
-    {"id": "reader.kept.list.v1", "title": "List recent PDFs for Notes", "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any document text.", "input": {"type": "object", "properties": {"source": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}}, "output": {"type": "object", "properties": {"sources": {"type": "array"}, "items": {"type": "array"}, "total": {"type": "number"}, "nextCursor": {"type": "string"}}, "required": ["sources", "items"]}, "sideEffect": "none", "handler": "worker"},
-    {"id": "reader.kept.about.v1", "title": "Where you stopped reading a PDF", "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs. Answers only the Notes app acting for you. Other subjects answer no sections.", "input": {"type": "object", "properties": {"subject": {"type": "object", "properties": {"kind": {"type": "string"}, "url": {"type": "string"}, "chatId": {"type": "string"}, "path": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "required": ["subject"]}, "output": {"type": "object", "properties": {"sections": {"type": "array"}}, "required": ["sections"]}, "sideEffect": "none", "handler": "worker"},
+    {"id": "reader.kept.list.v1", "title": "List recent PDFs for Notes", "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. With Labs: Study on, also the excerpts you kept, each opening at its passage. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any other document text.", "input": {"type": "object", "properties": {"source": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}}, "output": {"type": "object", "properties": {"sources": {"type": "array"}, "items": {"type": "array"}, "total": {"type": "number"}, "nextCursor": {"type": "string"}}, "required": ["sources", "items"]}, "sideEffect": "none", "handler": "worker"},
+    {"id": "reader.kept.about.v1", "title": "Where you stopped reading a PDF", "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs, and with Labs: Study on, the excerpts you kept from it. Answers only the Notes app acting for you. Other subjects answer no sections.", "input": {"type": "object", "properties": {"subject": {"type": "object", "properties": {"kind": {"type": "string"}, "url": {"type": "string"}, "chatId": {"type": "string"}, "path": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "required": ["subject"]}, "output": {"type": "object", "properties": {"sections": {"type": "array"}}, "required": ["sections"]}, "sideEffect": "none", "handler": "worker"},
     {
       "id": "reader.open.v1",
       "title": "Open a PDF in the Reader",
@@ -510,7 +526,7 @@
     {
       "id": "continue",
       "title": "Continue reading",
-      "description": "Pick up your PDFs where you stopped",
+      "description": "The PDF you were reading, the page you left and how much is left, then your other ones",
       "action": "reader.widget.continue.v1",
       "sizes": [
         "s",
@@ -527,11 +543,18 @@
         "kind": "list",
         "title": "Continue reading",
         "updatedAt": 1794400000000,
+        "value": 9,
+        "subtitle": "pages left",
+        "private": false,
+        "glance": {
+          "text": "Reading · 36%",
+          "icon": "reader"
+        },
         "items": [
           {
             "id": "paper",
             "title": "Attention Is All You Need",
-            "subtitle": "Page 6 of 15 \u00b7 36%",
+            "subtitle": "Page 6 of 15 · 36%",
             "icon": "reader",
             "time": 1794400000000,
             "open": {
@@ -543,14 +566,56 @@
               }
             },
             "private": true
+          },
+          {
+            "id": "book",
+            "title": "Field guide to birds",
+            "subtitle": "Page 12 of 80 · 14%",
+            "icon": "reader",
+            "time": 1794313600000,
+            "open": {
+              "app": "dev.mini.reader",
+              "view": "main",
+              "params": {
+                "path": "books/birds.pdf",
+                "page": 12
+              }
+            },
+            "private": true
+          },
+          {
+            "id": "letter",
+            "title": "Tenancy agreement",
+            "subtitle": "Finished · 8 pages",
+            "icon": "reader",
+            "open": {
+              "app": "dev.mini.reader",
+              "view": "main",
+              "params": {
+                "path": "home/tenancy.pdf",
+                "page": 8
+              }
+            },
+            "private": true,
+            "action": {
+              "id": "reader.forget.v1",
+              "label": "Take off",
+              "input": {
+                "path": "home/tenancy.pdf"
+              },
+              "done": "Taken off the list",
+              "undo": {
+                "id": "reader.progress.save.v1",
+                "input": {
+                  "path": "home/tenancy.pdf",
+                  "title": "Tenancy agreement",
+                  "page": 8,
+                  "pages": 8
+                }
+              }
+            }
           }
-        ],
-        "subtitle": "Reading \u00b7 36%",
-        "private": false,
-        "glance": {
-          "text": "Reading \u00b7 36%",
-          "icon": "reader"
-        }
+        ]
       }
     }
   ],
@@ -612,7 +677,7 @@
       "key": "labsStudy",
       "type": "boolean",
       "title": "Labs: Study",
-      "description": "Select words on a PDF's page and keep them as an excerpt: it stays softly lit on the page and becomes a card beside it, under its chapter, where you can add your own words and hang one card under another. Map it in Canvas opens the same tree as a mind map whose cards go back to their passage. Kept on this device. Off by default; also in Settings › Labs.",
+      "description": "Select words on a PDF's page and keep them as an excerpt: it stays softly lit on the page and becomes a card beside it, under its chapter, where you can add your own words and hang one card under another. Map it in Canvas opens the same tree as a mind map whose cards go back to their passage. Send excerpts to Notes or the Agent, copy them with their pages, search the ones from all your PDFs, and find them in Notes under Excerpts. Kept on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -663,6 +728,20 @@
       "title": "Labs: See what a reference points to",
       "description": "Rest on a reference such as Table 3, Section 4.2, Appendix B, footnote 7 or [12] to see what it points to: the caption, the heading and its first lines, the note or the source, with its page and a way there and back. The reading view marks the first use on each page. A card comes only when the PDF has exactly one match, and references are read in English only. Found on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsReviewMarks",
+      "type": "boolean",
+      "title": "Labs: Review notes on the page",
+      "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTeamMarks",
+      "type": "boolean",
+      "title": "Labs: Team highlights",
+      "description": "In a team workspace, share the passages you highlight in a PDF, and your notes on them. Teammates who have the same file and share theirs see each other's highlights on the page, in the reading view and in the Study panel, each in the person's colour with a mark of its own, and can reply. What came since you last looked is marked new. Nothing is sent until you choose to share, and the file itself never is. PDFs only. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [
@@ -676,7 +755,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
     },
     {
       "id": "portal.api",
@@ -684,7 +763,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes or Kept about this PDF"
+      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, and the Browser when you choose Open the web page"
     },
     {
       "id": "shell.sidebar",

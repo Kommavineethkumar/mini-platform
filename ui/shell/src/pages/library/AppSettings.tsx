@@ -6,7 +6,7 @@ import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldSince, lastUsedByAgent, revokeOneGrant, touchAreas } from "../common/touchMap";
+import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldRequest, heldSince, lastUsedByAgent, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
@@ -24,7 +24,7 @@ import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { TurnOnBackground } from "./TurnOnBackground";
 import { HostAddOns } from "./AddOnLoad";
-import { canNameApp, nameAppInBuilder } from "../../state/builderHook";
+import { canChangeApp, changeAppInBuilder, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
@@ -332,15 +332,16 @@ export function AppSettings(props: {
     <Page>
       <Body max={900}>
         <BackLink label="Library" onClick={props.onBack} />
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-35)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-35)" }}>
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
-          {canNameApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
+          {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
+          {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
             if (!installKey || uninstalling.current) return;
@@ -416,8 +417,8 @@ export function AppSettings(props: {
             rows={a.grants}
             columns={[
               // The plain name leads; the exact id stays under it for whoever needs it.
-              { key: "cap", title: "Permission", render: (g) => { const t = capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).title; return <span class="lib-cap"><b>{t}</b>{t !== g.capability && <span class="mono muted">{g.capability}</span>}</span>; } },
-              { key: "for", title: "For", render: (g) => { const s = hereWords(capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence); return <span title={s}>{s}</span>; } },
+              { key: "cap", title: "Permission", render: (g) => { const t = capabilityInfo(g.capability, heldRequest(g, m.capabilities)).title; return <span class="lib-cap"><b>{t}</b>{t !== g.capability && <span class="mono muted">{g.capability}</span>}</span>; } },
+              { key: "for", title: "For", render: (g) => { const s = hereWords(capabilityInfo(g.capability, heldRequest(g, m.capabilities)).sentence); return <span title={s}>{s}</span>; } },
               { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
               { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
               { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={() => { void revokeRow(g); }}>Revoke</Button> },

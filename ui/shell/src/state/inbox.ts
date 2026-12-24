@@ -6,7 +6,8 @@ import { computed, effect, signal } from "@preact/signals";
 import type { AppNotification, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, sameWork, targetOf, toItems, unreadCount, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, sameWork, targetOf, toItems, unreadCount, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { noteWords, openDiscussed } from "./itemDiscussions";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { appById, contexts, eventTaps, openView, failToast, toast } from "./store";
 import { visibleInterval } from "./visibleInterval";
@@ -56,7 +57,7 @@ export async function refreshInbox(): Promise<void> {
     inboxItems.value = merged;
     inboxError.value = null;
     // During a focus block (labs.focusdim) new rows are not read out: mentions and reviews show as the band chip's soft dot.
-    if (fresh.length && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), fresh, Date.now()), { key: "inbox", coalesceMs: 6000 });
+    if (fresh.length && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), fresh, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
   } catch (e) {
     if (seq === reading) inboxError.value = explain(e);
   } finally {
@@ -69,8 +70,8 @@ export async function refreshInbox(): Promise<void> {
  * inbox). They are marked read at once; any the portal refuses are put back. Read state lives on the portal, so it holds
  * across reopen, reconnect and other devices.
  */
-export async function markInboxRead(key: string): Promise<void> {
-  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null);
+export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY): Promise<void> {
+  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && i.note.createdAt <= upTo);
   if (!unread.length) return;
   const at = Date.now();
   let next = inboxItems.peek();
@@ -101,6 +102,19 @@ export function openInboxItem(key: string): void {
     if (own?.enabled) { inboxOpen.value = false; void markInboxRead(key); openView({ appId: own.id }); return; }
   }
   const t = targetOf(it);
+  // A mention in an item's discussion: the item, with the discussion beside it. One that leads to no item is read in Portal.
+  if (isDiscussion(it.note)) {
+    const { workspaceId, projectId } = it.note, bare = bareId(workspaceId ?? "");
+    const at = bare ? resolveContext(contexts.peek(), { account: it.account, org: bareId(it.org), workspace: `${it.account}/${bare}`, ...(projectId ? { project: bareId(projectId) } : {}) }) : null;
+    // A project this person no longer sees would read as its workspace, which has other discussions.
+    if (at && (!projectId || at.project)) {
+      inboxOpen.value = false;
+      void openDiscussed(it.note.title ?? "", at).then((opened) => {
+        if (opened || openView({ appId: t.appId, viewId: t.viewId, params: t.params }) !== null) void markInboxRead(key);
+      });
+      return;
+    }
+  }
   // a workspace the person no longer has resolves to nothing: that is not a switch, and the row stays as it is
   const there = t.context ? resolveContext(contexts.peek(), t.context) : null;
   const switching = there !== null && !sameContext(there, contexts.peek()?.active);

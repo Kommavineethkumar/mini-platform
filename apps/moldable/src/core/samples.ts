@@ -70,6 +70,17 @@ export const TOOL_TEMPLATES: { id: string; title: string; hint: string; source: 
     ),
   },
   {
+    id: "line", title: "Line", hint: "Show change over time: one line for each number you name.",
+    source: lines(
+      "defineView({",
+      '  title: "My line",',
+      "  priority: 5,",
+      "  when: (v) => Array.isArray(v) && v.length > 2 && typeof v[0].date === \"string\",",
+      "  build: (v) => line(v, { Total: (x) => x.total }, (x) => x.date),",
+      "});",
+    ),
+  },
+  {
     id: "tree", title: "Tree", hint: "Walk nested data: say where an item's children are.",
     source: lines(
       "defineView({",
@@ -141,8 +152,12 @@ export const SAMPLE_PAGES: Page[] = [
     snip("s_welcome_3", "text", "Click any row in a result to open that object in turn. Nothing is a dead end: everything can be inspected."),
   ]),
   page("p_orders", "Orders", [
-    snip("s_orders_1", "text", "A small data set to practise on. Run the script and open the **Table** tab. New here? Start at [[Welcome]]."),
+    snip("s_orders_1", "text", "A small data set to practise on. Run the script and its table shows under it. New here? Start at [[Welcome]]."),
     snip("s_orders_2", "script", ORDERS_DATA),
+    snip("s_orders_6", "script", lines(
+      "// The last line decides what shows here: a table, or a drawing like this one.",
+      "bars(orders, (o) => o.total, (o) => `${o.customer}, ${o.status}`)",
+    )),
     snip("s_orders_3", "text", "An **example** is a named check that also hands its result to the next one. Run the page to see them pass. The second one says it comes `after` the first, so it receives the orders."),
     snip("s_orders_4", "example", lines(
       'example("orders have totals", () => {',
@@ -163,7 +178,7 @@ export const SAMPLE_PAGES: Page[] = [
       "A view is a title, a test and a builder:",
       "",
       "- `when(v)` says whether the view fits the object `v`",
-      "- `build(v)` returns what to show: `bars`, `table`, `list`, `tree`, `graph`, `treemap`, `text` or `code`",
+      "- `build(v)` returns what to show: `bars`, `line`, `table`, `list`, `tree`, `graph`, `treemap`, `text` or `code`",
       "- `priority` puts it ahead of the built-in tabs",
       "",
       "Back to [[Orders]] for data to try it on.",

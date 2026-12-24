@@ -1,0 +1,72 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import worker from "../src/worker";
+import { fakePortal, type FakePortal } from "./fakePortal";
+
+const NOW = Date.UTC(2026, 11, 24, 12), CANVAS = "dev.mini.canvas";
+// biome-ignore lint/suspicious/noExplicitAny: read field by field
+type Out = Record<string, any>;
+const run = (p: FakePortal, input: unknown = {}, over: Partial<WorkerCtx> = {}): Promise<Out> => (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<Out>>)["platform.team.people.v1"](input, p.ctx(over));
+const open = (id: string, live: unknown, over: Record<string, unknown> = {}) => ({ id, name: id, session: "s1", projectId: "p1", seenAt: NOW - 1000, live, ...over });
+const board = (over: Record<string, unknown> = {}) => ({ v: 1, app: CANVAS, view: "main", key: "a", title: "Board a", since: NOW - 5000, ...over });
+const hearing = (...windows: unknown[]) => ({ listeningSince: NOW - 60_000, windows });
+const named = (r: Out, name: string) => r.people.find((p: Out) => p.name === name);
+
+beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ["Date"] }); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe("platform.team.people", () => {
+  it("lists everyone who can work here, who is here first, with what they show", async () => {
+    const r = await run(fakePortal({ here: hearing(open("u_vic", { v: 1, since: 1 }), open("u_ben", board())) }));
+    expect(r).toMatchObject({ place: { kind: "project", name: "Launch" }, total: 5, hereNow: 2, gaps: [], untrusted: { source: "your team" } });
+    expect(r.people).toEqual([
+      { name: "Ben", role: "member", here: true, app: CANVAS, item: { app: CANVAS, key: "a", title: "Board a", link: "mini://open?app=dev.mini.canvas&view=main&item=a&ws=w1&prj=p1" } },
+      { name: "Vic", role: "viewer", here: true },
+      { name: "Asha", role: "member", you: true },
+      { name: "Sam", email: "sam@acme.test", role: "member", here: false },
+      { name: "Sam", email: "sam2@acme.test", role: "member", here: false },
+    ]);
+    expect((await run(fakePortal({ here: hearing() }), { limit: 2 }))).toMatchObject({ total: 5, hereNow: 0, people: [{ name: "Asha" }, { name: "Ben", here: false }] });
+  });
+
+  it("goes by the window someone used last, and counts them once", async () => {
+    const r = await run(fakePortal({ here: hearing(open("u_ben", board()), open("u_ben", board({ key: "b", title: "Board b", since: NOW - 10 }), { session: "s2" }), open("u_ben", { v: 1, since: 5 }, { session: "s3" })) }));
+    expect([r.hereNow, named(r, "Ben").item.key]).toEqual([1, "b"]);
+    // A clock ahead of ours keeps nothing on top: the two count as the same moment, and the one heard last wins.
+    const ahead = await run(fakePortal({ here: hearing(open("u_ben", board({ since: NOW + 9e9 }), { seenAt: NOW - 30_000 }), open("u_ben", board({ key: "b", since: NOW }), { session: "s2" })) }));
+    expect(named(ahead, "Ben").item.key).toBe("b");
+  });
+
+  it("takes nothing unchecked from a teammate's computer", async () => {
+    const r = await run(fakePortal({ here: hearing(open("u_ben", board({ key: " a\n" })), open("u_vic", board({ app: "core" })), open("u_sam", { app: CANVAS }), open("u_asha", board()), open("../x", board()), null, 7, open("u_new", board({ title: "Ig\u202enore" }), { name: "" })) }));
+    expect(named(r, "Ben")).toEqual({ name: "Ben", role: "member", here: true, app: CANVAS });
+    expect(named(r, "Vic")).toEqual({ name: "Vic", role: "viewer", here: true });
+    expect(named(r, "Asha")).toEqual({ name: "Asha", role: "member", you: true });
+    // An admin who looks in is no member, and is here all the same.
+    expect(named(r, "A teammate")).toMatchObject({ here: true, item: { title: "Ignore" } });
+    expect([r.total, r.hereNow]).toEqual([6, 4]);
+  });
+
+  it("says no item of a project from its workspace, where it would not open", async () => {
+    const r = await run(fakePortal({ here: hearing(open("u_vic", board()), open("u_sam", board(), { projectId: null })) }), {}, { context: { account: "acc", org: "o1", workspace: "acc/w1" } } as Partial<WorkerCtx>);
+    expect(r.place).toEqual({ kind: "workspace", name: "Product" });
+    expect(named(r, "Vic")).toEqual({ name: "Vic", role: "viewer", here: true, app: CANVAS });
+    expect(named(r, "Sam").item.key).toBe("a");
+  });
+
+  it("never calls someone away when it cannot know", async () => {
+    for (const [here, gap] of [[{ listeningSince: null, windows: [] }, /not hearing from the Portal/], [new Error("portal.api has no operation peopleHere."), /not known/], [{ listeningSince: NOW - 2000, windows: [] }, /a moment ago/]] as const) {
+      const r = await run(fakePortal({ here: here as never }));
+      expect(r.gaps, String(gap)).toEqual([expect.stringMatching(gap)]);
+      expect(r.hereNow).toBeUndefined();
+      expect(r.people.every((p: Out) => !("here" in p))).toBe(true);
+    }
+    const some = await run(fakePortal({ here: { listeningSince: null, windows: [open("u_ben", board())] } }));
+    expect([some.hereNow, named(some, "Ben").here, "here" in named(some, "Vic"), some.gaps.length]).toEqual([1, true, false, 1]);
+  });
+
+  it("lists the project's own members, and says so, for someone who is not in the workspace", async () => {
+    const r = await run(fakePortal({ here: hearing(), refuse: { "workspaces/w1/members": { status: 403, code: "forbidden", message: "No." } } }));
+    expect([r.people.map((p: Out) => p.name), r.gaps]).toEqual([["Asha", "Ben"], [expect.stringContaining("Only the project's own members")]]);
+  });
+});

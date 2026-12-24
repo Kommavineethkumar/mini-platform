@@ -44,7 +44,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); on(""); });
 it("keeps a file's Windows line endings when it is saved on Windows", async () => {
   const view = await open("Win32");
   expect([...root.querySelectorAll(".trow")].map((r) => r.getAttribute("title"))).toEqual(["a.txt"]); // Explorer hides desktop.ini
-  expect(root.querySelector('.status [title*="line endings"]')?.getAttribute("title")).toBe("UTF-8, Windows (CRLF) line endings");
+  expect(root.querySelector('.status [title*="line endings"]')?.getAttribute("title")).toContain("UTF-8, Windows (CRLF) line endings");
   expect(await save(view)).toBe("ONE\r\ntwo\r\n");
 });
 
@@ -64,7 +64,7 @@ it("answers a name Windows refuses in words, without asking the disk", async () 
   await act(async () => { root.querySelector<HTMLElement>('[aria-label="New file"]')!.click(); });
   const dialog = () => document.querySelector('[role="dialog"]')!;
   await act(() => {
-    const field = dialog().querySelector<HTMLInputElement>('input[placeholder="notes.md or src/lib.rs"]')!;
+    const field = dialog().querySelector<HTMLInputElement>('input[placeholder="notes.md or plans/launch.md"]')!;
     field.value = "plan 10:30.md";
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });

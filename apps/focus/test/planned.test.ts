@@ -1,85 +1,81 @@
-// The time set aside for a Board task (src/planned.ts), and the time focused on one (src/taskTime.ts).
 import { describe, expect, it } from "vitest";
-import type { WorkerCtx } from "@mini/sdk/worker";
-import { handedTask } from "../src/focusTasks";
-import { cutShort, runsInto } from "../src/nextEvent";
-import { besidePlanned, endFor, minutesUntil, plannedOf, plannedToOffer, plannedWords, type PlannedBlock } from "../src/planned";
-import { mayAskTaskTime, taskTime } from "../src/taskTime";
-import worker from "../src/worker";
+import { blocksOf, laterWords, leadWords, lengthOf, parseSkips, picksOf, planOf, taskIdOf, withoutSkip, withSkip } from "../src/planned";
 
-const at = (h: number, m = 0, s = 0) => new Date(2026, 5, 3, h, m, s).getTime();
-const block = (start: number, end: number, more: Partial<PlannedBlock> = {}): PlannedBlock => ({ taskId: "tsk_1", title: "Write the launch post", start, end, ...more });
+const at = (h: number, m = 0) => new Date(2026, 5, 3, h, m).getTime(), DAY = "2026-06-03";
+const block = (id: string, title: string, start: number, end: number, taskId?: string) => ({ id, title, start, end, day: DAY, ...(taskId ? { taskId } : {}) });
+const none = picksOf(undefined, DAY);
+const plan = (blocks: unknown[], tasks: unknown[], now: number, fin?: Parameters<typeof planOf>[3]) => planOf(blocksOf({ blocks, now }), picksOf({ day: DAY, tasks }, DAY), now, fin);
+const titles = (p: ReturnType<typeof planOf>) => [p.lead?.title, ...p.later.map((t) => t.title)];
 
-describe("what Schedule answers", () => {
-  it("is read field by field, and anything that is not a block is dropped", () => {
-    const good = { task: "tsk_1", title: " Write\nthe launch post ", start: "2026-06-03T14:00", end: "2026-06-03T15:00", notes: "secret" };
-    expect(plannedOf({ blocks: [good] })).toEqual([block(at(14), at(15))]);
-    for (const bad of [null, {}, { blocks: "x" }, { blocks: [null, { ...good, task: "../x" }, { ...good, title: " " }, { ...good, start: "2pm" }, { ...good, end: "2026-06-03T14:00" }] }]) expect(plannedOf(bad)).toEqual([]);
-    expect(plannedOf({ blocks: [{ ...good, title: "x".repeat(500) }] })[0]?.title).toHaveLength(120);
+describe("what the plan says now", () => {
+  it("is the time block that is on, then the next one, then the first open task picked for today", () => {
+    const blocks = [block("b", "Later", at(14), at(15)), block("a", "Now", at(10), at(11))], tasks = [{ id: "tsk_1", title: "Done one", done: true }, { id: "tsk_2", title: "Picked", done: false }];
+    expect(titles(plan(blocks, tasks, at(10, 20)))).toEqual(["Now", "Later", "Picked"]);
+    expect(titles(plan(blocks, tasks, at(11, 5)))).toEqual(["Later", "Picked"]);
+    expect(titles(plan(blocks, tasks, at(15)))).toEqual(["Picked"]);
+    expect(titles(plan([], [], at(15)))).toEqual([undefined]);
   });
-  it("is offered while it is on or about to start, with room for a block in it", () => {
-    const now = [block(at(14), at(15)), block(at(15), at(16), { taskId: "tsk_2" })];
-    expect(plannedToOffer(now, at(13, 44))).toBeUndefined();
-    expect(plannedToOffer(now, at(13, 45))?.taskId).toBe("tsk_1");
-    expect(plannedToOffer(now, at(14, 50))?.taskId).toBe("tsk_1");
-    expect(plannedToOffer(now, at(14, 51))?.taskId).toBe("tsk_2");
+  it("counts a block with under five minutes left as over, and never shows tomorrow's", () => {
+    expect(plan([block("a", "Now", at(10), at(11))], [], at(10, 55)).lead?.title).toBe("Now");
+    expect(plan([block("a", "Now", at(10), at(11))], [], at(10, 56)).lead).toBeUndefined();
+    expect(plan([block("a", "Tomorrow", at(34), at(35))], [], at(10)).lead).toBeUndefined();
   });
-  it("says it on one line, the times in one piece", () => {
-    expect(plannedWords(block(at(14), at(15)))).toMatch(/^You set aside [^ ]+ for Write the launch post\.$/);
-    expect(plannedWords(block(at(14), at(15), { title: "Reply to the accountant about the VAT form and the missing invoices" }))).toMatch(/ missing…$/);
+  it("names each task once, by its id or else its title, and keeps two tasks of the same title apart", () => {
+    const blocks = [block("a", "Write it", at(10), at(11), "tsk_1"), block("b", "Write it", at(13), at(14), "tsk_1"), block("c", "Read", at(15), at(16))];
+    expect(plan(blocks, [{ id: "tsk_1", title: "Write it" }, { id: "tsk_2", title: " READ " }, { id: "tsk_3", title: "Write it" }], at(10)).later.map((t) => t.key)).toEqual([`block:c:${at(15)}`, "task:tsk_3"]);
+  });
+  it("leaves out a block whose task is done, and shows three later ones at most", () => {
+    const blocks = Array.from({ length: 6 }, (_, i) => block(`b${i}`, `T${i}`, at(10 + i), at(11 + i), `tsk_${i}`));
+    expect(titles(plan(blocks, [{ id: "tsk_0", title: "T0", done: true }], at(10)))).toEqual(["T1", "T2", "T3", "T4"]);
+  });
+  it("does not offer the block just finished, but does offer the same title later in the day", () => {
+    const blocks = [block("a", "Focus time", at(10), at(11)), block("b", "Focus time", at(14), at(15))];
+    expect(plan(blocks, [], at(10, 30), { title: "focus  time", completedAt: at(10, 25) }).lead?.key).toBe(`block:b:${at(14)}`);
+    expect(plan([], [{ id: "tsk_1", title: "A" }, { id: "tsk_2", title: "B" }], at(10), { title: "x", taskId: "tsk_1", completedAt: at(9) }).lead?.title).toBe("B");
+  });
+  it("takes nothing from an answer without the shape, or from another day's list", () => {
+    for (const bad of [null, 3, [], { blocks: 1 }, { blocks: [null, 4, {}, { id: "a", title: "x", start: "1", end: 2 }, { id: "a", title: "x", start: 5, end: 5 }, { id: "a", title: " ", start: 1, end: 2 }] }]) expect(blocksOf(bad)).toEqual([]);
+    expect(picksOf({ day: "2026-06-02", tasks: [{ id: "tsk_1", title: "Old" }] }, DAY)).toEqual(none);
+    expect(picksOf({ day: DAY, tasks: [null, { id: "bad id", title: "x" }, { id: "tsk_1", title: "ok", minutes: -4 }, { id: "tsk_1", title: "again" }] }, DAY).open).toEqual([{ key: "task:tsk_1", title: "ok", taskId: "tsk_1" }]);
+    expect(blocksOf({ blocks: [block("a", `a\u202e\n${"x".repeat(400)}`, 1, 2)] })[0]?.title).toHaveLength(200);
   });
 });
 
-describe("a block that ends when the time does", () => {
-  it("counts the minutes to the minute that is said, and only for a length a block may have", () => {
-    expect(minutesUntil(at(15), at(14, 12, 40))).toBe(48);
-    expect(minutesUntil(at(15, 0, 50), at(14, 12, 40))).toBe(48);
-    expect(minutesUntil(at(15), at(14, 51))).toBeNull();
-    expect(minutesUntil(at(18), at(14, 51))).toBeNull();
-    expect(endFor(block(at(9), at(18)), at(9))).toBe(at(12));
-  });
-  it("does not run into what starts in the minute it ends", () => {
-    const review = { title: "Design review", start: at(15), team: false };
-    expect(runsInto(review, 48, at(14, 12, 40))).toBe(false);
-    expect(runsInto(review, 49, at(14, 12, 40))).toBe(true);
-    expect(cutShort([review], at(15, 0, 40), at(14, 30))).toBeNull();
-    expect(cutShort([review], at(15, 1), at(14, 30))?.event).toBe(review);
-  });
-  it("comes with the hand-off when the minutes are a length, counted from when it was sent", () => {
-    const now = at(14), here = { workspace: "ws1" }, task = { id: "tsk_1", title: "Post" };
-    expect(handedTask({ task, minutes: 48, at: now - 1000 }, here, now)?.until).toBe(now - 1000 + 48 * 60_000);
-    for (const minutes of [9, 181, 12.5, "48", null, undefined]) expect(handedTask({ task, minutes, at: now }, here, now)).toEqual({ taskId: "tsk_1", title: "Post", place: here });
-    expect(handedTask({ task, minutes: 48 }, here, now)).not.toHaveProperty("until");
-  });
+it("ends a block with the time block that is on, and stays between 10 and 180 minutes", () => {
+  const b = { key: "k", title: "t", start: at(10), end: at(11) };
+  expect(lengthOf(b, at(10, 13), 25)).toBe(47);
+  expect(lengthOf(b, at(10, 53), 25)).toBe(10);
+  // Never a moment past its end, where the next one may start.
+  expect(lengthOf(b, at(10, 13) - 20_000, 25)).toBe(47);
+  // An event before that ends it sooner; one straight after leaves it alone, and so does one that is too close.
+  const event = (h: number, m: number) => ({ title: "Review", start: at(h, m), team: false });
+  expect(lengthOf(b, at(10), 25, event(10, 45))).toBe(40);
+  expect(lengthOf(b, at(10), 25, event(11, 0))).toBe(60);
+  expect(lengthOf(b, at(10), 25, event(10, 12))).toBe(60);
+  expect(lengthOf(b, at(9), 25)).toBe(60);
+  expect(lengthOf({ ...b, end: at(16) }, at(10), 25)).toBe(180);
+  expect(lengthOf({ key: "k", title: "t", minutes: 90 }, at(10), 25)).toBe(90);
+  expect(lengthOf({ key: "k", title: "t" }, at(10), 50)).toBe(50);
 });
 
-it("a planned time is named among the day's events, and left out for its own task", () => {
-  const busy = { title: "", start: at(14), team: false }, other = { title: "Lunch", start: at(14), team: true };
-  const planned = [block(at(14), at(15))];
-  expect(besidePlanned([other, busy], planned, undefined)).toEqual([other, { ...busy, title: "Write the launch post" }]);
-  expect(besidePlanned([other, busy, busy], planned, "tsk_1")).toEqual([other, busy]);
-  expect(besidePlanned([other], planned, "tsk_1")).toEqual([other]);
+it("says when in words", () => {
+  const b = { key: "k", title: "t", start: at(10), end: at(11) }, time = (ms: number) => `${new Date(ms).getHours()}h`;
+  expect(leadWords(b, at(10), time)).toBe("Planned now, until 11h");
+  expect(leadWords(b, at(9), time)).toBe("Planned next, 10h to 11h");
+  expect(leadWords({ key: "k", title: "t" }, at(9), time)).toBe("Next on your list for today");
+  expect([laterWords(b, at(9), time), laterWords(b, at(10), time), laterWords({ key: "k", title: "t" }, at(9), time)]).toEqual(["10h to 11h", "Until 11h", ""]);
 });
 
-describe("the time focused on a task", () => {
-  const done = (linkedTaskId: string | undefined, focusedMin: number, h: number) => ({ ...(linkedTaskId ? { linkedTaskId } : {}), focusedMin, completedAt: new Date(at(h)).toISOString(), title: "Secret" });
-  it("adds up its own blocks alone, and says when the last one ended", () => {
-    const log = [done("tsk_1", 40, 9), done("tsk_2", 25, 10), done(undefined, 25, 11), done("tsk_1", 60, 12), done("tsk_1", 0, 13)];
-    expect(taskTime(log, "tsk_1", 200)).toEqual({ minutes: 100, last: at(12) });
-    expect(taskTime(log, "tsk_9", 200)).toEqual({ minutes: 0 });
-    expect(taskTime(log, undefined, 200)).toEqual({ minutes: 0 });
-  });
-  it("says from when it counts once older blocks are no longer kept", () => {
-    expect(taskTime([done("tsk_2", 40, 9), done("tsk_1", 40, 10)], "tsk_1", 2)).toEqual({ minutes: 40, last: at(10), since: at(9) });
-  });
-  it("is answered to Board and the person, and to nobody else", async () => {
-    expect(mayAskTaskTime({ kind: "user" }, "run_1")).toBe(false);
-    const ask = (actor: unknown, task?: string) => (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<unknown>>)["focus.task.time.v1"]?.({ task: "tsk_1" }, {
-      actor, context: { workspace: "ws" }, settings: {}, ...(task ? { task } : {}),
-      cap: async (_c: string, _op: string, a: { key: string }) => ({ value: a.key === "focus.digests" ? [done("tsk_1", 40, 9)] : null }),
-    } as unknown as WorkerCtx);
-    expect(await ask({ kind: "app", appId: "dev.mini.teamboard" })).toEqual({ minutes: 40, last: at(9) });
-    expect(await ask({ kind: "user" })).toEqual({ minutes: 40, last: at(9) });
-    for (const actor of [{ kind: "app", appId: "dev.mini.notes" }, { kind: "agent" }, { kind: "external" }]) await expect(ask(actor)).rejects.toMatchObject({ code: "forbidden" });
-  });
+it("remembers what was put aside for today only", () => {
+  const s = withSkip(parseSkips(undefined, at(10)), "a");
+  expect(s).toEqual({ day: DAY, keys: ["a"] });
+  expect(withSkip(s, "a")).toBe(s);
+  expect(parseSkips(s, at(23)).keys).toEqual(["a"]);
+  expect(parseSkips(s, at(24)).keys).toEqual([]);
+  expect(withoutSkip(s, "a").keys).toEqual([]);
+  expect(parseSkips({ day: DAY, keys: [1, "b"] }, at(1)).keys).toEqual(["b"]);
+});
+
+it("takes a task id only when it looks like one", () => {
+  expect([taskIdOf("tsk_1a"), taskIdOf(""), taskIdOf("a b"), taskIdOf(4), taskIdOf("x".repeat(101)), taskIdOf("<b>")]).toEqual(["tsk_1a", "", "", "", "", ""]);
 });

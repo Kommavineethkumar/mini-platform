@@ -11,6 +11,7 @@ import { explain } from "./core";
 import type { Person, Task } from "./core";
 import { dayLabel } from "./plan";
 import type { BoardApi } from "./portal";
+import { pickName } from "./boardPeople";
 import { draftFrom, isDecision, versionState, workDecisionState } from "./decisions";
 import type { DecisionEvidenceView, DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "./decisions";
 import { confirmedAffectedWork, decisionImpactBinding, decisionImpactScope, type DecisionImpactBinding, type DecisionImpactScope, type ImpactWork } from "./decisionImpact";
@@ -351,7 +352,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
             onCompositionStart={() => beginText("rationale")} onCompositionEnd={e => finishText("rationale", e.currentTarget.value)} onInput={(e) => editDraft(d => ({ ...d, rationale: (e.target as HTMLTextAreaElement).value }))} />
           <label class="lbl" for="dr-owner">Owner</label>
           <select id="dr-owner" class="inp" disabled={busy} value={draft.ownerId} onChange={(e) => editDraft(d => ({ ...d, ownerId: (e.target as HTMLSelectElement).value }))}>
-            {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
+            {people.map((p) => <option key={p.id} value={p.id}>{pickName(p, meId)}</option>)}
           </select>
           <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} disabled={busy} onInput={(v) => editDraft(d => ({ ...d, reviewDate: v || null }))} />
           {(evidenceChoices.length > 0 || unavailableEvidence.length > 0) && (
@@ -476,7 +477,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
               <li key={w.decision.taskId}>
                 <b>{w.decision.title}</b> <Pill kind={s ? (s.applies ? "ok" : "warn") : "neutral"}>{s ? (s.applies ? "Applies" : "Changed") : "Last confirmed"}</Pill>
                 <div class="muted">{s?.text ?? `Reviewed under version ${w.reviewedUnder.version}`} · reviewed {ago(w.reviewedAt)}</div>
-                <details>
+                <details class="set-disc">
                   <summary>Version that applied when reviewed</summary>
                   <VersionBody v={w.reviewedUnder} />
                 </details>

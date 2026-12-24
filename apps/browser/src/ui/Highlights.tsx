@@ -5,8 +5,8 @@
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { useRowMotion, useStepSettle } from "./rowMotion";
-import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented } from "@mini/kit";
+import { useStepSettle } from "./rowMotion";
+import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented, useListMotion } from "@mini/kit";
 import {
   HIGHLIGHT_COLORS, LIMITS, NOTES_TAG, ago, inReadingOrder, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
   type Echo, type HighlightColor, type HighlightPart, type PageSource,
@@ -18,8 +18,11 @@ import {
   forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, recolorHighlightWithKey, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
 } from "../highlights";
 import { copyText } from "../clipboard";
+import { copyRich } from "../clipboardRich";
+import { escapeHtml, markdownWithSource, quoteHtml, sourceHtml } from "../core/copySource";
 import { focusFell } from "./focusFell";
 import { quietToast } from "../live";
+import { highlightsBoard, sendToBoard } from "../boardSend";
 import { mini } from "../mini";
 import { kinPageFor, openKin, type KinPageRow } from "../kinPage";
 import { ListFilterField } from "./ListFilterField";
@@ -408,7 +411,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   // question's safe answer, or to the rail once it is empty.
   const rail = useRef<HTMLElement>(null);
   // Only what the rail's own rows do: a passage marked in the article lands here and the others make room for it.
-  useRowMotion(rail, items.map((h) => h.id), { ready: view === "page", view: page.url, layout: editing?.id });
+  useListMotion(rail, items.map((h) => h.id), { ready: view === "page", view: page.url, layout: editing?.id });
   useStepSettle(view, () => rail.current?.querySelectorAll(":scope > :not(.hl-head, .hl-views, .sr-only)"));
   const removedAt = useRef<number>();
   useLayoutEffect(() => {
@@ -429,6 +432,12 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const copy = async (text: string, what: string) => {
     const ok = await copyText(text, currentRail);
     if (currentRail()) quietToast(ok ? `${what} copied` : "Couldn't copy. Select the text and copy it instead.");
+  };
+  /** This page's highlights with the page they are from under them, so a pasted quote can be opened again. */
+  const copyFrom = async (these: readonly RailItem[], what: string) => {
+    const html = inReadingOrder(these).map((h) => quoteHtml(quoteOf(h)) + (h.note ? `<p>${escapeHtml(h.note).replace(/\n/g, "<br>")}</p>` : "")).join("");
+    const ok = await copyRich({ text: markdownWithSource(gatheredMarkdown(these), page), html: html + sourceHtml(page) }, currentRail);
+    if (currentRail()) quietToast(ok ? `${what} copied with ${these.length === 1 ? "its" : "their"} source` : "Couldn't copy. Select the text and copy it instead.");
   };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
   const visible = useRef(true);
@@ -509,20 +518,29 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     if (highlightsToNotes({ title: readingNoteTitle(q, onSite), markdown: forNotes(r.text), private: page.private }) && r.cut)
       quietToast(`Notes got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
   };
+  // One press sends once: the apps are asked first, which can take a moment.
+  const boarding = useRef(false);
+  const toBoard = (board: Parameters<typeof sendToBoard>[0]) => {
+    if (boarding.current || !visible.current || workspace !== mini.context?.workspace) return;
+    boarding.current = true;
+    void sendToBoard(board, { private: page.private }).finally(() => { boarding.current = false; });
+  };
   return (
     <aside ref={rail} tabIndex={-1} class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
       <div class="hl-head">
         <span class="cap">Highlights{view === "page" ? (items.length ? ` · ${items.length}` : "") : ` · ${onSite || q.trim() ? shownCount : total}`}</span>
         {view === "page" && items.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
-          <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copy(gatheredMarkdown(items), "Highlights")} />
+          <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copyFrom(items, items.length === 1 ? "Highlight" : "Highlights")} />
           <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => toNotes(items)} />
+          <IconButton icon="grid" size={14} label="Put on a board" onClick={() => toBoard(highlightsBoard([{ url: page.url, title: page.title, items }]))} />
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
           <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
           {/* No Kin link here: these are many pages' highlights, and no one tab shows them. */}
           <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={readingToNotes} />
+          <IconButton icon="grid" size={14} label="Put these on a board" onClick={() => toBoard(highlightsBoard(pages, readingNoteTitle(q, onSite)))} />
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">
@@ -572,7 +590,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                   }
                   setEditing({ id: h.id, original: h.note, row: (e.currentTarget as HTMLButtonElement).closest("li"), scope: railScope });
                 }} /></span>
-                <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
+                <IconButton icon="copy" size={13} label="Copy" onClick={() => void copyFrom([h], "Highlight")} />
                 <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />
                 <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
                 <IconButton icon="trash" size={13} label="Remove" onClick={() => { removedAt.current = index; void forgetHighlight(page, h.id).catch(fail); }} />

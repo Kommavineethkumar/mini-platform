@@ -6,14 +6,22 @@
 // from ("> — Source: Title · papers/a.pdf, page 3") and Notes' "Kept about this" for that document finds it. A PDF picked from
 // the computer has no workspace path: it is cited by its title and page in the text, as before, and has no document to look up.
 // Nothing else leaves: no file bytes, no other pages, no reading position beyond the page, no review.
+import { parseSource, type SourceRef } from "@mini/sdk";
+
 export const NOTES_APP = "dev.mini.notes";
 /** Characters of a selection or a page's text handed over (Notes' sheet keeps at most 20 000 of a selection). */
 export const MAX_SHARED_TEXT = 20_000;
 const MAX_TITLE = 300;
 
-export interface OpenDoc { title: string; path: string; page: number }
+/** `web`: the address on the web the PDF came from, when the Browser said so (home/home.ts). */
+export interface OpenDoc { title: string; path: string; page: number; web?: string }
 
-const where = (d: OpenDoc) => (d.path ? { path: d.path, page: d.page } : {});
+const where = (d: OpenDoc) => (d.path ? { path: d.path, page: d.page, ...(d.web ? { web: d.web } : {}) } : {});
+
+/** The Reader's citation, with the address the PDF came from on a line of its own. */
+export const citeWithWeb = (citation: string, web: string | undefined): string => (web ? `${citation}\n${web}` : citation);
+/** Words for the Agent, with the address the PDF came from after them. The Agent opens nothing by itself. */
+export const textWithWeb = (text: string, web: string | undefined): string => (web && text ? `${text}\n\nThis PDF came from ${web}` : text);
 
 /**
  * The `share.text` intent for "Save selection to Notes" (the selection) or "Save page to Notes" (the page's text). `citation`
@@ -30,7 +38,7 @@ export function shareText(d: OpenDoc, selection: string, pageText: string, citat
 /** Notes' capture view params for "Save PDF to Notes": the document itself, as a bookmark at the page on screen. Null without a path. */
 export function documentCapture(d: OpenDoc): { app: string; view: "capture"; slot: "pane"; params: { capture: Record<string, unknown> } } | null {
   if (!d.path) return null;
-  return { app: NOTES_APP, view: "capture", slot: "pane", params: { capture: { title: d.title.slice(0, MAX_TITLE), path: d.path, page: d.page, app: "Reader", prefer: "bookmark" } } };
+  return { app: NOTES_APP, view: "capture", slot: "pane", params: { capture: { title: d.title.slice(0, MAX_TITLE), ...where(d), app: "Reader", prefer: "bookmark" } } };
 }
 
 /** Notes' "Kept about this" panel for the open document (subject `document`: path, page, title). Null without a path. */
@@ -38,3 +46,10 @@ export function keptAboutView(d: OpenDoc): { app: string; view: "about"; slot: "
   if (!d.path) return null;
   return { app: NOTES_APP, view: "about", slot: "sidebar-panel", params: { path: d.path, page: d.page, title: d.title.slice(0, 200) } };
 }
+
+/**
+ * Where words handed to the Agent came from: this PDF at `page`, with the words when some were chosen, so the chat can open the
+ * PDF at them again (docs/design/sources.md). Null for a PDF picked from the computer, which has no path to open.
+ */
+export const passageSource = (d: { title: string; path: string }, page: number, quote = ""): SourceRef | null =>
+  (d.path ? parseSource({ kind: "document", path: d.path, page, title: d.title, quote }) : null);

@@ -4,9 +4,9 @@
 import { Button } from "@mini/kit";
 import { cableLine } from "../../state/cables";
 import { cables, crossingLine, crossings, liveCables, pauseCable, undoCrossing, unplugCable } from "../../state/cablesStore";
-import { appById } from "../../state/store";
+import { appWords } from "../../state/askWords";
 
-const nameOf = (app: string): string => appById.value.get(app)?.manifest.name ?? app;
+const nameOf = appWords;
 const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export function CablesNow() {

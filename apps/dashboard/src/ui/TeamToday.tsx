@@ -3,16 +3,16 @@
 // room). App.tsx mounts it only while it is not hidden and nothing else asks for the first look. Words, days and what counts
 // are in core/teamToday.ts, the room in teamTodayState.ts.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, MenuItem, Popover, useCollabRoom, useListMotion } from "@mini/kit";
+import { Button, Icon, MenuItem, useCollabRoom, useListMotion } from "@mini/kit";
 import { LINE_MAX, linesNow, plain, togetherToday, whenWords, type ShownLine, type TeamLine } from "../core/teamToday";
 import { SCHEDULE_APP } from "../core/briefing";
 import type { Store } from "../store";
 import { TeamToday, VIEW_ONLY } from "../teamTodayState";
-import { audience, redact } from "./Redacted";
+import { toBar } from "./ctx";
+import { ForEveryone, MoreMenu } from "./MoreMenu";
+import { audience, showsAll } from "./Redacted";
 
-const MENU_WIDTH = 220;
 const SHOWN = 6;
-const full = (privacy: string | undefined) => redact({ kind: "list", items: [] }, privacy).level === "full";
 
 /** The card, once the Dashboard has been on screen: a page opened out of sight joins no room. */
 export function TeamTodayCard({ store, pressed }: { store: Store; /** Opened by a press: the keyboard goes to the box. */ pressed?: boolean }) {
@@ -34,13 +34,13 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const card = useRef<HTMLElement>(null);
   useEffect(() => { if (pressed) card.current?.querySelector<HTMLElement>(".tt-in, .tt-mine, button")?.focus(); }, []);
 
-  if (!scope || status === "access-removed" || !full("private")) return null;
+  if (!scope || status === "access-removed" || !showsAll("private")) return null;
   const me = scope.self?.id;
   const { mine, others } = linesNow(entries, me, now);
   // Until the room is open the shell's word on the role stands, so the box does not jump in later.
   const canWrite = room ? !readOnly : scope.capabilities.canWrite && !!me;
   const read = team.schedule.value;
-  const together = read && full(read.privacy) ? togetherToday(read.out, now) : { events: [], more: false };
+  const together = read && showsAll(read.privacy) ? togetherToday(read.out, now) : { events: [], more: false };
   const here = new Set(peers.map((p) => p.id));
   const lines = !canWrite && mine ? [mine, ...others] : others;
   const some = lines.length > 0 || together.events.length > 0;
@@ -48,19 +48,21 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   if (team.failed.value && !room) return (
     <section class="tt" aria-labelledby="tt-title" data-testid="team-today">
       <h2 id="tt-title" class="sr">Team today</h2>
-      <div class="tt-row">
+      <div key="row" class="tt-row">
         <p class="tt-view" role="status">Team today could not be opened.</p>
         <Button size="sm" onClick={() => { void team.retry().then(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(".tt .tt-in, .tt .tt-mine, .tt button")?.focus())); }}>Try again</Button>
         <More store={store} />
       </div>
     </section>
   );
+  const more = <More store={store} onRemove={mine && canWrite ? () => { void team.remove().then(() => card.current?.querySelector<HTMLElement>(".tt-in, .tt-mine")?.focus()); } : undefined} />;
   return (
     <section ref={card} class="tt" aria-labelledby="tt-title" data-testid="team-today" data-mini-region="team-today" data-mini-region-label="Team today">
-      <h2 id="tt-title" class={some ? "tt-title" : "sr"}>Team today</h2>
-      <div class="tt-row">
+      {/* The menu stands beside the title, as in the cards around it. With nothing written the title is not drawn, so it stands beside the box. */}
+      {some ? <div class="cu-head"><h2 id="tt-title" class="tt-title">Team today</h2>{more}</div> : <h2 id="tt-title" class="sr">Team today</h2>}
+      <div key="row" class="tt-row">
         {canWrite ? <Mine team={team} mine={mine} now={now} offline={status === "offline"} /> : <p class="tt-view">{VIEW_ONLY}</p>}
-        <More store={store} onRemove={mine && canWrite ? () => { void team.remove().then(() => card.current?.querySelector<HTMLElement>(".tt-in, .tt-mine")?.focus()); } : undefined} />
+        {!some && more}
       </div>
       {lines.length > 0 && <Lines lines={lines} me={me} here={here} now={now} />}
       {together.events.length > 0 && (
@@ -168,26 +170,18 @@ function Lines({ lines, me, here, now }: { lines: ShownLine[]; me: string | unde
 }
 
 function More({ store, onRemove }: { store: Store; onRemove?: () => void }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const pick = (fn: () => void) => () => { setMenu(null); fn(); };
   const hide = () => {
     store.showTeam(false);
     store.say("Team today is hidden for you. To show it again, press Edit, then More.", "info");
-    // The way back is where the keyboard goes.
-    document.querySelector<HTMLElement>('.bar [aria-keyshortcuts="E"]')?.focus();
+    toBar(); // the way back is there
   };
   return (
-    <>
-      <IconButton icon="more" label="More for Team today" haspopup="menu" expanded={!!menu} onClick={(e) => {
-        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
-      }} />
-      {menu && (
-        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="More for Team today" onClose={() => setMenu(null)}>
-          {onRemove && <MenuItem icon="trash" onClick={pick(onRemove)}>Remove my line</MenuItem>}
-          <MenuItem icon="eyeoff" onClick={pick(hide)}>Hide Team today</MenuItem>
-        </Popover>
-      )}
-    </>
+    <MoreMenu label="More for Team today">{(pick) => (
+      <>
+        <ForEveryone store={store} pick={pick} />
+        {onRemove && <MenuItem icon="trash" onClick={pick(onRemove)}>Remove my line</MenuItem>}
+        <MenuItem icon="eyeoff" onClick={pick(hide)}>Hide Team today</MenuItem>
+      </>
+    )}</MoreMenu>
   );
 }

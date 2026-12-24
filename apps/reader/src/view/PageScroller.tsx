@@ -6,7 +6,7 @@
 // layout sees the pane without it, and `.pages` sits inside it, so page 1 clears the toolbar at the top.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ZOOM_MAX, ZOOM_MIN } from "../core";
+import { ZOOM_MAX, ZOOM_MIN, type Rotation } from "../core";
 import type { PdfDocument } from "../pdf";
 import {
   CSS_PER_PT, jumpOffsets, layoutPages, PAD, readingAt, reportedPage, restoredEdge, sameShown, shownAt, spotAt, stepPage, viewPointAt, type Layout, type PageBox,
@@ -16,11 +16,13 @@ import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn 
 import type { LinkTarget } from "./links";
 import type { Passage } from "../labs/passage";
 import type { FindOptions } from "./find";
-import { boxStyle, PageView, type PageFind } from "./PageView";
+import { boxStyle, PageView, type DrawnPage, type PageFind } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
 import { rectOnPage, type PageRect } from "../placeLight";
 import { lineBoxes, type Box, type Hue } from "../study/model";
+import { dotAt } from "./dotPlace";
+import { rangeText } from "../selectionPages";
 
 export interface PageScrollerHandle {
   /** Bring `page` into view. `pos` is a point on the page as fractions of its box (0..1 from the left and from the top);
@@ -29,7 +31,7 @@ export interface PageScrollerHandle {
   /** Bring the current find mark on `page` to the centre of the view, or as near as the scroll range allows. With the
    *  mark drawn this is one jump; otherwise the page comes into view first and the mark is centred once it is drawn.
    *  The scroller always gives it; it is optional only so a stand-in handle need not. */
-  showMark?(page: number): void;
+  showMark?(page: number, kind?: MarkKind): void;
   /** Where the view is: the page at its leading edge and the point on that page at the pane's top-left, as fractions of
    *  its box (`x` only when the pages are wider than the pane, or along a horizontal scroll). Null with no layout yet.
    *  Read only on the person's press, to keep a place (place.ts). Optional, as `showMark` is. */
@@ -53,13 +55,21 @@ export interface StudyMark {
   strength?: "new" | "due" | "fading" | "held";
   /** Recall (Labs): the passage is being recalled, so it is covered where it was read. */
   covered?: boolean;
+  /** Team highlights (Labs): a teammate's, in their colour and shape. `slot`: how many others start on the same line. */
+  peer?: { hue: number; glyph: string; slot: number };
 }
 export interface ScrollerStudy { marks: StudyMark[]; onPick(id: string): void }
 
 /** What find marks on the pages: the query and options, and the current hit, marked apart on its page. */
 export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: number; ordinal: number } | null;
   /** One passage on one page to light instead (the Labs tools), with no query. */
-  passage?: Passage & { page: number } }
+  passage?: Passage & { page: number;
+    /** The words of it that run on to the next page. */
+    tail?: { page: number; text: string } } }
+
+/** Which current mark to go to: Find's (and the Labs tools'), or the review note's. */
+export type MarkKind = "find" | "note";
+const MARK_OF: Record<MarkKind, string> = { find: ".mark.current", note: ".note-marks [data-current] .note-line" };
 
 /** How long a `showMark` waits for its mark to be drawn before giving up. */
 const MARK_WAIT_MS = 3000;
@@ -84,6 +94,8 @@ export interface PageScrollerProps {
   study?: ScrollerStudy | null;
   /** Something more to lay over a page near the view (the Labs tools), placed by its box. */
   over?: (box: PageBox) => ComponentChildren;
+  /** Something to lay over a drawn page that finds its place in the page's own text (review notes). */
+  overDrawn?: (drawn: DrawnPage) => ComponentChildren;
   handle(h: PageScrollerHandle | null): void;
 }
 
@@ -140,7 +152,7 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
  *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
-export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, handle }: PageScrollerProps) {
+export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, overDrawn, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
@@ -464,15 +476,15 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   }, [settleGesture, applyPending]);
 
   /** Where the current find mark on `page` is, as fractions of the page's box, or null while none is drawn. */
-  const markAt = (page: number): PagePos | null => {
-    const el = hostRef.current?.querySelector(`.page[data-page="${page}"]`), mark = el?.querySelector(".mark.current");
+  const markAt = (page: number, kind: MarkKind): PagePos | null => {
+    const el = hostRef.current?.querySelector(`.page[data-page="${page}"]`), mark = el?.querySelector(MARK_OF[kind]);
     if (!el || !mark) return null;
     const pr = el.getBoundingClientRect(), mr = mark.getBoundingClientRect();
     if (!(pr.width > 0 && pr.height > 0)) return null;
     return { x: (mr.left + mr.width / 2 - pr.left) / pr.width, y: (mr.top + mr.height / 2 - pr.top) / pr.height };
   };
-  const showMark = useCallback((page: number) => {
-    const at = markAt(page);
+  const showMark = useCallback((page: number, kind: MarkKind = "find") => {
+    const at = markAt(page, kind);
     if (at) { jump(page, at, true); return; }
     jump(page);
     const host = hostRef.current;
@@ -481,11 +493,11 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       // Checked here too, not only on `scroll`: the mark can be drawn after the reader's move but before its scroll event.
       const el = scrollPane();
       if (el && !pending.current && !atSpot(el, pin.current)) { stopMarkWatch(); return; }
-      const now = markAt(page);
+      const now = markAt(page, kind);
       if (now) jump(page, now, true); // which stops the watch
     });
     const timer = setTimeout(stopMarkWatch, MARK_WAIT_MS);
-    watch.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    watch.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-current"] });
     markWatch.current = { stop: () => { watch.disconnect(); clearTimeout(timer); } };
   }, [jump]);
   useEffect(() => stopMarkWatch, []);
@@ -701,7 +713,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     const box = (b: DOMRect) => ({ left: b.left, top: b.top, width: b.width, height: b.height });
     // Only the boxes on the page the words start on: a selection running on keeps its words, and is lit where it starts.
     const rects = lineBoxes(Array.from(on.r.getClientRects(), box), box(on.at.getBoundingClientRect()));
-    const quote = on.r.toString();
+    const quote = rangeText(on.r);
     return quote.trim() ? { page: on.page, rects, quote } : null;
   }, [pickedOnPage]);
   const selectionEnd = useCallback((): { x: number; y: number; top: number } | null => {
@@ -723,6 +735,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const hitFind = useMemo<PageFind | null>(() => (fq && fOpts && hitOrdinal >= 0 ? { query: fq, opts: fOpts, current: hitOrdinal } : null), [fq, fOpts, hitOrdinal]);
   const passage = find?.passage;
   const litFind = useMemo<PageFind | null>(() => (passage && fOpts ? { query: "", opts: fOpts, current: null, passage } : null), [passage, fOpts]);
+  const tail = passage?.tail;
+  const tailFind = useMemo<PageFind | null>(() => (tail && fOpts ? { query: "", opts: fOpts, current: null, passage: tail } : null), [tail, fOpts]);
 
   const p = pane;
   if (!layout || !p) return <div class="pages" ref={hostRef} data-mini-region="off" />;
@@ -746,9 +760,9 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
             queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
-            find={litFind && b.page === passage?.page ? litFind : b.page === hitPage ? hitFind : pageFind} />
+            find={litFind && b.page === passage?.page ? litFind : tailFind && b.page === tail?.page ? tailFind : b.page === hitPage ? hitFind : pageFind} over={overDrawn} />
         : empty(b))}
-      {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} />}
+      {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} rotation={view.rotation} />}
       {over && layout.boxes.map((b) => (near.has(b.page) ? over(b) : null))}
       {lit && litBox && (
         <div class="placeLit" aria-hidden="true" data-place-lit={lit.out ? "out" : "on"}
@@ -760,10 +774,10 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
 
 /**
  * Study (Labs): each kept excerpt's lines, softly tinted over its page (they take no press, so the words stay selectable),
- * and a dot in the page's left margin beside its first line that opens its card. Drawn from the layout's own boxes, so they
+ * and a dot in the page's margin at the start of its first line (a teammate's: at its end) that opens its card. Drawn from the layout's own boxes, so they
  * follow zoom; only on pages near the view.
  */
-function StudyLayer({ layout, near, study }: { layout: Layout; near: ReadonlySet<number>; study: ScrollerStudy }) {
+function StudyLayer({ layout, near, study, rotation }: { layout: Layout; near: ReadonlySet<number>; study: ScrollerStudy; rotation: Rotation }) {
   const boxes = new Map(layout.boxes.map((b) => [b.page, b]));
   return (
     <>
@@ -771,15 +785,16 @@ function StudyLayer({ layout, near, study }: { layout: Layout; near: ReadonlySet
         const b = boxes.get(m.page);
         const first = m.rects[0];
         if (!b || !near.has(m.page) || !first) return null;
+        const dot = dotAt(first, b, rotation, m.peer?.slot);
         return (
-          <div key={m.id} class="studyMarks" data-hue={m.hue} data-focused={m.focused ? "" : undefined} data-covered={m.covered ? "" : undefined}>
+          <div key={m.id} class="studyMarks" data-hue={m.peer ? undefined : m.hue} data-peer-hue={m.peer?.hue} data-turned={m.peer && rotation ? rotation : undefined} data-focused={m.focused ? "" : undefined} data-covered={m.covered ? "" : undefined}>
             {m.rects.map((r, i) => (
               <div key={i} class="studyMark" aria-hidden="true"
                 style={{ left: `${b.x + r.x * b.w}px`, top: `${b.y + r.y * b.h}px`, width: `${r.w * b.w}px`, height: `${r.h * b.h}px` }} />
             ))}
             <button type="button" class="studyDot" aria-label={m.label} title={m.label} data-strength={m.strength}
-              style={{ left: `${b.x + Math.max(0, first.x * b.w - 14)}px`, top: `${b.y + (first.y + first.h / 2) * b.h}px` }}
-              onClick={(e) => { e.stopPropagation(); study.onPick(m.id); }} />
+              style={{ left: `${b.x + dot.x}px`, top: `${b.y + dot.y}px` }}
+              onClick={(e) => { e.stopPropagation(); study.onPick(m.id); }}>{m.peer && <span class="peer-glyph" aria-hidden="true">{m.peer.glyph}</span>}</button>
           </div>
         );
       })}

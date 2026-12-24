@@ -1,0 +1,239 @@
+import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import {
+  changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
+  type Chore, type ChoreFields, type ChoreRow, type PutOffBy,
+} from "./core";
+import { dateText, daysBetween, isDay, localDay } from "./days";
+import { doneScreen, dueWidget } from "./glances";
+import { remind } from "./remind";
+
+/** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
+export interface Undo { action: string; input: Record<string, unknown>; title: string }
+export interface Entry { date: string; note?: string }
+export interface Changed { chore: ChoreRow; undo?: Undo }
+export interface ChoreList { today: string; summary: string; due: number; soon: number; chores: ChoreRow[]; places: string[]; deleted: number }
+interface Which { id?: string; name?: string }
+type AddInput = ChoreFields & { lastDone?: string };
+
+export type Actions = {
+  "chores.list.v1": { input: { filter?: "due" | "soon" | "all"; place?: string }; output: ChoreList };
+  "chores.last.v1": { input: Which & { limit?: number }; output: { chore: ChoreRow; answer: string; history: Entry[]; total: number } };
+  "chores.done.v1": { input: Which & { date?: string; note?: string }; output: Changed & { date: string; already: boolean } };
+  "chores.add.v1": { input: AddInput; output: Changed };
+  "chores.addmany.v1": { input: { chores: AddInput[] }; output: { added: ChoreRow[]; skipped: string[]; undo?: Undo } };
+  "chores.update.v1": { input: ChoreFields & { id: string; paused?: boolean }; output: Changed };
+  "chores.putoff.v1": { input: Which & { by?: PutOffBy; to?: string; clear?: boolean }; output: Changed };
+  "chores.entry.update.v1": { input: { id: string; date: string; to?: string; note?: string }; output: Changed };
+  "chores.entry.remove.v1": { input: { id: string; date: string }; output: Changed };
+  "chores.delete.v1": { input: Which & { ids?: string[] }; output: { deleted: { id: string; name: string }[]; undo: Undo } };
+  "chores.restore.v1": { input: Which & { ids?: string[] }; output: { restored: { id: string; name: string }[]; undo: Undo } };
+  "chores.deleted.v1": { input: Record<string, never>; output: { chores: { id: string; name: string; when: string }[] } };
+  "chores.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
+  "chores.widget.due.v1": { input: Record<string, never>; output: WidgetData };
+  "chores.launcher.done.v1": { input: { query?: string }; output: LauncherAnswer };
+};
+
+const KEY = "chore:";
+/** A deleted chore waits here, history and all, so it can come back. */
+const GONE = "gone:";
+const GONE_DAYS = 30;
+const GONE_MAX = 50;
+const BATCH_MAX = 50;
+interface Gone { on: string; chore: Chore }
+
+const today = () => localDay(Date.now());
+const notThere = () => problem("That chore is not there any more.", "not_found");
+const newId = (n = 0) => `${Date.now().toString(36)}${n.toString(36).padStart(2, "0")}${Math.random().toString(36).slice(2, 6)}`;
+
+async function prefix(ctx: WorkerCtx, at: string): Promise<{ key: string; value: unknown }[]> {
+  return (await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: at, limit: 2000 })).entries;
+}
+const readAll = async (ctx: WorkerCtx): Promise<Chore[]> => (await prefix(ctx, KEY)).flatMap((e) => readChore(e.value) ?? []);
+async function readGone(ctx: WorkerCtx): Promise<Gone[]> {
+  return (await prefix(ctx, GONE)).flatMap((e) => {
+    const v = e.value as Partial<Gone> | null, chore = readChore(v?.chore);
+    return chore && isDay(v?.on) ? [{ on: v.on, chore }] : [];
+  });
+}
+
+async function idOf(ctx: WorkerCtx, i: Which): Promise<string> {
+  if (typeof i.id === "string" && i.id) return i.id;
+  if (typeof i.name !== "string") throw problem("Say which chore, by its name.");
+  return findByName(await readAll(ctx), i.name).id;
+}
+
+/** Changes one record as it is now. Someone else changing it in the same moment means reading it again, never overwriting them. */
+async function change(ctx: WorkerCtx, id: string, make: (c: Chore) => Chore): Promise<{ before: Chore; after: Chore }> {
+  const key = KEY + id;
+  for (let i = 0; i < 5; i++) {
+    const { value } = await ctx.cap<{ value: unknown }>("storage.kv", "get", { key });
+    const before = readChore(value);
+    if (!before) throw notThere();
+    const after = make(before);
+    if (after === before) return { before, after };
+    const r = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchange", { key, expected: { present: true, value }, replacement: { present: true, value: after } });
+    if (r.swapped) return { before, after };
+  }
+  throw problem("This chore is being changed somewhere else. Try again in a moment.", "conflict");
+}
+
+/** Writes and removals that happen together or not at all: a chore is never in neither place. */
+const batch = (ctx: WorkerCtx, entries: Record<string, unknown>, deleteKeys: string[] = []) => ctx.cap("storage.kv", "compareExchangeMany", { checks: {}, entries, deleteKeys });
+
+const undoAdd = (added: readonly Chore[]): Undo => ({
+  action: "chores.delete.v1", input: { ids: added.map((c) => c.id) }, title: added.length === 1 && added[0] ? `Remove “${added[0].name}” again` : `Remove these ${added.length} chores again`,
+});
+
+/** The chores an input names: by `ids`, else one by `id` or `name`. */
+function pick(all: readonly Chore[], i: Which & { ids?: string[] }): Chore[] {
+  if (i.ids === undefined && i.id === undefined) return [findByName(all, i.name ?? "")];
+  const ids = i.ids ?? [i.id];
+  if (!Array.isArray(ids) || !ids.length || ids.length > BATCH_MAX) throw problem(`Give from 1 to ${BATCH_MAX} chores at a time.`);
+  const found = all.filter((c) => ids.includes(c.id));
+  if (!found.length) throw notThere();
+  return found;
+}
+const named = (chores: readonly Chore[]) => chores.map((c) => ({ id: c.id, name: c.name }));
+const nameList = (chores: readonly Chore[]) => (chores.length === 1 && chores[0] ? `“${chores[0].name}”` : `${chores.length} chores`);
+
+function full(have: number, adding: number): void {
+  if (have + adding > CHORES_MAX) throw problem(`Chores holds at most ${CHORES_MAX}. Delete some you no longer need first.`, "conflict");
+}
+
+export default defineWorker<Actions>({
+  async "chores.list.v1"(input, ctx) {
+    const day = today();
+    const [all, gone] = await Promise.all([readAll(ctx), ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: GONE })]);
+    const rows = all.map((c) => rowOf(c, day)).sort(compareRows);
+    const { filter = "all", place } = input ?? {};
+    const wanted = place?.trim().toLowerCase();
+    return {
+      today: day, summary: summaryText(rows, day),
+      due: rows.filter((r) => r.status === "due").length, soon: rows.filter((r) => r.status === "soon").length,
+      chores: rows.filter((r) => (filter === "all" || r.status === "due" || (filter === "soon" && r.status === "soon")) && (!wanted || r.place?.toLowerCase() === wanted)),
+      places: [...new Map(rows.flatMap((r) => (r.place ? [[r.place.toLowerCase(), r.place] as const] : []))).values()].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1)),
+      deleted: gone.keys.length,
+    };
+  },
+
+  async "chores.last.v1"(input, ctx) {
+    const day = today();
+    const chore = input?.id ? readChore((await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: KEY + input.id })).value) : findByName(await readAll(ctx), input?.name ?? "");
+    if (!chore) throw notThere();
+    const row = rowOf(chore, day);
+    const limit = Math.max(1, Math.floor(input.limit ?? 5));
+    const history = chore.log.slice(-limit).reverse().map((date) => ({ date, ...(chore.logNotes[date] ? { note: chore.logNotes[date] } : {}) }));
+    return { chore: row, answer: lastSentence(row, day), history, total: chore.log.length };
+  },
+
+  async "chores.done.v1"(input, ctx) {
+    const day = today(), date = input?.date ? parsePast(input.date, day) : day, note = parseNote(input?.note);
+    const { before, after } = await change(ctx, await idOf(ctx, input ?? {}), (c) => markDone(c, date, note).chore);
+    const already = before.log.includes(date);
+    return {
+      chore: rowOf(after, day), date, already,
+      ...(already ? {} : { undo: { action: "chores.entry.remove.v1", input: { id: after.id, date }, title: `Take back “${after.name}” done ${date === day ? "today" : `on ${dateText(date, day)}`}` } }),
+    };
+  },
+
+  async "chores.add.v1"(input, ctx) {
+    const day = today(), all = await readAll(ctx);
+    const chore = newChore(newId(), input ?? {}, day);
+    if (nameTaken(all, chore.name)) throw problem(`You already have a chore called “${chore.name}”.`, "conflict");
+    full(all.length, 1);
+    await ctx.cap("storage.kv", "set", { key: KEY + chore.id, value: chore });
+    return { chore: rowOf(chore, day), undo: undoAdd([chore]) };
+  },
+
+  async "chores.addmany.v1"(input, ctx) {
+    const day = today(), all = await readAll(ctx), wanted = input?.chores;
+    if (!Array.isArray(wanted) || !wanted.length || wanted.length > BATCH_MAX) throw problem(`Give from 1 to ${BATCH_MAX} chores at a time.`);
+    const added: Chore[] = [], skipped: string[] = [];
+    for (const [n, f] of wanted.entries()) {
+      const chore = newChore(newId(n), f ?? {}, day);
+      if (nameTaken([...all, ...added], chore.name)) skipped.push(chore.name); else added.push(chore);
+    }
+    full(all.length, added.length);
+    if (added.length) await batch(ctx, Object.fromEntries(added.map((c) => [KEY + c.id, c])));
+    return { added: added.map((c) => rowOf(c, day)), skipped, ...(added.length ? { undo: undoAdd(added) } : {}) };
+  },
+
+  async "chores.update.v1"(input, ctx) {
+    const day = today(), { id, paused, ...fields } = input ?? {};
+    if (typeof id !== "string") throw problem("Say which chore to change.");
+    if (paused !== undefined && typeof paused !== "boolean") throw problem("“paused” is true or false.");
+    if (fields.name !== undefined) {
+      const all = await readAll(ctx), chore = all.find((c) => c.id === id);
+      if (!chore) throw notThere();
+      const { name } = withFields(chore, { name: fields.name });
+      if (nameTaken(all, name, id)) throw problem(`You already have a chore called “${name}”.`, "conflict");
+    }
+    const { before, after } = await change(ctx, id, (c) => {
+      const next = withFields(c, fields);
+      if (paused === true) next.paused = true; else if (paused === false) delete next.paused;
+      return next;
+    });
+    const was = { name: before.name, rhythm: `${before.every} ${before.unit}`, place: before.place ?? "", notes: before.notes ?? "", months: before.months ?? [], paused: before.paused ?? false };
+    return { chore: rowOf(after, day), undo: { action: "chores.update.v1", input: { id, ...Object.fromEntries(Object.entries(was).filter(([k]) => input[k as keyof typeof was] !== undefined)) }, title: `Change “${before.name}” back` } };
+  },
+
+  async "chores.putoff.v1"(input, ctx) {
+    const day = today(), { by, to, clear } = input ?? {};
+    if (!clear && to === undefined && !["few-days", "week", "month"].includes(by ?? "")) throw problem("Say how long to put it off: a few days, a week or a month, or give a date.");
+    const { before, after } = await change(ctx, await idOf(ctx, input ?? {}), (c) => {
+      const { putOff: _was, ...rest } = c;
+      return clear ? (c.putOff ? rest : c) : { ...rest, putOff: { to: to !== undefined ? parseLater(c, to, day) : putOffTo(rowOf(c, day), by as PutOffBy, day), from: c.log[c.log.length - 1] ?? null } };
+    });
+    const was = rowOf(before, day), id = after.id;
+    return { chore: rowOf(after, day), undo: { action: "chores.putoff.v1", input: was.putOff && was.due ? { id, to: was.due } : { id, clear: true }, title: `Bring “${after.name}” back to its date` } };
+  },
+
+  async "chores.entry.update.v1"(input, ctx) {
+    const day = today(), date = input?.date, to = input?.to === undefined ? date : parsePast(input.to, day);
+    let was = "";
+    const { after } = await change(ctx, input?.id ?? "", (c) => { was = c.logNotes[date] ?? ""; return changeEntry(c, date, to, input.note === undefined ? was : parseNote(input.note)); });
+    return { chore: rowOf(after, day), undo: { action: "chores.entry.update.v1", input: { id: after.id, date: to, to: date, note: was }, title: "Change that date back" } };
+  },
+
+  async "chores.entry.remove.v1"(input, ctx) {
+    const day = today(), date = input?.date;
+    const { before, after } = await change(ctx, input?.id ?? "", (c) => removeEntry(c, date));
+    const note = before.logNotes[date];
+    return { chore: rowOf(after, day), undo: { action: "chores.done.v1", input: { id: after.id, date, ...(note ? { note } : {}) }, title: `Put back “${after.name}” done on ${dateText(date, day)}` } };
+  },
+
+  async "chores.delete.v1"(input, ctx) {
+    const day = today(), [all, gone] = await Promise.all([readAll(ctx), readGone(ctx)]);
+    const chores = pick(all, input ?? {});
+    const old = gone.filter((g) => daysBetween(g.on, day) <= GONE_DAYS).sort((a, b) => (a.on < b.on ? 1 : -1)).slice(0, Math.max(0, GONE_MAX - chores.length));
+    const drop = gone.filter((g) => !old.includes(g)).map((g) => GONE + g.chore.id);
+    await batch(ctx, Object.fromEntries(chores.map((chore) => [GONE + chore.id, { on: day, chore } satisfies Gone])), [...chores.map((c) => KEY + c.id), ...drop]);
+    return { deleted: named(chores), undo: { action: "chores.restore.v1", input: { ids: chores.map((c) => c.id) }, title: `Bring back ${nameList(chores)}` } };
+  },
+
+  async "chores.restore.v1"(input, ctx) {
+    const [all, gone] = await Promise.all([readAll(ctx), readGone(ctx)]);
+    const chores = pick(gone.map((g) => g.chore), input ?? {});
+    full(all.length, chores.length);
+    await batch(ctx, Object.fromEntries(chores.map((c) => [KEY + c.id, c])), chores.map((c) => GONE + c.id));
+    return { restored: named(chores), undo: undoAdd(chores) };
+  },
+
+  async "chores.deleted.v1"(_input, ctx) {
+    const day = today();
+    return { chores: (await readGone(ctx)).sort((a, b) => (a.on < b.on ? 1 : -1)).map((g) => ({ id: g.chore.id, name: g.chore.name, when: g.on === day ? "deleted today" : `deleted ${dateText(g.on, day)}` })) };
+  },
+
+  async "chores.remind.v1"(_input, ctx) { return remind(ctx, async (day) => reminderText((await readAll(ctx)).map((c) => rowOf(c, day)))); },
+
+  async "chores.widget.due.v1"(_input, ctx) {
+    const day = today();
+    return dueWidget((await readAll(ctx)).map((c) => rowOf(c, day)), day);
+  },
+
+  async "chores.launcher.done.v1"(_input, ctx) {
+    const day = today();
+    return doneScreen((await readAll(ctx)).map((c) => rowOf(c, day)));
+  },
+});

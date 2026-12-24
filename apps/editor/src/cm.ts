@@ -7,10 +7,17 @@ import { Compartment, EditorState, type Extension, Prec, type Text } from "@code
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
+import { guidesSlot } from "./guides/slot";
+import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
+import { editKeys } from "./keys/editKeys";
 import { matchCount } from "./matchCount";
+import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
+import { runErrorsSlot } from "./runerrors/runErrorsField";
 import { rewindGhostExtension } from "./rewindGhostField";
+import { type TextMark, toggleMark } from "./textMarks";
+import { runSlot } from "./run/runField";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -40,7 +47,8 @@ const theme = EditorView.theme({
   ".cm-selectionMatch": { backgroundColor: "var(--fill2)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--fill2)", outline: "1px solid var(--hair2)" },
   ".cm-foldPlaceholder": { backgroundColor: "var(--fill2)", border: "none", color: "var(--muted)" },
-  ".cm-panels": { backgroundColor: "var(--wash)", color: "var(--ink)", fontFamily: "inherit" },
+  // Over the text and no higher: CodeMirror's own 300 drew the find bar and Go to line over Mini's dialogs.
+  ".cm-panels": { zIndex: "1", backgroundColor: "var(--wash)", color: "var(--ink)", fontFamily: "inherit" }, /* style-ok: inside the text's own pane, over its first line */
   ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--hair)" },
   ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--hair)" },
   ".cm-panel.cm-search": { padding: "var(--sp-2) var(--sp-10) var(--sp-2) var(--sp-25)", fontSize: "var(--fs-sm)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" },
@@ -64,7 +72,9 @@ const theme = EditorView.theme({
   // Go to line is a CodeMirror dialog: the same padding, type size and close button as the find bar.
   ".cm-panel.cm-dialog": { padding: "var(--sp-2) var(--sp-8) var(--sp-2) var(--sp-25)", fontSize: "var(--fs-sm)" },
   ".cm-panel.cm-dialog form": { display: "flex", alignItems: "center", gap: "var(--sp-15)" },
-  ".cm-panel.cm-dialog label": { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", color: "var(--muted)" },
+  ".cm-panel.cm-dialog label": { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", color: "var(--muted)", whiteSpace: "nowrap" },
+  // Room for a line number. As wide as it liked, it pushed Go under the close button in a narrow window.
+  ".cm-panel.cm-dialog .cm-textfield": { width: "12ch", minWidth: "0" },
   ".cm-panel.cm-dialog .cm-dialog-close": { top: "50%", right: "var(--sp-2)", transform: "translateY(-50%)" },
   // Found text is marked in the notice yellow: orange means the AI is acting. The current one is solid, so the blue of the
   // selection under it does not turn it grey.
@@ -96,7 +106,9 @@ const highlight = HighlightStyle.define([
   { tag: [t.punctuation, t.separator, t.bracket, t.operator], color: "var(--muted)" },
 ]);
 
-export interface EditorCallbacks {
+export interface EditorCallbacks extends IndentCallbacks {
+  /** Toggle comment was pressed in a language that has none. */
+  onNoComment?(): void;
   onChange(view: EditorView): void;
   /** Living seams: the document changed in the view, `edits` (in order) turning `from` into `to`. Called before `onChange`. */
   onEdits?(view: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text): void;
@@ -107,6 +119,10 @@ export interface EditorCallbacks {
   onTabOut?(leaves: boolean): void;
   /** Format document (Alt+Shift+F). */
   onFormat?(): void;
+  /** The caret was put on another line by a jump (Go to line, a part, a problem), not by the arrows, the mouse or an edit. */
+  onJump?(from: { line: number; column: number; text: string }): void;
+  /** Whether the file takes Markdown's marks (Mod+B, Mod+I); elsewhere the keys do what they did. */
+  marks?(): boolean;
 }
 
 /**
@@ -147,10 +163,10 @@ export function toggleTabOut(view: EditorView): boolean {
  * A text that is only read, beside the one being edited (Labs, twofiles/): the same look, find and go-to-line, and no edits.
  * It takes the focus, so it scrolls, selects and copies from the keyboard.
  */
-export function readExtensions(label: string, opts: { wrap?: boolean } = {}): Extension[] {
+export function readExtensions(label: string, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
     lineNumbers(), highlightSpecialChars(), foldGutter({ markerDOM: foldMarker }), drawSelection(), EditorState.allowMultipleSelections.of(true),
-    syntaxHighlighting(highlight), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount, EditorState.tabSize.of(2), theme,
+    syntaxHighlighting(highlight), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount, opts.indent ?? EditorState.tabSize.of(2), theme,
     EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: "0", "aria-label": label, "aria-readonly": "true" }),
     langCompartment.of([]), wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([{ key: "Mod-g", run: gotoLine, preventDefault: true }])),
@@ -174,19 +190,25 @@ const sideScrolled = ViewPlugin.define((view) => {
   return { destroy: () => { view.scrollDOM.removeEventListener("scroll", look); } };
 });
 
-/** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. */
-export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {}): Extension[] {
+const mark = (cb: EditorCallbacks, which: TextMark) => (view: EditorView): boolean => { if (!cb.marks?.()) return false; toggleMark(which)(view); return true; };
+
+/** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. `indent`: how this file is indented (indent/). */
+export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ markerDOM: foldMarker }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
-    EditorState.tabSize.of(2),
+    indentCompartment.of(opts.indent ?? indentExtension({ indent: { tabs: false, size: 2 }, lang: null })),
     theme, sideScrolled,
     EditorView.contentAttributes.of({ "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." }),
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    runErrorsSlot.of([]),
+    guidesSlot.of([]),
+    runSlot.of([]),
+    namesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
@@ -195,8 +217,10 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
       { key: "Mod-g", run: gotoLine, preventDefault: true },
       { key: "Ctrl-m", mac: "Shift-Alt-m", run: (v) => { cb.onTabOut?.(toggleTabOut(v)); return true; }, preventDefault: true },
       { key: "Shift-Alt-f", run: () => { if (!cb.onFormat) return false; cb.onFormat(); return true; }, preventDefault: true },
+      { key: "Mod-b", run: mark(cb, "bold") },
+      { key: "Mod-i", run: mark(cb, "italic") },
     ])),
-    keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
+    keymap.of([...editKeys(cb), ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && cb.onEdits) {
         const edits: { at: number; removed: number; inserted: number }[] = [];
@@ -205,7 +229,12 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
         cb.onEdits(u.view, edits, u.startState.doc, u.state.doc);
       }
       if (u.docChanged) cb.onChange(u.view);
+      if (cb.onJump && u.selectionSet && !u.docChanged && u.transactions.some((tr) => tr.selection && !tr.isUserEvent("select"))) {
+        const at = u.startState.selection.main.head, line = u.startState.doc.lineAt(at);
+        if (line.number !== u.state.doc.lineAt(u.state.selection.main.head).number) cb.onJump({ line: line.number, column: at - line.from + 1, text: line.text.trim() });
+      }
       if (u.selectionSet || u.docChanged) cb.onSelection(u.view);
     }),
+    indentListener(cb),
   ];
 }

@@ -1,0 +1,222 @@
+// @vitest-environment happy-dom
+// Shopping in a team workspace: the real page over the real worker, with the team's room in memory.
+import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import { gotKey, lineKey } from "../src/shared";
+import worker from "../src/worker";
+import { createTeam } from "./teamRoom";
+
+const team = createTeam();
+const h = vi.hoisted(() => ({
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), refuse: null as string | null,
+  listeners: new Map<string, Set<(e: unknown) => void>>(),
+}));
+vi.mock("@mini/sdk", () => {
+  const call = async (action: string, input: unknown) => {
+    if (h.refuse && action.includes(h.refuse)) throw new Error("Mini is not answering. Try again in a moment.");
+    return JSON.parse(JSON.stringify(await h.host.run(worker, action, input)));
+  };
+  const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
+  return { mini: {
+    call, typed: () => ({ call }), on, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
+    kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
+    shared: { show: h.show, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
+  } };
+});
+import { App } from "../src/App";
+
+let root: HTMLElement, restore: () => void;
+const settle = async (): Promise<void> => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 15)); }); };
+const run = <T = unknown>(action: string, input: unknown): Promise<T> => h.host.run<T>(worker, action, input);
+const nameOf = (e: Element): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").replace(/\s+/g, " ").trim();
+const controls = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("button, input, select, [role=menuitem]")];
+const has = (name: string): boolean => controls().some((e) => nameOf(e) === name);
+function find(name: string): HTMLElement {
+  const hit = controls().find((e) => nameOf(e) === name) ?? controls().find((e) => nameOf(e).startsWith(name));
+  if (!hit) throw new Error(`No control named ${name}. There are: ${controls().map(nameOf).join(" | ")}`);
+  return hit;
+}
+const press = async (name: string): Promise<void> => { const e = find(name); await act(async () => { e.focus(); e.click(); }); await settle(); };
+const write = async (name: string, value: string): Promise<void> => { const e = find(name) as HTMLInputElement; await act(async () => { e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const text = (): string => document.body.textContent ?? "";
+const items = (): string[] => [...document.querySelectorAll("[data-item]")].map((e) => `${e.hasAttribute("data-ticked") ? "x " : ""}${[...e.querySelectorAll(".item-text > *")].map((s) => s.textContent).join(", ")}`);
+const mine = async (): Promise<string[]> => (await run<{ groups: { items: { name: string }[] }[] }>("cookbook.shopping.list.v1", {})).groups.flatMap((g) => g.items.map((i) => i.name));
+const asha = { id: "asha", name: "Asha" };
+const thing = (name: string, more = {}) => ({ name, group: "veg", at: 1, parts: [{ text: name.toLowerCase(), who: asha }], ...more });
+const put = async (id: string, value: unknown, by = "asha"): Promise<void> => { await act(async () => { team.put("shopping", by, id, value); }); await settle(); };
+const ids = (): string[] => team.all("shopping").map((e) => e.id).sort();
+async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); await press("Shopping"); if (side === "Shared") await press("Flat 4"); }
+
+beforeEach(() => {
+  h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
+  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear();
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
+
+describe("whose list", () => {
+  it("says nothing of sharing in a personal workspace, and opens no room", async () => {
+    team.say({ ...team.scope(), kind: "personal" });
+    await run("cookbook.shopping.add.v1", { text: "milk" });
+    await open("Yours");
+    expect(has("Flat 4")).toBe(false);
+    await press("More");
+    expect(has("Move to the shared list")).toBe(false);
+    expect(team.state.opened).toEqual([]);
+  });
+  it("puts what is typed on the shared list in the room and nowhere else, and takes it back", async () => {
+    await open();
+    expect(text()).toContain("Everyone in Flat 4 can add to it");
+    await write("Add something to buy", "2 onions, milk");
+    await press("Add");
+    expect(items().sort()).toEqual(["Milk", "Onions, 2"].sort());
+    expect(await mine()).toEqual([]);
+    expect(h.title).toBe("2 things to buy");
+    expect(h.show).toHaveBeenLastCalledWith({ key: "shopping", title: "Shopping list" });
+    await press("Undo");
+    expect(ids()).toEqual([]);
+  });
+  it("tells Mini nothing about one's own list", async () => {
+    await run("cookbook.shopping.add.v1", { text: "milk" });
+    await open("Yours");
+    expect(h.show.mock.calls.every(([what]) => what === null)).toBe(true);
+  });
+  it("opens on the shared list when only that has something to buy, until one is picked", async () => {
+    await put(lineKey("a1"), thing("Leeks"));
+    await open("Yours");
+    expect(items()).toEqual(["Leeks"]);
+    await press("Yours"); await press("Dishes"); await press("Shopping");
+    expect(items()).toEqual([]);
+  });
+  it("opens the shared list from a teammate's link", async () => {
+    await put(lineKey("a1"), thing("Leeks"));
+    await act(async () => { render(<App />, root); }); await settle();
+    await act(async () => { h.open?.("something else"); }); await settle();
+    expect(items()).toEqual([]);
+    await act(async () => { h.open?.("shopping"); }); await settle();
+    expect(items()).toEqual(["Leeks"]);
+  });
+});
+
+describe("shopping together", () => {
+  it("shows what others add and tick as it happens, with who got it", async () => {
+    await open();
+    await put(lineKey("a1"), thing("Leeks"));
+    await put(lineKey("a2"), thing("Limes", { at: 2 }));
+    expect(items()).toEqual(["Leeks", "Limes"]);
+    await put(gotKey("a1"), { name: "Asha" });
+    expect(items()).toEqual(["Limes", "x Leeks, Asha got it"]);
+    expect(find("Flat 4").textContent).toBe("Flat 41 to buy");
+    await press("What Limes is for, and changes");
+    expect(text()).toContain("limes, added by Asha");
+  });
+  it("ticks without touching the thing, and unticks", async () => {
+    await put(lineKey("a1"), thing("Leeks"));
+    const seq = team.all("shopping")[0]?.seq;
+    await open();
+    await press("Leeks");
+    expect(items()).toEqual(["x Leeks, You got it"]);
+    expect(team.all("shopping").map((e) => [e.id, e.by])).toEqual([["l:a1", "asha"], ["g:a1", "me1"]]);
+    expect(team.all("shopping")[0]?.seq).toBe(seq);
+    await press("Leeks");
+    expect(ids()).toEqual(["l:a1"]);
+  });
+  it("adds to a thing someone else asked for instead of listing it twice", async () => {
+    await put(lineKey("a1"), thing("Leeks", { parts: [{ text: "2 leeks", n: 2, who: asha }] }));
+    await open();
+    await write("Add something to buy", "3 leeks");
+    await press("Add");
+    expect(items()).toEqual(["Leeks, 5"]);
+    await write("Add something to buy", "leeks");
+    await press("Add");
+    expect(text()).toContain("Leeks is already on the list.");
+  });
+  it("keeps the next thing typed while the last one is still being added", async () => {
+    await open();
+    await write("Add something to buy", "milk");
+    await act(async () => { find("Add").click(); });
+    await write("Add something to buy", "eggs");
+    await settle();
+    expect(items()).toEqual(["Milk"]);
+    expect((find("Add something to buy") as HTMLInputElement).value).toBe("eggs");
+  });
+  it("clears what is ticked, and Undo brings it back without a name on it", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(gotKey("a1"), { name: "Asha" }); await put(gotKey("gone"), { name: "Asha" });
+    await open();
+    await press("Clear ticked");
+    expect(ids()).toEqual([]);
+    await press("Undo");
+    expect(items()).toEqual(["x Leeks"]);
+  });
+  it("tries again when two people add to the same thing at once, and says so if it cannot", async () => {
+    await open();
+    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "collab_conflict" });
+    await write("Add something to buy", "milk");
+    await press("Add");
+    expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");
+    expect((find("Add something to buy") as HTMLInputElement).value).toBe("milk");
+  });
+});
+
+describe("moving one's own list", () => {
+  const plan = async (): Promise<void> => {
+    await run("cookbook.dish.add.v1", { name: "Palak paneer", ingredients: ["200 g paneer", "salt"], steps: ["Cook."] });
+    await run("cookbook.shopping.add.v1", { dish: "Palak paneer" });
+    await run("cookbook.shopping.add.v1", { text: "milk" });
+    await run("cookbook.shopping.add.v1", { text: "soap" });
+    await run("cookbook.shopping.tick.v1", { name: "soap" });
+  };
+  it("says who will see what, moves what is left to buy, and Undo puts it back", async () => {
+    await plan();
+    await open("Yours");
+    await press("More");
+    await press("Move to the shared list");
+    expect(text()).toContain("Everyone in Flat 4 sees it, with the amounts and the dishes and days it is for.");
+    expect(ids()).toEqual([]);
+    await press("Move 2 things");
+    expect(items().sort()).toEqual(["Milk", "Paneer, 200 g"]);
+    expect(JSON.stringify(team.all("shopping"))).not.toContain("src");
+    expect(await mine()).toEqual(["Soap"]);
+    await press("Undo");
+    expect(ids()).toEqual([]);
+    expect((await mine()).sort()).toEqual(["Milk", "Paneer", "Soap"]);
+  });
+  it("leaves nothing on the shared list when one's own could not be cleared", async () => {
+    await plan();
+    await open();
+    await press("Move 2 things from your list");
+    h.refuse = "shopping.remove";
+    await press("Move 2 things");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Mini is not answering.");
+    expect(ids()).toEqual([]);
+  });
+});
+
+describe("when the list cannot be changed or reached", () => {
+  it("lets a viewer read it and offers nothing else", async () => {
+    team.say(team.scope({ role: "viewer" }));
+    await put(lineKey("a1"), thing("Leeks"));
+    await run("cookbook.shopping.add.v1", { text: "milk" });
+    await open();
+    expect(text()).toContain("You can look at this list but not change it.");
+    expect((find("Leeks") as HTMLInputElement).disabled).toBe(true);
+    for (const name of ["Add something to buy", "Clear ticked", "More"]) expect(has(name)).toBe(false);
+    await press("What Leeks is for, and changes");
+    expect(has("Remove")).toBe(false);
+    await press("Yours"); await press("More");
+    expect(has("Move to the shared list")).toBe(false);
+  });
+  it("says so when it is offline or cannot be reached", async () => {
+    await put(lineKey("a1"), thing("Leeks"));
+    await open();
+    await act(async () => { team.setStatus("offline"); }); await settle();
+    expect(text()).toContain("You are offline. What you change is sent when you are back.");
+    await act(async () => { render(null, root); });
+    team.state.unreachable = true;
+    await open();
+    expect(text()).toContain("Mini cannot reach your team just now");
+  });
+});

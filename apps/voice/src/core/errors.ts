@@ -10,6 +10,8 @@ export const said = (e: unknown): string => (code(e) === "network_error" || /htt
 
 export const SETUP: VoiceError = { kind: "setup", message: "Set up a voice model in Settings › Models. Add an OpenAI provider, or a local Whisper server that speaks the OpenAI API." };
 
+/** What the island's one line says before the provider's own words. The card has it in its title. */
+const NOT_READ = "The speech provider could not transcribe that: ";
 /** A failed `model/transcribe` call. */
 export function explainTranscribe(e: unknown): VoiceError {
   if (/has no API key/i.test(msg(e))) return { kind: "transcribe", message: "The speech provider has no API key yet. Add one in Settings › Models." };
@@ -17,7 +19,7 @@ export function explainTranscribe(e: unknown): VoiceError {
     case "not_found": return SETUP;
     case "capability_not_granted":
     case "capability_not_declared": return { kind: "transcribe", message: "Voice is not allowed to use your speech model. Allow its Model permission in Settings › Permissions." };
-    case "upstream_error": return { kind: "transcribe", message: `The speech provider could not transcribe that: ${msg(e)}` };
+    case "upstream_error": return { kind: "transcribe", message: `${NOT_READ}${msg(e)}` };
     case "invalid_input": return { kind: "transcribe", message: msg(e) };
     case "timeout": return { kind: "transcribe", message: "The speech provider took too long. Try a shorter message." };
     case "network_error": return { kind: "transcribe", message: "Can't reach Mini right now. Is it still running?" };
@@ -27,7 +29,7 @@ export function explainTranscribe(e: unknown): VoiceError {
   }
 }
 
-const STILL_HEARD = "Voice still has what you said, for 5 minutes: press Try again, no need to repeat it.";
+const STILL_HEARD = "Voice still has what you said, for 5 minutes, so there is no need to repeat it.";
 /** The longest message a presenter is sent (session/provider.ts). */
 const MESSAGE_MAX = 400;
 /** The error of a recording that could not be read and is still there for Try again (controller.ts RECORDING_WAITS_MS). */
@@ -136,7 +138,7 @@ export function errorCard(e: { kind: string; message: string; steps?: readonly s
     case "mic_denied": return { title: "Mini can't use the microphone", text: steps ? `${NO_DEEP_LINK} Here is how to turn it on yourself:` : path(e.message), slip: false };
     case "mic_missing": return steps ? { title: "No microphone found", text: "Mini needs one to hear you. Here is what to check:", slip: false } : { title: "The microphone did not start", text: path(e.message), slip: false };
     case "mic_grant": return { title: "Voice needs your microphone", text: path(e.message), slip: false };
-    case "transcribe": return { title: "Your words were not understood", text: path(e.message), slip: false };
+    case "transcribe": return { title: "Your words were not turned into text", text: path(e.message.startsWith(NOT_READ) ? e.message.slice(NOT_READ.length) : e.message), slip: false };
     case "send": return { title: "Your words were not sent", text: path(e.message), slip: false };
     default: return { title: "Needs attention", text: path(e.message), slip: false };
   }
@@ -144,5 +146,7 @@ export function errorCard(e: { kind: string; message: string; steps?: readonly s
 
 /** A failed hand-off to the Agent. */
 export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${said(e)}` });
+/** Ask more, about a request whose chat was deleted since. */
+export const CHAT_GONE: VoiceError = { kind: "send", message: "That chat was deleted in Agent. Send again to ask in a new one." };
 /** A voice message that could not be kept. */
 export const explainKeep = (e: unknown): VoiceError => ({ kind: "send", message: `Could not keep that message: ${said(e)}` });

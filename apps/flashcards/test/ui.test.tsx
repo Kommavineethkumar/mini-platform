@@ -1,0 +1,409 @@
+// @vitest-environment happy-dom
+// The real view on the real worker: `mini.call` runs the action on the test host, as Mini would.
+import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+
+const VIEW = { actor: { kind: "app" as const, appId: "dev.mini.flashcards" } };
+const h = vi.hoisted(() => ({
+  host: null as unknown as TestHost, titles: [] as string[], settings: {} as Record<string, unknown>, params: {} as Record<string, unknown>,
+  listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
+  sent: [] as unknown[], handoff: undefined as unknown, reply: { ok: true, status: "opened" } as unknown,
+}));
+vi.mock("@mini/sdk", () => {
+  const call = async (action: string, input: unknown) => {
+    if (h.refuse && action.includes(h.refuse)) throw new Error("Mini is not answering. Try again in a moment.");
+    return JSON.parse(JSON.stringify(await h.host.run(worker, action, input, { ...VIEW, settings: h.settings })));
+  };
+  const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
+  return { mini: {
+    call, typed: () => ({ call }), on, get settings() { return h.settings; },
+    onViewParams: (fn: (p: unknown, handoff?: unknown) => void) => { fn(h.params, h.handoff); return on("params", fn); },
+    intents: { send: async (o: unknown) => { h.sent.push(o); return h.reply; } },
+    updateSettings: async (patch: object) => { h.settings = { ...h.settings, ...patch }; return h.settings; },
+    ui: { setTitle: (_name: string, state: string) => h.titles.push(state) },
+  } };
+});
+import { App } from "../src/App";
+
+const START = new Date(2026, 11, 24, 10).getTime();
+const root = document.createElement("div");
+document.body.append(root);
+let restore: () => void;
+const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 18)); }); };
+async function open(params: Record<string, unknown> = {}) { h.params = params; await act(async () => { render(<App />, root); }); await settle(); }
+const emit = async (name: string, e: unknown) => { for (const fn of h.listeners.get(name) ?? []) fn(e); await act(async () => { await new Promise((r) => setTimeout(r, 150)); }); await settle(); };
+const add = (deck: string, words: string[], extra = {}) => h.host.run(worker, "flashcards.cards.add.v1", { deck, cards: words.map((w) => ({ front: w, back: `${w} back` })), ...extra });
+
+beforeEach(() => {
+  h.host = createTestHost({ manifest, now: START }); restore = h.host.clock.install();
+  Object.assign(h, { titles: [], settings: {}, params: {}, refuse: null, copied: "", sent: [], handoff: undefined, reply: { ok: true, status: "opened" } }); h.listeners.clear();
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { h.copied = t; } } });
+});
+afterEach(async () => { await act(async () => { render(null, root); }); restore(); });
+
+const nameOf = (e: Element) => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").replace(/\s+/g, " ").trim();
+const controls = () => [...document.querySelectorAll<HTMLElement>("button, input, textarea, select")];
+function find(name: string | RegExp): HTMLElement {
+  const hit = controls().find((e) => (typeof name === "string" ? nameOf(e) === name : name.test(nameOf(e))));
+  if (!hit) throw new Error(`No control named ${name}. There are: ${controls().map(nameOf).join(" | ")}`);
+  return hit;
+}
+const has = (name: string | RegExp) => controls().some((e) => (typeof name === "string" ? nameOf(e) === name : name.test(nameOf(e))));
+const press = async (name: string | RegExp) => { const e = find(name); await act(async () => { e.focus(); e.click(); }); await settle(); };
+const write = async (name: string, value: string) => { const e = find(name) as HTMLInputElement; await act(async () => { e.focus(); e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+/** A key as the browser gives it: Enter and Space also press the button that has the focus. */
+const key = async (k: string, init: KeyboardEventInit = {}) => {
+  const at = (document.activeElement ?? document.body) as HTMLElement;
+  await act(async () => { if (at.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init })) && at.tagName === "BUTTON" && (k === "Enter" || k === " ")) at.click(); });
+  await settle();
+};
+const text = () => document.body.textContent ?? "";
+const focused = () => nameOf(document.activeElement ?? document.body);
+const deck = async (name: string) => (await h.host.run<{ cards: { front: string; back: string; paused?: boolean; plan: { reps: number } }[] }>(worker, "flashcards.deck.get.v1", { deck: name })).cards;
+
+describe("the first time", () => {
+  it("offers a deck, a list and a sample; the sample can be tried and taken back", async () => {
+    await open();
+    expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
+    expect(h.titles.at(-1)).toBe("No decks yet");
+    await press(/^Try a sample/);
+    expect(document.querySelector("h1")?.textContent).toBe("Countries and capitals");
+    expect(text()).toContain("10 cards");
+    await press("Undo");
+    expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
+  });
+  it("adds cards with the keyboard alone: name, front, back, and again", async () => {
+    await open();
+    await press("Make a deck");
+    expect(focused()).toBe("Name of the deck");
+    await write("Name of the deck", "Spanish");
+    await key("Enter"); expect(focused()).toBe("Front");
+    await write("Front", "el pan"); await key("Enter"); expect(focused()).toBe("Back");
+    await write("Back", "bread"); await key("Enter");
+    expect(focused()).toBe("Front");
+    expect((find("Front") as HTMLTextAreaElement).value).toBe("");
+    expect(text()).toContain("Added just now: 1 card");
+    await write("Front", "la sal"); await key("Enter"); await write("Back", "salt"); await key("Enter");
+    expect((await deck("Spanish")).map((c) => c.front)).toEqual(["el pan", "la sal"]);
+    await press("Take la sal back out");
+    expect(focused()).toBe("Take el pan back out");
+    expect(await deck("Spanish")).toHaveLength(1);
+    await key("Escape");
+    expect(has("Review 1 card")).toBe(true); expect(focused()).toBe("Flashcards");
+  });
+  it("Enter while a word is being composed, and Shift and Enter, do not move on", async () => {
+    await open(); await press("Make a deck"); await press("Front"); await write("Front", "みず");
+    await key("Enter", { isComposing: true }); expect(focused()).toBe("Front");
+    await key("Enter", { shiftKey: true }); expect(focused()).toBe("Front");
+    expect(find("Front").getAttribute("dir")).toBe("auto");
+  });
+  it("says what is missing next to its field, and that a card is there already", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press("Add cards");
+    await press("Add card");
+    expect(text()).toContain("Write the front of the card."); expect(focused()).toBe("Front");
+    await write("Front", "uno"); await press("Add card");
+    expect(text()).toContain("Write the back of the card."); expect(focused()).toBe("Back");
+    await write("Back", "uno back"); await key("Enter");
+    expect(text()).toContain("Spanish already has this card, so it was not added again.");
+  });
+});
+
+describe("pasting a list", () => {
+  it("shows the cards before adding them, the lines left out and those it could not read", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press("More"); await press("Paste a list");
+    await write("Your list, one card on each line", "uno - uno back\ndos - two\ntres - three\nLesson 4");
+    expect(text()).toContain("2 cards to add. 1 line left out: the deck or the list already has it. 1 line could not be read.");
+    expect(document.querySelector(".unread")?.textContent).toContain("Line 4Lesson 4");
+    expect(document.querySelectorAll("table tbody tr")).toHaveLength(3);
+    await act(async () => { (document.querySelector("input[type=checkbox]") as HTMLElement).click(); }); await settle();
+    // "uno back → uno" is new when learned both ways.
+    expect(has("Add 5 cards")).toBe(true);
+    await press("Add 5 cards");
+    expect(document.querySelector("h1")?.textContent).toBe("Spanish");
+    expect(await deck("Spanish")).toHaveLength(6);
+    expect(text()).toContain("1 line could not be read and is still under Paste a list.");
+    await press("Undo");
+    expect(await deck("Spanish")).toHaveLength(1);
+    await press("More"); await press("Paste a list");
+    expect((find("Your list, one card on each line") as HTMLTextAreaElement).value).toBe("Lesson 4");
+  });
+  it("keeps what was pasted when the person looks at a deck and comes back", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press("Add cards"); await press("Paste a list");
+    await write("Your list, one card on each line", "a: b");
+    await press("Go back"); await press("Add cards"); await press("Paste a list");
+    expect((find("Your list, one card on each line") as HTMLTextAreaElement).value).toBe("a: b");
+  });
+  it("adds a long list in parts", async () => {
+    await open(); await press("Paste a list"); await write("Name of the deck", "Long");
+    await write("Your list, one card on each line", Array.from({ length: 450 }, (_, i) => `w${i}; m${i}`).join("\n"));
+    expect(text()).toContain("And 350 more.");
+    await press("Add 450 cards");
+    expect(await deck("Long")).toHaveLength(450);
+  });
+});
+
+describe("reviewing", () => {
+  it("by keyboard: show, answer, undo, and to the end", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards");
+    expect(h.titles.at(-1)).toBe("1 of 2");
+    expect(focused()).toBe("Show answer");
+    expect(text()).not.toContain("uno back");
+    await act(async () => { (document.activeElement as HTMLElement).blur(); });
+    await key(" ");
+    expect(document.activeElement?.textContent).toBe("uno back");
+    for (const [w, when] of [["Again", "in 1 min"], ["Hard", "in 6 min"], ["Good", "in 10 min"]]) expect(nameOf(find(new RegExp(`^${w}`)))).toContain(when);
+    await key("1");
+    expect(text()).toContain("2 of 2"); expect(text()).toContain("1 to see again");
+    expect(await deck("Spanish")).toMatchObject([{ plan: { reps: 1 } }, { plan: { reps: 0 } }]);
+    await key("u");
+    expect(text()).toContain("1 of 2");
+    expect((await deck("Spanish"))[0]?.plan.reps).toBe(0);
+    // The answer still shows after an undo, so the right key can be pressed at once.
+    await key("1"); await key("Enter"); await key(" "); await key("4");
+    await key(" "); await key("4");
+    expect(document.querySelector("h1")?.textContent).toBe("2 cards reviewed");
+    expect(document.activeElement).toBe(document.querySelector("h1"));
+    expect(text()).toContain("1 card needed another look.");
+    expect(document.querySelector(".pairs")?.textContent).toContain("uno back");
+    await press("Done");
+    expect(text()).toContain("Nothing to review now");
+  });
+  it("leaving halfway keeps what was answered", async () => {
+    await add("Spanish", ["uno", "dos", "tres"]);
+    await open(); await press("Review 3 cards"); await press("Show answer"); await key("4"); await key("Escape");
+    expect(has("Review 2 cards")).toBe(true);
+  });
+  it("a press on the card shows the answer, and keys held down do not run through the cards", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards");
+    await act(async () => { (document.querySelector(".stage") as HTMLElement).click(); }); await settle();
+    expect(text()).toContain("uno back");
+    await key("4", { repeat: true });
+    expect(text()).toContain("uno back");
+  });
+  it("opens from the launcher and the widget, for all decks or one", async () => {
+    await add("Spanish", ["uno"]); await add("French", ["un"]);
+    await open({ review: true });
+    expect(text()).toContain("1 of 2");
+    await act(async () => { render(null, root); });
+    const { decks } = await h.host.run<{ decks: { id: string; name: string }[] }>(worker, "flashcards.decks.list.v1");
+    await open({ review: true, deck: decks.find((d) => d.name === "Spanish")?.id });
+    expect(text()).toContain("1 of 1"); expect(text()).toContain("uno");
+  });
+  it("says so when nothing is ready", async () => {
+    await open({ review: true });
+    expect(text()).toContain("Nothing to review now");
+  });
+  it("edits and pauses the card on screen", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards");
+    await key("e"); await write("Back", "one"); await press("Save card");
+    await press("Show answer"); expect(text()).toContain("one");
+    await press("More"); await press("Pause card");
+    expect(text()).toContain("dos"); expect(text()).toContain("1 of 1");
+    expect((await deck("Spanish"))[0]).toMatchObject({ back: "one", paused: true });
+  });
+  it("goes on when a card was answered in another window", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards");
+    const { cards } = await h.host.run<{ cards: { deck: string; card: { id: string } }[] }>(worker, "flashcards.review.list.v1");
+    await h.host.run(worker, "flashcards.review.answer.v1", { deck: cards[0]?.deck, card: cards[0]?.card.id, answer: "easy", reps: 0 });
+    await press("Show answer"); await key("3");
+    expect(text()).toContain("That card was answered somewhere else just now.");
+    expect(document.querySelector(".stage")?.textContent).toContain("dos");
+  });
+  it("keeps the card when an answer could not be saved", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press("Review 1 card"); await press("Show answer");
+    h.refuse = "answer"; await key("3");
+    expect(text()).toContain("Mini is not answering. Try again in a moment."); expect(text()).toContain("uno back");
+    h.refuse = null; await key("4");
+    expect(document.querySelector("h1")?.textContent).toBe("1 card reviewed");
+  });
+  it("goes through every card on wish, and leaves their days alone", async () => {
+    await add("Spanish", ["uno", "dos", "tres"]);
+    h.settings = { newPerDay: 1 };
+    await open(); await press(/^Spanish/); await press("More"); await press("Go through all cards");
+    const before = await deck("Spanish");
+    expect(text()).toContain("1 of 3");
+    await press("Show answer"); await key("1"); // comes again at the end
+    await press("Show answer"); await press("I knew it2"); await press("Show answer"); await key("2");
+    expect(text()).toContain("1 to see again");
+    await key("u"); expect(has("I knew it2")).toBe(true); await key("2");
+    await press("Show answer"); await key("2");
+    expect(document.querySelector("h1")?.textContent).toBe("You went through 3 cards");
+    expect(text()).toContain("1 card needed another look. This did not change when your cards come back.");
+    expect(await deck("Spanish")).toEqual(before);
+    await press("Done");
+    expect(document.querySelector("h1")?.textContent).toBe("Spanish");
+  });
+  it("offers to go through all cards when nothing is left to learn or review", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press(/^Spanish/); await press("Review 1 card"); await press("Show answer"); await key("4"); await press("Done");
+    expect(text()).toContain("Nothing to review now");
+    await press("Go through all cards");
+    expect(text()).toContain("1 of 1");
+  });
+  it("learns more new cards the same day", async () => {
+    await add("Spanish", Array.from({ length: 14 }, (_, i) => `w${i}`));
+    h.settings = { newPerDay: 2 };
+    await open(); await press(/^Spanish/); await press("Review 2 cards");
+    for (let i = 0; i < 2; i++) { await press("Show answer"); await key("4"); }
+    await press("Learn 10 more now");
+    expect(text()).toContain("1 of 10");
+  });
+});
+
+describe("a deck's page", () => {
+  beforeEach(async () => { await add("Spanish", ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho"]); await add("Numbers", ["one"]); await open(); await press(/^Spanish/); });
+  it("finds, edits and pauses a card", async () => {
+    await write("Search this deck", "DOS");
+    expect(text()).toContain("1 card found");
+    await press(/^dos/); await write("Back", "two"); await key("Enter");
+    expect((await deck("Spanish"))[1]?.back).toBe("two");
+    await press("More for dos"); await press("Pause card");
+    expect(text()).toContain("Paused");
+    await write("Search this deck", "nothing like it"); await press("Clear search");
+    expect(focused()).toBe("Search this deck");
+  });
+  it("deletes a card with a way back, and the focus stays in the list", async () => {
+    await press("More for dos"); await press("Delete card");
+    expect(await deck("Spanish")).toHaveLength(7);
+    expect(focused()).toBe("More for tres");
+    await press("Undo");
+    expect((await deck("Spanish"))[1]?.front).toBe("dos");
+  });
+  it("moves a card to another deck and back", async () => {
+    await press("More for uno"); await press("Move to another deck"); await press("Move card");
+    expect((await deck("Numbers")).map((c) => c.front)).toEqual(["one", "uno"]);
+    await press("Undo");
+    expect(await deck("Numbers")).toHaveLength(1);
+  });
+  it("renames, copies and deletes the deck", async () => {
+    await press("More"); await press("Rename deck"); await write("Name", "numbers"); await press("Rename deck");
+    expect(text()).toContain("You already have a deck called “numbers”.");
+    await write("Name", "Español"); await key("Enter");
+    expect(document.querySelector("h1")?.textContent).toBe("Español");
+    await press("More"); await press("Copy as text"); await press("Copy text");
+    expect(h.copied.split("\n")[0]).toBe("uno\tuno back");
+    await press("More"); await press("Delete deck");
+    expect(document.querySelector("h1")?.textContent).toBe("Flashcards"); expect(has(/^Español/)).toBe(false);
+    await press("Undo");
+    expect(has(/^Español/)).toBe(true);
+  });
+});
+
+describe("what changes elsewhere", () => {
+  it("shows cards the Agent added, and leaves alone what is being typed", async () => {
+    await add("Spanish", ["uno"]);
+    await open();
+    await add("Spanish", ["dos"]);
+    await emit("storage.changed", { type: "storage.changed", key: "deck:x" });
+    expect(has("Review 2 cards")).toBe(true);
+    await press("Add cards"); await write("Front", "half a wo");
+    await add("Spanish", ["tres"]);
+    await emit("storage.changed", { type: "storage.changed", key: "deck:x" });
+    expect((find("Front") as HTMLTextAreaElement).value).toBe("half a wo"); expect(focused()).toBe("Front");
+  });
+  it("shows tomorrow's cards when the day turns", async () => {
+    await add("Spanish", Array.from({ length: 12 }, (_, i) => `w${i}`));
+    await open(); expect(text()).toContain("After that, 2 cards tomorrow.");
+    for (const { deck: d, card } of (await h.host.run<{ cards: { deck: string; card: { id: string } }[] }>(worker, "flashcards.review.list.v1")).cards) await h.host.run(worker, "flashcards.review.answer.v1", { deck: d, card: card.id, answer: "easy", reps: 0 });
+    h.host.clock.set(new Date(2026, 11, 25, 0, 0, 1));
+    await emit("visibility", true);
+    expect(has("Review 2 cards")).toBe(true);
+  });
+  it("another workspace shows its own decks", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press(/^Spanish/);
+    h.host.kv.clear();
+    await emit("context", { workspace: "local:other" });
+    expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
+  });
+  it("a deck deleted elsewhere says so, with the way back", async () => {
+    await add("Spanish", ["uno"]); await add("French", ["un"]);
+    await open(); await press(/^Spanish/);
+    await h.host.run(worker, "flashcards.deck.delete.v1", { deck: "Spanish" });
+    await emit("storage.changed", { type: "storage.changed", key: "deck:x" });
+    expect(text()).toContain("That deck is no longer here.");
+    await press("Go to your decks"); expect(has(/^French/)).toBe(true);
+  });
+  it("the number of new cards a day can be changed here", async () => {
+    await add("Spanish", Array.from({ length: 12 }, (_, i) => `w${i}`));
+    await open(); await press("More"); await press("New cards a day: 10");
+    await write("New cards a day, in each deck", "4"); await press("Save");
+    expect(h.settings).toEqual({ newPerDay: 4 }); expect(has("Review 4 cards")).toBe(true);
+  });
+});
+
+describe("handed over by another app", () => {
+  const given = (words: string) => ({ intent: "share.text", from: "dev.mini.browser", data: { text: words } });
+  const value = (name: string) => (find(name) as HTMLInputElement).value;
+  it("a text goes on the back, in the deck used last, and nothing is added until the person does", async () => {
+    await add("Biology", ["cell"]); h.host.clock.advance(1000); await add("Zoology", ["bee"]); h.host.clock.advance(1000); await add("Biology", ["gene"]);
+    await open(given("Makes energy for the cell."));
+    expect(value("Back")).toBe("Makes energy for the cell."); expect(focused()).toBe("Front"); expect(text()).toContain("The text you sent is on the back.");
+    expect((find("Deck") as HTMLSelectElement).selectedOptions[0]?.textContent ?? nameOf(find("Deck"))).toContain("Biology");
+    await write("Front", "Mitochondrion"); await press("Add card");
+    expect(text()).toContain("Added just now: 1 card"); expect(text()).not.toContain("The text you sent");
+    const found = await h.host.run<{ cards: object[] }>(worker, "flashcards.cards.search.v1", { query: "Mitochondrion" });
+    expect(found.cards).toMatchObject([{ deckName: "Biology", back: "Makes energy for the cell." }]);
+  });
+  it("a list opens where a list is pasted, with its cards in sight", async () => {
+    await open(given("das Brot - bread\nder Käse - cheese"));
+    expect(text()).toContain("2 cards to add."); expect(value("Your list, one card on each line")).toContain("das Brot");
+  });
+  it("says that a long text must be cut down", async () => {
+    await open(given("x".repeat(1500)));
+    expect(text()).toContain("It is long for a card: keep the part to learn, up to 1,000 characters.");
+  });
+  it("asks before it takes the place of a card that is half written", async () => {
+    await open(); await press("Make a deck"); await write("Front", "uno");
+    await emit("params", given("Makes energy."));
+    expect(text()).toContain("Use the new text?"); await press("Keep mine");
+    expect(value("Front")).toBe("uno");
+    await emit("params", given("Makes energy.")); await press("Use the new text");
+    expect([value("Front"), value("Back")]).toEqual(["", "Makes energy."]);
+    // Nothing was typed since, so the next text comes without a question.
+    await emit("params", given("Water moves through a membrane."));
+    expect(value("Back")).toBe("Water moves through a membrane.");
+  });
+  it("opens as usual with something else, and once only when its pane is drawn again", async () => {
+    await open(given(" "));
+    expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
+    await act(async () => { render(null, root); }); h.handoff = { resume: true };
+    await open(given("Makes energy."));
+    expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
+  });
+});
+
+describe("asking the Agent", () => {
+  const ASK = "Ask the Agent to make cards from your notes";
+  it("says so when the Agent is not installed", async () => {
+    h.reply = { ok: false, status: "none" };
+    await open(); await press(ASK);
+    expect(text()).toContain("The Agent is not installed. You can add it from the Library.");
+  });
+  it("opens the Agent with the question filled in, and says when it could not", async () => {
+    await open(); await press(ASK);
+    expect(h.sent).toEqual([{ intent: "ask.agent", data: { prompt: expect.stringContaining("Read my notes about …") } }]);
+    h.reply = { ok: false, status: "denied", error: { message: "Mini did not allow it." } }; await press(ASK);
+    expect(text()).toContain("Mini did not allow it.");
+  });
+  it("names the deck when it is one without cards", async () => {
+    await add("Spanish", ["uno"]);
+    const { decks } = await h.host.run<{ decks: { id: string }[] }>(worker, "flashcards.decks.list.v1", {});
+    const { cards } = await h.host.run<{ cards: { id: string }[] }>(worker, "flashcards.deck.get.v1", { deck: "Spanish" });
+    await h.host.run(worker, "flashcards.cards.delete.v1", { deck: "Spanish", cards: cards.map((c) => c.id) });
+    await open({ deck: decks[0]?.id }); await press(ASK);
+    expect(JSON.stringify(h.sent)).toContain("in the deck “Spanish”");
+  });
+});

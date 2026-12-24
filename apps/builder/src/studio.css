@@ -77,6 +77,9 @@
   margin-bottom: var(--sp-35);
   font-size: var(--fs-sm);
 }
+/* A group of an action's inputs: the inspector's hairline box, not the browser's grooved frame. */
+.studio-inspector fieldset { min-width: 0; margin: 0 0 var(--sp-35); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
+.studio-inspector fieldset > legend { padding: 0 var(--sp-05); font-size: var(--fs-sm); }
 .studio-panes h3 {
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
@@ -280,6 +283,7 @@
 }
 .skill-steps textarea {
   min-height: 130px;
+  padding-block: var(--sp-15);
   resize: vertical;
 }
 @media (max-width: 1000px) {
@@ -345,11 +349,15 @@
 .ws-list, .ws-steps, .ws-caps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .ws-list > li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-25); background: var(--wash); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-in)); }
 .ws-steps li { display: flex; gap: var(--sp-15); align-items: center; font-size: var(--fs-sm); }
+.ws-steps li > span { min-width: 0; overflow-wrap: anywhere; }
 .ws-steps li.ok { color: var(--ok-ink); }
 .ws-steps li.bad { color: var(--danger-ink); }
 .ws-caps li { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; font-size: var(--fs-sm); }
-.ws-table { border-collapse: collapse; font-size: var(--fs-sm); }
+.ws-table { align-self: flex-start; max-width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .ws-table th, .ws-table td { text-align: left; padding: var(--sp-05) var(--sp-3) var(--sp-05) 0; }
+/* Sizes line up by their last digit, as the total under them does. */
+.ws-table :is(th, td):last-child { padding-right: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.ws-table td:first-child { overflow-wrap: anywhere; }
 .ws-review { gap: var(--sp-25); }
 
 /* ---- First look (Labs): the note editor and a preview of the card the shell draws over the app's pane (ui/shell frame/firstLook.css) ---- */
@@ -370,7 +378,7 @@
 .flk-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .flk-title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .flk-badge { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); border: 1px solid currentColor; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; }
-.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
+p.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 .flk-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
 .flk-count { font-size: var(--fs-sm); }
 .flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent-fill); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
@@ -385,3 +393,7 @@
 .studio-code { display: grid; gap: var(--sp-15); min-width: 0; }
 .studio-code-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-width: 0; }
 .studio-code textarea { box-sizing: border-box; width: 100%; height: 280px; resize: vertical; overflow: auto; margin: 0; white-space: pre; }
+
+/* The studio's pages are longer than the window and scroll as a whole, so a sheet is held to the window: placed on the page, it left with
+   it when the page scrolled, title and first field first. */
+:root .mini-sheet, :root .mini-sheet-scrim { position: fixed; }

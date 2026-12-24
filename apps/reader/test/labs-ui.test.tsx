@@ -30,7 +30,8 @@ const h = vi.hoisted(() => ({
   onContext: new Set<() => void>(),
 }));
 
-vi.mock("@mini/sdk", () => ({
+vi.mock("@mini/sdk", async () => ({
+  ...(await import("../../../sdk/js/src/source")),
   mini: {
     theme: "light", view: { params: {}, slot: "full-page" }, get context() { return { workspace: h.workspace }; },
     get settings() { return h.settings; },

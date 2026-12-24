@@ -26,7 +26,7 @@ import "./motion.css";
 import "./frame/unfold.css";
 import "./frame/fledge.css";
 import "./frame/linux.css";
-import { isLabKey, isRecentAct, isRunKey, isShellKey } from "@mini/types/shellKeys";
+import { isLabKey, isRecentAct, isRunName, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
 import { previewPackId } from "./state/packPreview";
@@ -43,6 +43,7 @@ import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
+import { receiveMenubarFiles } from "./state/pickedFiles";
 import { receiveMenubarPicture, receiveMenubarPictures } from "./state/screenPicture";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
@@ -87,6 +88,7 @@ function bootShell() {
       menubarShown(m: unknown): boolean;
       menubarPictures(m: unknown): boolean;
       menubarPicture(m: unknown): boolean;
+      menubarFiles(m: unknown): boolean;
       appMenuCommand(id: unknown): boolean;
       shortcutResult(m: unknown): boolean;
       glanceDispatch(m: unknown): boolean;
@@ -117,9 +119,10 @@ function bootShell() {
       void import("./frame/recentTabsKeys").then((m) => { m.recentsStep(act); }, () => {});
       return true;
     },
-    // A run key (a workspace jump, Make a stack, F11) pressed in a native page, by name, as an app frame's would arrive.
+    // A run key (a workspace jump, Make a stack, F11) pressed in a native page, by name, as an app frame's would arrive: a default one,
+    // or one the person moved (frame/runKeys.ts `pageKeysOn`). What the name runs, if anything, is decided there.
     shellRun(key: unknown) {
-      if (!windowModule.peek() || !isRunKey(key)) return false;
+      if (!windowModule.peek() || !isRunName(key)) return false;
       void import("./frame/runKeys").then((m) => { m.runPageRunKey(key); }, () => {});
       return true;
     },
@@ -150,6 +153,8 @@ function bootShell() {
     // A picture of the screen for its box (state/screenPicture.ts): what this computer can take, and the one that was asked for.
     menubarPictures: receiveMenubarPictures,
     menubarPicture: receiveMenubarPicture,
+    // Files the person picked for the same box (state/pickedFiles.ts).
+    menubarFiles: receiveMenubarFiles,
     appMenuCommand: receiveAppMenuCommand,
     // The desktop's answer to a system-wide key asked for by name (state/menubarKey.ts; the voice island adds its own).
     shortcutResult: receiveShortcutResult,

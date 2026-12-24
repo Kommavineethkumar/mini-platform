@@ -18,7 +18,7 @@ try {
     });
     assert.ok(sizes.gridWidth >= (width <= 621 ? width - 40 : 500), JSON.stringify(sizes));
     assert.equal(sizes.direction, width <= 621 ? 'column' : 'row');
-    const previewFits = await page.locator('.cat-card').first().evaluate((card) => {
+    const previewFits = await page.locator('.cat-card:has(.cat-pv)').first().evaluate((card) => {
       const preview = card.querySelector('.cat-pv').getBoundingClientRect(), bounds = card.getBoundingClientRect();
       return preview.left >= bounds.left && preview.right <= bounds.right;
     });

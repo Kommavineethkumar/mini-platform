@@ -2,7 +2,7 @@
 // Everything the browser or the host provides comes in through `Platform`, so the whole flow runs under vitest with fakes.
 // What the person sees (the island's orb and words, or Voice's own view) is somebody else's job: this class only holds the session
 // and says what changed (`subscribe`, `levelSink`); see session/provider.ts.
-import { explainKeep, explainMic, explainSend, explainTranscribe, isMicTaken, MIC_TAKEN, NO_SPEECH, SETUP, stillHeard, TOO_SHORT } from "./core/errors";
+import { CHAT_GONE, explainKeep, explainMic, explainSend, explainTranscribe, isMicTaken, MIC_TAKEN, NO_SPEECH, SETUP, stillHeard, TOO_SHORT } from "./core/errors";
 import { agentLaunch, cleanTranscript, findNewRun, matchBotTarget, SAY, type AgentLaunch, type BotTarget, type RunInfo } from "./core/handoff";
 import { MAX_RECORD_MS, MIN_SPEECH_MS, SILENCE_RMS } from "./core/level";
 import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers";
@@ -14,6 +14,7 @@ import { CLOSING_WARN_MS } from "./core/liveBits";
 import { acknowledgement, echoesSpoken, isNonSpeech, StepNarration, type Spoken } from "./core/narration";
 import { CALL_ANSWER_MS, CALL_SAY, CALL_STILL_MS, hungUpNote, MAIN_AGENT, MISSES_BEFORE_TAP, pickUpLine, RING_MAX_MS, type CallWith } from "./core/call";
 import type { AskResult } from "./core/ownCalls";
+import { applyAllFixes, type WordFix } from "./core/wordFixes";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
@@ -42,6 +43,10 @@ export interface Platform {
   botPictures?(bots: BotTarget[], have?: Record<string, string>): Promise<Record<string, string>>;
   target?(): Promise<string>;
   ask?(prompt: string, conversationId: string, mustExist: boolean): Promise<{ status?: string; text?: string }>;
+  /** The words the person said Voice gets wrong, with what to write instead (core/wordFixes.ts). */
+  wordFixes?(): Promise<WordFix[]>;
+  /** The ones a team shares and this person did not turn off (core/teamWords.ts). */
+  teamWords?(): Promise<WordFix[]>;
   /** One run. `card`: also its card (the plan's step titles and the current one), for per-step narration (VOI-04). */
   getRun?(id: string, o?: { card?: boolean }): Promise<{ status: string; text?: string; card?: unknown }>;
   /** Stop a headless run nobody waits for any more (`agent.run.cancel.v1`). */
@@ -76,6 +81,8 @@ export const SAME_SEND_MS = 800;
 /** Meter levels (core/level.ts `toMeter`): above SPEECH_ON it is speech; the silence clock restarts while above SPEECH_OFF. */
 export const SPEECH_ON = 0.22;
 export const SPEECH_OFF = 0.16;
+/** Words are sent as they were heard rather than wait longer than this for the list of corrections. */
+const FIXES_WAIT_MS = 500;
 const SENDING_MIN_MS = 600;
 /** How long Voice waits to say an answer before it leaves it to the Agent's own view. */
 const ANSWER_MS = 25_000;
@@ -147,8 +154,16 @@ export class VoiceController {
   private unread: Clip | undefined;
   /** When the words being sent were heard; sending them again does not change it. */
   heardAt = 0;
+  /** The Agent chat the words said at `at` went to. In memory only, as everything a session knows. */
+  sentTo: { at: number; chat: string } | null = null;
+  /** The new chat this session (`n`) got its last answer in: what is said next in the same session goes on there. */
+  private answeredIn: { n: number; chat: string } | null = null;
+  /** A chat that was to be gone on in and no longer exists. */
+  private lostChat = "";
   /** Say it, see it (Labs): the shell's command bar takes the words (`voice.sayit`); they are published as heard, never sent. */
   private sayIt = false;
+  /** Whoever takes the words records them elsewhere, so only a recogniser that reads a recording will do. */
+  private recordedOnly = false;
   /** The line Mini says while the agent works, for presenters that want to show it too. */
   narrationSink: ((line: string) => void) | null = null;
 
@@ -224,6 +239,20 @@ export class VoiceController {
     else { this.pressedAt = this.p.now(); await this.begin("toggle"); }
   }
 
+  /** Ask more about something asked before: listens, and the words go to that request's own chat, which knows what came before. */
+  askMore(chat: string, source: string): AskResult {
+    const ph = this.s.phase;
+    if (this.s.call || this.starting || ph === "starting" || ph === "listening" || ph === "thinking") return { sent: false, reason: "busy" };
+    if (this.open) this.end();
+    this.touch();
+    this.warm();
+    this.dispatch({ type: "open", source, follow: chat });
+    this.armIdle();
+    this.pressedAt = this.p.now();
+    void this.begin("toggle");
+    return { sent: true };
+  }
+
   /** Leave a voice message: what is said until Send is kept for `to`, which answers when it can. Nobody waits for the answer. */
   async leaveMessage(to: CallWith, source: string): Promise<void> {
     if (!this.p.leave) return;
@@ -250,6 +279,20 @@ export class VoiceController {
     this.armIdle();
     if (this.s.muted) this.dispatch({ type: "unmute" }); // pressing to talk is asking to be heard
     await this.begin("hold");
+  }
+
+  /** Listen now, whatever "When you start" says (the menu bar window). Mini stops talking first; already listening, nothing changes. */
+  async listen(source: string): Promise<void> {
+    if (this.s.phase === "listening" || this.starting) return;
+    this.touch();
+    this.warm();
+    this.bargeIn();
+    if (this.s.phase === "thinking") this.interruptThinking();
+    if (!this.open || this.s.phase === "error") this.dispatch({ type: "open", source });
+    this.armIdle();
+    if (this.s.muted) this.dispatch({ type: "unmute" });
+    this.pressedAt = this.p.now();
+    await this.begin("toggle");
   }
 
   /** The shortcut went up: a quick press leaves the microphone on, a long one sends. */
@@ -289,7 +332,7 @@ export class VoiceController {
   /** End the session now: stop recording and speaking. */
   end() {
     this.touch();
-    this.sayIt = false; // the bar's hold on the words lasts one session at most
+    this.setSayIt(false); // the hold on the words lasts one session at most
     const call = this.s.call;
     if (call && this.s.phase === "thinking" && this.cancelWait) { this.hangingUp = true; this.p.notify(hungUpNote(call)); }
     this.cancelAll();
@@ -395,7 +438,7 @@ export class VoiceController {
       const providers = await p.speechProviders().catch(() => []);
       if (mine !== this.session) return;
       const settings = p.settings();
-      this.choice = chooseEngine(settings, providers, !!p.webSpeech);
+      this.choice = chooseEngine(settings, providers, !!p.webSpeech && !this.recordedOnly);
       if (this.choice.engine === "none") { this.fail(SETUP); return; }
       this.stopSpeechOutput();
       this.heardSpeech = false;
@@ -418,7 +461,7 @@ export class VoiceController {
       } else {
         this.meter = await p.startMeter(settings.inputDevice, onLevel, onRaw);
         if (mine !== this.session) { this.meter?.stop(); this.meter = null; return; }
-        const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) { this.lastLoud = p.now(); this.heardSpeech = true; this.sample(t); this.dispatch({ type: "interim", text: t }); } } });
+        const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) { this.lastLoud = p.now(); this.speechHeard(); this.sample(t); this.dispatch({ type: "interim", text: t }); } } });
         this.web = web;
         void web.done.then((r) => this.onWebDone(mine, r));
       }
@@ -440,15 +483,21 @@ export class VoiceController {
     this.levels.copyWithin(0, 1);
     this.levels[LEVELS - 1] = v;
     const s = this.s;
+    // Whoever takes the words wants to know that some are being said, also where silence does not send them.
+    if (this.sayIt && s.phase === "listening" && !this.gated && v > SPEECH_ON) this.speechHeard();
     if (s.phase !== "listening" || s.mode !== "toggle" || !(this.p.settings().autoSend || s.call) || s.leaving) return; // a message has pauses in it, so Send ends it; on a call nobody is there to press Send
     const t = this.p.now();
     // With the gate listening, it decides what is speech (onRaw); until it knows the room, the meter's own thresholds do.
     if (!this.gated) {
-      if (v > SPEECH_ON) this.heardSpeech = true;
+      if (v > SPEECH_ON) this.speechHeard();
       if (v > SPEECH_OFF) this.lastLoud = t;
     }
     if (this.heardSpeech && t - this.lastLoud >= SILENCE_MS) { this.heardSpeech = false; this.stopItself(); }
   }
+
+  private speechHeard() { if (this.heardSpeech) return; this.heardSpeech = true; this.notifyListeners(); }
+  /** Listening, and the person has begun to speak. */
+  get hearing() { return this.s.phase === "listening" && this.heardSpeech; }
 
   /** The noise gate is on, getting raw levels and has learned the room. */
   private get gated() { return this.gate.enabled && this.rawSeen && !this.gate.state.calibrating; }
@@ -463,7 +512,7 @@ export class VoiceController {
     const t = this.p.now();
     const st = this.gate.feed(raw, t, this.playing);
     if (st.calibrating) return;
-    if (this.gate.onset) { this.heardSpeech = true; this.armIdle(); }
+    if (this.gate.onset) { this.speechHeard(); this.armIdle(); }
     if (st.speaking) this.lastLoud = t;
   }
 
@@ -606,7 +655,20 @@ export class VoiceController {
     if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { if (this.missed()) return; this.dispatch({ type: "ready" }); this.level = 0; return; }
     this.misses = 0;
     this.heardAt = now;
-    await this.send(text, mine);
+    const fixed = this.p.wordFixes || this.p.teamWords ? await this.withFixes(text) : text;
+    if (mine !== this.session) return;
+    await this.send(fixed, mine);
+  }
+
+  /**
+   * What was heard with the person's own corrections made, and then the team's; as it was heard when they cannot be read. The command
+   * bar runs a plan on words alone ("do it"), so while it listens a teammate's fix has no part in them.
+   */
+  private async withFixes(text: string): Promise<string> {
+    const late = this.p.sleep(FIXES_WAIT_MS).then((): WordFix[] => []);
+    const read = (list?: () => Promise<WordFix[]>) => (list ? Promise.race([list().catch((): WordFix[] => []), late]) : []);
+    const [own, team] = await Promise.all([read(this.p.wordFixes), read(this.p.teamWords)]);
+    return applyAllFixes(text, own, this.sayIt ? [] : team);
   }
 
   /** Send words on: to the command bar, to the voice message they are for, or to the Agent. */
@@ -691,7 +753,7 @@ export class VoiceController {
 
   // ---------------------------------------------------------------- Say it, see it (Labs)
   /** The shell's command bar takes (or gives back) the words of the turns that follow (`voice.sayit`, @mini/types/sayIt). */
-  setSayIt(on: boolean) { this.sayIt = on; }
+  setSayIt(on: boolean, recorded = false) { this.sayIt = on; this.recordedOnly = on && recorded; }
   /** The bar has the words (for tests and the session view). */
   get sayItOn() { return this.sayIt; }
 
@@ -724,6 +786,7 @@ export class VoiceController {
     let outcome: { status?: string; text?: string } | undefined;
     let failure: unknown;
     let conversationId = "";
+    const follow = this.s.follow !== this.lostChat ? this.s.follow : "";
     let to: CallWith | undefined;
     let prompt = text;
     let before = new Set<string>();
@@ -756,18 +819,20 @@ export class VoiceController {
       const match = matchBotTarget(text, bots);
       // On a call every turn goes to who was called; the main Agent still hands a turn to a bot the person names.
       const called = call && call.kind !== "agent" ? call : undefined;
-      const bot = called ? undefined : match?.bot ?? (call ? undefined : bots.find((b) => b.id === pinned));
-      conversationId = called?.id ?? bot?.id ?? (call ? this.callChat : `conv_${crypto.randomUUID()}`);
+      const bot = called ? undefined : match?.bot ?? (call ? undefined : bots.find((b) => b.id === (follow || pinned)));
+      const going = follow || (this.answeredIn?.n === this.s.n ? this.answeredIn.chat : "");
+      conversationId = called?.id ?? bot?.id ?? (call ? this.callChat : going || `conv_${crypto.randomUUID()}`);
+      this.sentTo = { at: this.heardAt, chat: conversationId };
       this.remember(text, called ? (called.kind === "bot" ? called.id : "") : bot?.id ?? "");
       if (bot && match) prompt = match.prompt;
-      to = called ?? (bot ? { id: bot.id, title: bot.title, kind: "bot" } : call ? { ...MAIN_AGENT, id: conversationId } : undefined);
+      to = called ?? (bot ? { id: bot.id, title: bot.title, kind: "bot" } : call ? { ...MAIN_AGENT, id: conversationId } : follow ? { id: follow, title: "That chat", kind: "chat" } : undefined);
       before = new Set(previous.map((r) => r.id));
       const finished = Symbol("finished");
       let wake!: () => void;
       const completed = new Promise<typeof finished>((resolve) => { wake = () => resolve(finished); });
       const whileRunning = <T>(promise: Promise<T>) => Promise.race([promise, stopped, completed]);
       asked = true;
-      void p.ask!(prompt, conversationId, !!bot || !!called).then((r) => { outcome = r; wake(); }, (e) => { failure = e; wake(); });
+      void p.ask!(prompt, conversationId, !!bot || !!called || !!follow).then((r) => { outcome = r; wake(); }, (e) => { failure = e; wake(); });
       const pollDelays = [400, 800, 1500];
       let pollStep = 0;
       while (mine === this.session) {
@@ -796,6 +861,7 @@ export class VoiceController {
       if (mine !== this.session) return;
       if (failure) throw failure;
       const status = outcome?.status;
+      if (status === "done" && !call && !bot) this.answeredIn = { n: this.s.n, chat: conversationId };
       if (status === "waiting") {
         this.dispatch({ type: "agent", status: "waiting" });
         this.reply("Needs your approval in Agent.", "confirm");
@@ -819,6 +885,8 @@ export class VoiceController {
       if (busy && to && p.leave) await this.keepMessage(to, prompt, mine, CALL_SAY.kept(to.title));
       // A call goes on: an error card on a screen nobody is looking at would only be silence.
       else if (call) this.reply(busy ? CALL_SAY.busy : CALL_SAY.failed, "confirm");
+      // Deleted in Agent meanwhile: Send again may start over, not run into the same wall.
+      else if (follow && conversationId === follow && (e as { code?: unknown } | null)?.code === "not_found") { this.lostChat = follow; this.fail(CHAT_GONE); }
       else this.fail(explainSend(e));
     } finally { cancelStill?.(); cancelDeadline(); cancelPoll?.(); if (this.cancelWait === cancel) this.cancelWait = null; }
   }

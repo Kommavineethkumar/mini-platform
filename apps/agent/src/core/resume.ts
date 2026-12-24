@@ -5,7 +5,7 @@ import { stricterMode } from "./guard";
 import type { RunGuard } from "./guard";
 import { parseModelKey } from "./tools";
 import { verifiedResumeSkills } from "./skillUse";
-import { READ_ONLY_VIRTUAL } from "./virtual-names";
+import { BOARD_TOOLS, PLAN_STEP_UPDATE, READ_ONLY_VIRTUAL, TODO_TOOL } from "./virtual-names";
 import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, KvStore, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
 import type { TurnResult } from "./loop";
 import { chatScope, provideResume } from "./session";
@@ -184,8 +184,10 @@ export class ExecutionCheckpoint {
   }
 }
 
+/** What only sets down how things stand is simply called again: at a stop point of the board the person gets its own question. */
+const SET_DOWN = new Set([...BOARD_TOOLS, TODO_TOOL, PLAN_STEP_UPDATE]);
 function readOnly(tool: ResumeTool, actions: readonly ActionInfo[]): boolean {
-  return tool.readOnly === true && (READ_ONLY_VIRTUAL.has(tool.name) || actions.some((a) => a.id === tool.action && a.sideEffect === "none"));
+  return SET_DOWN.has(tool.name) || tool.readOnly === true && (READ_ONLY_VIRTUAL.has(tool.name) || actions.some((a) => a.id === tool.action && a.sideEffect === "none"));
 }
 
 export async function recoveryResult(
@@ -279,7 +281,7 @@ async function resumedHandoffs(p: AgentPlatform, store: AgentStore, source: Conv
 async function settleResumedBot(p: AgentPlatform, store: AgentStore, original: Run, result: TurnResult): Promise<TurnResult> {
   if (!result.botClaimKept) return result;
   if (result.botOutcomeUnknown) {
-    p.emit({ type: "island", state: "needs", text: "The bot's action outcome is unknown. Check its claim in Bot Studio." });
+    p.emit({ type: "island", state: "needs", text: "The bot's action outcome is unknown. Check its claim in the bot's settings." });
     return result;
   }
   const run = result.run;

@@ -597,6 +597,29 @@ describe("webview events", () => {
     expect(await next).toBe(false);
   });
 
+  it("waits for an answer from a new address, and knows when Stop came before one", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    expect(P.pages.value.a).toMatchObject({ loading: true, unanswered: true });
+    // Nothing ever showed in this tab: a card with Try again takes the empty page's place.
+    await P.control("a", "stop");
+    expect(P.pages.value.a).toMatchObject({ loading: false, stopped: true, failed: "You stopped it before the site answered." });
+    await P.retryPage("a");
+    expect(P.pages.value.a).toMatchObject({ loading: true, unanswered: true, failed: undefined, stopped: undefined });
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/" });
+    expect(P.pages.value.a).toMatchObject({ loading: true, unanswered: undefined });
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
+    // The page before is still there when the next address is stopped, so no card covers it.
+    await P.navigate("a", "https://b.example/");
+    expect(P.pages.value.a?.unanswered).toBe(true);
+    await P.control("a", "stop");
+    expect(P.pages.value.a).toMatchObject({ stopped: true, failed: undefined });
+    // Asked for again, a page that is open stays one that answered.
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/" });
+    await P.control("a", "reload");
+    expect(P.pages.value.a).toMatchObject({ loading: true, unanswered: undefined, stopped: undefined });
+  });
+
   it("reconciles a page that finished before create returned", async () => {
     wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
     await open("a", "https://a.example/");
@@ -840,7 +863,7 @@ describe("iframe fallback", () => {
     const id = flags.private ? "private-tab" : "agent-tab";
     await open(id, "https://secret.example/", flags);
     await P.ensurePage(S.tabs.value.tabs.find((t) => t.id === id)!);
-    await vi.waitFor(() => expect(P.pages.value[id]?.failed).toContain("isolated browser engine"));
+    await vi.waitFor(() => expect(P.pages.value[id]?.failed).toContain("only in the Mini desktop app"));
     await P.navigate(id, "https://secret.example/next");
     expect(P.iframeSrc.value[id]).toBeUndefined();
     expect(wv.create).not.toHaveBeenCalled();
@@ -849,7 +872,7 @@ describe("iframe fallback", () => {
   it("does not fall back to an iframe for an isolated tab when the host role is unknown", async () => {
     wv.create.mockRejectedValue(new MiniApiError("unsupported_role", "no desktop"));
     await open("isolated", "https://secret.example/", { private: true });
-    await vi.waitFor(() => expect(P.pages.value.isolated?.failed).toContain("isolated browser engine"));
+    await vi.waitFor(() => expect(P.pages.value.isolated?.failed).toContain("only in the Mini desktop app"));
     expect(P.iframeSrc.value.isolated).toBeUndefined();
   });
 
@@ -1427,7 +1450,7 @@ describe("project profiles (Prompt 33)", () => {
     await open("p", "https://plain.example/");
     await vi.waitFor(() => expect(P.mode.value).toBe("iframe"));
     await open("a", "https://site.example/", { profile: "project-prj-acme" });
-    await vi.waitFor(() => expect(P.pages.value.a?.failed).toMatch(/Project profiles need/));
+    await vi.waitFor(() => expect(P.pages.value.a?.failed).toMatch(/project profile open pages only/));
     expect(P.iframeSrc.value.a).toBeUndefined();
   });
 });

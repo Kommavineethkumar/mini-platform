@@ -43,7 +43,8 @@ import { stainLabOn } from "../state/stainLab";
 import { StainHint } from "../pages/common/StainHint";
 import { validateWorkspace } from "../pages/settings/workspacesLogic";
 import { current as environment } from "../state/environments";
-import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, isNetAsk, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, shortcutOs } from "../state/shortcuts";
@@ -137,7 +138,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   // Under Tide each toast's Approve is guarded from the moment it shows, and again when another request takes its place.
   const cardOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : cardFor(r));
   const audience = glanceAudience.value;
-  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
+  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: askSentence(r), actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
   // Tide: Go to the pane the request belongs to, when it is on screen and not in focus (frame/tideAskGoTo.ts). Its coming
   // or going starts the Approve guard again, as a change of place does.
   const goOf = (r: ApprovalRequest) => (cells ? askGoToFor(r, !wordsOf(r).reduced) : null);
@@ -402,7 +403,7 @@ export function ShortcutsSheet() {
     <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
       footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>
       <Field ariaLabel="Find a binding" placeholder="Find a binding: a name or keys" icon="search" value={query} onInput={setQuery} autoFocus />
-      {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
+      {groups.length === 0 && <p class="muted" role="status" style={{ margin: 0 }}>No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
@@ -421,8 +422,8 @@ export function ShortcutsSheet() {
 const actorName = (a: Actor): string => {
   switch (a.kind) {
     case "user": return "You";
-    case "app": return appById.value.get(a.appId)?.manifest.name ?? a.appId;
-    case "agent": return agentAskerName(appById.value.get(a.appId)?.manifest.name ?? a.appId);
+    case "app": return askingApp(a.appId);
+    case "agent": return agentAskerName(appWords(a.appId));
     case "external": return a.name;
     default: return "Mini";
   }
@@ -602,7 +603,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       await decideShown(r, d, limits); await refreshRequests();
       // Round two hundred and fifty-six: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line.
       const ledger = decidedLedgerAction(r.id, d);
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
+      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can strike it in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
       close();
     } catch (e) {
       const no = decideRefusal(e);
@@ -614,7 +615,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       setBusy(false);
     }
   };
-  const pick = (o: Offer) => { if (o.id === "always") setSheet(o); else void decide(o.decision); };
+  // An Always with no end to choose (an own-network address, a saved key to one server) names its one thing already.
+  const pick = (o: Offer) => { if (o.id === "always" && o.maxExpiryMs !== undefined) setSheet(o); else void decide(o.decision); };
   // "Send to my address instead" (Labs Stain): a swap or its undo rewrites the waiting send; the card then shows it as it is
   // now, and Allow once covers only that (the host binds it to the new input, `decideShown` passes the swaps it showed).
   const [swapErr, setSwapErr] = useState("");

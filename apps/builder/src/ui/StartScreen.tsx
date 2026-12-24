@@ -109,10 +109,14 @@ export interface StartScreenProps {
   /** The order of "Your apps" and the apps pinned to its top, and a way to change them. Absent: they last while Start is open. */
   prefs?: StartPrefs;
   onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
+  /** The apps that teammates show while they make them (ui/TeamShelf.tsx), under "Your apps". */
+  team?: ComponentChildren;
   /** Opens the template picker (the studio's "What are you making?" sheet). */
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
   notice?: string;
+  /** Said at the top while Builder's storage fails (ui/StorageNote.tsx). The list may then lack apps that are still kept, so it does not say that there are none. */
+  trouble?: ComponentChildren;
   /**
    * Where the words in the box came from, when another app sent them (Make an app from this in Canvas or Creative): a small
    * note by the box, with the way back to that app when there is one, that the person can dismiss.
@@ -176,13 +180,15 @@ export function StartScreen(p: StartScreenProps) {
           <Banner tone="warn" role="status" title={p.problem}
             action={p.onDismissProblem && <Button size="sm" onClick={p.onDismissProblem}>Dismiss</Button>} />
         )}
-        {model?.access === "none" && (
+        {/* One of these at a time, the one that can cost the person their work first. */}
+        {p.trouble}
+        {!p.trouble && model?.access === "none" && (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
             action={onChooseModel && <Button size="sm" onClick={onChooseModel}>Choose a model</Button>}>
             Pick one in Settings, then come back here.
           </Banner>
         )}
-        {model?.access === "denied" && (
+        {!p.trouble && model?.access === "denied" && (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
             action={onOpenPermissions && <Button size="sm" onClick={onOpenPermissions}>Open permissions</Button>}>
             {model.message}
@@ -241,6 +247,7 @@ export function StartScreen(p: StartScreenProps) {
           fill(words);
           boxRef.current?.scrollIntoView?.({ block: "center", behavior: motionLevel() === "full" ? "smooth" : "auto" });
         }} />}
+        {p.team}
         <div class="bd-start-end muted small">
           {p.onTemplate && <button type="button" class="bd-start-end-btn" onClick={p.onTemplate}>Start from a template</button>}
           <button type="button" class="bd-start-end-btn" onClick={() => setKeysOpen(true)}>Keyboard shortcuts <span class="kbd" aria-hidden="true">?</span></button>
@@ -351,7 +358,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, notice, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, notice, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -414,8 +421,8 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   if (all?.length === 0) {
     return (
       <div class="bd-apps-none">
-        {notice && <Banner tone="warn" role="status" title={notice} />}
-        {recent === undefined && <p class="muted small">Apps you make are kept here, so you can come back and change them any time.</p>}
+        {notice && !trouble && <Banner tone="warn" role="status" title={notice} />}
+        {recent === undefined && !trouble && <p class="muted small">Apps you make are kept here, so you can come back and change them any time.</p>}
       </div>
     );
   }
@@ -438,7 +445,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           </>
         )}
       </div>
-      {notice && <Banner tone="warn" role="status" title={notice} />}
+      {notice && !trouble && <Banner tone="warn" role="status" title={notice} />}
       {groups === null ? (
         <div class="bd-apps-grid" role="status" aria-label="Loading your apps">
           <Skeleton height={56} />

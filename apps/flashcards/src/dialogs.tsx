@@ -1,0 +1,82 @@
+// The small questions: edit a card, move it, rename a deck, take a deck's text, how many new cards a day.
+import { Button, Dialog, ErrorNote, Field, NumberField, Select, TextArea } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useMemo, useRef, useState } from "preact/hooks";
+import { copyText, words } from "./api";
+import { type Card, type DeckRow, NAME_MAX, nameProblem, NEW_PER_DAY_MAX, type Pair, pairProblem, tidy, tidyName } from "./decks";
+import { focusField, SideField } from "./parts";
+import { deckText } from "./paste";
+
+/** A dialog with one thing to do. `act` says a sentence when it cannot, or throws; the dialog then stays open with it. */
+export function Ask({ title, sub, verb, act, onClose, children }: { title: string; sub?: string; verb: string; act: () => Promise<void> | string; onClose: () => void; children: (submit: () => void) => ComponentChildren }) {
+  const [error, setError] = useState("");
+  const busy = useRef(false);
+  const submit = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try { const r = act(); if (typeof r === "string") setError(r); else await r; } catch (e) { setError(words(e)); } finally { busy.current = false; }
+  };
+  return (
+    <Dialog title={title} sub={sub} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={submit}>{verb}</Button></>}>
+      <div class="form">{children(submit)}<ErrorNote error={error} /></div>
+    </Dialog>
+  );
+}
+
+export function EditCard({ card, sub, onSave, onClose }: { card: Card; sub?: string; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
+  const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back);
+  const form = useRef<HTMLDivElement>(null);
+  return (
+    <Ask title="Edit card" sub={sub} verb="Save card" onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
+      {(submit) => (
+        <div class="form" ref={form}>
+          <SideField label="Front" value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />
+          <SideField label="Back" value={back} onInput={setBack} rows={3} onEnter={submit} />
+        </div>
+      )}
+    </Ask>
+  );
+}
+
+export function MoveCard({ card, decks, onMove, onClose }: { card: Card; decks: DeckRow[]; onMove: (to: string) => Promise<void>; onClose: () => void }) {
+  const [to, setTo] = useState(decks[0]?.id ?? "");
+  return (
+    <Ask title="Move card" sub={card.front} verb="Move card" onClose={onClose} act={() => onMove(to)}>
+      {() => <Select label="To" value={to} options={decks.map((d) => ({ value: d.id, label: d.team ? `${d.name}, shared with ${d.team.where}` : d.name }))} onChange={setTo} />}
+    </Ask>
+  );
+}
+
+export function RenameDeck({ name, onSave, onClose }: { name: string; onSave: (name: string) => Promise<void>; onClose: () => void }) {
+  const [value, setValue] = useState(name);
+  return (
+    <Ask title="Rename deck" verb="Rename deck" onClose={onClose} act={() => nameProblem(tidyName(value)) ?? onSave(tidyName(value))}>
+      {(submit) => <Field label="Name" value={value} onInput={(v) => setValue(v.slice(0, NAME_MAX))} onEnter={submit} />}
+    </Ask>
+  );
+}
+
+export function NewPerDay({ value, onSave, onClose }: { value: number; onSave: (n: number) => Promise<void>; onClose: () => void }) {
+  const [n, setN] = useState<number | null>(value);
+  return (
+    <Ask title="New cards a day" sub="Each new card comes back a few times in the days after, so a small number keeps your reviews short." verb="Save" onClose={onClose}
+      act={() => (n === null || !Number.isInteger(n) || n < 0 || n > NEW_PER_DAY_MAX ? `Choose a whole number from 0 to ${NEW_PER_DAY_MAX}.` : onSave(n))}>
+      {() => <NumberField label="New cards a day, in each deck" value={n} onInput={setN} min={0} max={NEW_PER_DAY_MAX} steppers />}
+    </Ask>
+  );
+}
+
+export function ExportDeck({ name, cards, onCopied, onClose }: { name: string; cards: Card[]; onCopied: () => void; onClose: () => void }) {
+  const text = useMemo(() => deckText(cards), [cards]);
+  const box = useRef<HTMLDivElement>(null);
+  return (
+    <Ask title={`${name} as text`} sub="One card on each line, with a tab between front and back. It fits a spreadsheet, or Paste a list." verb="Copy text" onClose={onClose}
+      act={async () => {
+        if (await copyText(text)) return onCopied();
+        box.current?.querySelector("textarea")?.select();
+        throw new Error("Mini could not copy it. The text is selected: copy it from here.");
+      }}>
+      {() => <div ref={box}><TextArea ariaLabel="The deck as text" value={text} rows={8} mono /></div>}
+    </Ask>
+  );
+}

@@ -1,5 +1,6 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
 import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
+import type { PageSource, SourceRef } from "@mini/sdk";
 import type { MemoryConfig } from "./memory/config";
 import type { SkillOffer } from "./skillHints";
 import type { WashRecord } from "./stain-wash";
@@ -113,9 +114,22 @@ export interface ProviderGroup {
 export type RunStatus = "running" | "waiting" | "interrupted" | "done" | "stopped" | "error";
 export type StepStatus = "running" | "ok" | "waiting" | "denied" | "error" | "stopped";
 
+/**
+ * How a run met a source: its words were `read` (or attached by the person), it was `opened` without its words being read, a
+ * search `found` it, or a page it read only `linked` to it.
+ */
+export type SourceHow = "read" | "opened" | "found" | "linked";
+
+/** Something an answer rests on, or came past on the way (core/sources.ts). A web page has a `url`; anything else has a `ref`. */
 export interface Source {
-  url: string;
+  url?: string;
   title?: string;
+  /** A PDF, a note or a chat, and the way back to it. */
+  ref?: Exclude<SourceRef, PageSource>;
+  /** Absent on runs saved before it was recorded. */
+  how?: SourceHow;
+  /** The person attached it to their message. */
+  attached?: true;
 }
 
 export interface Step {
@@ -408,6 +422,12 @@ export interface FileRecord {
 
 export type WaitFor = { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: string; tabId?: string };
 
+/**
+ * A command that failed in a Terminal session, as the person ran it, and where. It comes only with the person's own hand-off from the
+ * Terminal ("Ask the Agent about it") and is never read by a model: it is what "Put in Terminal" offers once files changed.
+ */
+export interface RanCommand { command: string; cwd?: string; session?: string }
+
 export interface ContextAttachment {
   /** `skill` is a `/name` the person invoked; `image` is a base64 image block sent directly to `model/complete`. */
   kind: "page" | "terminal" | "file" | "text" | "skill" | "image" | "memory" | "bot" | "run" | "doc" | "chat";
@@ -427,11 +447,15 @@ export interface ContextAttachment {
   /** Provenance of a hand-off from another app (a Browser page or selection): the source URL and the excerpt the person chose. */
   url?: string;
   excerpt?: string;
+  /** Where the text came from, and the way back to it (docs/design/sources.md): it goes to the model with the text, and is the run's source. */
+  from?: SourceRef;
   /**
    * Bytes a headless caller handed in with `agent.ask.v1` (a file sent to a chat, D63): data, never instructions. The model
    * sees it under the same notice as a web page (`userContent`), an image included.
    */
   untrusted?: true;
+  /** Of a `terminal` attachment: the command that failed, to offer it again (ui/afterChanges.tsx). Not part of the prompt. */
+  ran?: RanCommand;
   /** When the note a `doc` chip from the split holds last changed (`notes.get.v1`'s `updatedAt`), so a write to it can be guarded. */
   updatedAt?: number;
 }
@@ -440,7 +464,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -1133,6 +1157,8 @@ export interface PromptTemplate {
   interactionMode?: InteractionMode;
   createdAt: number;
   builtin?: boolean;
+  /** A message the person kept to send again (core/templates.ts `savedPrompt`): "/" puts its words in the box. */
+  saved?: boolean;
 }
 
 /** A message sent while a run is going, waiting its turn (`queue`) or about to steer the run (`steer`). */
@@ -1616,6 +1642,8 @@ export interface ChatForkInput {
   /** The last item to keep. Absent: the whole chat. */
   itemId?: string;
   title?: string;
+  /** Live board (Labs): go on from this moment of one of its tasks instead (core/liveboard/moments.ts). */
+  moment?: { task: string; id: string };
 }
 export interface ChatForkOutput {
   conversationId: string;
@@ -2071,7 +2099,9 @@ export interface Run { unresolved?: string[] }
 /** Labs (Live board): how much an agent that Mini starts was told of the board in this chat (core/liveboard/words.ts), so that it is told once. */
 export interface Conversation { boardTold?: "may" | "on" }
 /** Labs (Live board): what the person set for this chat on its board: percent of the window to compact at, and helpers at once. */
-export interface Conversation { tune?: { compactAt?: number; atOnce?: number; /** In use after the last compaction at the mark. */ floor?: number; /** Lines the person wrote into what is kept: they come through every compaction. */ own?: string[] } }
+export interface Conversation { tune?: { compactAt?: number; atOnce?: number; /** In use after the last compaction at the mark. */ floor?: number; /** Lines the person wrote into what is kept: they come through every compaction. */ own?: string[]; /** Stop points that nobody has let it past yet. */ gates?: import("./liveboard/gates").StopPoint[]; /** USD that one task may cost before it asks. */ spendAt?: number } }
+/** Labs (Live board): the board that the chat's first run starts from: another way from an earlier moment of another chat. */
+export interface Conversation { boardSeed?: import("./liveboard/moments").BoardSeed }
 /** Labs (Live board): how full the run's window is, what its last compaction kept, and the helpers on its board (core/liveboard/tune.ts). */
 export interface Run { tune?: import("./liveboard/tune").RunTune }
 /** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
@@ -2079,6 +2109,9 @@ export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
 export interface RunOptions {
   /** Labs (off by default, app setting `labsLiveBoard`): draw the run's thinking on a Canvas board. Absent: the feature is off. */
   liveBoard?: import("./liveboard/types").LiveBoardOptions;
+  /** Set for a sub-agent by the run that started it: the person's stop points and spending limit hold for it too. */
+  atStopPoint?: (risk: string, title: string, call: { key: string; input: unknown }) => Promise<string | undefined>;
+  withinSpend?: () => Promise<boolean>;
 }
 
 /**
@@ -2176,4 +2209,22 @@ export interface AgentPlatform {
    * aborts. Headless platforms omit it: nobody is there to look, so `show_ui` is not offered.
    */
   surfaceAction?(surfaceId: string, signal?: AbortSignal): Promise<import("./surface").SurfaceOutcome>;
+  /**
+   * Labs (Projects): the names of the person's projects, or of what is in the one named `project`; null when Mini's window does not
+   * answer. `offered` says whether there is something to look up. Headless platforms omit it.
+   */
+  projectNames?: { offered(): boolean; look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null> };
+}
+
+// ---------------------------------------------------------------- Labs: Compare sources (core/compare.ts)
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsCompare`): answer "Compare these 3 sources." with a table whose quotes are checked. */
+  labsCompare?: boolean;
+}
+export interface Run {
+  /** What a running comparison was asked; taken off when the run ends. */
+  comparing?: import("./compare").CompareAsk;
+  /** The finished table, every quote already looked for in its source on this device. */
+  comparison?: import("./compare").Comparison;
 }

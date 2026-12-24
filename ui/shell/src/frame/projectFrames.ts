@@ -2,7 +2,7 @@
 // project's things first. Each hears the project's name and colour and its OWN ids in it, never what another app has there; the
 // Browser also hears its own pages' names and addresses, so a closed one can be opened from its start page. Nothing is said while
 // someone else may be looking (presenting, locked, someone beside the person), and `{}` once when there is nothing to say any more.
-// The Agent is not told: what it may know of a project by itself is a separate decision (D155).
+// The Agent is not told: it looks names up when it needs them (frame/projectNamesFrames.ts, D158).
 import { effect } from "@preact/signals";
 import { liveFrames } from "../state/liveFrames";
 import type { Project } from "../state/projects";

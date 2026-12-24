@@ -4,7 +4,7 @@ import { extractActionItemLines, type Note } from "./core";
 
 export type QuickFilter = "pinned" | "tasks";
 
-export const QUICK_LABEL: Record<QuickFilter, string> = { pinned: "Pinned", tasks: "Open tasks" };
+export const QUICK_LABEL: Record<QuickFilter, string> = { pinned: "Pinned", tasks: "With to-dos" };
 
 /** A deep link's `filter` param: "pinned" or "tasks" turns that quick filter on; anything else turns quick filters off. */
 export function quickParam(v: unknown): QuickFilter | null {

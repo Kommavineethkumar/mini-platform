@@ -12,6 +12,7 @@ import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
+import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
@@ -65,6 +66,7 @@ import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
+import { setAppLookup } from "./askWords";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -385,6 +387,7 @@ function themeFromSettings(s: Record<string, unknown> | null | undefined): Theme
 
 // ------------------------------------------------------------------ derived
 export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])));
+setAppLookup((id) => appById.value.get(id));
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value
@@ -1597,6 +1600,9 @@ async function sendWhenReady(items: readonly ViewItem[], to: string) {
   if (items.some((i) => findItem(layout.value, i.id))) toast("Some views stayed here: the new window did not take them.", { icon: "warn" });
 }
 
+/** Browsers let a page open a window only right after a press in it. An app's press does not count here, so the note offers one that does. */
+const windowBlocked = (again: () => void) => toast("Your browser blocked the new window.", { icon: "warn", action: "Open it", onAction: again });
+
 /**
  * Tear views off into a new window with a new runtime (desktop: a native window; `mini serve`: a browser popup).
  * A move: the views leave this window once the new one is up, and start again there (what an app saved in the host
@@ -1627,7 +1633,7 @@ export function tearOff(ids: readonly string[]): boolean {
     url = runtimeUrl(location.origin, id); name = `mini-${id}`;
   }
   const w = window.open(url, name, "popup,width=980,height=700");
-  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return false; }
+  if (!w) { windowBlocked(() => { tearOff(ids); }); return false; }
   if (!rest.length) {
     try { const wk = new URL(url).searchParams.get("window"); if (wk) registerWebPop(wk, first.appId, first.viewId, w as never); } catch { /* ignore */ }
   }
@@ -1656,7 +1662,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
   }
   const u = popUrl(location.origin, v);
   const w = window.open(u, "_blank", "popup,width=980,height=700");
-  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return; }
+  if (!w) { windowBlocked(() => popOut(v, o)); return; }
   try { const wk = new URL(u).searchParams.get("window"); if (wk) registerWebPop(wk, v.appId, v.viewId, w as never); } catch { /* ignore */ }
 }
 
@@ -2229,6 +2235,13 @@ export function handleEvent(ev: MiniEvent) {
       const view = ev.view as OpenRequest | undefined;
       const label = s(ev.action);
       const from = s(ev.appId);
+      const reminded = remindedOf(from, text);
+      if (reminded) {
+        toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
+          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now()) }).catch((e) => failToast(e));
+        } });
+        break;
+      }
       toast(text, {
         action: label,
         ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
@@ -2319,7 +2332,7 @@ export function handleEvent(ev: MiniEvent) {
 }
 
 /** Read the core settings back (theme, look, sidebar tint and transparency, motion, accent and density) after they changed elsewhere. */
-async function syncCoreSettings() {
+export async function syncCoreSettings() {
   const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
   const cs = await api.coreSettings();
   const t = themeFromSettings(cs);

@@ -1,4 +1,5 @@
 // Downloads list for the popover: built from the desktop's `download` webview events.
+import { sourceUrl, type PageSource } from "@mini/sdk";
 import { sizeStep } from "./sizeStep";
 
 export interface Download {
@@ -114,11 +115,25 @@ export function canRetry(
 }
 
 /**
- * The `open.file` data for opening a finished PDF in Reader. Kin: `kinFrom` names the tab it was downloaded in (that tab's
- * sidebar id; the host stamps the Browser as the sender), never for a download from a private tab.
+ * Where a downloaded file is from, as the shared source shape (docs/design/sources.md): the file's own address, else the page it
+ * was found on (a file a page made itself has no address, and one at the 2000-character cut may be only half of it). Never for a
+ * private download.
  */
-export function downloadOpenData(d: Download): { path: string; mime: "application/pdf"; kinFrom?: string } {
-  return { path: d.path ?? "", mime: "application/pdf", ...(d.tabId && !d.private ? { kinFrom: d.tabId } : {}) };
+function downloadSource(d: Download): PageSource | undefined {
+  if (d.private) return undefined;
+  const own = d.url.length < 2000 ? sourceUrl(d.url) : null;
+  const url = own ?? (d.pageUrl && d.pageUrl.length < 2000 ? sourceUrl(d.pageUrl) : null);
+  return url ? { kind: "page", url } : undefined;
+}
+
+/**
+ * The `open.file` data for opening a finished PDF in Reader. Kin: `kinFrom` names the tab it was downloaded in (that tab's
+ * sidebar id; the host stamps the Browser as the sender), never for a download from a private tab. `source` says where on the
+ * web the file is from, so a quote taken from it later can name its address.
+ */
+export function downloadOpenData(d: Download): { path: string; mime: "application/pdf"; kinFrom?: string; source?: PageSource } {
+  const source = downloadSource(d);
+  return { path: d.path ?? "", mime: "application/pdf", ...(d.tabId && !d.private ? { kinFrom: d.tabId } : {}), ...(source ? { source } : {}) };
 }
 // From 999,950 B the KB figure would round up to "1000.0 KB", so megabytes start there (and at 1,023.95 KB on Windows).
 const bytes = (n: number, step: number) => n >= (step - 0.05) * step ? `${(n / (step * step)).toFixed(1)} MB` : n >= step ? `${(n / step).toFixed(1)} KB` : `${n} B`;
@@ -137,7 +152,7 @@ export function statusLine(d: Download, now: number, step: number = sizeStep()):
   }
   if (d.state === "cancelled") return "Cancelled";
   if (d.state === "failed") return "Failed. Try the link again";
-  return `Done${took}`;
+  return "Done"; // how long it took is news to nobody once the file is there
 }
 
 const DOCUMENT_EXT = "pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|txt|csv|jpe?g|png|gif|webp|heic|svg|mp3|mp4|mov|zip";
@@ -176,6 +191,11 @@ export function sourceLine(d: Pick<Download, "url" | "pageUrl" | "private">): st
   if (file && page && file !== page) return `From ${file}, found on ${page}`;
   const host = file || page;
   return host ? `From ${host}` : "";
+}
+
+/** The address to copy for where a file came from: its own, or the page it was on when the page made the file itself. */
+export function sourceAddress(d: Pick<Download, "url" | "pageUrl">): string | undefined {
+  return [d.url, d.pageUrl].find((u) => !!u && /^https?:\/\//i.test(u));
 }
 
 /** Persisted list: never private downloads, never the page a download came from, and no in-progress rows (the app may have closed mid-way). */

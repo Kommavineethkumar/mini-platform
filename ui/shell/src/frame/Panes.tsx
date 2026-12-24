@@ -39,6 +39,8 @@ import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
 import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
+import { handPages, pageTakers, pagesOfDrag, pointInView, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
+import type { PagesInto } from "@mini/types/pageDrop";
 import { skinTarget } from "../state/stageModeModel";
 import { appSlotsOf } from "../state/launcherArrange";
 import { occlude } from "../state/occlusion";
@@ -59,11 +61,12 @@ import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
 import { paneNameGestures } from "./useShellGestures";
 import { CableLayer } from "./CableLayer";
-import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
+import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, sbDragAll } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
 import { isOtherItem } from "../state/otherWorkspaceModel";
 import { OtherWorkspacePane } from "./OtherWorkspacePane";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
+import { DiscussionButton } from "./DiscussionButton";
 import { MENU_W as PANE_MENU_W, PaneMenu, ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
 import { ForkPaneNote, ForkSlotNote } from "./ForkBranch";
@@ -78,7 +81,7 @@ import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
 import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
-import { arrivePane, attachPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, type PaneBox } from "./paneSettle";
+import { arrivePane, attachPane, landPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, takesPlace, type PaneBox, type StageShape } from "./paneSettle";
 import { stepDir } from "../state/stepMotion";
 import { takeGlowPane } from "../state/glowOpen";
 import { playGlow } from "./glowOpen";
@@ -203,7 +206,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <PaneEnvTag compact={compact} />
       {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
-      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
+      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
     </div>
   );
 }
@@ -351,7 +354,7 @@ export function startSoloMove(e: PointerEvent, item: ViewItem) {
   startPaneMove(e, item, document.querySelector<HTMLElement>(`.panes [data-pane="${esc}"]`));
 }
 
-export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, edge }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; pos?: "first" | "mid" | "last"; /** Alone on the stage: the band names it, so it draws no header; under a frame there is no band, so the frame's head is still drawn. */ bare?: boolean; /** Rooms on a tablet (labs.tabletrooms): this pane waits as the slide-over, out or in. */ slideOver?: "open" | "shut"; /** The pane just before the Agent panel on the plane: it keeps the page card's rounded right corners (styles.css). */ edge?: boolean }) {
+export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, edge, took }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; pos?: "first" | "mid" | "last"; /** Alone on the stage: the band names it, so it draws no header; under a frame there is no band, so the frame's head is still drawn. */ bare?: boolean; /** Rooms on a tablet (labs.tabletrooms): this pane waits as the slide-over, out or in. */ slideOver?: "open" | "shut"; /** The pane just before the Agent panel on the plane: it keeps the page card's rounded right corners (styles.css). */ edge?: boolean; /** It takes a place that was already on the stage (paneSettle.ts `takesPlace`). Read as it mounts. */ took?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const onDown = (e: PointerEvent) => startPaneMove(e, item, ref.current);
   // A pane that opens settles into its place (paneSettle.ts). Not the tablet slide-over, a pane a sidebar drop snaps in or one
@@ -364,7 +367,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
     // Brought on screen by a swipe or an arrow step (state/stepMotion.ts): it comes in from the side the step came from.
     const dir = stepDir();
     if (dir && swipeInPane(el, dir)) return undefined;
-    arrivePane(el, glow);
+    arrivePane(el, glow, took);
     // An app asked that its pane arrives with the light (glowOpen.ts): it plays over the pane, and ends with it.
     return glow ? playGlow(el) : undefined;
   }, []);
@@ -427,10 +430,18 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
 
 // ---------------------------------------------------------------- empty slot
 /** An empty column. The first one is the home page (frame/Home.tsx); the others offer the apps. */
-function EmptySlot({ index, style, joinLeft = false, joinRight = false, home }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean }) {
+function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, took }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean; took?: boolean }) {
   const note = <ForkSlotNote index={index} />;
+  const ref = useRef<HTMLDivElement>(null);
+  // A column that opens empty, or is left empty by the pane that closed, sits down as a pane does.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    arrivePane(el, false, took);
+    return () => landPane(el);
+  }, []);
   return (
-    <div class="slot-empty home-slot" data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+    <div ref={ref} class="slot-empty home-slot" data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
       {home ? <Home column={index} note={note} /> : <EmptyPaneApps column={index} note={note} />}
     </div>
   );
@@ -482,6 +493,24 @@ function TabDropZone({ target, label }: { target: TabDropTarget; label: string }
       const seam = tabDropSeam(tab, "instance" in target ? target.instance : undefined);
       if (seam) recordSeam(seam);
     }}>{label}</div>;
+}
+
+const TakeWords = ({ into }: { into: PagesInto | undefined }) => (into ? <span class="take-words"><Icon name={TAKE_ICON[into]} size={16} />{TAKE_WORDS[into]}</span> : null);
+
+/** Over a pane whose app takes pages (state/pageTakers.ts): the tab stays open where it is, and its page goes into what the pane shows. */
+function PageDropZone({ item }: { item: ViewItem }) {
+  const [hot, setHot] = useState(false);
+  const into = pageTakers.value.get(item.id);
+  if (!into) return null;
+  return <div role="presentation" class={`tab-drop-zone take${hot ? " hot" : ""}`} data-tab-drop={TAKE_WORDS[into]}
+    onDragOver={(e) => { if (!tabDrag.value) return; e.preventDefault(); e.stopPropagation(); setHot(true); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; }}
+    onDragLeave={() => setHot(false)}
+    onDrop={(e) => {
+      e.preventDefault(); e.stopPropagation();
+      const tab = tabDrag.value, pages = pagesOfDrag(tab, sbDragAll.value);
+      setTabDrag(null); setHot(false);
+      if (tab && pages.length) void handPages(item, pages, { source: tab.sourceInstance, at: pointInView(item.id, e.clientX, e.clientY) });
+    }}><TakeWords into={into} /></div>;
 }
 
 // ---------------------------------------------------------------- the grid
@@ -607,11 +636,13 @@ export function Panes() {
   // here, while the old arrangement is still drawn, and only on the render that changes it.
   const arrangement = `${lm}|${l.mode}|${columnSlots(l, l.mode).map((c) => c?.id ?? "").join(",")}|${dockOf(l)?.id ?? ""}|${l.dockSpan ?? ""}`;
   const filled = skinTarget.value?.kind === "view" ? skinTarget.value.id : null;
-  const seated = useRef<{ arrangement: string; filled: string | null; before: Map<string, PaneBox> | null }>({ arrangement, filled, before: null });
+  const shape: StageShape = { mode: l.mode, dock: !!dockOf(l), ids: [...columnSlots(l, l.mode), dockOf(l)].flatMap((c) => (c ? [c.id] : [])) };
+  const seated = useRef<{ arrangement: string; filled: string | null; before: Map<string, PaneBox> | null; shape: StageShape }>({ arrangement, filled, before: null, shape });
+  const took = takesPlace(seated.current.shape, shape);
   if (seated.current.arrangement !== arrangement && !seated.current.before) seated.current.before = measurePanes(stageElRef.current);
   useLayoutEffect(() => {
     const was = seated.current;
-    seated.current = { arrangement, filled, before: null };
+    seated.current = { arrangement, filled, before: null, shape };
     const stage = stageElRef.current;
     if (!stage) return;
     if (was.filled !== filled) reseatPanes(stage);
@@ -667,7 +698,7 @@ export function Panes() {
     const cell = { gridColumn: 1, gridRow: 1 };
     return (
       <div class="panes single" role="group" aria-label={`${modeInfo(lm).label} mode`} data-surface={lm} style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr)" }}>
-        {one ? <Pane key={one.id} item={one} focusedPane={false} multi={false} style={cell} /> : <NoSurface mode={lm} />}
+        {one ? <Pane key={one.id} item={one} focusedPane={false} multi={false} style={cell} took={took} /> : <NoSurface mode={lm} />}
       </div>
     );
   }
@@ -889,6 +920,9 @@ export function Panes() {
   const xh = (key: string) => (externalPaneHover.value === key ? " hot" : "");
   const extInsert = extOn && !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
+  // A tab may go into what a pane shows (state/pageTakers.ts) instead of beside it or in its place. None for a private tab.
+  const carriesPage = !!tabDrag.value && pageTakers.value.size > 0 && pagesOfDrag(tabDrag.value, sbDragAll.value).length > 0;
+  const takes = (it: ViewItem | null | undefined): it is ViewItem => carriesPage && !!it && it.id !== tabDrag.value?.sourceInstance && pageTakers.value.has(it.id);
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
   // The slot of the Agent panel when it sits clear on the plane (agentPlane.ts); the pane and grip before it are marked here, and
   // styles.css only acts on them while that pane really is clear.
@@ -925,11 +959,11 @@ export function Panes() {
     {phone && <PhoneStrip steps={phoneList} shown={phoneShown} away={phoneAway} />}
     <div ref={stageRef} class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={tablet && n > 1 ? undefined : n} data-tablet={tablet ? n : undefined} data-narrow={narrow ? "" : undefined} data-phone={phone ? "" : undefined} data-away={phone && phoneAway.length ? "" : undefined} data-switch={switchable.length > 1 || phone ? "" : undefined} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: rowsTemplate }}>
       {rendered.map((it) => (
-        <Pane key={it.id} edge={planeAt > 0 && it.slot === "pane" && slotIndex.get(it.id) === planeAt - 1} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id) ?? 0) : undefined} bare={it.id === soloId}
+        <Pane key={it.id} took={took} edge={planeAt > 0 && it.slot === "pane" && slotIndex.get(it.id) === planeAt - 1} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id) ?? 0) : undefined} bare={it.id === soloId}
           style={it.slot === "dock" && dock ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id) ?? 0)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
-      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} />)}
+      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} took={took} />)}
 
       {Array.from({ length: vis - 1 }, (_, i) => {
         const v = colValue(i);
@@ -962,17 +996,20 @@ export function Panes() {
           onDblClick={() => setLayout(setDockHeight(layout.value, dockFor(dock.appId)))}><span class="grip-hit" aria-hidden="true" /></div>
       )}
 
-      {tabDrag.value && Array.from({ length: vis }, (_, i) => {
+      {/* Not under the slots of a row out of the sidebar, which say the same places in their own words. */}
+      {tabDrag.value && !extOn && Array.from({ length: vis }, (_, i) => {
         const drag = tabDrag.value;
         const item = slots[i];
         const full = allCols.length >= 3;
         const canTransfer = Boolean(drag && item && item.appId === drag.appId && item.id !== drag.sourceInstance);
         return <div key={`tab-${i}`} class="tab-drop-panel" style={place(i)}>
           <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New Window" : "Left Split"} />
-          {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : <div class="tab-drop-spacer" />}
+          {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : takes(item) ? <PageDropZone item={item} /> : <div class="tab-drop-spacer" />}
           <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New Window" : "Right Split"} />
         </div>;
       })}
+
+      {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
 
       <SnapTicks />
 
@@ -1028,9 +1065,12 @@ export function Panes() {
           {Array.from({ length: vis }, (_, i) => i).flatMap((i) => {
             if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">Place in Slot {i + 1}</div>];
             const last = i === vis - 1;
+            const into = takes(slots[i]) ? pageTakers.value.get(slots[i]?.id ?? "") : undefined;
             const out = [
-              <div key={`xw${i}`} class={`zone xz${xh(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={extInsert ? undefined : colPos(i)} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true">Replace {nameOf(i)}</div>,
+              <div key={`xw${i}`} class={`zone xz${into ? " under-take" : ""}${xh(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={extInsert ? undefined : colPos(i)} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true">Replace {nameOf(i)}</div>,
             ];
+            // Above "Replace", which keeps the middle of the pane as it was.
+            if (into) out.push(<div key={`xt${i}`} class={`zone xz take${xh(`take:${i}`)}`} data-drop={`take:${i}`} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true"><TakeWords into={into} /></div>);
             if (extInsert && i === 0) out.push(<div key="xi0" class={`zone xz ins-x${xh("insert:0")}`} data-drop="insert:0" style={{ ...place(i), justifySelf: "start", width: "24%" }} aria-hidden="true">Left</div>);
             if (extInsert) out.push(<div key={`xi${i + 1}`} class={`zone xz ins-x${xh(`insert:${i + 1}`)}`} data-drop={`insert:${i + 1}`} style={{ ...place(i), justifySelf: "end", width: "24%" }} aria-hidden="true">{last ? "Right" : "Between"}</div>);
             return out;
@@ -1039,6 +1079,7 @@ export function Panes() {
             <div class={`zone xz${xh("dock")}`} data-drop="dock" aria-hidden="true"
               style={dock ? { ...dockStyle, zIndex: 48 } : { gridColumn: "1 / -1", gridRow: 1, alignSelf: "end", height: "24%", margin: 0, zIndex: 48 }}>Bottom dock</div>
           )}
+          {takes(dock) && <div class={`zone xz take${xh("take:dock")}`} data-drop="take:dock" aria-hidden="true" style={{ ...dockStyle, zIndex: 49 /* style-ok: one above the dock zones it lies on (48) */ }}><TakeWords into={pageTakers.value.get(dock.id)} /></div>}
           <div class={`tear-rim${xh("tear")}`} aria-hidden="true">
             {rims.map((r) => <i key={r} data-rim={r} data-drop="tear" />)}
           </div>

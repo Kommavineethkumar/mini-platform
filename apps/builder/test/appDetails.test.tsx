@@ -79,7 +79,7 @@ const passed: SmokeResult = { run: { fixture: "Smoke run", passed: true, steps: 
 async function show(over: Partial<AppDetailsProps> = {}) {
   const p: AppDetailsProps = {
     name: "Deals", version: "Version 2", description: "Deals by stage.", app: rich, check: async () => passed,
-    onAsk: vi.fn(), onDownload: vi.fn(async () => {}), onClose: vi.fn(), ...over,
+    onAsk: vi.fn(), onDownload: vi.fn(), onClose: vi.fn(), ...over,
   };
   await act(async () => { render(<AppDetails {...p} />, root); });
   return p;
@@ -114,6 +114,34 @@ describe("what the sheet does", () => {
     expect(p.onAsk).toHaveBeenCalledWith("Add a screen that shows ");
   });
 
+  it("shows the screens as they look: a press opens one, Change starts an ask, and a picture allows nothing to run", async () => {
+    const onScreen = vi.fn();
+    const pictures = [{ name: "Board", doc: "<p>Board</p>" }];
+    const p = await show({ pictures, onScreen });
+    const by = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    expect([...root.querySelectorAll(".bd-about-screens iframe")].map((f) => f.getAttribute("sandbox"))).toEqual([""]);
+    // The Report screen's picture has not come yet: its name and Change are there, and nothing to press on an empty frame.
+    expect(by("Open the Report screen")).toBeNull();
+    await act(async () => { by("Change the Report screen")?.click(); });
+    expect(p.onAsk).toHaveBeenCalledWith("On the Report screen, ");
+    await act(async () => { by("Open the Board screen")?.click(); });
+    expect(onScreen).toHaveBeenCalledWith("Board");
+    expect(p.onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows an app of one screen that screen, and where a second would go", async () => {
+    const p = await show({ app: { ...rich, turns: rich.turns.map((t) => ({ ...t, plan: undefined })) }, pictures: [{ name: "", doc: "<p>All</p>" }] });
+    expect(root.querySelectorAll(".bd-about-screens iframe")).toHaveLength(1);
+    expect(root.textContent).toContain("give a part of it a screen of its own");
+    await press("Add a screen");
+    expect(p.onAsk).toHaveBeenCalledWith("Add a screen that shows ");
+  });
+
+  it("says each thing a list keeps by itself", async () => {
+    await show();
+    expect([...root.querySelectorAll(".bd-about-fields > li")].map((l) => l.textContent)).toEqual(["Company", "value", "follow up"]);
+  });
+
   it("says when the check finds nothing", async () => {
     await show();
     await press("Check");
@@ -129,9 +157,13 @@ describe("what the sheet does", () => {
     expect(p.onAsk).toHaveBeenCalledWith("Fix this: count is not defined");
   });
 
-  it("says why a copy could not be saved", async () => {
-    await show({ onDownload: async () => { throw new Error("The app is too large to save."); } });
+  it("a screen reader hears from the sheet itself how the download went, and one press is one file", async () => {
+    const p = await show({ downloaded: { at: 1, ok: true, text: "Downloaded deals.minipkg", sub: "Look for it in your Downloads folder." } });
+    expect([...root.querySelectorAll('[role="status"]')].map((n) => n.textContent)).toContain("Downloaded deals.minipkg. Look for it in your Downloads folder.");
     await press("Download");
-    expect(root.querySelector('[role="alert"]')?.textContent).toBe("The app is too large to save.");
+    expect(p.onDownload).toHaveBeenCalledOnce();
+    const waiting = await show({ downloading: true });
+    await press("Download");
+    expect(waiting.onDownload).not.toHaveBeenCalled();
   });
 });

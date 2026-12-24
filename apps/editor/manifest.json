@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.7.0",
+  "version": "1.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -322,6 +322,25 @@
       "handler": "worker"
     },
     {
+      "id": "editor.widget.changes.v1",
+      "title": "Changes to commit widget",
+      "description": "How many files in the workspace folder changed since the last git commit, and on which branch, as a widget. It only reads git.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "editor.launcher.recent.v1",
       "title": "Open recent files in the launcher",
       "description": "The files opened in the Editor as a screen of Mini's launcher. To read them, use editor.files.recent.v1.",
@@ -430,6 +449,11 @@
       ]
     },
     {
+      "intent": "show.changes",
+      "title": "Show changes",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"
@@ -447,7 +471,7 @@
     {
       "id": "project",
       "title": "Project",
-      "description": "Your workspace folder and the files changed in it lately, so you can pick up where you left off.",
+      "description": "Your workspace folder, the line you edited last and the files changed lately, so you can pick up where you left off.",
       "action": "editor.widget.project.v1",
       "sizes": [
         "s",
@@ -467,12 +491,13 @@
       "preview": {
         "kind": "list",
         "title": "mini-platform",
-        "subtitle": "4 files changed today",
+        "value": 3,
+        "subtitle": "changed today",
         "items": [
           {
             "id": "src/App.tsx",
-            "title": "App.tsx",
-            "subtitle": "src",
+            "title": "App.tsx, line 128",
+            "subtitle": "Your last edit · src",
             "icon": "code",
             "time": 1763640000000,
             "private": true,
@@ -480,7 +505,8 @@
               "app": "dev.mini.editor",
               "view": "main",
               "params": {
-                "path": "src/App.tsx"
+                "path": "src/App.tsx",
+                "line": 128
               }
             }
           },
@@ -536,7 +562,7 @@
           }
         },
         "glance": {
-          "text": "4 changed today",
+          "text": "3 changed today",
           "icon": "code"
         }
       }
@@ -564,6 +590,8 @@
       "preview": {
         "kind": "list",
         "title": "Recent files",
+        "value": 3,
+        "subtitle": "recent files",
         "items": [
           {
             "id": "src/App.tsx",
@@ -622,6 +650,106 @@
           "icon": "code"
         }
       }
+    },
+    {
+      "id": "changes",
+      "title": "Changes to commit",
+      "description": "For a folder kept in git: the files that changed since the last commit, the branch, and what waits to be sent.",
+      "action": "editor.widget.changes.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "menubar"
+      ],
+      "privacy": "private",
+      "needs": [
+        "host.git"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Changes to commit",
+        "private": true,
+        "value": 4,
+        "subtitle": "files on main",
+        "glance": {
+          "text": "4 files to commit",
+          "icon": "code"
+        },
+        "items": [
+          {
+            "id": "README.md",
+            "title": "README.md",
+            "icon": "doc",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "README.md"
+              }
+            }
+          },
+          {
+            "id": "src/App.tsx",
+            "title": "App.tsx",
+            "subtitle": "src",
+            "icon": "code",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/App.tsx"
+              }
+            }
+          },
+          {
+            "id": "src/core/grid.ts",
+            "title": "grid.ts",
+            "subtitle": "src/core · New",
+            "icon": "code",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/core/grid.ts"
+              }
+            }
+          },
+          {
+            "id": "src/old.ts",
+            "title": "old.ts",
+            "subtitle": "src · Deleted",
+            "icon": "code",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/old.ts"
+              }
+            }
+          }
+        ],
+        "footer": {
+          "text": "Look and commit · 2 to send",
+          "open": {
+            "app": "dev.mini.editor",
+            "view": "main",
+            "params": {
+              "changes": true
+            }
+          }
+        }
+      }
     }
   ],
   "capabilities": [
@@ -638,16 +766,16 @@
       "roots": [
         "${workspace}"
       ],
-      "mode": "r",
-      "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git"
+      "mode": "rw",
+      "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back or send it when you press the button"
     },
     {
       "id": "actions.invoke",
-      "reason": "Find in files, rename and compare with checkpoints through the Files app, and ask the agent about selected code"
+      "reason": "Find in files, rename and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
     },
     {
       "id": "storage.kv",
-      "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
+      "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over or put back, so Undo can bring it back, and a commit message you have not used yet"
     },
     {
       "id": "shell.sidebar",
@@ -709,7 +837,14 @@
       "key": "labsGitChanges",
       "type": "boolean",
       "title": "Labs: Changes since your last commit",
-      "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. It only reads git. Off by default; also in Settings › Labs.",
+      "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change, or review them one after another, tick what looks fine and write notes for the Agent. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. Earlier versions in More compares the open file with an older commit and can put that text back into the editor. It only reads git. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRunErrors",
+      "type": "boolean",
+      "title": "Labs: Errors from your last run, in the code",
+      "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -732,6 +867,62 @@
       "title": "Labs: Replace in every file",
       "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsJsonView",
+      "type": "boolean",
+      "title": "Labs: Read JSON as an outline",
+      "description": "JSON files gain Outline next to Edit: rows that fold and say what is inside, with search, dates in plain words, and a button to copy the path or the value of a row. A list of similar items can be read as a table. Outline only shows the file, and Go to line leads back to the text. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLogView",
+      "type": "boolean",
+      "title": "Labs: Read a log file",
+      "description": "Log files (.log, .out, .err and the numbered ones) open at their newest lines, however large they are. A strip shows when errors and warnings came, Problems gathers like errors into one row each, and new lines come in as they are written. It only reads the file. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCodeLeftOff",
+      "type": "boolean",
+      "title": "Labs: Where you left off in the code",
+      "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsComments",
+      "type": "boolean",
+      "title": "Labs: Comments on a line",
+      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it; the marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGuides",
+      "type": "boolean",
+      "title": "Labs: See how code is nested",
+      "description": "Faint lines show each step of indentation, a little stronger for the block you are in. Scroll inside a long function and its name, and the class it is in, stay at the top: press one to go there. Spaces left at the end of a line and tabs mixed with spaces are marked, only on lines you are on or have changed. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCommit",
+      "type": "boolean",
+      "title": "Labs: Review and commit",
+      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRun",
+      "type": "boolean",
+      "title": "Labs: Run and fix",
+      "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. It runs in Terminal, in a tab named after it. When it fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNames",
+      "type": "boolean",
+      "title": "Labs: Go to where a name is defined",
+      "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and @ in Quick open finds any function, type or heading of the folder. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "extensionPoints": [
@@ -742,6 +933,13 @@
       "ui": {
         "slot": "context-menu"
       }
+    }
+  ],
+  "consumes": [
+    {
+      "id": "coding.lastrun",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "roles": [

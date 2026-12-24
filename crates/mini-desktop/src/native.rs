@@ -76,6 +76,9 @@ type ReplySlot = Arc<Mutex<Option<Reply>>>;
 pub enum NativeNote {
     /// A snapshot for occlusion in window `win`: base64 JPEG ([`crate::occlusion::SNAPSHOT_FORMAT`]), or why it failed.
     Shot { win: String, gen: u64, id: String, data: Result<String, String> },
+    /// Files are held over the menu bar window, or were let go on it: what its page is told ([`crate::menubar_files::drops`]).
+    #[cfg(target_os = "linux")]
+    MenubarDrop(Value),
     /// The shell page of window `win` started loading (a reload): whatever it held is gone.
     ShellLoading { win: String },
     /// The web content process behind window `win`'s shell page ended (macOS took its memory back, or it crashed): the
@@ -86,6 +89,9 @@ pub enum NativeNote {
     /// The person pressed a shell shortcut, a Ctrl+Tab step or a run key in a native page: run `script` (one of the
     /// guarded calls in `scripts.rs`, built from a fixed name) in the shell of `window`.
     PageShell { window: String, script: String },
+    /// A Browser page made before the person last moved a run key has loaded another document, whose script starts with the keys
+    /// the page was made with: tell it the ones they have now.
+    PageKeysStale { page: String },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
     /// the `opener` window's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener
     /// was already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).
@@ -274,6 +280,8 @@ struct Child {
     /// The window the page lives in (`main` or a pop-out's id).
     window: String,
     store: Store,
+    /// The event the page's own script listens for to learn which run keys the person moved (Browser pages of theirs only).
+    keys_event: Option<String>,
     /// Last bounds the app asked for, in shell CSS pixels (where a snapshot is painted).
     bounds: Bounds,
     /// Last snapped window-coordinate bounds applied to the native view, to skip redundant OS layout calls.
@@ -788,8 +796,9 @@ pub struct Native {
     menubar_state: auxiliary::Menubar,
     /// Whether that window unfolds from its icon (lab `labs.unfold`).
     unfold: crate::unfold_dock::Pref,
-    /// A picture of the screen is being taken for the popover: one at a time, and its page (the words in the box) is kept meanwhile.
-    picturing: bool,
+    /// The popover is off the screen while the system takes a picture for it or shows the file dialog: one at a time, and its page (the
+    /// words in the box) is kept meanwhile.
+    aside: bool,
     /// The notch island window (`island`): exists only while the setting is on.
     island: Option<AuxWin>,
     /// The live card's own window (`livecard`): exists only while it is on screen.
@@ -1123,7 +1132,7 @@ impl Native {
             menubar_h: MENUBAR_H,
             menubar_state: auxiliary::Menubar::default(),
             unfold: crate::unfold_dock::Pref::load(profile),
-            picturing: false,
+            aside: false,
             island: None,
             island_on: false,
             island_expanded: false,
@@ -1379,9 +1388,9 @@ impl Native {
                 strip_width(width, full_min.0)
             }
             StageOp::Full => {
-                let width = full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2));
-                window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
-                width
+                // The full stage's minimum comes back only once the window is wide again (below). GTK grows a narrower window
+                // to a new minimum by itself, and that size arrived after the one asked for: the window came back 960 wide.
+                full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2))
             }
         };
         if (width - size.width).abs() >= 0.5 {
@@ -1390,6 +1399,9 @@ impl Native {
             if let Some(p) = pos {
                 window.set_outer_position(LogicalPosition::new(p.x, p.y));
             }
+        }
+        if matches!(op, StageOp::Full) {
+            window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
         }
         tracing::debug!(window = %id, ?op, width, "stage resize");
     }

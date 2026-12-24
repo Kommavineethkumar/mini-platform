@@ -1,0 +1,71 @@
+// Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, a board in Canvas, or the clipboard, each on the person's
+// press, and one quiet line when something did not go.
+import { useMemo, useRef } from "preact/hooks";
+import { boardHandoff, boardLeftOut, mini, putOnBoard } from "@mini/sdk";
+import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsMarkdown, notesCapture, type ShareDoc } from "./share";
+import type { Excerpt } from "./model";
+
+export interface ShareDeps {
+  tell(text: string): void;
+  /** A line that stays until it is put away. */
+  problem(text: string): void;
+  /** The address on the web a PDF came from, when known (home/useHome.ts). */
+  webOf?(path: string): string | undefined;
+}
+export interface ShareApi {
+  toNotes(docs: readonly ShareDoc[]): void;
+  ask(docs: readonly ShareDoc[]): void;
+  toBoard(docs: readonly ShareDoc[]): void;
+  copy(docs: readonly ShareDoc[]): void;
+  /** One card, with its PDF and page. */
+  copyOne(title: string, e: Excerpt): void;
+}
+
+const NO_NOTES = "Notes could not be opened. Check that Notes is installed.";
+const UNSURE = "Could not confirm the handoff. Check Agent before trying again.";
+const NO_CLIPBOARD = "Could not copy. Allow Mini to use the clipboard, then try again.";
+
+export function useShare(deps: ShareDeps): ShareApi {
+  const now = useRef(deps);
+  now.current = deps;
+  return useMemo(() => {
+    let asking = false, boarding = false;
+    const put = async (text: string, done: string) => {
+      try { await navigator.clipboard.writeText(text); now.current.tell(done); } catch { now.current.problem(NO_CLIPBOARD); }
+    };
+    const stayed = (left: number) => { if (left) now.current.tell(`This set is too long to send at once. ${excerptWords(left)} at the end ${left === 1 ? "was" : "were"} left out.`); };
+    const withWeb = (docs: readonly ShareDoc[]): ShareDoc[] => docs.map((d) => { const web = now.current.webOf?.(d.path); return web ? { ...d, web } : d; });
+    return {
+      toNotes(docs) {
+        const note = notesCapture(withWeb(docs));
+        if (!note) return;
+        try { mini.ui.openView(note.target); } catch { now.current.problem(NO_NOTES); return; }
+        stayed(note.left);
+      },
+      async ask(docs) {
+        const q = agentAsk(withWeb(docs));
+        if (!q || asking) return;
+        asking = true;
+        try {
+          const r = await mini.intents.send({ intent: q.intent, data: { ...q.data } });
+          if (r.ok) { stayed(q.left); return; }
+          if (r.status === "cancelled") return;
+          now.current.problem(r.status === "pending" ? "Sending to Agent is waiting for approval in Requests." : r.status === "none" ? "No Agent is installed to send this to." : r.status === "denied" ? "The handoff to Agent was declined." : UNSURE);
+        } catch { now.current.problem(UNSURE); }
+        finally { asking = false; }
+      },
+      async toBoard(docs) {
+        const input = boardInput(docs), put = input && boardHandoff(input);
+        if (!put || boarding) return;
+        boarding = true;
+        try {
+          const sent = await putOnBoard(mini, put);
+          if (!sent.ok) now.current.problem(sent.message);
+          else if (put.left) now.current.tell(boardLeftOut(put.left));
+        } finally { boarding = false; }
+      },
+      copy(docs) { const n = countOf(docs); if (n) void put(excerptsMarkdown(docs), `${excerptWords(n)} copied`); },
+      copyOne(title, e) { void put(excerptMarkdown(title, e), "Excerpt copied with its source"); },
+    };
+  }, []);
+}

@@ -89,14 +89,15 @@ it("offers Start focus on the card and in the dialog while the time is on, and h
   await press("Start focus", card());
   expect(lab.openView).toHaveBeenCalledExactlyOnceWith(sent);
   await click(body("Launch post, second half"), "the event");
-  await vi.waitFor(() => expect(button("Start focus", need(line(), "the line"))).toBeTruthy());
-  await press("Start focus", need(line(), "the line"));
+  await vi.waitFor(() => expect(button("Start focus", need(root.querySelector<HTMLElement>(".event-form .task-row"), "the row under the line"))).toBeTruthy());
+  await press("Start focus", need(root.querySelector<HTMLElement>(".event-form .task-row"), "the row under the line"));
   expect(lab.openView).toHaveBeenCalledTimes(2);
   expect(lab.openView.mock.calls[1]).toEqual([sent]);
   expect(lab.mine.update).not.toHaveBeenCalled();
   await press("Cancel");
   await click(body("Later"), "the later event");
   expect(line()?.textContent).toBe("For a task on Board: Write the launch post");
+  expect(root.querySelector(".event-form .task-row")).toBeNull();
 });
 
 it("offers it for no shared event, and not without Focus", async () => {

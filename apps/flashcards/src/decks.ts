@@ -1,0 +1,348 @@
+// Decks and cards as they are kept, and every rule about them. Pure: the worker reads and writes (store.ts), the view draws.
+//
+// How a deck is kept. One small record per deck, `deck:<id>`: its name and a running tally of its cards. The cards are in chunks
+// of up to 50, `cards:<deck id>:<number>`. The tally says how many cards are due on which day, so the list of decks, the widget
+// and "12 cards ready" read no cards at all, whatever the size of the decks, and one answer writes one chunk and the deck record.
+// A side of a card holds at most TEXT_MAX characters, so a full chunk of the longest cards stays well under the 1 MB of a value.
+import { counted, dayOf, grouped, inMinutes, nextMidnight, onDay } from "./days";
+import { type At, cleanPlan, isReady, learnReady, MINUTE, NEW_PLAN, type Plan } from "./schedule";
+import { cleanMark, cleanTeam, type Mark, putBack, takenOut, type TeamLink, touched } from "./team";
+
+export const TEXT_MAX = 1000;
+export const NAME_MAX = 60;
+export const CHUNK_CARDS = 50;
+export const DECK_CARDS_MAX = 5000;
+export const DECKS_MAX = 200;
+export const NEW_PER_DAY = 10;
+export const NEW_PER_DAY_MAX = 200;
+/** How many more new cards "Learn more" adds for today. */
+export const MORE_NEW = 10;
+/** The deck a card goes to when there is none yet and none was named. */
+export const FIRST_DECK = "My cards";
+
+/** `shared`: which card of the workspace's deck this is, in a deck that is shared (team.ts). */
+export interface Card { id: string; front: string; back: string; paused?: true; plan: Plan; shared?: Mark }
+export interface Pair { front: string; back: string }
+
+export interface Deck {
+  v: 1;
+  id: string;
+  name: string;
+  createdAt: number;
+  changedAt: number;
+  /** The number of the next card. Ids are never used twice. */
+  seq: number;
+  /** The chunks and how many cards each holds. */
+  chunks: [number, number][];
+  /** The tally: all cards, the paused ones, the new ones, the times of those being learned, and the rest by the day they are due. */
+  total: number;
+  paused: number;
+  fresh: number;
+  learn: number[];
+  days: Record<string, number>;
+  /** New cards begun on `day`, and how many more than usual the person asked for. */
+  begun: { day: number; count: number; extra: number };
+  /** The workspace's deck this one is a copy of, when it is shared. */
+  team?: TeamLink;
+}
+
+/** A refusal in words for a person. */
+export class Refusal extends Error {
+  constructor(message: string, readonly code = "invalid_input") { super(message); }
+}
+
+export const DECK_GONE = "That deck is no longer here.";
+/** The card on screen was deleted, moved or answered somewhere else: a review goes on with the next one. */
+export const CARD_GONE = "That card is no longer in this deck.";
+export const CARD_ANSWERED = "That card was answered somewhere else just now.";
+
+export const at = (ms: number): At => ({ ms, day: dayOf(ms) });
+
+// ---------------------------------------------------------------- text
+
+/** A side of a card or a name as it is kept: no odd control characters, no space at the ends, line breaks as they are. */
+export function tidy(v: unknown): string {
+  if (typeof v !== "string") return "";
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to take out
+  return v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").replace(/[^\S\n]+$/gm, "").trim();
+}
+export const tidyName = (v: unknown): string => tidy(v).replace(/\s+/g, " ").trim();
+
+/** Why this cannot be a card, or null. */
+export function pairProblem(p: Pair): string | null {
+  if (!p.front) return "Write the front of the card.";
+  if (!p.back) return "Write the back of the card.";
+  if (p.front.length > TEXT_MAX || p.back.length > TEXT_MAX) return `Keep each side to ${grouped(TEXT_MAX)} characters.`;
+  return null;
+}
+export function nameProblem(name: string): string | null {
+  if (!name) return "Give the deck a name.";
+  return name.length > NAME_MAX ? `Keep the deck's name to ${NAME_MAX} characters.` : null;
+}
+
+/** Two cards with the same key are the same card: capitals and spacing do not count. */
+const plain = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+export const pairKey = (p: Pair): string => `${plain(p.front)}\n${plain(p.back)}`;
+export const turned = (p: Pair): Pair => ({ front: p.back, back: p.front });
+
+export interface AddPlan { add: Pair[]; skipped: Pair[] }
+
+/** Which of `pairs` are new to a deck that holds `have`. With `both`, each also makes the card with its sides swapped. */
+export function planAdd(have: ReadonlySet<string>, pairs: readonly Pair[], both: boolean): AddPlan {
+  const seen = new Set(have);
+  const add: Pair[] = [], skipped: Pair[] = [];
+  const take = (p: Pair) => { const key = pairKey(p); if (seen.has(key)) return false; seen.add(key); add.push(p); return true; };
+  for (const p of pairs) {
+    const front = take(p);
+    if (!(both && take(turned(p))) && !front) skipped.push(p);
+  }
+  return { add, skipped };
+}
+
+/** Words without accents and capitals, for finding. */
+const folded = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+/** The cards that hold every word of `query`, on either side. */
+export function findCards<T extends Pair>(cards: readonly T[], query: string): T[] {
+  const words = folded(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [...cards];
+  return cards.filter((c) => { const text = folded(`${c.front}\n${c.back}`); return words.every((w) => text.includes(w)); });
+}
+
+// ---------------------------------------------------------------- stored values, read with care
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const whole = (v: unknown, fallback = 0): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : fallback);
+
+export function newDeck(id: string, name: string, ms: number): Deck {
+  return { v: 1, id, name, createdAt: ms, changedAt: ms, seq: 1, chunks: [], total: 0, paused: 0, fresh: 0, learn: [], days: {}, begun: { day: 0, count: 0, extra: 0 } };
+}
+
+/** A stored deck record made safe, or null when it is not one. */
+export function cleanDeck(v: unknown): Deck | null {
+  if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.name !== "string" || !v.name) return null;
+  const days: Record<string, number> = {};
+  // Plain loops here and below: a deck can have a few hundred days, and the widget goes through all of them in a few milliseconds.
+  if (isObj(v.days)) for (const day in v.days) { const n = whole(v.days[day]); if (n > 0 && +day >= 0) days[day] = n; }
+  const begun = isObj(v.begun) ? v.begun : {}, team = cleanTeam(v.team);
+  return {
+    v: 1, id: v.id, name: v.name, createdAt: whole(v.createdAt), changedAt: whole(v.changedAt), seq: Math.max(1, whole(v.seq, 1)),
+    chunks: (Array.isArray(v.chunks) ? v.chunks : []).filter((c): c is [number, number] => Array.isArray(c) && Number.isInteger(c[0]) && whole(c[1]) > 0).map(([n, c]) => [n, c]),
+    total: whole(v.total), paused: whole(v.paused), fresh: whole(v.fresh),
+    learn: (Array.isArray(v.learn) ? v.learn : []).filter((t): t is number => typeof t === "number" && Number.isFinite(t)),
+    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(team ? { team } : {}),
+  };
+}
+
+export function cleanCards(v: unknown): Card[] {
+  const list = isObj(v) && Array.isArray(v.cards) ? v.cards : [];
+  return list.flatMap((c: unknown) => {
+    if (!isObj(c) || typeof c.id !== "string") return [];
+    const front = tidy(c.front), back = tidy(c.back), shared = cleanMark(c.shared);
+    return front && back ? [{ id: c.id, front, back, ...(c.paused === true ? { paused: true as const } : {}), plan: cleanPlan(c.plan), ...(shared ? { shared } : {}) }] : [];
+  });
+}
+
+// ---------------------------------------------------------------- changing a deck
+
+/** A deck and those of its chunks that were read. `touched` are the chunks to write back. */
+export interface Book { deck: Deck; chunks: Map<number, Card[]>; touched: Set<number> }
+
+/** A card's id is its chunk's number and its own: "3-141". So one card is found without reading the others. */
+export const chunkOf = (cardId: string): number | null => { const m = /^(\d{1,6})-\d{1,9}$/.exec(cardId); return m ? Number(m[1]) : null; };
+export const orderOf = (cardId: string): number => Number(cardId.slice(cardId.indexOf("-") + 1)) || 0;
+export const allCards = (book: Book): Card[] => [...book.chunks.values()].flat().sort((a, b) => orderOf(a.id) - orderOf(b.id));
+
+/** Put a card into the tally (`by` 1) or take it out (-1). */
+function tally(deck: Deck, card: Card, by: 1 | -1): void {
+  deck.total = Math.max(0, deck.total + by);
+  if (card.paused) { deck.paused = Math.max(0, deck.paused + by); return; }
+  if (card.plan.k === "new") { deck.fresh = Math.max(0, deck.fresh + by); return; }
+  if (card.plan.k === "learn") {
+    if (by === 1) { deck.learn.push(card.plan.due); deck.learn.sort((a, b) => a - b); return; }
+    const i = deck.learn.indexOf(card.plan.due);
+    if (i >= 0) deck.learn.splice(i, 1);
+    return;
+  }
+  const n = (deck.days[card.plan.due] ?? 0) + by;
+  if (n > 0) deck.days[card.plan.due] = n;
+  else delete deck.days[card.plan.due];
+}
+
+function resize(deck: Deck, chunk: number, size: number): void {
+  const entry = deck.chunks.find(([n]) => n === chunk);
+  if (size === 0) deck.chunks = deck.chunks.filter(([n]) => n !== chunk);
+  else if (entry) entry[1] = size;
+  else deck.chunks.push([chunk, size]);
+}
+
+const room = (deck: Deck, chunk: number) => CHUNK_CARDS - (deck.chunks.find(([n]) => n === chunk)?.[1] ?? 0);
+
+/** The chunks the next `count` cards go to: the ones with room first, then new ones. The worker reads those before it adds. */
+export function chunksFor(deck: Deck, count: number): number[] {
+  const out: number[] = [];
+  let left = count;
+  for (const [n, size] of deck.chunks) {
+    if (left <= 0) return out;
+    if (size < CHUNK_CARDS) { out.push(n); left -= CHUNK_CARDS - size; }
+  }
+  for (let n = deck.chunks.reduce((max, [c]) => Math.max(max, c), 0) + 1; left > 0; n++) { out.push(n); left -= CHUNK_CARDS; }
+  return out;
+}
+
+function put(book: Book, chunk: number, card: Card): Card {
+  const cards = book.chunks.get(chunk) ?? [];
+  cards.push(card);
+  book.chunks.set(chunk, cards);
+  book.touched.add(chunk);
+  resize(book.deck, chunk, cards.length);
+  tally(book.deck, card, 1);
+  return card;
+}
+
+/** Add one card. The chunk it goes to must have been read (`chunksFor`). */
+export function addCard(book: Book, { shared: _elsewhere, ...card }: Omit<Card, "id" | "plan"> & { plan?: Plan }): Card {
+  touched(book.deck);
+  return insertCard(book, card);
+}
+/** The same for a card that comes from the workspace's deck, or goes back to it: it keeps its mark, and nobody is told of it. */
+export function insertCard(book: Book, card: Omit<Card, "id" | "plan"> & { plan?: Plan }): Card {
+  if (book.deck.total >= DECK_CARDS_MAX) throw new Refusal(`A deck holds up to ${grouped(DECK_CARDS_MAX)} cards. Start another deck for the rest.`, "conflict");
+  const [chunk = 1] = chunksFor(book.deck, 1);
+  return put(book, chunk, { ...card, id: `${chunk}-${book.deck.seq++}`, plan: card.plan ?? { ...NEW_PLAN } });
+}
+
+export function cardIn(book: Book, id: string): Card {
+  const card = book.chunks.get(chunkOf(id) ?? -1)?.find((c) => c.id === id);
+  if (!card) throw new Refusal(CARD_GONE, "not_found");
+  return card;
+}
+
+export function replaceCard(book: Book, next: Card): Card {
+  const chunk = chunkOf(next.id) ?? -1;
+  const before = cardIn(book, next.id);
+  if (before.front !== next.front || before.back !== next.back) touched(book.deck);
+  book.chunks.set(chunk, (book.chunks.get(chunk) ?? []).map((c) => (c.id === next.id ? next : c)));
+  book.touched.add(chunk);
+  tally(book.deck, before, -1);
+  tally(book.deck, next, 1);
+  return next;
+}
+
+export function removeCard(book: Book, id: string): Card {
+  const card = dropCard(book, id);
+  takenOut(book.deck, card);
+  return card;
+}
+/** The same for a card that is gone from the workspace's deck already. */
+export function dropCard(book: Book, id: string): Card {
+  const chunk = chunkOf(id) ?? -1;
+  const card = cardIn(book, id);
+  const rest = (book.chunks.get(chunk) ?? []).filter((c) => c.id !== id);
+  book.chunks.set(chunk, rest);
+  book.touched.add(chunk);
+  resize(book.deck, chunk, rest.length);
+  tally(book.deck, card, -1);
+  return card;
+}
+
+/** Put a deleted card back under its own id, or, when its place has been filled since, as a card with a new one. */
+export function returnCard(book: Book, gone: Card): Card {
+  const card = putBack(book.deck, gone);
+  const chunk = chunkOf(card.id);
+  const taken = chunk === null || orderOf(card.id) >= book.deck.seq || (book.chunks.get(chunk) ?? []).some((c) => c.id === card.id);
+  if (chunk === null || taken || room(book.deck, chunk) <= 0 || book.deck.total >= DECK_CARDS_MAX) return insertCard(book, card);
+  return put(book, chunk, card);
+}
+
+// ---------------------------------------------------------------- what is ready, and what comes next
+
+export function perDay(settings: Record<string, unknown> | undefined): number {
+  const v = settings?.newPerDay;
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(NEW_PER_DAY_MAX, Math.round(v)) : NEW_PER_DAY;
+}
+
+/** How many new cards this deck may still show today. */
+export function newLeft(deck: Deck, now: At, limit: number): number {
+  const begun = deck.begun.day === now.day ? deck.begun : { count: 0, extra: 0 };
+  return Math.min(deck.fresh, Math.max(0, limit + begun.extra - begun.count));
+}
+/** A new card was answered for the first time (1), or that answer was taken back (-1). */
+export function begin(deck: Deck, now: At, by: 1 | -1): void {
+  if (deck.begun.day !== now.day) deck.begun = { day: now.day, count: 0, extra: 0 };
+  deck.begun.count = Math.max(0, deck.begun.count + by);
+}
+/** Allow MORE_NEW more new cards today. */
+export function learnMore(deck: Deck, now: At, limit: number): void {
+  if (deck.begun.day !== now.day) deck.begun = { day: now.day, count: 0, extra: 0 };
+  deck.begun.extra = Math.max(0, MORE_NEW + deck.begun.count - limit);
+}
+
+/** Cards of this deck to review now, new ones within today's limit included. */
+export function readyIn(deck: Deck, now: At, limit: number): number {
+  let n = deck.learn.filter((t) => learnReady(t, now.ms)).length + newLeft(deck, now, limit);
+  for (const day in deck.days) if (+day <= now.day) n += deck.days[day] ?? 0;
+  return n;
+}
+
+export interface Next { count: number; when: string }
+
+/** The cards that come next after the ones that are ready: first those back within minutes, else those of the first day that has any. */
+export function nextUp(decks: readonly Deck[], now: At, limit: number): Next | null {
+  const waiting = decks.flatMap((d) => d.learn.filter((t) => !learnReady(t, now.ms)));
+  if (waiting.length) return { count: waiting.length, when: inMinutes((Math.min(...waiting) - now.ms) / MINUTE) };
+  let first = Number.POSITIVE_INFINITY, count = 0;
+  const on = (day: number, n: number) => { if (day < first) { first = day; count = 0; } if (day === first) count += n; };
+  for (const d of decks) {
+    for (const day in d.days) if (+day > now.day && +day <= first) on(+day, d.days[day] ?? 0);
+    const fresh = Math.min(limit, d.fresh - newLeft(d, now, limit));
+    if (fresh > 0) on(now.day + 1, fresh);
+  }
+  return count ? { count, when: onDay(first, now.day) } : null;
+}
+
+/** "3 cards tomorrow", "1 card in 8 min". */
+export const nextText = (n: Next | null): string | null => (n ? `${counted(n.count, "card")} ${n.when}` : null);
+
+/** When what is ready next changes by itself: a learning card's time, else the coming midnight. */
+export function changesAt(decks: readonly Deck[], now: At): number {
+  return Math.min(nextMidnight(now.ms), ...decks.flatMap((d) => d.learn.filter((t) => t > now.ms)));
+}
+
+// ---------------------------------------------------------------- a deck as the actions answer it
+
+export interface DeckRow {
+  id: string; name: string;
+  /** All cards, the ones ready now, the paused ones, and the new ones that wait for another day. */
+  cards: number; ready: number; paused: number; newWaiting: number;
+  /** What comes after the ready ones, in words, or null. */
+  next: string | null;
+  /** The workspace or project it is shared with, `where` in words. `edits` goes up with every change that is for everyone. */
+  team?: { place: string; id: string; where: string; edits: number };
+}
+export function deckRow(deck: Deck, now: At, limit: number): DeckRow {
+  const team = deck.team && { place: deck.team.place, id: deck.team.id, where: deck.team.where, edits: deck.team.edits };
+  return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)), ...(team ? { team } : {}) };
+}
+export const byName = (a: { name: string }, b: { name: string }): number => { const x = plain(a.name), y = plain(b.name); return x < y ? -1 : x > y ? 1 : 0; };
+
+const DECK_ID = /^d_[a-z0-9]{8,}$/;
+export const deckId = (ms: number): string => `d_${ms.toString(36)}${Math.floor(Math.random() * 36 ** 5).toString(36).padStart(5, "0")}`;
+
+/** The one deck an id or a name means. Several with that name, or none, is a sentence that says what to do. */
+export function pickDeck<T extends { id: string; name: string }>(decks: readonly T[], wanted: string): T {
+  const byId = decks.find((d) => d.id === wanted);
+  if (byId) return byId;
+  if (DECK_ID.test(wanted)) throw new Refusal(DECK_GONE, "gone");
+  const named = decks.filter((d) => plain(d.name) === plain(tidyName(wanted)));
+  if (named.length === 1 && named[0]) return named[0];
+  if (named.length > 1) throw new Refusal(`${named.length} decks are called “${tidyName(wanted)}”. Use the id of one of them: ${named.map((d) => d.id).join(", ")}.`, "conflict");
+  const some = decks.slice(0, 8).map((d) => d.name).join(", ");
+  throw new Refusal(decks.length ? `There is no deck called “${tidyName(wanted).slice(0, NAME_MAX)}”. Your decks: ${some}${decks.length > 8 ? " and more" : ""}.` : "There are no decks yet.", "not_found");
+}
+
+/** The cards of a book whose turn it is, for a review: see session.ts for their order. */
+export function readyCards(book: Book, now: At, limit: number): Card[] {
+  const cards = allCards(book).filter((c) => !c.paused && isReady(c.plan, now));
+  let fresh = newLeft(book.deck, now, limit);
+  return cards.filter((c) => c.plan.k !== "new" || fresh-- > 0);
+}

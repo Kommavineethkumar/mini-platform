@@ -33,6 +33,8 @@ export type ViewSpec =
   | { kind: "tree"; roots: TreeNode[]; open?: number }
   | { kind: "graph"; nodes: GraphNode[]; edges: GraphEdge[] }
   | { kind: "bars"; items: { label: string; n: number; value: unknown; tone?: Tone; note?: string }[]; unit?: string }
+  /** One line per series over the same points, on one scale. `null`: no number there, so the line breaks. */
+  | { kind: "line"; points: { label: string; value: unknown }[]; series: { name: string; values: (number | null)[] }[]; unit?: string }
   | { kind: "treemap"; items: { label: string; size: number; value: unknown; path?: string }[] };
 
 export interface ViewDef {
@@ -63,6 +65,7 @@ export function preview(v: unknown, max = 60): string {
     else if (t === "Map" || t === "Set") s = `${t}(${(v as Map<unknown, unknown>).size})`;
     else if (t === "Date") s = Number.isNaN((v as Date).getTime()) ? "Invalid Date" : (v as Date).toISOString();
     else if (t === "Error" || v instanceof Error) s = `${(v as Error).name}: ${(v as Error).message}`;
+    else if (isSpec(v)) s = specName(v);
     else if (t === "Object") { const k = Object.keys(v as object); s = `{ ${k.slice(0, 4).join(", ")}${k.length > 4 ? ", …" : ""} }`; }
     else s = String(v);
   } catch { s = `[${t}]`; }
@@ -99,7 +102,7 @@ export function table(rows: Iterable<unknown>, columns?: string[] | Record<strin
   const cols: [string, Fn<unknown>][] = Array.isArray(columns)
     ? columns.map((c) => [c, (r: any) => r?.[c]])
     : columns ? Object.entries(columns)
-    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 8).map((c) => [c, (r: any) => r?.[c]]);
+    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 24).map((c) => [c, (r: any) => r?.[c]]);
   return { kind: "table", columns: cols.map(([c]) => c), rows: all.map((r) => ({ cells: cols.map(([, f]) => str(f(r))), value: r })) };
 }
 
@@ -125,6 +128,46 @@ export function graph(nodes: Iterable<unknown>, links: Fn<Iterable<unknown> | un
 export const bars = (items: Iterable<unknown>, value: Fn<number>, label?: Fn<unknown>, unit?: string): ViewSpec =>
   ({ kind: "bars", unit, items: [...items].map((v) => ({ label: str(label ? label(v) : v), n: Number(value(v)) || 0, value: v })) });
 
+const numberOr = (x: unknown): number | null => { const n = typeof x === "number" ? x : typeof x === "string" && x.trim() ? Number(x) : Number.NaN; return Number.isFinite(n) ? n : null; };
+/** `value`: one number for each item, or an object `{ Name: item => number }` for a line each. */
+export function line(items: Iterable<unknown>, value: Fn<number> | Record<string, Fn<number>> = (x) => x, label?: Fn<unknown>, unit?: string): ViewSpec {
+  const all = [...items];
+  const series: [string, Fn<number>][] = typeof value === "function" ? [["Value", value]] : Object.entries(value);
+  return {
+    kind: "line", ...(unit ? { unit } : {}), points: all.map((v, i) => ({ label: label ? str(label(v)) : String(i + 1), value: v })),
+    series: series.map(([name, f]) => ({ name, values: all.map((v) => numberOr(f(v))) })),
+  };
+}
+
+const DAY = /^\d{4}-\d{2}(?:-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?)?$/;
+const isWhen = (x: unknown): boolean => (x instanceof Date && !Number.isNaN(x.getTime())) || (typeof x === "string" && DAY.test(x));
+const whenSaid = (x: unknown): string => (x instanceof Date ? x.toISOString().slice(0, 10) : String(x));
+/** Fewer points than this are read faster as they are. */
+const LINE_FROM = 3;
+const LINES_MAX = 3;
+/**
+ * A list that runs over time, as lines: records with a column of dates (in order, whichever way) and up to three number columns that
+ * fit one scale, so none is squashed flat by another. Undefined for anything else; the numbers left out are in the table.
+ */
+export function overTime(v: unknown): Extract<ViewSpec, { kind: "line" }> | undefined {
+  if (!Array.isArray(v) || v.length < LINE_FROM || !v.every(isPlain)) return undefined;
+  const keys = Object.keys(v[0] as object);
+  const when = keys.find((k) => v.every((r) => isWhen(r[k])));
+  if (!when) return undefined;
+  const rows = [...v].sort((a, b) => (whenSaid(a[when]) < whenSaid(b[when]) ? -1 : whenSaid(a[when]) > whenSaid(b[when]) ? 1 : 0));
+  // One row a moment: with several (an order each), a line would jump between things that do not follow one another.
+  if (new Set(rows.map((r) => whenSaid(r[when]))).size !== rows.length) return undefined;
+  const size = (k: string) => Math.max(...rows.map((r) => Math.abs(typeof r[k] === "number" ? (r[k] as number) : 0)));
+  const numbers = keys.filter((k) => k !== when && !/(?:^|[_-])id$|Id$/.test(k) && rows.every((r) => r[k] == null || typeof r[k] === "number") && rows.some((r) => typeof r[k] === "number"));
+  const first = numbers[0];
+  if (!first) return undefined;
+  const top = size(first);
+  const fit = numbers.filter((k) => k === first || (size(k) <= top * 10 && size(k) * 10 >= top)).slice(0, LINES_MAX);
+  return line(rows, Object.fromEntries(fit.map((k) => [k, (r) => r[k]])), (r) => whenSaid(r[when])) as Extract<ViewSpec, { kind: "line" }>;
+}
+/** A plain list of numbers. */
+const numbersOnly = (v: unknown): v is number[] => Array.isArray(v) && v.length >= LINE_FROM && v.every((x) => typeof x === "number" && Number.isFinite(x));
+
 export const treemap = (items: Iterable<unknown>, size: Fn<number>, label?: Fn<unknown>): ViewSpec =>
   ({ kind: "treemap", items: [...items].map((v) => ({ label: str(label ? label(v) : v), size: Math.max(0, Number(size(v)) || 0), value: v })) });
 
@@ -133,6 +176,35 @@ export function asSpec(x: unknown): ViewSpec {
   if (x !== null && typeof x === "object" && typeof (x as { kind?: unknown }).kind === "string") return x as ViewSpec;
   if (typeof x === "string") return text(x);
   return Array.isArray(x) ? list(x) : text(preview(x, 500));
+}
+
+/** A drawing in words: "Bar chart (4)". */
+function specName(s: ViewSpec): string {
+  switch (s.kind) {
+    case "table": return `Table (${s.rows.length})`;
+    case "list": return `List (${s.rows.length})`;
+    case "bars": return `Bar chart (${s.items.length})`;
+    case "line": return `Line chart (${s.points.length})`;
+    case "treemap": return `Treemap (${s.items.length})`;
+    case "graph": return `Graph (${s.nodes.length})`;
+    case "tree": return `Tree (${s.roots.length})`;
+    default: return s.kind;
+  }
+}
+
+/** What a view builder returns: `bars(...)`, `table(...)` and the rest, as the last line of a script. */
+export function isSpec(x: unknown): x is ViewSpec {
+  if (x === null || typeof x !== "object") return false;
+  const s = x as Record<string, unknown>;
+  switch (s.kind) {
+    case "table": return Array.isArray(s.columns) && Array.isArray(s.rows);
+    case "list": return Array.isArray(s.rows);
+    case "bars": case "treemap": return Array.isArray(s.items);
+    case "line": return Array.isArray(s.points) && Array.isArray(s.series);
+    case "graph": return Array.isArray(s.nodes) && Array.isArray(s.edges);
+    case "tree": return Array.isArray(s.roots);
+    default: return false;
+  }
 }
 
 // --- built-in views ------------------------------------------------------------------------------------------------------
@@ -145,6 +217,8 @@ const node = (key: string, v: unknown): TreeNode => {
 };
 
 export const RAW_ID = "builtin:raw";
+/** Offered for a list of numbers, and for records that run over time. */
+export const LINE_ID = "builtin:line";
 /** Offered only for a list of plain records, where it says the most at a glance. */
 export const TABLE_ID = "builtin:table";
 
@@ -152,7 +226,9 @@ function builtinViews(viewsFor: (v: unknown) => ViewDef[]): ViewDef[] {
   const arrayOfObjects = (v: unknown) => Array.isArray(v) && v.length > 0 && v.slice(0, 50).every(isPlain);
   const numericObject = (v: unknown) => isPlain(v) && Object.keys(v).length > 0 && Object.values(v).every((x) => typeof x === "number");
   return [
+    builtin("drawing", "Drawing", -9, isSpec, (v) => v as ViewSpec),
     builtin("table", "Table", -10, arrayOfObjects, (v) => table(v as unknown[])),
+    builtin("line", "Line", -10.5, (v) => numbersOnly(v) || overTime(v) !== undefined, (v) => overTime(v) ?? line(v as number[])),
     builtin("items", "Items", -11, (v) => (Array.isArray(v) || v instanceof Set || v instanceof Map) && sizeOf(v) !== 0, (v) => list(entriesOf(v).map(([, x]) => x))),
     builtin("chart", "Chart", -12, numericObject, (v) => bars(Object.entries(v as object), (e) => e[1], (e) => e[0])),
     builtin("text", "Text", -13, (v) => typeof v === "string" && v.includes("\n"), (v) => text(v)),

@@ -587,6 +587,21 @@ select.inp { cursor: default; }
 :where(:root:not([data-platform="mac"])) * { scrollbar-width: thin; }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--sys-accent); }
 
+/* A plain <details>: the browser's filled triangle becomes a small chevron, as a Disclosure has, in the triangle's own place and at no
+   specificity. It redraws only what the browser already draws there, so a summary with its own arrow gets no second one: `list-style: none`
+   drops this picture with the triangle, and a hidden ::-webkit-details-marker stays hidden. The words keep their flow and their wrap.
+   Chromium and Firefox draw the marker as a list picture, which cannot read a token, so its grey is 3:1 on light and on dark; WebKit gives
+   the summary a small box, and that box is painted --muted through the same picture. Forced colours keep the system's triangle. */
+@media (forced-colors: none) {
+  :where(details > summary) { --fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.25 2 6.75 5.5 3.25 9'/%3E%3C/svg%3E"); list-style-image: var(--fold-arrow); }
+  :where([dir="rtl"] details > summary) { --fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.75 2 3.25 5.5 6.75 9'/%3E%3C/svg%3E"); }
+  :where(details[open] > summary) { --fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 3.75 5 7.25 8.5 3.75'/%3E%3C/svg%3E"); }
+  :where(details > summary)::-webkit-details-marker {
+    width: 10px; height: 10px; color: transparent; background: var(--muted);
+    -webkit-mask: var(--fold-arrow) center / contain no-repeat; mask: var(--fold-arrow) center / contain no-repeat;
+  }
+}
+
 /* Controls: arrow cursor, no text selection, the system's quick press without overshoot. */
 button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], select, summary, label, .btn, .ib, .chip { cursor: default; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
@@ -1096,6 +1111,9 @@ button.collab-pill:active, .presence-more:active { background: color-mix(in srgb
 .collab-pill[data-readonly] { border-style: dashed; }
 .collab-pill[data-copy] { border-style: double; border-width: 3px; }
 .collab-pill[data-compact] { justify-content: center; padding: 0 6px; }
+/* An icon among a toolbar's icons: at rest, with nothing to say, it is as quiet as they are. Read-only, a copy or offline keep the ring. */
+.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { background: var(--hover); }
 .collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
@@ -1152,6 +1170,7 @@ button.collab-pill:active, .presence-more:active { background: color-mix(in srgb
 .btn.live-hand[aria-pressed="true"]:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--warn-wash), var(--ink) 8%); }
 .live-react { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: var(--fs-lead); line-height: 1; cursor: default; }
 .live-react:hover { background: var(--hover); }
+.live-react:active { background: var(--press); }
 .live-react:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .live-bursts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .live-burst { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--peer, var(--hair)); border-radius: 999px; background: var(--ground); font-size: var(--fs-meta); white-space: nowrap; animation: mini-rise var(--dur-enter) var(--ease) both; }

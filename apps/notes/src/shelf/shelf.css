@@ -9,6 +9,7 @@
 .notes .rail-row > svg { flex: none; color: var(--muted); }
 .notes .rail-row .rail-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .rail-row .rail-count { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes .rail-row[aria-current="page"] .rail-count { color: var(--ink2); } /* on the selection fill, as the time on the open note's row */
 .notes .rail-wait { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-2); }
 .notes .rail-foot { margin: auto 0 0; padding: var(--sp-2); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
 .notes .shelf-rail .lock, .notes .shelf-head .lock, .notes .shelf-picker .lock { display: inline-flex; flex: none; color: var(--muted); }
@@ -49,6 +50,7 @@
 .notes .shelf-article h2.cap { margin: 0; }
 .notes .shelf-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(14.5px * var(--text-scale)); line-height: 1.6; color: var(--ink2); } /* style-ok: no exact token for 14.5px */
 .notes .shelf-text.lead { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); }
+.notes .shelf-use { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-1); }
 .notes .shelf-facts { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-1); padding-top: var(--sp-25); border-top: 1px solid var(--hair); }
 .notes .shelf-facts dl { margin: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes .shelf-facts .fact { display: flex; gap: var(--sp-2); align-items: baseline; min-width: 0; }

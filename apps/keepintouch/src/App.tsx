@@ -1,0 +1,267 @@
+import { mini } from "@mini/sdk";
+import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { byHello, fold, matches, wordsOf, type Gift, type Note, type PersonRow, type Talk } from "./core";
+import { writeTable } from "./csv";
+import { dateText } from "./days";
+import { DeletedDialog } from "./DeletedDialog";
+import { GiftDialog, NoteDialog, PlanDialog, SaidDialog, TalkDialog } from "./FormDialog";
+import { ImportDialog } from "./ImportDialog";
+import type { Contact } from "./incoming";
+import { comingKeys, ComingList, EveryoneList, HelloList, moveRows, PassedList, type Held } from "./PeopleList";
+import { PersonForm, type FormValues } from "./PersonForm";
+import { PersonMenu, type MenuAsk, type MenuAt } from "./PersonMenu";
+import { PersonPage } from "./PersonPage";
+import { clock, RemindDialog, useReminder } from "./RemindDialog";
+import { addToSchedule, useSchedule } from "./schedule";
+import { explain, keep, saveFile, useInside, usePeople, useWide } from "./usePeople";
+import { writeVcards } from "./vcard";
+import type { Changed, PersonOut, Undo, Whole } from "./worker";
+
+const TITLE = "Keep in touch";
+/** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
+const TOAST_MS = 8000;
+/** Below this everyone is in sight, and a search box is one more thing to read. */
+const SEARCH_FROM = 9;
+const CIRCLES_SHOWN = 6;
+/** People the worker takes at a time, and characters: a call holds at most 2 MB. */
+const STEP = 200;
+const STEP_CHARS = 500_000;
+const FIRST = [{ circle: "Family", label: "Someone in your family" }, { circle: "Friends", label: "A friend" }, { circle: "Work", label: "Someone from work" }];
+
+const NONE: readonly string[] = [];
+
+type Open = { kind: "add"; circle?: string } | { kind: "edit"; person: PersonOut } | { kind: "another-day"; row: PersonRow } | { kind: "said"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: { talk: Talk } | { note: Note } | { gift: Gift } } | { kind: "plan"; row: PersonRow } | { kind: "import" } | { kind: "remind" } | { kind: "deleted" };
+
+const personOf = (params: unknown): string | null => {
+  const id = (params as { person?: unknown } | null | undefined)?.person;
+  return typeof id === "string" ? id : null;
+};
+const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)?.focus();
+const peopleWord = (n: number): string => (n === 1 ? "1 person" : `${n} people`);
+
+/** What the second column holds. The column itself comes and goes beside the list; another person in it settles into place. */
+function BesideCard({ id, children }: { id: string; children: ComponentChildren }) {
+  const card = useRef<HTMLDivElement>(null);
+  useSettle(card, id, SETTLE_SM);
+  return <div ref={card} class="kt-beside-card">{children}</div>;
+}
+
+export function App() {
+  const { home, version, error, reload } = usePeople();
+  const wide = useWide(), plans = useSchedule();
+  const [reminder, setReminder] = useReminder();
+  const [openId, setOpenId] = useState<string | null>(() => personOf(mini.view?.params));
+  const [dialog, setDialog] = useState<Open | null>(null);
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const [more, setMore] = useState<{ x: number; y: number } | null>(null);
+  const [held, setHeld] = useState<Held>(new Map());
+  const [toasts, setToasts] = useState<(StackToast & { holds?: string })[]>([]);
+  const [query, setQuery] = useState("");
+  const [circle, setCircle] = useState("");
+  const [allCircles, setAllCircles] = useState(false);
+  const toastId = useRef(0), lists = useRef<HTMLDivElement>(null);
+  useKeepFocus(lists);
+
+  useEffect(() => mini.on("params", (p) => { const id = personOf(p); if (id) setOpenId(id); }), []);
+  useEffect(() => {
+    if (!home) return;
+    const now = home.coming.filter((c) => c.days === 0);
+    // The title can be seen by others, so it never holds a name.
+    mini.ui.setTitle(TITLE, now.length ? (now.some((c) => c.kind === "birthday") ? "Birthday today" : "A date today") : home.coming.length ? `${home.coming.length} coming up` : undefined);
+  }, [home]);
+
+  const people = home?.people ?? [], today = home?.today ?? "", circles = home?.circles ?? [];
+  const words = wordsOf(query), here = circles.some((c) => c.name === circle) ? circle : "";
+  const inside = useInside(query, version);
+  const inCircle = useMemo(() => (here ? people.filter((r) => r.circles?.includes(here)) : people), [people, here]);
+  const found = words.length ? inCircle.filter((r) => matches(r, words) || inside.has(r.id)) : inCircle;
+  const quotes = new Map([...inside].filter(([id]) => !found.some((r) => r.id === id && matches(r, words))));
+  const hello = useMemo(() => inCircle.map((r) => held.get(r.id) ?? r).filter((r) => r.hello).sort(byHello).map((r) => people.find((p) => p.id === r.id) ?? r), [inCircle, held, people]);
+  const coming = useMemo(() => { const ids = new Set(inCircle.map((r) => r.id)); return (home?.coming ?? []).filter((c) => ids.has(c.id)); }, [home, inCircle]);
+  const passed = useMemo(() => { const ids = new Set(inCircle.map((r) => r.id)); return (home?.passed ?? []).filter((p) => ids.has(p.id)); }, [home, inCircle]);
+  const open = people.find((r) => r.id === openId);
+  // The list moves aside for the person opened beside it, and back; the first person takes the place of the empty page.
+  const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
+  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.kt-main, .kt-beside)", ready: !!home });
+  useListMotion(first, NONE, { view: people.length ? "" : "none", ready: !!home });
+  useListMotion(lists, [...comingKeys(coming), ...passed.map((p) => `passed ${p.id}`), ...hello.map((r) => `hello ${r.id}`), ...found.map((r) => `all ${r.id}`)], { view: `${query}|${here}` });
+
+  const hold = (id: string, row?: PersonRow) => setHeld((all) => { const next = new Map(all); if (row) next.set(id, row); else next.delete(id); return next; });
+  function drop(id: StackToast["id"]) {
+    const holds = toasts.find((t) => t.id === id)?.holds;
+    if (holds) hold(holds);
+    setToasts((all) => all.filter((t) => t.id !== id));
+  }
+  /** `more`: another thing to do about it, before Undo. */
+  function say(text: string, sub?: string, undo?: Undo, holds?: string, more?: { label: string; run: () => void }) {
+    const id = ++toastId.current;
+    const back = undo && (async () => {
+      try { await mini.call(undo.action, undo.input); } catch (e) { failed(e); }
+      if (holds) hold(holds);
+      setToasts((all) => all.filter((t) => t.id !== id));
+      await reload();
+    });
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(back ? { actions: [...(more ? [{ label: more.label, run: () => { setToasts((l) => l.filter((t) => t.id !== id)); more.run(); } }] : []), { label: "Undo", run: back }] } : {}) }]);
+  }
+  const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
+  /** Runs a change made outside a dialog, where a problem has no form to show in. */
+  const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); } };
+  /** Runs a change, reads everything again and says it, with the way back. A problem goes to whoever asked. */
+  async function change(said: string, work: () => Promise<Changed>) {
+    const r = await work();
+    setDialog(null);
+    await reload();
+    say(said, undefined, r.undo);
+  }
+
+  function talked(row: PersonRow) {
+    if (held.has(row.id)) return;
+    hold(row.id, row);
+    void attempt(async () => {
+      try {
+        const r = await keep.call("keepintouch.talked.v1", { id: row.id });
+        await reload();
+        say(r.already ? `Already noted: ${row.name}` : `Talked to ${row.name} today`, undefined, r.undo, row.id, { label: "Add what was said", run: () => { hold(row.id); setDialog({ kind: "said", row }); } });
+      } catch (e) { hold(row.id); throw e; }
+    });
+  }
+  function ask(what: MenuAsk, row: PersonRow) {
+    if (what === "today") { talked(row); return; }
+    if (what === "plan") { setDialog({ kind: "plan", row }); return; }
+    hold(row.id); // anything else done about them ends the wait in the old place
+    if (what === "another-day") { setDialog({ kind: what, row }); return; }
+    void attempt(async () => {
+      if (what === "edit") { setDialog({ kind: "edit", person: (await keep.call("keepintouch.person.get.v1", { id: row.id, contact: true })).person }); return; }
+      if (what === "delete") {
+        const r = await keep.call("keepintouch.person.delete.v1", { id: row.id });
+        if (openId === row.id) setOpenId(null);
+        await reload();
+        say(`Deleted: ${row.name}`, undefined, r.undo);
+        return;
+      }
+      const r = await keep.call("keepintouch.notnow.v1", { id: row.id, ...(what === "back" ? { clear: true } : { for: what }) });
+      await reload();
+      say(r.person.later ? `${row.name} will show again on ${dateText(r.person.later, today)}` : `${row.name} shows under Say hello again`, undefined, r.undo);
+    });
+  }
+
+  async function savePerson(v: FormValues, person?: PersonOut) {
+    if (person) { await change(`Saved: ${v.name.trim()}`, () => keep.call("keepintouch.person.update.v1", { id: person.id, ...v })); return; }
+    // The form has said that the name is here already.
+    const r = await keep.call("keepintouch.person.add.v1", { ...v, sameName: true });
+    setDialog(null);
+    await reload();
+    // Where there is room their page opens, for what comes to mind first.
+    if (wide) setOpenId(r.person.id);
+    // Whatever was looked for before, the new one is in sight.
+    setQuery("");
+    if (!r.person.circles?.includes(here)) setCircle("");
+    say(`Added: ${r.person.name}`, undefined, r.undo);
+  }
+  function entryDialog(row: PersonRow, entry: { talk: Talk } | { note: Note } | { gift: Gift }) {
+    const { id, name } = row, close = () => setDialog(null);
+    const common = (entryId: string, what: string) => ({ name, today, onClose: close, onRemove: () => change(`${what} removed`, () => keep.call("keepintouch.entry.remove.v1", { id, entry: entryId })) });
+    if ("note" in entry) return <NoteDialog note={entry.note} {...common(entry.note.id, "Note")} onSave={(text) => change("Note changed", () => keep.call("keepintouch.note.update.v1", { id, note: entry.note.id, text }))} />;
+    if ("gift" in entry) return <GiftDialog gift={entry.gift} {...common(entry.gift.id, "Gift idea")} onSave={(v) => change("Gift idea changed", () => keep.call("keepintouch.gift.update.v1", { id, gift: entry.gift.id, ...v }))} />;
+    return <TalkDialog talk={entry.talk} {...common(entry.talk.id, "Talk")} onSave={(v) => change("Talk changed", () => keep.call("keepintouch.talk.update.v1", { id, talk: entry.talk.id, ...v }))} />;
+  }
+
+  async function addAll(all: Contact[], step: (done: number) => void) {
+    const ids: string[] = [];
+    let problem: unknown;
+    try {
+      for (let i = 0; i < all.length;) {
+        const some: Contact[] = [];
+        for (let chars = 0; i < all.length && some.length < STEP; i++) { const p = all[i], n = JSON.stringify(p).length; if (!p || (some.length && chars + n > STEP_CHARS)) break; some.push(p); chars += n; }
+        ids.push(...(await keep.call("keepintouch.people.import.v1", { people: some })).added.map((a) => a.id));
+        if (ids.length < all.length) step(ids.length);
+      }
+    } catch (e) { if (!ids.length) throw e; problem = e; }
+    setDialog(null);
+    await reload();
+    say(`Added ${peopleWord(ids.length)}`, undefined, { action: "keepintouch.person.delete.v1", input: { ids }, title: "" });
+    if (problem) failed(new Error(`${peopleWord(all.length - ids.length)} could not be added. ${explain(problem)}`));
+  }
+  const save = (kind: "vcf" | "csv") => attempt(async () => {
+    const all: Whole[] = [];
+    for (let after: number | undefined = 0; after !== undefined;) { const r: { people: Whole[]; next?: number } = await keep.call("keepintouch.people.export.v1", { after }); all.push(...r.people); after = r.next; }
+    say(`Saved ${peopleWord(all.length)}`, saveFile(kind, today, kind === "vcf" ? writeVcards(all) : writeTable(all)));
+  });
+
+  const close = () => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
+  const page = open && <PersonPage key={open.id} row={open} version={version} today={today} onTalked={talked} onAnotherDay={(row) => setDialog({ kind: "another-day", row })} onMenu={setMenu} onChange={change} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} onSay={(text, ok) => (ok ? say(text) : failed(new Error(text)))} />;
+  const names = useMemo(() => people.map((p) => p.name), [people]);
+  const dialogs = dialog && (
+    dialog.kind === "add" || dialog.kind === "edit" ? <PersonForm {...(dialog.kind === "edit" ? { person: dialog.person } : { circle: dialog.circle })} known={circles.map((c) => c.name)} names={names} today={today} onSave={(v) => savePerson(v, dialog.kind === "edit" ? dialog.person : undefined)} onClose={() => setDialog(null)} />
+    : dialog.kind === "another-day" ? <TalkDialog name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
+    : dialog.kind === "said" ? <SaidDialog name={dialog.row.name} onSave={(note) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, date: today, note }))} onClose={() => setDialog(null)} />
+    : dialog.kind === "entry" ? entryDialog(dialog.row, dialog.entry)
+    : dialog.kind === "import" ? <ImportDialog names={new Set(names.map(fold))} circles={circles.map((c) => c.name)} today={today} onAdd={addAll} onClose={() => setDialog(null)} />
+    : dialog.kind === "plan" ? <PlanDialog name={dialog.row.name} today={today} onClose={() => setDialog(null)} onSave={async (v) => { await addToSchedule({ title: `Talk to ${dialog.row.name}`, ...v }); setDialog(null); say(`Added to Schedule: ${dateText(v.date, today)}, ${clock(v.time)}`); }} />
+    : dialog.kind === "remind" ? <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
+    : <DeletedDialog onRestore={async (id) => { await keep.call("keepintouch.person.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />
+  );
+  const pick = (run: () => void) => () => { setMore(null); run(); };
+  const on = { openId: wide ? openId : null, held, onOpen: setOpenId, onTalked: talked, onMenu: setMenu };
+  const searching = words.length > 0, chips = allCircles ? circles : circles.filter((c, i) => i < CIRCLES_SHOWN || c.name === here);
+
+  return (
+    <main ref={all} class="mini-root keepintouch" data-beside={wide && open ? "" : undefined} data-page-scroll>
+      <h1 class="sr-only">{TITLE}</h1>
+      {!home ? (error ? <ErrorNote error={error} /> : <div class="kt-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+        : <div ref={first} class="kt-main">
+          {error && <ErrorNote error={error} />}
+          {people.length === 0 ? (
+            <EmptyPanel fill level={2} icon="users" title="Who do you want to keep in touch with?" body="Keep their birthdays, when you last talked, and the small things worth remembering. It stays on this device, and nothing is sent to anyone."
+              action={{ label: "Add person", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" }} secondary={{ label: "Import contacts", onClick: () => setDialog({ kind: "import" }), haspopup: "dialog" }}>
+              <div class="kt-first"><ChipGroup label="Start with one person" class="kt-starters">{FIRST.map((f) => <Chip key={f.circle} icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", circle: f.circle })}>{f.label}</Chip>)}</ChipGroup>
+              {home.deleted > 0 && <Button size="sm" kind="ghost" onClick={() => setDialog({ kind: "deleted" })}>Deleted people</Button>}</div>
+            </EmptyPanel>
+          ) : <>
+            <header class="kt-head">
+              <p class="kt-sum">{home.summary}</p>
+              <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add person</Button>
+              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
+            </header>
+            {(people.length >= SEARCH_FROM || query || circles.length > 1) && <div class="kt-filters">
+              {(people.length >= SEARCH_FROM || query) && <Field ariaLabel="Search people and notes" type="search" icon="search" placeholder="Search people and notes" value={query} onInput={setQuery} />}
+              {circles.length > 1 && <ChipGroup label="Show one circle">
+                {chips.map((c) => <Chip key={c.name} pressed={c.name === here} onClick={() => setCircle(c.name === here ? "" : c.name)}>{c.name}</Chip>)}
+                {chips.length < circles.length && <Chip onClick={() => setAllCircles(true)}>{`${circles.length - chips.length} more`}</Chip>}
+              </ChipGroup>}
+            </div>}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
+            <div ref={lists} class="kt-groups" onKeyDown={moveRows}>
+              {found.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={`Nobody fits “${query.trim()}”`} action={{ label: "Show everyone", onClick: () => { setQuery(""); setCircle(""); } }} /> : <>
+                {!searching && coming.length > 0 && <ComingList coming={coming} today={today} openId={on.openId} onOpen={setOpenId} />}
+                {!searching && passed.length > 0 && <PassedList passed={passed} openId={on.openId} onOpen={setOpenId} />}
+                {!searching && hello.length > 0 && <HelloList people={hello} {...on} />}
+                <EveryoneList people={found} found={quotes} title={searching ? "Found" : here || "Everyone"} resetKey={`${query}|${here}`} {...on} />
+              </>}
+            </div>
+          </>}
+        </div>}
+      {wide && open && (
+        // Escape puts the person away, as it does the sheet a narrow pane shows them in.
+        <aside class="kt-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
+          <BesideCard id={open.id}><header class="kt-beside-head"><Avatar name={open.name} size={36} /><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
+          {page}</BesideCard>
+        </aside>
+      )}
+      {!wide && open && <Sheet title={open.name} width={420} scrim onClose={close}>{page}</Sheet>}
+      {menu && <PersonMenu at={menu} plans={plans} onAsk={ask} onClose={() => setMenu(null)} />}
+      {more && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
+        <MenuItem icon="upload" onClick={pick(() => setDialog({ kind: "import" }))}>Import contacts…</MenuItem>
+        <MenuItem icon="bell" check={reminder.on} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
+        <MenuSep />
+        <MenuItem icon="download" sub="For a phone or an address book" onClick={pick(() => void save("vcf"))}>Export as contacts (.vcf)</MenuItem>
+        <MenuItem icon="download" sub="For a spreadsheet" onClick={pick(() => void save("csv"))}>Export as a table (.csv)</MenuItem>
+        {home && home.deleted > 0 && <><MenuSep /><MenuItem icon="trash" onClick={pick(() => setDialog({ kind: "deleted" }))}>Deleted people</MenuItem></>}
+      </Popover>}
+      {dialogs}
+      <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
+    </main>
+  );
+}

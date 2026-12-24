@@ -2,10 +2,11 @@
 // (schedule.about.list.v1), the words an event says it with, and what another app may open Schedule with. Pure.
 //
 // Such an event is an Only me event. The answer goes only to the app whose task it is, or to the person themselves, and it
-// names nothing that app did not hand over itself: its own task ids, the event's id and its times.
+// names nothing that app did not hand over itself: its own task ids, the event's id and its times. The Dashboard's wrap-up of
+// the day gets less still (schedule.about.today.v1): which Board tasks had a time today that is over, and that time.
 import { localStamp } from "./agentEvents";
 import { newDraft, type Draft, type Visibility } from "./form";
-import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type Stored } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type ScheduleEvent, type Stored } from "./model";
 import { clean } from "./reminders";
 
 export const ABOUT_LIST_ACTION = "schedule.about.list.v1";
@@ -46,49 +47,65 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
   };
 }
 
-// ------------------------------------------------------------------ now and next, for Focus
+// ------------------------------------------------------------------ for the Dashboard's wrap-up of the day
 
-export const ABOUT_NOW_ACTION = "schedule.about.now.v1";
-const FOCUS_APP = "dev.mini.focus";
-const BOARD_APP = "dev.mini.teamboard";
+export const ABOUT_TODAY_ACTION = "schedule.about.today.v1";
+const DASHBOARD_APP = "dev.mini.dashboard";
+export const BOARD_APP = "dev.mini.teamboard";
+/** How many tasks one answer names. */
+export const MAX_TODAY = 50;
 
-/** A time set aside for a Board task: the task's id, its title as it was when the time was planned, and the times. */
-export interface PlannedBlock { task: string; title: string; start: string; end: string }
+export interface PlannedToday { tasks: { task: string; start: string; end: string }[]; incomplete?: boolean }
 
-/** Focus, which offers the block, or the person. Unlike the list above this names a task, so no other app may ask. */
-export const mayAskNow = (actor: Asker | undefined, task?: string): boolean =>
-  !task && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === FOCUS_APP));
+/** The Dashboard itself, or the person. Never another app, and never an assistant working for either. */
+export const mayAskToday = (actor: Asker | undefined, task?: string): boolean =>
+  !task && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === DASHBOARD_APP));
 
-/** What is set aside for a Board task now and next today: two at the most, soonest first. */
-export function plannedNow(events: Stored[], now: number): { blocks: PlannedBlock[] } {
+/**
+ * The Board tasks whose time today is over, each with the last such time. A task that has a time still running or to come is
+ * left out: it is planned. Whether it is done is Board's to say, so that is not claimed here.
+ */
+export function plannedToday(events: Stored[], now: number, incomplete = false): PlannedToday {
   const mine = events.filter((e) => e.private && e.value.about?.app === BOARD_APP);
-  const all = expandEvents(mine, { start: now, end: addDays(startOfDay(now), 1) })
-    .filter((x) => x.value.end > now && x.value.start < addDays(startOfDay(now), 1))
-    .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1));
-  // Of two that are on now, the one that started last is the one the person came to.
-  const on = all.filter((x) => x.value.start <= now).slice(-1), next = all.filter((x) => x.value.start > now);
-  return { blocks: [...on, ...next].slice(0, 2).flatMap((x) => (x.value.about ? [{ task: x.value.about.task, title: x.value.about.title, start: localStamp(x.value.start), end: localStamp(x.value.end) }] : [])) };
+  const over = new Map<string, { start: number; end: number }>(), planned = new Set<string>();
+  const today = startOfDay(now);
+  for (const { value: e } of expandEvents(mine, { start: today, end: addDays(today, AHEAD_DAYS) })) {
+    const task = e.about?.task;
+    if (!task) continue;
+    if (e.end > now) planned.add(task);
+    else if (e.start >= today && e.start >= (over.get(task)?.start ?? 0)) over.set(task, { start: e.start, end: e.end });
+  }
+  return {
+    tasks: [...over].filter(([task]) => !planned.has(task)).sort((a, b) => a[1].start - b[1].start).slice(0, MAX_TODAY)
+      .map(([task, t]) => ({ task, start: localStamp(t.start), end: localStamp(t.end) })),
+    ...(incomplete ? { incomplete: true } : {}),
+  };
 }
 
 // ------------------------------------------------------------------ in the event's dialog
 
 /** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */
-const APPS: Record<string, string> = { "dev.mini.teamboard": "Board" };
+const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
 
 export const aboutSaid = (about: EventAbout | undefined): string | null => {
   const app = about && APPS[about.app];
   return app ? `For a task on ${app}:` : null;
 };
 
+/** The Board task a block of time is for, or null. */
+export const boardTaskOf = (e: ScheduleEvent): string | null => (e.about?.app === BOARD_APP ? e.about.task : null);
+/** Whether a value can name a Board task: what `about` can hold. */
+export const isTaskId = (x: unknown): x is string => isAbout({ app: BOARD_APP, task: x, title: "Task" });
+
 // ------------------------------------------------------------------ what another app opens Schedule with
 
 /** View params come back with a restored window: what was asked for this long ago is not asked for again. */
 const ASK_LASTS = 2 * MINUTE;
-const fresh = (at: unknown, now: number): boolean => typeof at === "number" && Math.abs(now - at) <= ASK_LASTS;
+export const askedNow = (at: unknown, now: number): boolean => typeof at === "number" && Math.abs(now - at) <= ASK_LASTS;
 
 /** `{ day: "YYYY-MM-DD", at }`: show that day. */
 export function dayAsked(params: unknown, now: number): number | null {
-  return isRecord(params) && typeof params.day === "string" && fresh(params.at, now) ? dayFromKey(params.day) : null;
+  return isRecord(params) && typeof params.day === "string" && askedNow(params.at, now) ? dayFromKey(params.day) : null;
 }
 
 export interface PlanAsk { about: EventAbout; start: number; minutes: number }
@@ -98,7 +115,7 @@ export interface PlanAsk { about: EventAbout; start: number; minutes: number }
  * `start` is a local time (`YYYY-MM-DDTHH:mm`); without one the form starts at the next half hour, like any new event.
  */
 export function planAsked(params: unknown, now: number): PlanAsk | null {
-  if (!isRecord(params) || !isRecord(params.planFor) || !fresh(params.at, now)) return null;
+  if (!isRecord(params) || !isRecord(params.planFor) || !askedNow(params.at, now)) return null;
   const p = params.planFor;
   const about = { app: p.app, task: p.task, title: clean(p.title, LIMITS.title) };
   if (!isAbout(about)) return null;

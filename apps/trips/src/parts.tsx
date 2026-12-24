@@ -1,0 +1,112 @@
+// Small parts used on several tabs: the glyph of a booking's kind, a copy button, and the line to type into under a day or a group.
+import { Avatar, Button, Dialog, ErrorNote, Field, Icon } from "@mini/kit";
+import type { ComponentChildren, JSX } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { BookingType } from "./core";
+import { useLineOpens } from "./motion";
+import { copyText, explain } from "./shared";
+
+const GLYPHS: Partial<Record<BookingType, JSX.Element>> = {
+  flight: <path d="M12 2.5c-1 0-1.6 1-1.6 2.6v4L3 13.7v2l7.4-2.3v4.3l-2.2 1.7v1.6L12 20l3.8 1v-1.6l-2.2-1.7v-4.3L21 15.7v-2l-7.4-4.6v-4c0-1.6-.6-2.6-1.6-2.6z" />,
+  train: <><rect x="6" y="3" width="12" height="14" rx="3" /><path d="M6 11h12M9.5 14h.01M14.5 14h.01M8.5 17 6.5 21M15.5 17l2 4" /></>,
+  bus: <><rect x="4" y="4" width="16" height="14" rx="2.5" /><path d="M4 12h16M8 15h.01M16 15h.01M7 18v2.5M17 18v2.5" /></>,
+  car: <><path d="M4 17v-4.5l2-5.5a1.5 1.5 0 0 1 1.4-1h9.2A1.5 1.5 0 0 1 18 7l2 5.5V17zM4 12.5h16" /><path d="M6.5 17v2M17.5 17v2M7.5 14.8h.01M16.5 14.8h.01" /></>,
+  stay: <><path d="M3 5v14M3 16h18v3M21 16v-2.5a3.5 3.5 0 0 0-3.5-3.5H11v6" /><circle cx="7" cy="12.2" r="1.8" /></>,
+  ticket: <path d="M3 8a1.5 1.5 0 0 1 1.5-1.5h15A1.5 1.5 0 0 1 21 8v2a2 2 0 0 0 0 4v2a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16v-2a2 2 0 0 0 0-4zM14.5 6.5v2M14.5 11v2M14.5 15.5v2" />,
+};
+export function TypeIcon({ type = "other", size = 16 }: { type?: BookingType; size?: number }) {
+  const glyph = GLYPHS[type];
+  return glyph ? <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{glyph}</svg> : <Icon name="bookmark" size={size} />;
+}
+
+/** Facts on one muted line. When it wraps, the dot stays behind at the end of the line. */
+export const dots = (...facts: (string | false | undefined)[]): string => facts.filter(Boolean).join("\u00a0· ");
+
+/** On a shared trip, the teammate who added something, as a small face with their name. */
+export const AddedBy = ({ name }: { name: string }) => <span class="tr-by" title={`Added by ${name}`}><Avatar name={name} size={18} /><span class="sr-only">Added by {name}</span></span>;
+
+const COPIED_MS = 2000;
+export function CopyButton({ text, what, onFail }: { text: string; what: string; onFail: (e: unknown) => void }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(false), COPIED_MS);
+    return () => clearTimeout(t);
+  }, [done]);
+  const copy = async () => { if (await copyText(text)) setDone(true); else onFail(new Error("This window cannot copy. Select the text and copy it yourself.")); };
+  return <>
+    <Button size="sm" icon={done ? "check" : "copy"} label={`Copy ${what}`} onClick={() => void copy()}>{done ? "Copied" : "Copy"}</Button>
+    <span class="sr-only" role="status">{done ? "Copied" : ""}</span>
+  </>;
+}
+
+/** One line to type into. Enter adds and stays for the next one; Escape, or leaving it empty, puts it away. */
+function AddLine({ label, placeholder, onAdd, onClose }: { label: string; placeholder: string; onAdd: (text: string) => Promise<unknown>; onClose: (back: boolean) => void }) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const busy = useRef(false), box = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => { box.current?.querySelector("input")?.focus(); }, []);
+  async function add() {
+    if (busy.current) return;
+    if (!text.trim()) { onClose(true); return; }
+    busy.current = true;
+    try { await onAdd(text); setText(""); setError(""); box.current?.querySelector("input")?.focus(); } catch (e) { setError(explain(e)); }
+    busy.current = false;
+  }
+  return (
+    <fieldset ref={box} class="tr-add" aria-label={label}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(true); } }}
+      onFocusOut={(e) => { if (!text.trim() && e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) onClose(false); }}>
+      <div class="tr-grow"><Field ariaLabel={label} placeholder={placeholder} value={text} onInput={setText} onEnter={() => void add()} /></div>
+      <Button onClick={() => void add()}>Add</Button>
+      <ErrorNote error={error} />
+    </fieldset>
+  );
+}
+
+/** A heading with "Add" beside it, what is under it, and the line that Add opens there. */
+export function AddSection({ title, aside, add, placeholder, onAdd, open = false, fresh, children }: { title: string; aside?: ComponentChildren; add: string; placeholder: string; /** Left out where nothing can be added. */ onAdd?: (text: string) => Promise<unknown>; open?: boolean; /** Made just now, by a press. */ fresh?: boolean; children?: ComponentChildren }) {
+  const [adding, setAdding] = useState(open);
+  const button = useRef<HTMLSpanElement>(null), part = useRef<HTMLElement>(null);
+  useLineOpens(part, adding);
+  const close = (back: boolean) => { setAdding(false); if (back) button.current?.querySelector("button")?.focus(); };
+  return (
+    <section ref={part} class={fresh ? "tr-part mini-settle-sm" : "tr-part"} aria-label={title}>
+      <header class="tr-part-head">
+        <h3>{title}</h3>{aside}<span class="tr-grow" />
+        {onAdd && <span ref={button}><Button size="sm" kind="ghost" icon="plus" label={add} expanded={adding} onClick={() => setAdding(!adding)}>Add</Button></span>}
+      </header>
+      {children}
+      {adding && onAdd && <AddLine label={add} placeholder={placeholder} onAdd={onAdd} onClose={close} />}
+    </section>
+  );
+}
+
+/**
+ * Escape and a press beside a form come by accident, so they ask before what was typed is lost; Cancel is meant. A dialog keeps the
+ * first way out it is given, so `leave` looks at how things are when it is called.
+ */
+export function useLeave(changed: boolean, onClose: () => void): { leave: () => void; question: ComponentChildren } {
+  const [asking, setAsking] = useState(false), now = useRef(changed);
+  now.current = changed;
+  return {
+    leave: () => { if (now.current) setAsking(true); else onClose(); },
+    question: asking && <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setAsking(false)}
+      // One dialog after the other, so that the keyboard goes back to where the form was opened.
+      footer={<><Button onClick={() => setAsking(false)}>Keep editing</Button><Button kind="danger" onClick={() => { setAsking(false); requestAnimationFrame(onClose); }}>Discard</Button></>} />,
+  };
+}
+
+/** Saving from a form: one at a time, and a problem stays in the form, beside what was typed. */
+export function useSaving(work: () => Promise<void>): { busy: boolean; error: string; save: () => void } {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const going = useRef(false);
+  const save = async () => {
+    if (going.current) return;
+    going.current = true; setBusy(true); setError("");
+    try { await work(); } catch (e) { setError(explain(e)); setBusy(false); }
+    going.current = false;
+  };
+  return { busy, error, save: () => void save() };
+}

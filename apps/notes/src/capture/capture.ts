@@ -6,10 +6,12 @@
 //     { intent: "share.url",  data: { url, title?, excerpt? }, from }
 //     { intent: "share.text", data: { text, title?, url?, sourceTitle?, app?, path?, page? }, from }
 //   Direct (`mini.ui.openView({ app: "dev.mini.notes", view: "capture", params })`, the Browser's "Save page to Notes"):
-//     { capture: { url?, title?, selection?, text?, textCut?, app?, prefer?, quoted?, kind?, path?, page? }, kinFrom?, kinPage? }
+//     { capture: { url?, title?, selection?, text?, textCut?, app?, prefer?, quoted?, kind?, into?, path?, page?, picture? }, kinFrom?, kinPage? }
 //   (`text` is the page's text; `textCut: true` says the sender read only the start of a longer page; `quoted: true` says
 //   the selection is already Markdown quotes (the Browser's highlights) and is kept as it is; `kind` asks for a kind of note
 //   Notes would not guess, one of `SENDER_KINDS`.)
+//   (`picture: { path, title? }`, in either shape: a picture the sender has already kept in this workspace with
+//   `files.picture.keep.v1`, by the path that answered. The saved note shows it above the text.)
 //   A sender's own entry in `kinFrom` (an Agent chat, by its sidebar id, as Mini's shell stamped it) is cited by the note,
 //   the way a note jotted in "Kept about this" cites it, so that panel finds it under "Notes that cite it".
 //   (`path` and `page`: a document with no web address, e.g. the Reader's workspace PDF; see `docOf` at the end.)
@@ -19,6 +21,7 @@
 // the sheet shows what arrived and the person presses Save.
 import { kinCitedPage, kinSourceOf } from "@mini/types";
 import { APP_ID, MAX_TEXT, provenanceLine, safeUrl, type NoteKind, type NoteSource, type UndoHint } from "../core";
+import { pictureLink, pictureName, picturePath, type NotePicture } from "../pictures/model";
 
 export const MAX_TITLE = 300;
 export const MAX_SELECTION = 20_000;
@@ -58,10 +61,14 @@ export interface Capture {
   prefer?: CaptureMode;
   /** A document with no web address it came from (a workspace path and the page), cited in the note so "Kept about this" finds it. */
   doc?: CaptureDoc;
+  /** A picture of this workspace that goes above the text: its path there, and what it is called. */
+  picture?: NotePicture;
   /** The selection is already Markdown quotes (with thoughts between them): kept as it is, not quoted again. */
   quoted?: true;
   /** The kind the sender asked for, one of `SENDER_KINDS`. */
   kind?: NoteKind;
+  /** `into: "existing"`: the sheet opens on the choice of a note to add it to. */
+  into?: "existing";
   /** The sender's own entry it came from (an Agent chat), as Mini stamped it: the new note cites it. Never the Browser's. */
   cites?: NoteSource;
 }
@@ -116,7 +123,8 @@ export function parseCapture(params: unknown): Capture | null {
   if (!selection.trim()) selection = "";
   if (!pageText.trim()) pageText = "";
   const doc = url ? undefined : docOf(data ?? flat);
-  if (!url && !selection && !pageText && !doc) return null;
+  const picture = pictureOf(data ?? flat);
+  if (!url && !selection && !pageText && !doc && !picture) return null;
   // Kin: the shell (openView) or the host (an intent) says who sent it; the data never does.
   const link = kinSourceOf(p);
   let kin: NoteSource | undefined, cites: NoteSource | undefined;
@@ -132,15 +140,26 @@ export function parseCapture(params: unknown): Capture | null {
   const kind = SENDER_KINDS.includes(asked as NoteKind) ? (asked as NoteKind) : undefined;
   const c: Capture = {
     title, selection, pageText, ...(pageText && pageCut ? { pageCut: true as const } : {}), ...(url ? { url } : {}), ...(app ? { app } : {}), ...(fromApp ? { fromApp } : {}), ...(kin ? { kin } : {}), ...(doc ? { doc } : {}),
-    ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}),
+    ...(picture ? { picture } : {}), ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}), ...(flat?.into === "existing" ? { into: "existing" as const } : {}),
   };
   const modes = captureModes(c);
   return modes.includes(prefer as CaptureMode) ? { ...c, prefer: prefer as CaptureMode } : c;
 }
 
-/** The "Save as" choices this capture supports, in the order they are shown. No selection: no Clip. No address: no Bookmark. */
+/**
+ * The picture named in a hand-off, or undefined. Untrusted: only a relative path to a picture inside the workspace counts
+ * (`picturePath`: no address, no way out, no hidden folder), as the note will hold it. Files checks it again when it is shown.
+ */
+export function pictureOf(raw: unknown): NotePicture | undefined {
+  const r = rec(rec(raw)?.picture);
+  // A path, not an address: a "%" in it is a "%" of the file's name.
+  const path = typeof r?.path === "string" ? picturePath(r.path.replace(/%/g, "%25")) : null;
+  return path ? { path, label: oneLine(r?.title, 120) || pictureName(path) } : undefined;
+}
+
+/** The "Save as" choices this capture supports, in the order they are shown. No selection: no Clip. No address: no Bookmark, unless a picture is all there is. */
 export function captureModes(c: Capture): CaptureMode[] {
-  return CAPTURE_MODES.filter((m) => (m === "clip" ? !!c.selection : m === "bookmark" ? !!c.url || !!c.doc : !!c.pageText));
+  return CAPTURE_MODES.filter((m) => (m === "clip" ? !!c.selection : m === "bookmark" ? !!c.url || !!c.doc || (!!c.picture && !c.selection && !c.pageText) : !!c.pageText));
 }
 
 /** The choice the sheet opens with: what the sender suggested, else the chosen text, else the page, else the bookmark. */
@@ -150,11 +169,12 @@ export function defaultMode(c: Capture): CaptureMode {
 }
 
 /**
- * What a choice is saved as: a bookmark is a bookmark; otherwise the kind the sender asked for (a transcript), else a clip
+ * What a choice is saved as: a bookmark is a bookmark (one with a picture is a clip); otherwise the kind the sender asked for (a transcript), else a clip
  * when it names a web address and a plain note when it does not.
  */
 export function kindFor(c: Capture, mode: CaptureMode): NoteKind {
-  return mode === "bookmark" ? "bookmark" : c.kind ?? (c.url ? "clip" : "note");
+  // A page saved with a picture of it is more than its address.
+  return mode === "bookmark" && !c.picture ? "bookmark" : c.kind ?? (c.url ? "clip" : "note");
 }
 
 const KNOWN_APPS: Record<string, string> = {
@@ -170,18 +190,22 @@ export function sourceLine(c: Capture): string {
   return who ? `From ${who}${host ? ` · ${host}` : ""}` : host ? `From ${host}` : "";
 }
 
-const cleanLine = (line: string): string => oneLine(line, MAX_LINE);
+export const cleanLine = (line: string): string => oneLine(line, MAX_LINE);
 const quote = (s: string): string => s.trim().split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
-const citation = (c: Capture) => ({ url: c.url, title: c.title, app: appLabel(c) });
+/** What `provenanceLine` cites it by. */
+export const citation = (c: Capture) => ({ url: c.url, title: c.title, app: appLabel(c) });
 
-/** What is kept of the capture itself for a choice: the quote, the page's text, or nothing more than its source. */
-function kept(c: Capture, mode: CaptureMode): string {
+/** What is kept of the capture itself for a choice: its picture, then the quote, the page's text, or nothing more than its source. */
+export function kept(c: Capture, mode: CaptureMode): string {
+  return [c.picture ? pictureLink(c.picture.label, c.picture.path) : "", keptText(c, mode)].filter(Boolean).join("\n\n");
+}
+function keptText(c: Capture, mode: CaptureMode): string {
   return mode === "clip" ? (c.quoted ? c.selection.trim() : quote(c.selection)) : mode === "page" ? c.pageText.trim() : "";
 }
 
 /** The first line of a new note: the page's title, else its site, else the document, else the start of the text kept. */
 export const captureTitle = (c: Capture): string =>
-  c.title || hostOf(c.url) || (c.doc ? docWhere(c.doc) : "") || startOf(c.selection || c.pageText) || "Capture";
+  c.title || hostOf(c.url) || (c.doc ? docWhere(c.doc) : "") || startOf(c.selection || c.pageText) || c.picture?.label || "Capture";
 /** The first words of a text with no title (a selection from an app that names none): one line, at most 60 characters. */
 const startOf = (s: string): string => {
   const line = s.replace(/^[>\s]+/, "").split("\n")[0]?.replace(/\s+/g, " ").trim() ?? "";
@@ -245,7 +269,7 @@ export function undoOf(v: unknown): UndoHint | null {
 const MAX_DOC_PATH = 1024;
 
 /** A document a capture came from: its path as the sender names it (the Reader: workspace-relative) and the page. */
-export interface CaptureDoc { path: string; page?: number }
+export interface CaptureDoc { path: string; page?: number; /** The address on the web it came from, when the sender knows it. */ web?: string }
 
 /**
  * The document named by `path` and `page` in an intent's data or a direct capture, or undefined. Untrusted: `path` is one
@@ -258,7 +282,8 @@ export function docOf(raw: unknown): CaptureDoc | undefined {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
   if (!path || path.length > MAX_DOC_PATH || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(path)) return undefined;
   const page = typeof r?.page === "number" && Number.isSafeInteger(r.page) && r.page >= 1 ? r.page : undefined;
-  return page ? { path, page } : { path };
+  const address = webUrl(r?.web), web = address && address.length <= 2048 && !/\s/.test(address) ? address : undefined;
+  return { path, ...(page ? { page } : {}), ...(web ? { web } : {}) };
 }
 
 /** Where a document is, in words: "papers/a.pdf, page 3". */
@@ -266,12 +291,14 @@ export const docWhere = (d: CaptureDoc): string => (d.page ? `${d.path}, page ${
 
 /**
  * The citation under a note captured from a document: "> — Source: Title · papers/a.pdf, page 3 · via Reader", the form a
- * note jotted in "Kept about this" uses (about/match.ts `jotInput`), so the panel finds the note for that document.
+ * note jotted in "Kept about this" uses (about/match.ts `jotInput`), so the panel finds the note for that document. A PDF
+ * that came from the web has its address between the two, "Title · https://… · papers/a.pdf, page 3": still one source, the
+ * file, and the note is also found from that page (sources/parse.ts, about/match.ts `sourceAddresses`).
  */
 export function docCitation(c: Capture): string {
   if (!c.doc) return "";
   const where = docWhere(c.doc);
   const label = c.title.replace(/\[/g, "(").replace(/\]/g, ")");
   const app = appLabel(c);
-  return `> — Source: ${[label && label !== c.doc.path ? label : "", where, app ? `via ${app}` : ""].filter(Boolean).join(" · ")}`;
+  return `> — Source: ${[label && label !== c.doc.path ? label : "", c.doc.web ?? "", where, app ? `via ${app}` : ""].filter(Boolean).join(" · ")}`;
 }
