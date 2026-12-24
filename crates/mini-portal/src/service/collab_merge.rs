@@ -43,12 +43,24 @@ pub fn merge(base: &Value, mine: &Value, theirs: &Value) -> Option<Value> {
     let keys: BTreeSet<_> = b.keys().chain(m.keys()).chain(t.keys()).collect();
     let mut out = Map::new();
     for key in keys {
-        let bv = b.get(key).unwrap_or(&Value::Null);
-        let mv = m.get(key).unwrap_or(&Value::Null);
-        let tv = t.get(key).unwrap_or(&Value::Null);
-        out.insert(key.clone(), merge(bv, mv, tv)?);
+        if let Some(value) = field(b.get(key), m.get(key), t.get(key))? {
+            out.insert(key.clone(), value);
+        }
     }
     Some(Value::Object(out))
+}
+/// One field of an object. A field that one side took out is out of the result, not there as `null`: an app that knows the field as
+/// text refuses the whole value for it.
+fn field(base: Option<&Value>, mine: Option<&Value>, theirs: Option<&Value>) -> Option<Option<Value>> {
+    let said = |v: Option<&Value>| v.cloned().unwrap_or(Value::Null);
+    let (b, m, t) = (said(base), said(mine), said(theirs));
+    if m == t || t == b {
+        return Some(mine.cloned());
+    }
+    if m == b {
+        return Some(theirs.cloned());
+    }
+    merge(&b, &m, &t).map(Some)
 }
 
 pub fn versions(previous: Option<&crate::model::CollabEntryRow>, value: &Value, seq: i64) -> Value {
@@ -95,5 +107,18 @@ mod tests {
             Some(json!({"title":"b","body":"ONE\ntwo\nTHREE"}))
         );
         assert_eq!(merge(&json!("a"), &json!("b"), &json!("c")), None);
+    }
+    #[test]
+    fn a_field_one_side_took_out_is_gone_not_null() {
+        let base = json!({"name":"Bins","gone":"2026-12-24","tag":{"color":"red","due":"soon"}});
+        let without = json!({"name":"Bins","tag":{"color":"red"}});
+        let renamed = json!({"name":"Take out the bins","gone":"2026-12-24","tag":{"color":"blue","due":"soon"}});
+        let merged = json!({"name":"Take out the bins","tag":{"color":"blue"}});
+        assert_eq!(merge(&base, &without, &renamed), Some(merged.clone()));
+        assert_eq!(merge(&base, &renamed, &without), Some(merged));
+        // Taken out here and changed there: a person has to choose.
+        assert_eq!(merge(&base, &without, &json!({"name":"Bins","gone":"2026-12-25","tag":{"color":"red","due":"soon"}})), None);
+        // A field that holds null on purpose keeps it.
+        assert_eq!(merge(&json!({"a":1,"b":1}), &json!({"a":null,"b":1}), &json!({"a":1,"b":2})), Some(json!({"a":null,"b":2})));
     }
 }
