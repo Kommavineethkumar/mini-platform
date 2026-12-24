@@ -9,6 +9,7 @@ import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
 import { useFreeOfArrivals } from "./freeOverlay";
+import { useFootClear } from "./keepClear";
 import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
@@ -1145,6 +1146,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, can
   useScrollEdges(body);
   const name = label ?? (typeof title === "string" ? title : "Dialog");
   useScrollStop(body, name);
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
   const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
   const inner = (
@@ -1221,6 +1223,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   return (
     <>
       {scrim && <div ref={scrimRef} class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
       <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} {...overlayName(label, title, titleId, "Details")} aria-describedby={title && sub ? subId : undefined} class="mini-sheet" style={{ width }}>
         {title && (
           <div class="dh">
