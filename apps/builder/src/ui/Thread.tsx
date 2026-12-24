@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion, shortcutTitle } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
@@ -15,6 +15,7 @@ import { type BuildStep, plainFailure } from "./BuildProgress";
 import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
 import { useActedSettle, useFolds } from "./motion";
 import { useEnterSend } from "./useEnterSend";
+import { useNewestLine } from "./useNewestLine";
 import { useReplace } from "./useReplace";
 
 /** The running turn's line: the step in progress while a planned reply is written (Labs), else the engine's own line. */
@@ -466,12 +467,11 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     lastPins.current = pinCount;
   }, [pinCount, boxRef]);
 
-  // Keep the newest line in view as turns and progress arrive.
-  const logRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const log = logRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
-  }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question, unsent?.message]);
+  const { logRef, below, toNewest } = useNewestLine(
+    // What the person did, or has to answer: always brought into view. A change that starts from the line by itself is neither.
+    [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.question],
+    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, ask?.answering?.soFar, ask?.asked.length],
+  );
   // The changes in line come, go and change places as the person asks. The chat ends with them, so what stands above them in it
   // is followed too: taking one out brings the whole chat down, not only the rows.
   useListMotion(logRef, (lineUp?.waiting ?? []).map((l) => l.id));
@@ -622,6 +622,11 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         )}
         {lineUp && <LineView line={lineUp} running={running !== undefined} />}
       </div>
+      {below && (
+        <button type="button" class="bd-notes-line bd-newest" onClick={() => { toNewest(); boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }}>
+          <Icon name="down" size={12} /><span class="ell">Go to the newest message</span>
+        </button>
+      )}
       {why && <p class="bd-idea-why"><Icon name="wand" size={12} />{why}</p>}
       {notes?.offer && (
         <div class="bd-notes-offer" role="status">
