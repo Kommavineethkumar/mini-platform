@@ -19,6 +19,7 @@ import {
 import { moveShown } from "./desk/model";
 import { Past, openWhereItRan } from "./desk/past";
 import type { Ran } from "./desk/ran";
+import { useEverywhere, type Everywhere } from "./desk/useEverywhere";
 import { deskFolder, deskTakesKeys, follow, newDesk, sayFolderGone, startedIn, useDesk } from "./desk/useDesk";
 import { type Laid, movePanes, useTabMotion } from "./motion";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
@@ -413,6 +414,8 @@ export function App() {
     if (!ptyTaken()) for (const s of sessionsRef.current) if (!s.ended) void mini.pty.update(s.id, { agentPatterns: list }).catch(() => {});
   };
 
+  /** A line the person sent to this session, for the history. */
+  const noteTyped = useCallback((line: string, id: string, atPrompt: boolean) => { if (historyFeed.typed(line, id, atPrompt)) { past.typed(line, id, atPrompt); saveHistory(); } }, []);
   const hooks = useCallback((): LiveHooks => ({
     onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => {
@@ -447,7 +450,7 @@ export function App() {
     onLink: (uri) => openLink(uri),
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
-    onCommand: (line, id, atPrompt) => { if (historyFeed.typed(line, id, atPrompt)) { past.typed(line, id, atPrompt); saveHistory(); } },
+    onCommand: (line, id, atPrompt) => noteTyped(line, id, atPrompt),
     copilotHistory: () => history.list(),
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
@@ -471,13 +474,15 @@ export function App() {
       lastRuns.current?.ended(id);
       same.ended(id);
       repeat.current?.ended(id, exitCode);
+      const watched = lookingRef.current && (activeRef.current === id || !!everywhere.current?.watches(id));
+      everywhere.current?.ended(id);
       const run = cmdRunsRef.current[id], now = Date.now();
       if (run && run.took === undefined) {
         cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
         setCmdRuns(cmdRunsRef.current);
         // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
         const s = sessionsRef.current.find((x) => x.id === id);
-        const alert = s?.agent ? null : commandAlert(run, exitCode, now, lookingRef.current && activeRef.current === id, s?.title ?? "Terminal", id);
+        const alert = s?.agent ? null : commandAlert(run, exitCode, now, watched, s?.title ?? "Terminal", id);
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
       scripts.current?.finished(id);
@@ -503,6 +508,8 @@ export function App() {
   const setups = useRef<Setups | null>(null);
   /** Labs: Run a project's scripts (scriptsLab.tsx). */
   const scripts = useRef<ScriptsLab | null>(null);
+  /** Labs, with the desk: one command in several projects (desk/useEverywhere.tsx). */
+  const everywhere = useRef<Everywhere | null>(null);
   /** Labs: Run again when you save (repeatLab.tsx). */
   const repeat = useRef<RepeatLab | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
@@ -717,10 +724,10 @@ export function App() {
       // refuses it: open in the default folder instead, so a split and "New session" on an ended pane always give a shell.
       const remembered = opts.into !== undefined && !!opts.cwd && opts.cwd === places.current[opts.into]?.cwd;
       const created = await spawn(folder).catch(async (e: unknown) => {
-        if (!remembered && !near && !base && !(opts.setup && opts.cwd)) throw e;
+        if (!remembered && !near && !base && !(opts.setup?.folderGone && opts.cwd)) throw e;
         const again = await spawn();
         if (base) sayFolderGone(base);
-        opts.setup?.folderGone();
+        opts.setup?.folderGone?.();
         return again;
       });
       const id = String(created.id);
@@ -1494,6 +1501,7 @@ export function App() {
       const id = String(e.id);
       if (!live.current.has(id) && !sessionsRef.current.some((session) => session.id === id)) return;
       if (historyFeed.finished(id, e.command)) { past.finished(id, e); saveHistory(); }
+      everywhere.current?.heard(id, e.exitCode);
     });
     const offParams = mini.on("params", (params) => {
       requestedSession = sessionParam(params);
@@ -1779,6 +1787,20 @@ export function App() {
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); }, alone: () => { setHistOpen(null); setSnipOpen(null); if (findRef.current.open) closeFind(); },
   });
   scripts.current = scriptsLab;
+  const inProjects = useEverywhere({
+    desk, os: OS, settings: () => settingsRef.current, activeId, sessions: sessions ?? NO_SESSIONS, others: find.open || !!histOpen || !!snipOpen || scriptsLab.open,
+    live: (id) => live.current.get(id), tab: (id) => tabOf(tabsRef.current, id), show: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); select(id); live.current.get(id)?.focus(); }, typed: (line, id) => noteTyped(line, id, !!live.current.get(id)?.integrated),
+    start: (o) => newSession({ ...o, setup: { behind: true, place: (all, id, active) => { keepKeys.current = ""; return { tabs: [...all, { key: newTabKey(), name: "", layout: pane(id), focus: id }], active }; } } }),
+    close: async (id) => {
+      const key = tabOf(tabsRef.current, id)?.key ?? "";
+      closingTabs.current.add(key);
+      keepKeys.current = "";
+      try { await close(id); } finally { closingTabs.current.delete(key); keepKeys.current = null; }
+    },
+    held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); }, focus: () => activeLive()?.focus(),
+    alone: () => { setHistOpen(null); setSnipOpen(null); if (findRef.current.open) closeFind(); scripts.current?.leave(); },
+  });
+  everywhere.current = inProjects;
   const repeats = useRepeat({
     settings: () => settingsRef.current, os: OS, activeId, sessions: sessions ?? NO_SESSIONS, live: (id) => live.current.get(id), last, looking: () => lookingRef.current, taken: ptyTaken,
   });
@@ -1786,10 +1808,10 @@ export function App() {
   const changes = useAgentChanges({ sessions: sessions ?? NO_SESSIONS, activeId });
   agentChanges.current = changes;
   const say = useSayIt({
-    os: OS, settings: () => settingsRef.current, activeId, run, short: compact, aside: find.open || !!histOpen || !!snipOpen || scriptsLab.open, history: () => history.list(), snippets, focusPane,
+    os: OS, settings: () => settingsRef.current, activeId, run, short: compact, aside: find.open || !!histOpen || !!snipOpen || scriptsLab.open || inProjects.open, history: () => history.list(), snippets, focusPane,
     session: (id) => live.current.get(id), view: (id) => sessionsRef.current.find((s) => s.id === id), rect: (id) => (tab && !chatPanes.has(id) ? rects(tab.layout).get(id) : undefined),
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
-    closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
+    closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); everywhere.current?.leave(); },
   });
   sayIt.current = say;
   const projectTabs = useDesk({
@@ -1917,6 +1939,7 @@ export function App() {
       <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={noStart} />
       {profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
       {projectTabs.elsewhere}
+      {inProjects.word}
       {busy && !empty && <Spinner />}
       <span style={{ flex: 1 }} />
       <span class="acts" data-mini-region="tab-bar/actions" data-mini-region-label="Tab bar actions">{actions}</span>
@@ -1980,10 +2003,11 @@ export function App() {
             <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory}
-              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} />}
+              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
+            {inProjects.panel}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
             {say.panel}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
@@ -2117,13 +2141,14 @@ export function App() {
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
+          {inProjects.row(() => setMoreMenu(null))}
           {setupsLab.rows(() => setMoreMenu(null), noStart)}
           {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
           {endedHere.length > 1 && <>
             <MenuItem icon="plus" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded(endedHere); }}>{`Start all ${endedHere.length} stopped shells`}</MenuItem>
             <MenuItem icon="x" disabled={busy} onClick={() => { setMoreMenu(null); void closeEnded(); }}>{`Close all ${endedHere.length} stopped shells`}</MenuItem>
           </>}
-          {(activeId || broadcastable || closedName() || endedHere.length > 1) && <MenuSep />}
+          {(activeId || broadcastable || inProjects.on || closedName() || endedHere.length > 1) && <MenuSep />}
           <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
           <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>

@@ -69,6 +69,8 @@ export function HistoryPicker(props: {
   past?: PastView | null;
   /** Open a tab where it ran, with it at the prompt. Offered for one that ran in another folder. */
   onOpen?(command: string, ran: Ran): void;
+  /** Run the picked line in several projects: opens the panel that asks where, and runs nothing yet. */
+  onEverywhere?(command: string): void;
 }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
@@ -159,7 +161,9 @@ export function HistoryPicker(props: {
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={(e) => { composing.current = false; setI(0); setQ(e.currentTarget.value); }}
       />
-      <div class="histn" aria-live="polite">{status}</div>
+      {props.onEverywhere
+        ? <div class="hist-top"><div class="histn" aria-live="polite">{status}</div>{results.length > 0 && !props.ended && <LinkButton tone="muted" title="The picked command, once you have said where" onClick={() => { const c = results[active]?.command; if (c && !settled.current) { settled.current = true; props.onEverywhere?.(c); } }}>Run in several projects…</LinkButton>}</div>
+        : <div class="histn" aria-live="polite">{status}</div>}
       <div class="histlist" id="hist-list" ref={list} role="listbox" aria-label="Commands, newest first" data-past={past ? "" : undefined}>
         {groups.map((g) => (g.title
           // biome-ignore lint/a11y/useSemanticElements: a listbox holds its options in groups, which a fieldset is not

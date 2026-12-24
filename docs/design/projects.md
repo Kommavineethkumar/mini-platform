@@ -99,8 +99,14 @@ not when its name says that it may hold passwords or keys (`desk/twins.ts`, `use
   ended, and in the tab's name and tooltip. A folder in the workspace folder is told by asking the host once, a full one by its path, and
   one in `~` once a terminal was started in such a folder. When it is not certain, nothing is said.
 
+* **One command in several.** "Run in several projects…", in More and in Command history, asks for the command and the projects that have a
+  folder, and runs it in each: four at a time, every one in a tab of its own project that opens behind what is in front. One list says how
+  it went, from the exit code the shell reports; a shell that reports none stays at "Running". A press on a row goes there, and once the
+  list is closed after the end, terminals close by themselves when the command worked, is one known to leave nothing running, and nobody
+  had opened them. Only the person can start it.
+
 Code: `apps/terminal/src/desk/` (`model.ts` holds the rules, `useDesk.tsx` draws; `ran.ts` and `past.ts` are the past commands, `where.ts` the
-folders).
+folders; `everywhere.ts`, `useEverywhere.tsx` and `RunEverywhere.tsx` run one command in several).
 
 ## Environments
 

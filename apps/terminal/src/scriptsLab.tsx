@@ -57,7 +57,7 @@ export interface ScriptsLab {
 }
 
 /** It waits for a command, with nothing typed. */
-const idle = (s: LiveSession | undefined, agent: boolean): s is LiveSession => {
+export const idle = (s: LiveSession | undefined, agent: boolean): s is LiveSession => {
   if (!s || s.ended || !atPrompt(s)) return false;
   const now = s.rerunNow(agent);
   return now.accepting && !now.agent && !now.running && !now.fullscreen && !now.secret && !now.typed;
