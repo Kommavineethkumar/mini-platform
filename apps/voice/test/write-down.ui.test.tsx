@@ -78,3 +78,24 @@ it("keeps something that was said, all of it, with what it reads like first", as
   await show(<KeepAs text="Something else" />);
   expect(buttons()).toEqual(["Note", "Task", "Event"]);
 });
+
+it("can be spoken into: the words are read and fixed first, and what is long goes to a note, a copy or another app", async () => {
+  const { emptyVoiceSession } = await import("@mini/sdk/voice-session");
+  const long = `${"The window on the second floor is too low. ".repeat(5)}Send a new one before Wednesday.`;
+  let state = emptyVoiceSession(), on: boolean[] = [];
+  const calls: string[] = [], call = async (name: string) => { calls.push(name); return name === "dictate" ? { n: 1 } : name === "dictated" ? { text: long } : undefined; };
+  function Spoken() {
+    const [d, set] = useState({ text: "Hi Marta.", last: "ask" as const } as Parameters<typeof WriteDown>[0]["draft"]);
+    return <WriteDown draft={d} setDraft={set} agent who="the Agent" ask={async () => result} speech={{ state, call }} onSpeaking={(x) => { on = [...on, x]; }} />;
+  }
+  await show(<Spoken />); await press("Speak more into this box");
+  state = { ...state, n: 1, phase: "listening" }; await show(<Spoken />);
+  expect(on.at(-1)).toBe(true); expect(buttons()).toEqual([]);
+  // Nothing goes out while words are still coming.
+  await key("Enter"); expect(h.sent).toEqual([]); expect(asked).toEqual([]);
+  state = { ...state, phase: "off" }; await show(<Spoken />);
+  expect(calls).toEqual(["dictate", "dictated"]); expect(box().value).toBe(`Hi Marta. ${long}`); expect(on.at(-1)).toBe(false);
+  expect(root.querySelector(".wd-hint")?.textContent).toContain("Enter makes a note");
+  await press("Send to…"); expect(h.sent.at(-1)).toMatchObject({ intent: "share.text", choose: true, data: { text: box().value } });
+  expect(box().value).not.toBe("");
+});
