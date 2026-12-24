@@ -17,7 +17,7 @@ const isJs = (v: unknown): v is Js => typeof v === "object" && v !== null && typ
 const text = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Data as script: keys without quotes, one entry to a line where it is long, pieces of script as they are. */
-function print(value: unknown, indent = ""): string {
+export function print(value: unknown, indent = ""): string {
   if (isJs(value)) return value.js.trim().replace(/\n/g, `\n${indent}`);
   if (Array.isArray(value)) {
     const items = value.map((v) => print(v, `${indent}  `));
@@ -42,7 +42,7 @@ export function partsOf(source: string, uses: ReadonlySet<string>): string {
 
 const EMPTY_ART = '<svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg>';
 
-function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): string {
+export function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): string {
   const open = many ? `  <section data-tab="${name}" id="${name}"${first ? "" : " hidden"}>` : `  <section data-tab="${name}" id="${name}">`;
   const [title, help] = v.empty ?? ["", ""];
   const empty = `    <div class="panel empty" id="${name}-empty" hidden>${EMPTY_ART}<h2>${text(title)}</h2><p>${text(help)}</p></div>`;

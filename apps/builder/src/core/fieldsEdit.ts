@@ -32,7 +32,7 @@ const DRAWS = [
   'fields($("editor-fields"), table,', "// ---- What this app keeps", "\n// ---- Records ", "\n// ---- Views ",
 ];
 /** Words the shared part of the script uses for something else: a choice's word is changed there only beside its field. */
-export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Back", "Choose a name", "Currency", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Nothing here", "Nothing yet", "Today", "Tomorrow", "Yes", "Yesterday",
+export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Average", "Back", "Choose a name", "Currency", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Not set", "Nothing here", "Nothing yet", "This month", "Today", "Tomorrow", "Yes", "Yesterday",
   // The currencies an app with amounts can show (`money`, core/ready/app.txt).
   ..."USD CAD AUD NZD GBP INR JPY CNY KRW BRL MXN ZAR NGN KES CHF SEK NOK DKK PLN TRY IDR PHP SGD AED EUR".split(" ")]);
 
@@ -57,7 +57,7 @@ const FITS: Partial<Record<FieldType, readonly FieldType[]>> = { text: ["text", 
 function staysFor(html: string, tables: readonly TableSpec[], t: TableSpec, f: TableField, added: boolean): string | undefined {
   if (f.name === t.title) return `It names each ${t.one}`;
   if (f.type === "link") return `It joins ${t.many} to ${tables.find((x) => x.name === f.table)?.many ?? "another list"}`;
-  if (new RegExp(`\\b(?:by|date|end): "${f.name}"`).test(html)) return "A screen goes by it";
+  if (new RegExp(`\\b(?:by|date|end|sum): "${f.name}"`).test(html)) return "A screen goes by it";
   // The app's own script was written for a value that is always there.
   if (f.required && !added) return "The app needs it";
   return undefined;
