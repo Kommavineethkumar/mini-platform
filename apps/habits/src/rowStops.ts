@@ -15,7 +15,7 @@ export function useRowStops(ref: RefObject<HTMLElement>): void {
       for (const list of box.querySelectorAll("ul")) {
         const rows = [...list.children].filter((li) => li.querySelector("[data-col]"));
         const was = last.get(list), stop = was && rows.includes(was) ? was : rows[0];
-        for (const li of rows) for (const b of li.querySelectorAll<HTMLElement>("button, input")) b.tabIndex = li === stop && !("off" in b.dataset) ? 0 : -1;
+        for (const li of rows) for (const b of li.querySelectorAll<HTMLElement>("button, input")) { const to = li === stop && !("off" in b.dataset) ? 0 : -1; if (b.tabIndex !== to) b.tabIndex = to; }
       }
     };
     const follow = (e: FocusEvent) => {
