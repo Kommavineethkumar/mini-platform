@@ -1304,7 +1304,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "focustasks",
     name: "Start from your tasks",
-    sentence: "Before a block starts, Focus lists your own open tasks from the Team board, due soon first. Press one to use it as the intention. When the block ends, mark the task done, keep going with it or open it.",
+    sentence: "Before a block starts, Focus lists your own open tasks from the Team board, due soon first. Press one to use it as the intention, and open it again when the block completes.",
     where: "Focus, under the Start button",
     switch: { kind: "app", app: FOCUS_APP, key: "labsFocusTasks" },
   },
@@ -1346,7 +1346,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "plannednext",
     name: "Start what you planned",
-    sentence: "Before a block starts, one card shows what is planned for now or next, from Schedule or the tasks you picked for today. Start uses its title and length, and when the block ends you can mark its task done.",
+    sentence: "Before a block starts, one card shows what is planned for now or next, from Schedule or the tasks you picked for today. Start uses its title and length, and ends the block before anything else on your schedule.",
     where: "Focus, one card under the Start button",
     switch: { kind: "app", app: FOCUS_APP, key: "labsPlannedNext" },
   },

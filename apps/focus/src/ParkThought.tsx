@@ -2,14 +2,16 @@
 import { mini } from "@mini/sdk";
 import { LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { copyText } from "./copyText";
 import { actionIds, placeOf, samePlace } from "./focusTasks";
-import { answerTo, ASK_MS, copyText } from "./hostHelp";
 import { MAKE_ACTION, makeInput, makeKey, readFailure, readMade, THOUGHT_MAX, type Made, type Make, type Thought } from "./parkedThoughts";
 import type { Parked } from "./useParked";
 
 const FIRST = 3, MORE = 10;
 /** How long "Parked" stays beside the count. */
 const SAID_MS = 2500;
+/** How long a press waits for the person's own answer when a rule of theirs asks first. */
+const ASK_MS = 10 * 60_000;
 
 function Unsaved({ parked }: { parked: Parked }) {
   const first = parked.unsaved[0];
@@ -204,4 +206,14 @@ export function ParkedList({ parked, workspace, project, shared }: { parked: Par
     {problem && <p role="alert" class="error">{problem}</p>}
     {problem && doubt && parked.thoughts.some((t) => t.id === doubt.t.id) && <p class="lab-line">Not there? <LinkButton size="inline" onClick={() => { parked.failedTries.set(`${doubt.make}:${doubt.t.id}`, doubt.next); void make(doubt.t, doubt.make); }}>{doubt.make === "task" ? "Make the task again" : "Keep the note again"}</LinkButton></p>}
   </section>;
+}
+
+/** The person's own answer to a request, or "none" when it ran out or `waiting` says to stop. */
+async function answerTo(request: string, waiting: () => boolean): Promise<"allowed" | "denied" | "none"> {
+  while (waiting()) {
+    const r = await mini.cap<{ status?: unknown }>("actions.invoke", "wait", { request, timeoutMs: 25_000 }).catch(() => undefined);
+    if (r?.status === "allowed" || r?.status === "denied") return r.status;
+    if (r?.status !== "pending") return "none";
+  }
+  return "none";
 }

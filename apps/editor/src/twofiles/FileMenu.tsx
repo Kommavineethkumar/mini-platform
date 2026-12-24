@@ -21,13 +21,14 @@ export function useFileMenu(two: TwoFiles) {
   return { at: on ? at : null, onMenu: on ? onMenu : undefined, close: () => setAt(null) };
 }
 
-export function FileMenu({ at, two, onOpen, onCloseTab, onClose }: { at: MenuAt; two: TwoFiles; onOpen: (path: string) => void; onCloseTab: (path: string) => void; onClose: () => void }) {
+export function FileMenu({ at, two, onOpen, onRename, onCloseTab, onClose }: { at: MenuAt; two: TwoFiles; onOpen: (path: string) => void; onRename: (path: string) => void; onCloseTab: (path: string) => void; onClose: () => void }) {
   const run = (fn: () => void) => () => { onClose(); fn(); };
   return (
     <Popover x={at.x} y={at.y} width={220} label={at.tab ? "Tab" : "File"} onClose={onClose}>
       {!at.tab && <MenuItem icon="file" onClick={run(() => onOpen(at.path))}>Open</MenuItem>}
       {two.path === at.path ? <MenuItem icon="beside" check onClick={run(two.close)}>Keep beside</MenuItem>
         : <MenuItem icon="beside" shortcut={at.tab ? undefined : formatShortcut("Mod+Click")} onClick={run(() => two.keep(at.path))}>Keep beside</MenuItem>}
+      {!at.path.startsWith("draft:") && <MenuItem icon="edit" shortcut="F2" onClick={run(() => onRename(at.path))}>Rename</MenuItem>}
       {at.tab && <><MenuSep /><MenuItem icon="x" onClick={run(() => onCloseTab(at.path))}>Close</MenuItem></>}
     </Popover>
   );

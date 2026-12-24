@@ -41,3 +41,10 @@ it("trusts nothing the page answers", () => {
   expect(parsePicks({ signIn: false, picks: "x" })).toBeNull();
   expect(parsePicks({ signIn: false, picks: [{ path: "#a", words: 1, score: 999 }, { path: "#a{}<", words: 1, score: 1 }, { path: "#b", words: "x", score: 1 }, null] })).toEqual([{ path: "#a", words: 1, score: 20 }]);
 });
+it("gives the words only when the agent is to choose, and then none that somebody typed", () => {
+  document.body.innerHTML = PAGE.replace("</main>", `<section id="f"><b>Amount 40</b><input value="4111 SECRET"><p contenteditable>9 SECRET</p></section></main>`);
+  const said = parsePicks(new Function(`return (${cardPicksScript(true)})`)());
+  expect(said?.[0]?.text).toContain("Out for delivery");
+  expect(JSON.stringify(said)).not.toContain("SECRET");
+  expect(parsePicks({ signIn: false, picks: [{ path: "#a", words: 1, score: 1, text: `a\u202eb${"x".repeat(500)}` }] })?.[0]?.text?.length).toBeLessThanOrEqual(160);
+});

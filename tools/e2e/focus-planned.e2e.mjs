@@ -1,5 +1,5 @@
-// A planned day done from Focus: "Start what you planned" (Labs, Focus setting `labsPlannedNext`), finishing the block's task on
-// the real Team board and taking it back, and "Where your time went" from the blocks Focus kept.
+// A planned day done from Focus: "Start what you planned" (Labs, Focus setting `labsPlannedNext`), marking the block's task
+// done on the real Team board and taking it back, one place for what Schedule says, and "Where your time went" from the blocks Focus kept.
 //
 //   node tools/e2e/focus-planned.e2e.mjs [--binary path/to/mini]
 // With --binary Focus's own calls go through the real host, its rules included.
@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
 
-const FOCUS = "dev.mini.focus", BOARD = "dev.mini.teamboard", BLOCKS = "schedule.blocks.list.v1", TODAY = "teamboard.today.list.v1";
+const FOCUS = "dev.mini.focus", BOARD = "dev.mini.teamboard", BLOCKS = "schedule.blocks.list.v1", EVENTS = "schedule.events.list.v1", TODAY = "teamboard.today.list.v1";
 const on = { labsPlannedNext: true }, MIN = 60_000, LONG = "Write the launch announcement for the spring release and send it round for a last look";
 const t = await setup();
 const shellToken = t.host.shellToken ?? (await (await fetch(`${t.host.url}/api/v1/dev/shell-token`)).json()).token;
@@ -31,12 +31,15 @@ try {
     { id: "b1", title: LONG, start: now - 10 * MIN, end: now + 47 * MIN + 20_000, taskId: announce },
     { id: "b2", title: "Focus time", start: now + 60 * MIN, end: now + 105 * MIN },
   ].map((b) => ({ ...b, day: dayOf(b.start) }));
+  // What Schedule tells Focus of the same day: the time blocks as busy ones without a title, and a meeting straight after the first.
+  const stamp = (ms) => { const d = new Date(ms); return `${dayOf(ms)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const events = [...blocks.map((b) => ({ title: "Busy", busy: true, start: stamp(b.start), end: stamp(b.end), day: b.day })), { id: "m1", title: "Design review", start: stamp(now + 49 * MIN), end: stamp(now + 60 * MIN), day: dayOf(now) }];
   const plan = async (page) => {
     await page.route("**/api/v1/cap/actions.invoke/list", async (route) => {
       const response = await route.fetch(), body = await response.json().catch(() => undefined), list = Array.isArray(body) ? body : body?.actions;
       // The dev host has no `actions.invoke` capability, so there the board's two actions are named here and the next route runs them.
       const known = list ?? [{ id: "teamboard.tasks.list.v1" }, { id: "teamboard.task.update.v1" }];
-      for (const id of [BLOCKS, TODAY]) if (!known.some((a) => a.id === id)) known.push({ id });
+      for (const id of [BLOCKS, TODAY, EVENTS]) if (!known.some((a) => a.id === id)) known.push({ id });
       await route.fulfill({ json: Array.isArray(body) ? known : { ...(list ? body : {}), actions: known } });
     });
     if (!t.host.install) await page.route("**/api/v1/cap/storage.kv/getGuarded", (route) => route.continue({ url: route.request().url().replace("getGuarded", "get") }));
@@ -47,6 +50,7 @@ try {
     await page.route("**/api/v1/actions/invoke", async (route) => {
       const action = route.request().postDataJSON()?.action;
       if (action === BLOCKS) return route.fulfill({ json: { status: "ok", output: { blocks, now: Date.now() } } });
+      if (action === EVENTS) return route.fulfill({ json: { status: "ok", output: { events, now: "", truncated: false } } });
       if (action !== TODAY) return route.continue();
       const { tasks } = await act(boardToken, "teamboard.tasks.list.v1", {});
       const picks = await Promise.all([budget, venue].map(async (id) => ({ ...tasks.find((x) => x.id === id), minutes: id === budget ? 30 : null, done: (await columnOf(id)) === 0 })));
@@ -71,6 +75,8 @@ try {
   const tabTo = async (name) => { for (let i = 0; i < 40; i++) { if (await frame.evaluate(() => (document.activeElement?.getAttribute("aria-label") || document.activeElement?.textContent || "").trim()).then((n) => name.test(n))) return; await press("Tab"); } throw new Error(`The keyboard never reached ${name}`); };
   await check("by keyboard: the block that is on now starts from its card, and ends with it", async () => {
     await frame.locator(".planned .next-say").filter({ hasText: /^Planned now, until .*Write the launch/ }).waitFor();
+    await frame.locator(".planned .event-line", { hasText: /^Design review starts at/ }).waitFor();
+    assert.equal(await frame.locator(".event-line").count(), 1, "one place says what is on the schedule");
     await snap(page, "planned-light");
     await tabTo(/^Later today/); await press("Enter");
     assert.deepEqual(await frame.locator(".planned-t").allTextContents(), ["Focus time", "Review Theo's budget draft", "Book the venue"]);
@@ -90,27 +96,21 @@ try {
     const { value } = await kv("get", { key: "focus.session" });
     await kv("set", { key: "focus.session", value: { ...value, endsAt: new Date(Date.now() - 500).toISOString() } });
     await lookAgain(frame);
-    await button(frame, "Done with this task").waitFor();
+    await button(frame, "Mark done on Board").waitFor();
+    await button(frame, "Keep going").waitFor();
     assert.equal(await frame.locator(".planned").count(), 0, "the plan waits for the answer");
     await snap(page, "finished-light");
-    await tabTo(/^Done with this task/); await press("Enter");
-    await frame.locator(".finish-line", { hasText: "The task is in Done." }).waitFor();
+    await tabTo(/^Mark done on Board/); await press("Enter");
+    await frame.locator(".task-after", { hasText: "Moved to Done on Board." }).waitFor();
     assert.equal(await columnOf(announce), 0);
     await frame.locator(".planned .next-say", { hasText: "Focus time" }).waitFor();
     await snap(page, "done-light");
     // Focus is on Undo already.
     await press("Enter");
-    await frame.locator(".finish-line", { hasText: "Back in Doing." }).waitFor();
+    await frame.locator(".task-after", { hasText: "Moved back to Doing." }).waitFor();
     assert.notEqual(await columnOf(announce), 0);
-    await tabTo(/^Done with this task/); await press("Enter");
-    await frame.locator(".finish-line", { hasText: "The task is in Done." }).waitFor();
-  });
-
-  await check("a task someone moved since is left alone", async () => {
-    await act(boardToken, "teamboard.task.update.v1", { id: announce, title: `${LONG}, checked` });
-    await frame.locator(".finish-line button").click();
-    await frame.getByRole("alert").filter({ hasText: "The task has changed since, so it stays where it is." }).waitFor();
-    assert.equal(await columnOf(announce), 0);
+    await tabTo(/^Mark done on Board/); await press("Enter");
+    await frame.locator(".task-after", { hasText: "Moved to Done on Board." }).waitFor();
   });
 
   await check("Not now puts the card aside, with an undo", async () => {

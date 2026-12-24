@@ -1,7 +1,8 @@
 // Start what you planned (Labs, Focus's own `labsPlannedNext` setting, off by default): what the person's plan for today says is
 // now or next. Schedule's own time blocks come first, then the tasks picked for today on the Team board. Pure: PlannedCard.tsx
 // asks and draws. Both answers come from other apps, so nothing in them is trusted to have its shape.
-import { BLOCK_MAX } from "./moreTime";
+import { BLOCK_MAX, BLOCK_MIN } from "./moreTime";
+import { lineOf, runsInto, untilMinutes, type DayEvent } from "./nextEvent";
 
 export const BLOCKS_ACTION = "schedule.blocks.list.v1";
 export const TODAY_ACTION = "teamboard.today.list.v1";
@@ -9,9 +10,7 @@ export const TODAY_ACTION = "teamboard.today.list.v1";
 export const SKIPS_KEY = "focus.plannedSkips";
 /** How many wait behind "Later today". */
 export const LATER_MAX = 3;
-/** The shortest block Focus starts. */
-export const BLOCK_MIN = 15;
-/** A time block with less than this left counts as over: a 15 minute block would run far past its end. */
+/** A time block with less than this left counts as over: even the shortest block would run past its end. */
 const LEFT_MIN = 5;
 const TITLE_MAX = 200, READ_MAX = 200, SKIPS_MAX = 50;
 const MINUTE = 60_000;
@@ -77,8 +76,9 @@ export function picksOf(answer: unknown, day: string): { open: PlannedItem[]; do
 /** The block that has just been finished, so the plan does not offer it straight back. */
 export interface Finished { title: string; taskId?: string; completedAt: number }
 
-const over = (b: TimeBlock, f: Finished): boolean =>
-  (b.taskId || f.taskId ? b.taskId === f.taskId : sameName(b.title) === sameName(f.title)) && f.completedAt >= b.start - BLOCK_MIN * MINUTE;
+/** Whether a time block is for what a focus block was, or is, for. */
+const sameThing = (b: TimeBlock, f: { title: string; taskId?: string }): boolean => (b.taskId || f.taskId ? b.taskId === f.taskId : sameName(b.title) === sameName(f.title));
+const over = (b: TimeBlock, f: Finished): boolean => sameThing(b, f) && f.completedAt >= b.start - BLOCK_MIN * MINUTE;
 
 /**
  * What the plan says now: the time block that is on, else the next one today, else the first open task picked for today; and
@@ -105,10 +105,12 @@ export function planOf(blocks: readonly TimeBlock[], picks: { open: readonly Pla
 
 const isOn = (t: PlannedItem, now: number): boolean => t.start !== undefined && t.start <= now;
 
-/** How long a block for it would be: to the end of the time block that is on, else as long as it was planned, 15 to 180 minutes. */
-export function lengthOf(t: PlannedItem, now: number, usual: number): number {
+/** How long a block for it would be: to the end of the time block that is on, else as long as it was planned, 10 to 180 minutes, and over 5 minutes before `next` starts when it would run into that. */
+export function lengthOf(t: PlannedItem, now: number, usual: number, next?: DayEvent): number {
   const minutes = t.start === undefined || t.end === undefined ? t.minutes ?? usual : (t.end - Math.max(now, t.start)) / MINUTE;
-  return Math.min(BLOCK_MAX, Math.max(BLOCK_MIN, Math.round(minutes)));
+  // Whole minutes that end with the plan or just before it, never into what comes straight after.
+  const long = Math.min(BLOCK_MAX, Math.max(BLOCK_MIN, Math.floor(minutes)));
+  return next && runsInto(next, long, now) ? Math.min(long, untilMinutes(next, now) ?? long) : long;
 }
 
 /** What stands before the title: "Planned now, until 11:00 AM". */
@@ -120,6 +122,23 @@ export function leadWords(t: PlannedItem, now: number, timeOf: (ms: number) => s
 /** When a later one is, or "" for a task with no time. */
 export const laterWords = (t: PlannedItem, now: number, timeOf: (ms: number) => string): string =>
   t.start === undefined || t.end === undefined ? "" : isOn(t, now) ? `Until ${timeOf(t.end)}` : `${timeOf(t.start)} to ${timeOf(t.end)}`;
+
+/**
+ * The day's events beside the plan, so that Schedule is quoted once. The person's own time blocks are events there too, and come
+ * from it as busy ones without a title: here each gets its name, or is left out when `quiet` says it is spoken of already.
+ */
+export function eventsBeside(events: readonly DayEvent[], blocks: readonly TimeBlock[], quiet: (b: TimeBlock) => boolean): DayEvent[] {
+  const left = [...blocks], minute = (ms: number) => Math.floor(ms / MINUTE);
+  return events.flatMap((e) => {
+    const i = left.findIndex((b) => minute(b.start) === minute(e.start) && (!e.title || e.title === lineOf(b.title)));
+    const b = left[i];
+    if (!b) return [e];
+    left.splice(i, 1);
+    return quiet(b) ? [] : [{ ...e, title: lineOf(b.title), team: false }];
+  });
+}
+/** What stays out of that line in any case: a task that is done, and what the running or the last block is for. */
+export const spokenOf = (b: TimeBlock, done: ReadonlySet<string>, block?: { title: string; taskId?: string }): boolean => (!!b.taskId && done.has(b.taskId)) || (!!block && sameThing(b, block));
 
 // ------------------------------------------------------------------ what was put aside, for today only
 

@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { Disclosure, LinkButton, Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { copyText } from "./hostHelp";
+import { copyText } from "./copyText";
 import { DAYS_BACK, KEPT_BLOCKS, keptSaid, rowSaid, shownRows, spentOf, weekOf, weekSaid, weekStart, weekText, type Spent } from "./spentTime";
 
 const dateOf = (ms: number): string => new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });

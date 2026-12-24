@@ -16,6 +16,7 @@ import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
 import { ConfirmDialog, Loading } from "../common/ui";
 import { shellToast, type PageProps } from "../common/shell";
+import { LongList } from "./LongList";
 import { Choice, ChoiceGroup, SectionHead, RowMenu, Setting, SettingGroup } from "./SettingsUi";
 import { folderError, folderPickFrom, teamFolderRows, validateWorkspace, type TeamFolderRow, type WsForm } from "./workspacesLogic";
 
@@ -54,7 +55,7 @@ export function Workspaces(props: PageProps) {
           help="A folder lets apps like the Editor and Terminal start there. Team workspaces are managed in Accounts and organisations."
           control={<Button icon="plus" onClick={() => setEdit({})}>New workspace</Button>} />
         {t.local.length === 0 ? <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="layers" title="No personal workspaces" sub="Create one to keep a set of apps and layout together." /></div> : (
-          t.local.map((w) => (
+          <LongList rows={t.local} idOf={(w) => w.id} words={(w) => `${w.name} ${w.folder ? tidyPath(w.folder) : ""}`} noun={["workspace", "workspaces"]} stays={(w) => w.id === t.active.workspace}>{(w) => (
             <div class="set-row set-row-inline" data-setting={`workspace-${w.id}`}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
               <div class="tx">
@@ -67,12 +68,12 @@ export function Workspaces(props: PageProps) {
                 { text: "Remove…", icon: "trash", danger: true, run: () => setDel(w) },
               ]} />
             </div>
-          ))
+          )}</LongList>
         )}
       </SettingGroup>
       {teams.length > 0 && (
         <SettingGroup id="team-folders" title={`Team folders on ${host}`} sub="Files, Editor and Terminal start in the folder you choose. Teammates each choose their own, so pick a shared drive or a repository to work on the same files.">
-          {teams.map((w) => (
+          <LongList rows={teams} idOf={(w) => w.id} words={(w) => `${w.name} ${w.org} ${w.folder ?? ""}`} noun={["team workspace", "team workspaces"]} stays={(w) => w.id === t.active.workspace}>{(w) => (
             <div class="set-row set-row-inline" data-setting={`team-folder-${w.id}`}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="folder" size={16} /></span>
               <div class="tx">
@@ -81,7 +82,7 @@ export function Workspaces(props: PageProps) {
               </div>
               <Button size="sm" label={`${w.folder ? "Change" : "Choose"} the folder for ${w.name}`} onClick={() => setTeam(w)}>{w.folder ? "Change" : "Choose folder"}</Button>
             </div>
-          ))}
+          )}</LongList>
         </SettingGroup>
       )}
       <KeptWorkspaces toast={props.toast} />
@@ -227,7 +228,7 @@ function KeptWorkspaces({ toast }: { toast: Toast }) {
   };
   return (
     <SettingGroup id="kept-workspaces" title="Removed, kept on this computer" sub="Their name, folder and layout, so you can add them back. Files in their folders were never touched.">
-      {list.map((e) => (
+      <LongList rows={list} idOf={(e) => e.key} words={(e) => `${e.name} ${e.folder ?? ""}`} noun={["removed workspace", "removed workspaces"]}>{(e) => (
         <div class="set-row set-row-inline" data-setting={`kept-${e.key}`}>
           <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
           <div class="tx">
@@ -237,7 +238,7 @@ function KeptWorkspaces({ toast }: { toast: Toast }) {
           <Button size="sm" disabled={busy !== undefined} onClick={() => void addBack(e.key, e.name)}>{busy === e.key ? "Adding back…" : "Add back"}</Button>
           <RowMenu label={`Removed workspace ${e.name}`} items={[{ text: "Forget it", icon: "trash", danger: true, run: () => forget(e.key) }]} />
         </div>
-      ))}
+      )}</LongList>
     </SettingGroup>
   );
 }

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Start what you planned, and Finish the task from Focus: the card, its order beside the other cards, and the task's move to done.
+// Start what you planned: the card, its order beside the other cards, the next event in it, and what follows its block.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -8,7 +8,7 @@ import { host } from "./labHost";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
 const { App } = await import("../src/App");
 
-const BLOCKS = "schedule.blocks.list.v1", TODAY = "teamboard.today.list.v1", LIST = "teamboard.tasks.list.v1", UPDATE = "teamboard.task.update.v1";
+const BLOCKS = "schedule.blocks.list.v1", EVENTS = "schedule.events.list.v1", TODAY = "teamboard.today.list.v1", LIST = "teamboard.tasks.list.v1", UPDATE = "teamboard.task.update.v1";
 const DAY = "2026-06-03", at = (h: number, m = 0) => new Date(2026, 5, 3, h, m).getTime();
 const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Finished" }];
 type Task = { id: string; title: string; columnId: string; updatedAt: number };
@@ -24,8 +24,7 @@ const provide = () => {
   host.state.actions.set(BLOCKS, () => ({ blocks, now: Date.now() }));
   host.state.actions.set(TODAY, () => ({ day: DAY, tasks: picked.flatMap((id) => tasks.filter((x) => x.id === id)).map((t) => { const { id } = t; return { id, title: t.title, minutes: 30, column: "", columnId: t.columnId, due: null, done: t.columnId === "done" }; }) }));
   host.state.actions.set(LIST, () => ({ board: { columns, ...board }, tasks: structuredClone(tasks) }));
-  host.state.actions.set(UPDATE, () => { throw new Error("Asked without the way that can wait."); });
-  host.onInvoke(({ input }) => { const i = input as { id: string; column: string }; return { status: "ok", output: { task: structuredClone(move(i.id, i.column)) } }; });
+  host.state.actions.set(UPDATE, (i) => ({ task: structuredClone(move(String(i.id), String(i.column))) }));
 };
 
 beforeEach(() => {
@@ -44,7 +43,7 @@ describe("start what you planned", () => {
     provide(); host.state.settings = {};
     await mount();
     expect(root.querySelector(".planned")).toBeNull();
-    expect(host.state.calls.every((c) => c.name.startsWith("focus."))).toBe(true);
+    expect(host.state.calls.some((c) => c.name === BLOCKS || c.name === TODAY)).toBe(false);
   });
 
   it("with neither app here, shows nothing and says nothing", async () => {
@@ -122,110 +121,95 @@ describe("start what you planned", () => {
   });
 });
 
-describe("finish the task from Focus", () => {
+describe("the next event and the plan", () => {
+  // As Schedule answers Focus: the person's own time blocks are busy events without a title.
+  const events = (...list: [string, string][]) => host.state.actions.set(EVENTS, () => ({ events: list.map(([title, start]) => (title ? { id: title, title, start: `${DAY}T${start}` } : { title: "Busy", busy: true, start: `${DAY}T${start}` })) }));
+  const line = () => [...root.querySelectorAll(".event-line p")].map((p) => p.textContent?.replace(/\s/g, " "));
+
+  it("are one card, whose block ends before the event, and its own time blocks are not said twice", async () => {
+    provide(); events(["", "10:00"], ["Design review", "10:45"], ["", "14:00"]);
+    await mount();
+    expect(line()).toEqual(["Design review starts at 10:45 AM, in 35 minutes."]);
+    expect(root.querySelector(".next-card .event-line")).toBeTruthy();
+    expect(button("Focus until")).toBeUndefined();
+    await press("Start 30 min");
+    expect(starts()[0]).toMatchObject({ title: "Write the launch announcement", minutes: 30, linkedTaskId: "tsk_1" });
+  });
+
+  it("say nothing more when only the plan is ahead, also once it is put aside", async () => {
+    provide(); events(["", "10:00"], ["", "11:00"], ["", "14:00"]);
+    blocks = [...blocks, { id: "e3", title: "Second thing", start: at(11), end: at(12), day: DAY }];
+    await mount();
+    expect(card()).toContain("Planned now");
+    expect(line()).toEqual([]);
+    await press("Not now");
+    expect(line()).toEqual([]);
+  });
+
+  it("offer the typed intention until the event", async () => {
+    provide(); events(["Design review", "11:00"]);
+    await mount();
+    await act(async () => { const i = root.querySelector<HTMLInputElement>(".intention input"); if (!i) throw new Error("No intention"); i.value = "Something else"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Focus until 10:55");
+    expect(starts()[0]).toMatchObject({ title: "Something else", minutes: 45 });
+    expect(starts()[0]).not.toHaveProperty("linkedTaskId");
+  });
+
+  it("while a block runs, a time block that comes next has its name, and the block's own does not stand in its way", async () => {
+    provide(); events(["", "10:20"], ["", "10:40"]);
+    blocks = [{ id: "e1", title: "Write the launch announcement", start: at(10, 20), end: at(11), day: DAY, taskId: "tsk_1" }, { id: "e2", title: "Focus time", start: at(10, 40), end: at(11, 40), day: DAY }];
+    await mount(); await press("Start 40 min");
+    expect(line()).toEqual(["Focus time starts at 10:40 AM, before this block ends."]);
+    act(() => render(null, root)); await mount();
+    expect(line()).toEqual(["Focus time starts at 10:40 AM, before this block ends."]);
+  });
+});
+
+describe("after a planned block", () => {
   const finishBlock = async () => { await press("Start 50 min"); await press("Finish early"); };
 
-  it("moves the task to the board's done column, then shows what is next, and takes it back", async () => {
+  it("the task is asked about first, then what is next shows", async () => {
     provide(); await mount(); await finishBlock();
-    // One question at a time: the plan waits for the answer.
     expect(card()).toBeUndefined();
-    await press("Done with this task");
-    expect(host.state.invokes).toEqual([{ op: "invoke", action: UPDATE, input: { id: "tsk_1", column: "done" }, waitMs: 0 }]);
-    expect(root.querySelector(".finish-line")?.textContent).toContain("The task is in Finished.");
-    expect(document.activeElement?.textContent).toBe("Undo");
+    await press("Mark done on Board");
+    expect(tasks[0]?.columnId).toBe("done");
+    expect(root.querySelector(".task-after")?.textContent).toContain("Moved to Finished on Board.");
     expect(card()).toMatch(/Focus time$/);
     await press("Undo");
     expect(tasks[0]?.columnId).toBe("doing");
-    expect(root.querySelector(".finish-line")?.textContent).toBe("Back in Doing.");
-    expect(document.activeElement?.textContent).toBe("Done with this task");
   });
 
-  it("leaves the task alone when it has changed since", async () => {
-    provide(); await mount(); await finishBlock(); await press("Done with this task");
-    move("tsk_1", "done");
-    await press("Undo");
-    expect(tasks[0]?.columnId).toBe("done");
-    expect(root.querySelector("[role=alert]")?.textContent).toBe("The task has changed since, so it stays where it is.");
-  });
-
-  it("goes on with the same task in a new block", async () => {
+  it("goes on with the same task in a new block, unless Start would do just that", async () => {
     provide(); await mount(); await finishBlock();
     vi.setSystemTime(at(10, 20));
     await press("Keep going");
     expect(starts()[1]).toEqual({ title: "Write the launch announcement", minutes: 50, linkedTaskId: "tsk_1", expectedWorkspace: "local:one" });
+    host.state.settings = { labsFocusTasks: true };
+    vi.setSystemTime(at(11, 20)); act(() => render(null, root)); await mount();
+    await press("Book the venue"); await press("Start another 25m"); await press("Finish early");
+    expect(button("Mark done on Board")).toBeTruthy();
+    expect(button("Keep going")).toBeUndefined();
   });
 
-  it("only opens the task on a board that reviews before done", async () => {
-    board = { doneColumn: "done" }; provide(); await mount(); await finishBlock();
-    expect(button("Done with this task")).toBeUndefined();
-    expect(root.querySelector(".finish-line")?.textContent).toBe("This board reviews a task before it is done. Open it to send it on.");
-    await press("Open task");
-    expect(host.state.opened).toEqual([{ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_1" } }]);
-  });
-
-  it("says when a yes is needed first, moves the task on it, and says so when it is refused", async () => {
-    provide(); await mount(); await finishBlock();
-    let allowed = false, decide: (v: unknown) => void = () => {};
-    host.onInvoke(({ op, input }) => {
-      if (op === "wait") return new Promise((r) => { decide = r; });
-      const i = input as { id: string; column: string };
-      return allowed ? { status: "ok", output: { task: structuredClone(move(i.id, i.column)) } } : { status: "pending", request: "req_1" };
-    });
-    await press("Done with this task");
-    expect(root.querySelector(".finish-line")?.textContent).toBe("Mini needs your yes first. Allow it in Requests and the task moves.");
-    await act(async () => decide({ status: "denied" })); await flush();
-    expect(root.querySelector("[role=alert]")?.textContent).toBe("The task was not moved. You did not allow it.");
-    await press("Done with this task");
-    allowed = true;
-    await act(async () => decide({ status: "allowed" })); await flush();
-    expect(tasks[0]?.columnId).toBe("done");
-    expect(root.querySelector("[role=alert]")).toBeNull();
-  });
-
-  it("asks the board when the answer was lost, instead of guessing", async () => {
-    provide(); await mount(); await finishBlock();
-    host.onInvoke(() => { move("tsk_1", "done"); throw Object.assign(new Error("late"), { code: "timeout" }); });
-    await press("Done with this task");
-    expect(root.querySelector(".finish-line")?.textContent).toContain("The task is in Finished.");
-    host.onInvoke(() => { throw Object.assign(new Error("late"), { code: "timeout" }); });
-    await press("Undo");
-    expect(root.querySelector("[role=alert]")?.textContent).toBe("The task was not moved back. Mini could not confirm it. Open the task to see where it is.");
-  });
-
-  it("knows the task of a block another app started, and a task that is not there is harmless", async () => {
-    provide(); host.state.settings = { labsFocusTasks: true };
+  it("knows the task of a block another app started, and leaves out what is not a task id", async () => {
+    provide(); host.state.settings = {};
     await host.mini.call("focus.session.start.v1", { title: "From the board", linkedTaskId: "tsk_2" });
     await mount(); await press("Finish early");
-    expect(button("Done with this task")).toBeTruthy();
-    vi.setSystemTime(at(10, 30));
-    await host.mini.call("focus.session.start.v1", { title: "Stale", linkedTaskId: "tsk_404" });
-    await flush(); await press("Finish early");
-    expect(root.querySelector(".finish-task")).toBeNull();
+    expect(button("Mark done on Board")).toBeTruthy();
     vi.setSystemTime(at(10, 40));
     await host.mini.call("focus.session.start.v1", { title: "Not an id", linkedTaskId: "<b> no" });
     expect(host.store().get("focus.session")).not.toHaveProperty("linkedTaskId");
   });
 
-  it("in a team workspace, works on the board in front and only opens a task of another project", async () => {
+  it("in a team workspace, a block another app started keeps its board: only opened from another project", async () => {
     const team = { workspace: "w1", account: "acc", org: "o1", project: "p1" };
-    host.setContext(team); provide(); await mount(); await finishBlock();
-    expect(host.callsTo(LIST).at(-1)?.input).toEqual({ limit: 500 });
-    await press("Done with this task");
-    expect(tasks[0]?.columnId).toBe("done");
-    vi.setSystemTime(at(14, 5));
-    await host.mini.call("focus.session.start.v1", { title: "Book the venue", linkedTaskId: "tsk_3" }); await flush();
-    await press("Finish early");
+    host.setContext(team); provide(); host.state.settings = {};
+    await host.mini.call("focus.session.start.v1", { title: "Book the venue", linkedTaskId: "tsk_3" });
+    await mount(); await press("Finish early");
+    expect(button("Mark done on Board")).toBeTruthy();
     await act(async () => host.setContext({ ...team, project: "p2" })); await flush();
-    expect(button("Done with this task")).toBeUndefined();
+    expect(button("Mark done on Board")).toBeUndefined();
     await press("Open task");
     expect(host.state.opened).toEqual([{ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_3" }, context: team }]);
-  });
-
-  it("no longer asks the day after", async () => {
-    provide(); await mount(); await finishBlock();
-    vi.setSystemTime(at(33));
-    host.state.actions.delete(BLOCKS); host.state.actions.delete(TODAY);
-    act(() => render(null, root)); await mount();
-    expect(root.querySelector(".finish-task")).toBeNull();
   });
 });

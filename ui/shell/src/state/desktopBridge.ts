@@ -300,6 +300,8 @@ export const requestMenubarReady = () => postDesktop({ type: "menubar.ready" });
 export const closeMenubarPopover = () => postDesktop({ type: "menubar.close" });
 /** The person pressed the menu bar window's head: the desktop moves the window with the pointer, and keeps it open once it is off its icon. */
 export const dragMenubarWindow = () => { postDesktop({ type: "menubar.drag" }); postWindowOp("startDrag"); };
+/** Something waits in the box that only this window has: closed, it is not let go meanwhile. */
+export const holdMenubarWindow = (on: boolean) => postDesktop({ type: "menubar.hold", on });
 export const keepMenubarWindow = () => postDesktop({ type: "menubar.keep" });
 /** The first frames of the opening are drawn: the desktop lets the window be seen. */
 export const menubarUnfolding = () => { postDesktop({ type: "menubar.unfolding" }); };

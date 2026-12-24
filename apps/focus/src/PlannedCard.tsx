@@ -1,17 +1,22 @@
 // Start what you planned (Labs): one card under the Start button with what today's plan says is now or next, and the block it
-// starts. Schedule and the Team board are only read here, and only while no block runs. With neither, nothing is drawn.
+// starts, with the next event of the day in it (nextEvent.ts), so one place speaks for the schedule. Schedule and the Team board
+// are only read here: before a block, and once during one that Focus was opened on. With neither, nothing is drawn.
 import { mini } from "@mini/sdk";
 import { Disclosure, LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { actionIds, placeOf, samePlace, type OfferedTask, type TaskPlace } from "./focusTasks";
-import { blocksOf, BLOCKS_ACTION, dayOf, laterWords, leadWords, lengthOf, parseSkips, picksOf, planOf, sameName, SKIPS_KEY, TODAY_ACTION, withoutSkip, withSkip, type PlannedItem, type Skips } from "./planned";
+import { blocksOf, BLOCKS_ACTION, dayOf, eventsBeside, laterWords, leadWords, lengthOf, parseSkips, picksOf, planOf, sameName, SKIPS_KEY, spokenOf, TODAY_ACTION, withoutSkip, withSkip, type PlannedItem, type Skips } from "./planned";
+import { nextOf, type DayEvent } from "./nextEvent";
+import { NextEventLine } from "./NextEventView";
 import { useKept, type KeptKey } from "./useKept";
 
 const KEPT: KeptKey<Skips> = { key: SKIPS_KEY, parse: (v) => parseSkips(v, Date.now()), pack: (s) => (s.keys.length ? s : undefined) };
 /** How often the card follows the clock, and how often the plan is read again while Focus stays in sight. */
 const LOOK_MS = 30_000, READ_MS = 5 * 60_000;
 
-type Block = { title?: string; status: string; startedAt?: string; completedAt?: string };
+type Block = { title?: string; status: string; startedAt?: string; completedAt?: string; linkedTaskId?: string };
+/** What the screen is about; undefined until the timer has been read. */
+export type Phase = "idle" | "planning" | "running" | undefined;
 type Read = { place: TaskPlace; day: string; blocks: unknown; picks: unknown };
 /** What a press starts. */
 export interface PlannedStart { title: string; minutes: number; task?: { taskId: string; place: TaskPlace } }
@@ -19,10 +24,11 @@ export interface PlannedStart { title: string; minutes: number; task?: { taskId:
 const here = (): TaskPlace | undefined => placeOf(mini.context);
 
 /**
- * Today's plan while `idle`. `finished` names the task of the block that has just ended: while its own question stands (done with
+ * Today's plan, offered while `idle`. `finished` names the task of the block that has just ended: while its own question stands (done with
  * it, or keep going) the card waits, until that is answered, a break starts or Focus is opened again. So one thing asks at a time.
  */
-export function usePlanned(on: boolean, idle: boolean, workspace: string | undefined, block: Block | undefined, finished: string | undefined, onBreak: boolean) {
+export function usePlanned(on: boolean, phase: Phase, workspace: string | undefined, block: Block | undefined, finished: string | undefined, onBreak: boolean) {
+  const idle = phase === "idle";
   const [read, setRead] = useState<Read>();
   const [settled, setSettled] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -63,16 +69,20 @@ export function usePlanned(on: boolean, idle: boolean, workspace: string | undef
     }, LOOK_MS);
     return () => { turn.current++; offContext(); offVisible(); stop(); };
   }, [on, idle, workspace]);
+  // Opened during a block, the plan is read once: the line about what comes next knows the person's own time blocks by name.
+  const unread = on && phase !== undefined && !idle && !read;
+  useEffect(() => { if (unread) void load(); }, [unread, workspace]);
   useEffect(() => { if (!on) { setRead(undefined); setAside(undefined); setSettled(false); } }, [on]);
   const startedAt = block?.startedAt;
   useEffect(() => { if (onBreak) setAnswered(startedAt); }, [onBreak, startedAt]);
 
   const doneAt = block?.status === "completed" ? Date.parse(block.completedAt ?? "") : Number.NaN;
+  const today = useMemo(() => (read ? { blocks: blocksOf(read.blocks), picks: picksOf(read.picks, read.day) } : undefined), [read]);
   const plan = useMemo(() => {
-    if (!read || read.day !== dayOf(now)) return undefined;
+    if (!read || !today || read.day !== dayOf(now)) return undefined;
     const last = Number.isFinite(doneAt) && dayOf(doneAt) === read.day ? { title: block?.title ?? "", completedAt: doneAt, ...(finished ? { taskId: finished } : {}) } : undefined;
-    return planOf(blocksOf(read.blocks), picksOf(read.picks, read.day), now, last);
-  }, [read, now, doneAt, finished, block?.title]);
+    return planOf(today.blocks, today.picks, now, last);
+  }, [read, today, now, doneAt, finished, block?.title]);
 
   const asking = finished !== undefined && startedAt !== undefined && ran.current === startedAt && answered !== startedAt;
   const lead = on && idle && !asking && kept.value && plan?.lead;
@@ -82,6 +92,12 @@ export function usePlanned(on: boolean, idle: boolean, workspace: string | undef
     shown, now, place: read?.place,
     /** Nothing more is coming: what else could be offered may show without being pushed away a moment later. */
     settled: !on || !idle || (settled && kept.value !== undefined),
+    /** The day's events for the one line about what is next. Before a block the card speaks for the person's own time blocks. */
+    events: (events: DayEvent[]): DayEvent[] => {
+      if (!on || !today || !samePlace(read?.place, here())) return events;
+      const { status, title = "", linkedTaskId } = block ?? {}, about = status && status !== "cancelled" ? { title, ...(linkedTaskId ? { taskId: linkedTaskId } : {}) } : undefined;
+      return eventsBeside(events, today.blocks, (b) => (idle && !asking) || spokenOf(b, today.picks.done, about));
+    },
     aside: on && idle && !asking && !shown ? aside : undefined,
     /** Whether the card already has this task, so the list of open tasks leaves it out. */
     has: (t: OfferedTask): boolean => ofPlan.some((p) => (p.taskId ? p.taskId === t.id : sameName(p.title) === sameName(t.title))),
@@ -93,7 +109,7 @@ export function usePlanned(on: boolean, idle: boolean, workspace: string | undef
 }
 export type Planned = ReturnType<typeof usePlanned>;
 
-export function PlannedCard(props: { lab: Planned; usual: number; disabled: boolean; timeOf: (ms: number) => string; onStart: (start: PlannedStart) => void }) {
+export function PlannedCard(props: { lab: Planned; usual: number; disabled: boolean; events: DayEvent[]; /** Start with what the person typed, to end before the next event; left out when they typed nothing. */ onUntil?: (minutes: number) => void; timeOf: (ms: number) => string; onStart: (start: PlannedStart) => void }) {
   const { lab, usual, disabled, timeOf } = props;
   const box = useRef<HTMLDivElement>(null), follow = useRef(false);
   const { shown, aside, now, place } = lab;
@@ -106,8 +122,8 @@ export function PlannedCard(props: { lab: Planned; usual: number; disabled: bool
   if (!shown) return aside ? <div class="next-step planned" ref={box}>
     <p class="lab-line"><span role="status">Put aside for today.</span> <LinkButton size="inline" label={`Undo, and show ${aside.title} again`} onClick={() => { follow.current = true; lab.undo(aside); }}>Undo</LinkButton></p>
   </div> : null;
-  const start = (t: PlannedItem) => props.onStart({ title: t.title, minutes: lengthOf(t, Date.now(), usual), ...(t.taskId && place ? { task: { taskId: t.taskId, place } } : {}) });
-  const { lead, later } = shown, minutes = lengthOf(lead, now, usual);
+  const start = (t: PlannedItem) => props.onStart({ title: t.title, minutes: lengthOf(t, Date.now(), usual, nextOf(props.events, Date.now())), ...(t.taskId && place ? { task: { taskId: t.taskId, place } } : {}) });
+  const { lead, later } = shown, next = nextOf(props.events, now), minutes = lengthOf(lead, now, usual, next);
   return <div class="next-step planned" ref={box}>
     <section class="next-card" aria-label="Your plan">
       <p class="next-say"><span class="planned-when">{leadWords(lead, now, timeOf)}: </span><strong class="next-title">{lead.title}</strong></p>
@@ -115,10 +131,11 @@ export function PlannedCard(props: { lab: Planned; usual: number; disabled: bool
         <button type="button" class="sec-btn" disabled={disabled} aria-label={`Start ${lead.title}, ${minutes} minutes`} onClick={() => start(lead)}>Start {minutes} min</button>
         <LinkButton tone="muted" disabled={disabled} label={`Not now: ${lead.title}`} onClick={() => { follow.current = true; lab.notNow(lead); }}>Not now</LinkButton>
       </div>
+      <NextEventLine events={props.events} minutes={usual} soon={!props.onUntil} disabled={disabled} {...(props.onUntil ? { onUntil: props.onUntil } : {})} />
       {later.length > 0 && <Disclosure title={<>Later today <span class="planned-count">{later.length}</span></>} class="planned-later">
         <ul class="planned-list">
           {later.map((t) => {
-            const when = laterWords(t, now, timeOf), long = lengthOf(t, now, usual);
+            const when = laterWords(t, now, timeOf), long = lengthOf(t, now, usual, next);
             return <li key={t.key} class="planned-row">
               <span class="planned-b"><span class="planned-t" title={t.title}>{t.title}</span>{when && <span class="planned-m">{when}</span>}</span>
               <LinkButton disabled={disabled} label={`Start ${t.title}, ${long} minutes`} onClick={() => start(t)}>Start {long} min</LinkButton>

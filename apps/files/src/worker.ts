@@ -5,14 +5,16 @@ import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WOR
 import { checkpointNameShown } from "./checkpointName";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
+import { tidyActions, type TidyActions } from "./tidyActions";
 import { type FilesUndo, undoBookmark, undoMove, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 
-export type FilesActions = {
+export type FilesActions = TidyActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
+  "files.folder.create.v1": { input: { path: string }; output: { path: string } };
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.trash.v1": { input: { path: string }; output: { item: TrashItem; undo?: FilesUndo } };
   "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
@@ -215,8 +217,11 @@ function limitNumber(value: unknown, fallback: number, max: number) {
 }
 
 /** Bookmarks, Recent and checkpoints follow a renamed or moved file or folder (and anything inside it). False when some could not be updated. */
-async function retrack(ctx: WorkerCtx, from: string, to: string): Promise<boolean> {
-  const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
+const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
+  retrackAll(ctx, (p) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
+
+/** The same for many at once: `moved` answers where a path is now. */
+async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
   try {
     const [bookmarks, recent, rows] = await Promise.all([
       kv.get<string[]>(ctx, BOOKMARK_KEY),
@@ -329,7 +334,11 @@ async function trashRows(ctx: WorkerCtx): Promise<TrashItem[]> {
     .sort((a, b) => b.trashedAt - a.trashedAt || (a.id < b.id ? -1 : 1));
 }
 
+const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
+
 export default defineWorker<FilesActions>({
+  ...tidy,
+
   async "files.list.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path ?? "");
     if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw coded(folder.exists ? "invalid_input" : "not_found", `${path} is not an accessible folder.`); }
@@ -493,6 +502,22 @@ export default defineWorker<FilesActions>({
     if ((await stat(ctx, path)).exists) throw new Error(`"${name}" already exists in this folder.`);
     await ctx.cap("host.fs", "create", { path: hostPath(path), content });
     return { path, bytes };
+  },
+
+  async "files.folder.create.v1"(input, ctx) {
+    const path = requireOutsideTrash(input?.path);
+    const name = requireLeafName(path.split("/").at(-1));
+    const folder = parentPath(path);
+    if (folder) {
+      const parent = await stat(ctx, folder);
+      if (!parent.exists || parent.kind !== "dir") throw coded("not_found", `The folder ${folder} does not exist.`);
+    }
+    const taken = () => coded("invalid_input", `"${name}" already exists in this folder.`);
+    if ((await stat(ctx, path)).exists) throw taken();
+    // One made by someone else since the look above is answered with created: false, and is not this one.
+    const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(path), recursive: false });
+    if (made?.created !== true) throw taken();
+    return { path };
   },
 
   async "files.rename.v1"(input, ctx) {

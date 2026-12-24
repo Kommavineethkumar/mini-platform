@@ -112,7 +112,7 @@ A longer visit is reading, not checking, and doesn't count. Neither does a press
 
 None is shown while Mini is locked, presenting or shared, in Do Not Disturb, in a focus block, or while the sidebar is put away.
 
-**What stays private.** All of it happens on the device, and the agent has no part in it.
+**What stays private.** All of it happens on the device, and the agent has no part in it unless the person lets it pick the parts (below).
 
 - The looks, and which part changed, are in memory only: a number for each place on the page, never its words. They go with the switch, with a restart, with another workspace and with cleared history.
 - What is kept is when Mini last asked, how it went, and a mark for each page that was turned down. The mark doesn't say the address.
@@ -120,7 +120,14 @@ None is shown while Mini is locked, presenting or shared, in Do Not Disturb, in 
 
 **Why not in Recipes or on the home page.** "Ideas from what you repeat" goes by Mini's log of actions, and looking at a page is not in it, by design. The home page's "The next thing" is seen when nothing is open, and a card is wanted at the moment the person leaves the page for the fifth time. The suggestion takes its form from there: one thing, the reason, one press, Not now.
 
-**What it does not do.** The agent could pick better parts on a crowded page, but then it would read pages nobody asked it to read. "Ask the agent" stays the person's own press, in the same dialog that Change… opens.
+**Who picks the parts.** Mini, on the device. "Let Mini's agent pick what they show", under "Let Mini suggest cards" in the card dialog and off to start, gives the choice to the agent, which can do better on a crowded page. It changes only who chooses:
+
+- When a card is about to be suggested, and at most once a day, the Browser asks the Agent (`agent.ask.v1`, reading only and writing nothing). It sends the site, the page's title and up to 160 characters of each of up to 20 likely parts, and which of them changed. The dialog says so beside the switch, and that it uses some of the person's usage and stays in the Agent as a chat.
+- The agent answers with numbers of that list. Anything else counts as no answer, so a page can't put words or a part of its choosing on a card through it.
+- With no Agent, no model, no answer in 40 seconds, or none it would show, the device's own pick stands.
+- All the limits above hold, and still nothing is kept without a press. Only the person's switch turns it on: a card in a file, the agent and other apps can't.
+
+No permission was added: the Browser could already ask the Agent, and the reason it gives for that now names this.
 
 ## Follow a card in the top bar
 

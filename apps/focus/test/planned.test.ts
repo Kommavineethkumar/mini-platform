@@ -41,10 +41,17 @@ describe("what the plan says now", () => {
   });
 });
 
-it("ends a block with the time block that is on, and stays between 15 and 180 minutes", () => {
+it("ends a block with the time block that is on, and stays between 10 and 180 minutes", () => {
   const b = { key: "k", title: "t", start: at(10), end: at(11) };
   expect(lengthOf(b, at(10, 13), 25)).toBe(47);
-  expect(lengthOf(b, at(10, 50), 25)).toBe(15);
+  expect(lengthOf(b, at(10, 53), 25)).toBe(10);
+  // Never a moment past its end, where the next one may start.
+  expect(lengthOf(b, at(10, 13) - 20_000, 25)).toBe(47);
+  // An event before that ends it sooner; one straight after leaves it alone, and so does one that is too close.
+  const event = (h: number, m: number) => ({ title: "Review", start: at(h, m), team: false });
+  expect(lengthOf(b, at(10), 25, event(10, 45))).toBe(40);
+  expect(lengthOf(b, at(10), 25, event(11, 0))).toBe(60);
+  expect(lengthOf(b, at(10), 25, event(10, 12))).toBe(60);
   expect(lengthOf(b, at(9), 25)).toBe(60);
   expect(lengthOf({ ...b, end: at(16) }, at(10), 25)).toBe(180);
   expect(lengthOf({ key: "k", title: "t", minutes: 90 }, at(10), 25)).toBe(90);
