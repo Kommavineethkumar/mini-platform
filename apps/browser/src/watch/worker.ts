@@ -269,7 +269,7 @@ async function judged(ctx: Ctx, w: Watch, memory: Memory | undefined, page: Load
 }
 
 /** Load a page within what background pages may cost, and count it. `held` says until when it has to wait. */
-export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }, power?: Power) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
+export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }, computer: Conditions) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
   const computer = await conditions(ctx);
   const now = Date.now(), ledger = (await get<Ledger>(ctx, WATCH_KV.ledger)) ?? emptyLedger(now);
   const may = admit(ledger, { dueAt: ask.dueAt ?? now, byPerson: ask.byPerson }, now, computer);
@@ -277,7 +277,7 @@ export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: numbe
   await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: started(ledger, id, now) });
   let bytes: number | undefined;
   try {
-    const r = await load(may, computer.power);
+    const r = await load(may, computer);
     bytes = r.bytes;
     return { out: r.out };
   } finally {
@@ -289,7 +289,12 @@ type Looked = { settled: Settled; page?: Loaded };
 /** The last page that was read, for the watches of the same page that take the same look (`catchUp`). */
 let lastLook: { id: string; at: number; page: Loaded } | undefined;
 async function lookAt(ctx: Ctx, w: Watch, byPerson: boolean): Promise<Looked | { held: number; why: Waits }> {
-  const r = await withinLimits(ctx, w.id, { ...(w.nextAt ? { dueAt: w.nextAt } : {}), byPerson }, async (allowed, power) => { const { bytes, ...out } = await runCheck(ctx, w, allowed, { waiting: byPerson, ...(power ? { power } : {}) }); return { out, bytes }; });
+  const r = await withinLimits(ctx, w.id, { ...(w.nextAt ? { dueAt: w.nextAt } : {}), byPerson }, async (allowed, { power, online }) => {
+    const { bytes, ...out } = await runCheck(ctx, w, allowed, { waiting: byPerson, ...(power ? { power } : {}) }), { check, watch } = out.settled;
+    // Pressed without a connection: that is what failed, not the site.
+    if (online === false && watch.problem && NO_ANSWER.has(watch.problem.code)) out.settled = failed(w, "no_connection", { now: check.at, ms: check.ms });
+    return { out, bytes };
+  });
   if ("held" in r) return r;
   lastLook = r.out.page?.ok ? { id: w.id, at: Date.now(), page: r.out.page } : undefined;
   return r.out;

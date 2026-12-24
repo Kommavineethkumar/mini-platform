@@ -13,7 +13,7 @@ import { ExercisePage, ExercisesTab } from "./ExercisesTab";
 import { Now } from "./Now";
 import { focusSoon, More, Rows, under } from "./parts";
 import { type PlanDraft, PlanForm, PlansTab } from "./Plans";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { counted, guessUnits, timeWords } from "./sets";
 import { EditWorkout, WorkoutPage } from "./WorkoutPage";
 import { WorkoutsTab } from "./WorkoutsTab";
