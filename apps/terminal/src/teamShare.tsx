@@ -1,7 +1,7 @@
 // Sharing a command, a snippet or a runbook with the workspace, the app's part: App.tsx calls `useTeamShare` once and places what it returns.
 // In a personal workspace all of it is absent and no room is opened. The dialogs and the list are loaded when one is first opened.
 import { mini, type CollabScope, type MiniShared, type SharedInfo, type SharedItem } from "@mini/sdk";
-import { IconButton } from "@mini/kit";
+import { IconButton, MenuItem } from "@mini/kit";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CmdEntry } from "./cmdLog";
@@ -85,6 +85,8 @@ export interface TeamShareApp {
   put(command: string, before?: () => void): Promise<boolean>;
   /** "Shared by your team", for the tab bar: how the list is reached, and where it says that something is new. */
   button: JSX.Element | null;
+  /** The same in More, where a narrow tab bar has no room for the button. */
+  row(close: () => void): JSX.Element | null;
   panel: JSX.Element | null;
   dialog: JSX.Element | null;
 }
@@ -290,7 +292,14 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     const back = await f();
     if (back) { undo.current = [...undo.current.slice(-3), back]; mini.ui.toast(said, "Undo"); }
   });
-  const takeBack = (s: Pick<TeamShare, "key">) => undoable(() => room?.stop(s.key), event && s.key === book?.key ? "Stopped sharing. The event is still on your Schedule" : "Stopped sharing");
+  const takeBack = (s: Pick<TeamShare, "key">) => undoable(async () => {
+    const was = room?.list().find((x) => x.key === s.key), title = was ? shareTitle(was, 80) : room?.runbooks().find((b) => b.key === s.key)?.title;
+    const back = await room?.stop(s.key);
+    if (!back || !title) return back;
+    // The team's What changed list still holds this person's line with the command in it: a line for the same thing takes its place.
+    did("stopped sharing it", { key: s.key, title: "Something from Terminal" });
+    return async () => { await back(); did("shared it again", { key: s.key, title }); };
+  }, event && s.key === book?.key ? "Stopped sharing. The event is still on your Schedule" : "Stopped sharing");
   /** One that is open closes at the press: it is gone from the room before the answer comes. */
   const stop = (s: Pick<TeamShare, "key">) => { setReading(null); setBookAt((k) => (k === s.key ? null : k)); void takeBack(s); };
   const suggest = async (to: string, what: SuggestDraft) => {
@@ -346,6 +355,8 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   };
   const state = failed ? "failed" : room?.status ?? "loading";
   const unseen = listed ? 0 : news.filter((t) => t > last).length;
+  /** Someone who may only look has no use for the button before there is something to see. */
+  const offered = !!key && (canShare || open || shares.length + books.length > 0);
   const put = async (command: string, before = () => setReading(null)) => {
     const pane = d.session();
     // A tab in a line would ask the shell to complete it.
@@ -363,12 +374,12 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
       name, list: snippets, canShare, onStop: (s) => void takeBack(s), onRetry: failed ? retry : undefined,
       onShare: (s) => inDialog(() => setSnippet(draftOfSnippet(s))), onChange: ({ key: at, name: called, text }) => inDialog(() => setSnippet({ key: at, name: called, text, covered: 0 })),
     } : undefined,
-    // Someone who may only look has no use for it before there is something to see.
-    button: key && (canShare || open || shares.length + books.length > 0) ? (
+    button: offered ? (
       <span class="teambtn" data-new={unseen ? "" : undefined}>
         <IconButton icon="users" label={unseen ? `Shared by your team, ${unseen} new` : "Shared by your team"} expanded={open} onClick={() => { if (open) close(); else show(); }} />
       </span>
     ) : null,
+    row: (done) => (offered ? <MenuItem icon="users" sub={unseen ? `${unseen} new` : undefined} onClick={() => { done(); show(); }}>Shared by your team</MenuItem> : null),
     panel: !open || !key || !V || !looked ? null : bookAt ? <V.RunbookPanel key={bookAt} book={book} state={state} canShare={canShare} over={d.over} focus={takeFocus.current} discuss={talk}
       onTick={(s, on) => void tick(bookAt, s.id, on)}
       onStartOver={() => void startOver(bookAt)}

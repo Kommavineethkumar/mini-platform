@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): the editor over the page area. The picture with its marks (Stage.tsx), the remarks beside it (below it
+// Mark up a page (`labsMarkup`): the editor over the page area. The picture with its marks (Stage.tsx), the remarks beside it (below it
 // in a narrow pane), and where it can go. It holds the page occlusion while it is up, and lets go of it while a picture is taken.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BusyButton, Button, Dialog, Icon, IconButton, MenuItem, Segmented, Spinner, SvgIcon } from "@mini/kit";

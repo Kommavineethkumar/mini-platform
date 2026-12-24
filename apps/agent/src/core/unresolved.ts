@@ -31,7 +31,8 @@ const OWN_UPKEEP: ReadonlySet<string> = new Set([...SELF_NOTE_TOOLS, ...READ_ONL
 /**
  * Unconfirmed changes, except for an exact recorded call that succeeded on a later try.
  * A success with different arguments cannot settle a failed call. If its arguments were not recorded in full,
- * keep its outcome separate rather than guessing. Read-only and unattempted changes are left out.
+ * keep its outcome separate rather than guessing. The one exception is a call that was refused for its input and then
+ * put right (`putRight`): nothing came of it, and what it was for is done. Read-only and unattempted changes are left out.
  */
 export function unresolvedSteps(steps: readonly Step[], readOnly: (action: string) => boolean): Step[] {
   const last = new Map<string | Step, Step>();
@@ -43,7 +44,40 @@ export function unresolvedSteps(steps: readonly Step[], readOnly: (action: strin
     const partial = s.input === undefined || (s.input as { _truncated?: unknown } | null)?._truncated === true;
     last.set(partial ? s : `${s.action}\0${stableStringify(s.input)}`, s);
   }
-  return [...last.values()].filter(s => s.status !== "ok" || (!s.takenBack && (s.unsettled || s.check)));
+  const right = putRight(steps);
+  return [...last.values()].filter(s => (s.status !== "ok" || (!s.takenBack && (s.unsettled || s.check))) && !right.has(s));
+}
+
+const NAMES = ["id", "path", "title", "name", "what", "text", "to", "url"];
+const namesOf = (s: Step): [string, string][] => {
+  const i = s.input && typeof s.input === "object" && !(s.input as { _truncated?: unknown })._truncated ? s.input as Record<string, unknown> : {};
+  return NAMES.flatMap((k) => (typeof i[k] === "string" && (i[k] as string).trim() ? [[k, (i[k] as string).trim().toLowerCase()] as [string, string]] : []));
+};
+
+/**
+ * The refused calls a later one of the same action made good: refused for their input, or answered with "nothing changed",
+ * so nothing came of them, and followed by one that went through for the same thing (every name both of them give is the same, and they share one). It has to come from
+ * a later turn of the model: of two events called "Dentist" asked for side by side, the refused one was not made.
+ */
+export function putRight(steps: readonly Step[]): Set<Step> {
+  const out = new Set<Step>();
+  const same = (a: Step, b: Step) => {
+    const other = new Map(namesOf(b)), shared = namesOf(a).filter(([k]) => other.has(k));
+    return shared.length > 0 && shared.every(([k, v]) => other.get(k) === v);
+  };
+  steps.forEach((ok, at) => {
+    if (ok.kind !== "tool" || ok.status !== "ok" || ok.unsettled || ok.check || ok.simulated || ok.blocked || ok.takenBack) return;
+    let seen = false; // the model has had the refusal in front of it
+    for (let i = at - 1; i >= 0; i--) {
+      const s = steps[i];
+      if (s.kind === "model") seen = true;
+      if (s.action !== ok.action || !same(s, ok)) continue;
+      // An earlier success of the same name used up what came before it.
+      if (s.status === "ok" && s.check?.state !== "nothing") break;
+      if (seen && (s.malformed || s.check?.state === "nothing")) out.add(s);
+    }
+  });
+  return out;
 }
 
 const UNKNOWN = "(outcome unknown)";
@@ -245,8 +279,10 @@ const ENGLISH = /\b(?:the|is|was|and|your|to|it|done|have|you)\b/i;
 export const ownsUp = (text: string): boolean => NOT.test(text) || !ENGLISH.test(text) || /[?？؟]\s*$/u.test(text);
 
 /** What a model is told when its reply passes over a change that came out other than asked. */
-export function overclaimNote(labels: readonly string[]): string {
-  return `Your reply does not match what the apps answered. ${unresolvedSentences(labels, "Not done")} Put it right now with a tool call, or give your final answer again with what really happened.`;
+export function overclaimNote(steps: readonly Step[]): string {
+  // This is said to the model in Mini's name. What an app answered stands under its own call, marked as the app's, and is left out here.
+  const bare = steps.map((s): Step => ({ ...s, ...(s.status === "error" ? { error: undefined } : {}), ...(s.check ? { check: { state: s.check.state } } : {}) }));
+  return `Your reply does not match what the apps answered. ${unresolvedSentences(unresolvedLabels(bare), "Not done")} Put it right now with a tool call, or give your final answer again with what really happened.`;
 }
 
 /**
