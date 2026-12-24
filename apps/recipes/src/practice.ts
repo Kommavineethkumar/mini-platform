@@ -101,7 +101,8 @@ const READS: ReadonlySet<string> = new Set([
   "platform.activity.recent.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.status.v1", "platform.guide.v1", "platform.reminder.list.v1", "platform.store.get.v1", "platform.store.list.v1",
   "recipes.activity.v1", "recipes.kept.list.v1", "recipes.list.v1",
   "schedule.events.list.v1",
-  "sysmon.report.v1", "sysmon.snapshot.v1",
+  "sysmon.check.v1", "sysmon.report.v1", "sysmon.snapshot.v1",
+  "teamboard.report.v1",
   "terminal.sessions.v1",
 ]);
 /** What a practice adds to a reading step's input so that it leaves no trace: Files puts a file it reads in Recent unless told not to. */
