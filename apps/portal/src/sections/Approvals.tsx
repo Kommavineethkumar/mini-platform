@@ -365,7 +365,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Why it came to you</div>
-          <div style={{ fontSize: "var(--fs-body)" }}>Your policies route high-risk agent actions to {r.routedToRole === "admin" ? "organisation admins" : "approvers and admins"}.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>Your policies send high-risk agent actions to {r.routedToRole === "admin" ? "organisation admins" : "approvers and admins"}.</div>
         </div>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Timing</div>
@@ -375,7 +375,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
 
       {pending ? (
         <>
-          {needsAdmin && <Note icon="lock">This request is routed to admins. An owner or admin needs to decide it.</Note>}
+          {needsAdmin && <Note icon="lock">An owner or admin needs to decide this one.</Note>}
           <Note icon="info">{noLineSentence(who, taskOffered)}</Note>
           {(check || checked) && <p role="status">
             {check?.notice ?? "The same request is still pending. Review it before deciding again."}

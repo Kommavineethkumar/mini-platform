@@ -11,6 +11,7 @@ import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
 import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
+import { fmtBytes } from "../collab";
 import { Panel } from "../moves";
 
 export function Policies() {
@@ -66,10 +67,10 @@ export function Policies() {
 
 function SnapshotStorage({ org }: { org: string }) {
   const storage = useResource(() => api.snapshotStorage(org), [org]);
-  if (storage.error) return <Note icon="warn">Snapshot storage usage could not be loaded. Check the Portal version or try again.</Note>;
-  if (!storage.data) return <Note icon="info">Loading snapshot storage usage…</Note>;
+  if (storage.error) return <Note icon="warn">How much space shared items take could not be checked. Try again later.</Note>;
+  if (!storage.data) return <Note icon="info">Checking how much space shared items take…</Note>;
   const { usedBytes, limitBytes, remainingBytes } = storage.data;
-  return <Note icon="info">Retained snapshot payload: {usedBytes.toLocaleString()} bytes. {limitBytes === null ? "No limit." : `${remainingBytes?.toLocaleString()} of ${limitBytes.toLocaleString()} bytes remaining.`} Revoked and expired payloads count while retained; changing the limit does not delete them.</Note>;
+  return <Note icon="info">Shared items take {fmtBytes(usedBytes)}. {limitBytes === null ? "There is no limit." : `${fmtBytes(remainingBytes ?? 0)} of ${fmtBytes(limitBytes)} is left.`} Expired ones and ones taken back count while they are kept. A new limit deletes nothing.</Note>;
 }
 
 function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: PolicyArea; rows: PolicyRow[]; editable: boolean; onChanged: () => Promise<void>; onMore: (items: PageHeadMoreItem[]) => void }) {
@@ -294,7 +295,8 @@ function StainControl({ title, value, onChange, error, disabled }: { title: stri
       <Select label="" ariaLabel={title} width={170} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v })} disabled={disabled} />
       {r.decision === "admin" && <>
         <Select label="" ariaLabel="Goes to" width={120} value={r.routeTo} options={ROUTES} onChange={(v) => upd({ routeTo: v })} disabled={disabled} />
-        <NumberField ariaLabel="SLA in minutes" min={STAIN_SLA_MIN} max={STAIN_SLA_MAX} width={90} invalid={!!error} disabled={disabled} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => upd({ slaMinutes: v ?? Number.NaN })} />
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>answer within</span>
+        <NumberField ariaLabel="Answer within, in minutes" min={STAIN_SLA_MIN} max={STAIN_SLA_MAX} width={90} invalid={!!error} disabled={disabled} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => upd({ slaMinutes: v ?? Number.NaN })} />
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>min, {STAIN_SLA_MIN} to {STAIN_SLA_MAX}</span>
       </>}
     </span>
@@ -330,7 +332,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
       {rules.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-2)" }}>No rules. Agents follow each person's own settings.</div> : (
         <div style={{ overflow: "auto", marginTop: "var(--sp-2)" }}>
           <table class="tbl" aria-label="High-risk action rules">
-            <thead><tr><th scope="col">Action</th><th scope="col">Applies to</th><th scope="col">Decision</th><th scope="col">Goes to</th><th scope="col">SLA (min)</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
+            <thead><tr><th scope="col">Action</th><th scope="col">Applies to</th><th scope="col">Decision</th><th scope="col">Goes to</th><th scope="col">Answer within (min)</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
             <tbody>
               {rules.map((r, i) => (
                 <tr key={i}>
@@ -338,7 +340,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
                   <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
                   <td><Select ariaLabel="Decision" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
                   <td>{r.decision === "admin" ? <Select ariaLabel="Goes to" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
-                  <td>{r.decision === "admin" ? <NumberField ariaLabel="SLA in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
+                  <td>{r.decision === "admin" ? <NumberField ariaLabel="Answer within, in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
                   <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
                 </tr>
               ))}
