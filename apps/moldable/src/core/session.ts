@@ -11,7 +11,7 @@ import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
 import { variableFor } from "./dataFile";
 import { applyChanges, cleanChanges, type Change } from "./molds";
-import { asSpec, bars, code, graph, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef, type ViewSpec } from "./views";
+import { asSpec, bars, code, graph, line, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef, type ViewSpec } from "./views";
 
 /**
  * `changes`: changes the person accepted by talking (Moldable by talking, core/molds.ts). They are data, applied in order to
@@ -29,7 +29,7 @@ export interface Outcome { result: RunResult; printed: string[]; inspected: unkn
 
 const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
 
-const builders = { text, code, list, table, tree, graph, bars, treemap, preview, typeName };
+const builders = { text, code, list, table, tree, graph, bars, line, treemap, preview, typeName };
 
 interface ViewArgs { title: string; priority: number; when?: (v: unknown) => unknown; build: (v: unknown) => unknown }
 
