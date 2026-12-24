@@ -5,9 +5,8 @@ import { snapshotSha } from "./app/history";
 import { sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
 import { teamKeyFor } from "./app/team";
-import { MAX_SENT } from "./edit";
-import { lookOf } from "./naming";
 import { base64, installPackage } from "./package";
+import { sentEntry, withSent } from "./published";
 import type { Draft } from "./types";
 
 export interface Sending {
@@ -31,6 +30,6 @@ export async function sendingOf(d: Draft, next: Draft, again = true): Promise<Se
   const same = again && last?.key === key && last.version === d.version && d.id === next.id;
   const out = same ? { ...next, version: d.version } : next;
   const turn = d.app?.turns[d.app.head]?.id;
-  const sent = turn && !same ? [{ version: out.version, turn, key, look: lookOf(out) }, ...(d.sent ?? [])].slice(0, MAX_SENT) : d.sent;
+  const sent = turn && !same ? withSent(d.sent, await sentEntry(out, turn, key)) : d.sent;
   return { draft: { ...out, ...(sent ? { sent } : {}) }, base64: base64(installPackage(out)), records: Boolean(d.app && teamKeyFor(out, surfacesOf(sanitize(d.app.html).html))) };
 }

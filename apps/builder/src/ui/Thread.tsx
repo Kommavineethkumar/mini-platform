@@ -73,6 +73,8 @@ export interface ThreadProps {
   onStop: () => void;
   onUndo?: () => void;
   onShowChanges?: (turn: Turn) => void;
+  /** The id of the turn people have, when the app is published (core/published.ts `liveVersion`). */
+  published?: string;
   /** Whether turn `i`'s version can be gone back to (`canGoTo` in core/app/history.ts). */
   canGoTo?: (i: number) => boolean;
   /** Go back to turn `i`'s version; the later turns stay, undone. */
@@ -269,8 +271,8 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
   );
 }
 
-function TurnView({ turn, version, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
-  turn: Turn; version: number; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean; onReuse?: () => void;
+function TurnView({ turn, version, last, current, undone, published, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
+  turn: Turn; version: number; last: boolean; current: boolean; undone: boolean; published?: boolean; problem?: string; running: boolean; onReuse?: () => void;
   onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
   where?: ThreadWhere;
 }) {
@@ -309,6 +311,7 @@ function TurnView({ turn, version, last, current, undone, problem, running, onUn
       <div class="bd-turn-meta">
         <span class="bd-turn-version num">Version {version}</span>
         {(current || undone) && <span ref={state} class="bd-turn-state">{current ? "On screen" : "Undone"}</span>}
+        {published && <span class="bd-turn-state" title="The version people have">Published</span>}
         {turn.at > 0 && (
           <time class="bd-turn-when" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
         )}
@@ -401,7 +404,7 @@ export function handIn(text: string, ask: string): string {
   return kept ? `${kept}\n${ask}` : ask;
 }
 
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -520,7 +523,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     const turn = turns[i];
     if (!turn) return null;
     return [
-      <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
+      <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} published={turn.id === published} problem={problem}
         running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
         onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
         onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
