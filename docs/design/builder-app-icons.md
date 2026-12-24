@@ -19,14 +19,17 @@ Builder shipped exactly that.
 
 ## The icon
 
-One drawing (`apps/builder/src/core/appIcon.ts`): a rounded tile in one colour with a symbol, or the app's initials, in white. It
-is the package's `icon.svg`, so Mini shows it everywhere it shows the app, and it is what Builder shows on Start, in Publish, in
-About this app and in Mini's sidebar.
+Mini draws an icon for each new app, in layers and colours like those of its own apps, while the app is written
+(`builder-drawing.md`). Under it there is always a second one, ready without a model: a rounded tile in one colour with a symbol, or
+the app's initials, in white (`apps/builder/src/core/appIcon.ts`). Whichever the app has is the package's `icon.svg`, so Mini shows it
+everywhere it shows the app, and it is what Builder shows on Start, in Publish, in About this app and in Mini's sidebar.
 
 What it is made of, first match wins:
 
 1. What the person chose (`Draft.icon`): a symbol or initials, and a colour. Either can be left to the app.
-2. The icon Mini drew for the app (`builder-drawing.md`), which has no tile. Every new app gets one, unless no drawing came out well.
+2. The icon Mini drew for the app (`builder-drawing.md`), which has no tile. An app is without one, and so shows
+   its tile, when no drawing came out well, when no AI model is connected (an app from a template), when the model has a small memory,
+   or when it was made before Mini drew icons.
 3. The symbol the model named for the app, in the app's own accent colour.
 4. The app's initials, on a colour that stays the same for that app.
 
@@ -42,7 +45,7 @@ The shell ends the address with the package's mark once the package changed whil
 
 ## The name, and changing both
 
-One dialog, **Name and icon** (`apps/builder/src/ui/NameIcon.tsx`): the name, a colour, and a symbol or the app's initials, with
+One dialog, **Name and icon** (`apps/builder/src/ui/NameIcon.tsx`): the name, a colour, and the icon Mini drew, a symbol or the app's initials, with
 the icon as it will be beside them. It opens from
 
 - the app's icon and name at the top of the working screen, its card on Start (More › Name and icon), About this app and Publish;
@@ -50,7 +53,7 @@ the icon as it will be beside them. It opens from
   says so when it no longer keeps the app. They show only for an app Builder made.
 
 Asking in the chat works too. A change sends only edits, never the app's header, so a reply names what changes in a line of its
-own: `@@NAME New name`, `@@ICON truck`. The model is told the name and icon the person sees. A reply without those lines never
+own: `@@NAME New name`, `@@ICON truck`, or `@@DRAW icon: a delivery van` for a new drawing. The model is told the name and icon the person sees. A reply without those lines never
 changes either.
 
 **Inside the app.** The page's title and the first heading that says exactly the old name change with it. Anything else that holds
