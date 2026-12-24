@@ -620,10 +620,10 @@ function AnswerBox({ b, at, words, onSend }: { b: BriefThread; at: string; words
   const field = useRef<HTMLTextAreaElement>(null);
   const here = useRef(true);
   useLayoutEffect(() => { field.current?.focus({ preventScroll: true }); field.current?.scrollIntoView?.({ block: "nearest" }); return () => { here.current = false; }; }, []);
-  // An answer that came ready written shows whole, also where the browser does not size a field by its words.
+  // An answer that came ready written shows whole. Measured, because WebKit's own field-sizing can stop a line short in this narrow box.
   useLayoutEffect(() => {
     const el = field.current;
-    if (!el || (typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content"))) return;
+    if (!el) return;
     el.style.height = "auto";
     if (el.scrollHeight) el.style.height = `${el.scrollHeight + 2}px`;
   }, [text]);
