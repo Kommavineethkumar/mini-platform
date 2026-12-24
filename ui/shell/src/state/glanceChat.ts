@@ -115,6 +115,21 @@ function parts(line: string): AnswerPart[] {
   return out.length ? out : [{ text: "" }];
 }
 
+/** An answer cut mid-word: its last line without the marks that have not been closed yet, so none of them shows while it is written. */
+export function closeOpenMarks(text: string): string {
+  if ((text.match(/^\s*```/gm) ?? []).length % 2) return text;
+  const at = text.lastIndexOf("\n") + 1;
+  let line = text.slice(at);
+  if (/^\s*(\d{1,3}[.)]?|[-*•]|#{1,6}|`{1,3})\s*$/.test(line)) return text.slice(0, at);
+  line = line.replace(/\[([^[\]]*)(\](\([^)\s]*)?)?$/, "$1");
+  if ((line.match(/`/g) ?? []).length % 2) line = line.endsWith("`") ? line.slice(0, -1) : `${line}\``;
+  else {
+    line = line.replace(/([^*]|^)\*$/, "$1");
+    if ((line.match(/\*\*/g) ?? []).length % 2) line = line.endsWith("**") ? line.slice(0, -2) : `${line.trimEnd()}**`;
+  }
+  return text.slice(0, at) + line;
+}
+
 /** The answer's Markdown as a few plain shapes: paragraphs, headings, lists and code. Anything else stays as it was written. */
 export function answerBlocks(text: string): AnswerBlock[] {
   const out: AnswerBlock[] = [];

@@ -15,7 +15,7 @@ const apiMocks = vi.hoisted(() => ({
 }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 const posted = vi.hoisted(() => [] as { type: string; payload: Record<string, unknown> }[]);
-const ui = vi.hoisted(() => ({ setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() }));
+const ui = vi.hoisted(() => ({ setTitle: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() }));
 const view = vi.hoisted(() => ({ params: { noteId: "n_1" } as Record<string, unknown>, slot: "pane" }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", async () => {
@@ -175,6 +175,84 @@ describe("One surface in Notes", () => {
     await state(linked("Plan\ntheirs", 2, 1));
     expect(textarea().value).toBe("Plan\nmine");
     expect(apiMocks.update).not.toHaveBeenCalledWith("n_1", { text: "Plan\ntheirs" }, "local:ws_1");
+  });
+
+  it("a newer text that could not be saved here is not answered with the old one, and is taken when it comes again", async () => {
+    await state(linked(PLAN.text));
+    apiMocks.update.mockRejectedValueOnce(new Error("The disk is full."));
+    await state(linked("Plan\nchanged on the canvas", 2, 1));
+    expect(sent("surface.seen")).toEqual([]);
+    apiMocks.list.mockResolvedValue([PLAN, { ...PLAN, id: "n_2", text: "Other", title: "Other" }]);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await tick();
+    await state(linked("Plan\nchanged on the canvas", 2, 1));
+    expect(sent("surface.edit")).toEqual([]);
+    expect(textarea().value).toBe("Plan\nchanged on the canvas");
+  });
+
+  it("two versions kept: one line and one press; the person sees both whole and keeps one", async () => {
+    const st = linked("Plan\nfrom here", 3, 1), o = need(st.objects[0], "object");
+    apiMocks.list.mockResolvedValue([{ ...PLAN, text: "Plan\nfrom here" }]);
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await state({ on: true, objects: [{ ...o, others: [{ where: "Launch canvas", text: "Plan\nfrom the sticky" }] }] });
+    const strip = need(host.querySelector(".surface-strip"), "strip");
+    expect(strip.querySelector('[role="status"]')?.textContent).toBe("This was changed in two places at once. Both versions are kept.");
+    expect([...strip.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Choose a version"]);
+    // the link cannot be broken over the version not chosen yet
+    expect((await alsoOn("Make a separate copy"))?.disabled).toBe(true);
+    await closeMenus();
+    await act(async () => { need(button(/Choose a version/), "Choose a version").click(); });
+    await tick();
+    const dialog = need(document.querySelector('[role="dialog"]'), "dialog");
+    expect([...dialog.querySelectorAll("blockquote")].map((q) => [q.getAttribute("aria-label"), q.textContent])).toEqual([["Shown now", "Plan\nfrom here"], ["From Launch canvas", "Plan\nfrom the sticky"]]);
+    await act(async () => { need(dialog.querySelector<HTMLButtonElement>('button[aria-label="Keep this version: From Launch canvas"]'), "Keep").click(); });
+    expect(sent("surface.choose")).toEqual([{ id: "obj_abcd1", rev: 3, pick: 1 }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await state(linked("Plan\nfrom the sticky", 4, 3));
+    expect(textarea().value).toBe("Plan\nfrom the sticky");
+    expect(host.querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas");
+  });
+
+  it("a note over 4,000 characters is not put on a canvas, and says why and what to do", async () => {
+    apiMocks.list.mockResolvedValue([{ ...PLAN, text: "x".repeat(4001) }]);
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await state({ on: true, objects: [] });
+    { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(async () => { put.click(); }); }
+    await tick();
+    expect(sent("surface.put")).toEqual([]);
+    expect(ui.toastError).toHaveBeenCalledWith("Not put there: a sticky or a card holds 4,000 characters at most, and this note is longer. Shorten it, or put part of it in a new note first.");
+  });
+
+  it("a linked note that grew over 4,000 characters tells the shell once, and again when it fits", async () => {
+    apiMocks.list.mockResolvedValue([{ ...PLAN, text: "x".repeat(4001) }]);
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await state(linked(PLAN.text));
+    expect(sent("surface.long")).toEqual([{ id: "obj_abcd1", long: true }]);
+    expect(sent("surface.edit")).toEqual([]);
+    const ta = textarea();
+    ta.value = "Plan, short again";
+    await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    // saved by the pause after typing
+    await vi.waitFor(() => expect(sent("surface.edit")).toHaveLength(1), { timeout: 3000 });
+    expect(sent("surface.long").at(-1)).toEqual({ id: "obj_abcd1", long: false });
+    expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: "Plan, short again" }]);
+  });
+
+  it("a linked note that went to Trash while Notes was closed is unlinked once Notes has read its notes again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const st = linked(PLAN.text), o = need(st.objects[0], "object");
+      await state({ on: true, objects: [{ ...o, here: [{ scope: "local:ws_1", item: "n_gone", rev: 1 }] }] });
+      expect(sent("surface.unlink")).toEqual([]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+      expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "deleted" }]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("'Make a separate copy' breaks the link and leaves both texts as they are", async () => {

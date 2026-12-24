@@ -61,6 +61,8 @@ export interface TeamRecords {
   onState(cb: () => void): () => void;
   /** The store an app's table uses. It stays the same object when sharing goes on or off. */
   store(table: string): RecordStore;
+  /** One change, sent now or not at all: it settles only once the Portal has it. For a caller that is told the outcome. */
+  now(table: string, id: string, value: RecordValue | null): Promise<void>;
   /** Who uses the app here, as the workspace knows them. */
   me(): { id: string; name: string };
   /** Who uses the shared records and may change them, by name. Nobody while the records are private. */
@@ -71,6 +73,8 @@ export interface TeamRecords {
   join(): Promise<void>;
   leave(): Promise<void>;
   /** For everyone. `keepCopy` first copies the shared records this device does not have; `remove` deletes them from the Portal. */
+  /** Delete what was shared before and is kept out of sight. */
+  deleteKept(): Promise<void>;
   stop(o: { keepCopy?: boolean; remove?: boolean }): Promise<void>;
   /** Say something in the line above the app, until the person has read it. */
   say(message: string): void;
@@ -95,7 +99,7 @@ const KEY_RE = /^[a-z0-9]{2,16}$/;
 const TABLE_RE = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const RETRY_MS = 30_000;
 /** What one room holds (crates/mini-portal/src/service/collab.rs `MAX_ROOM_ENTRIES`). */
-const ROOM_ROWS = 2000;
+const ROOM_ROWS = 2000, ENTRY_BYTES = 64 * 1024, ROOM_BYTES = 4 * 1024 * 1024;
 const FULL = "There is no more room in this shared table. Remove records nobody needs.";
 
 export const READ_ONLY = "You can look at these records but not change them.";
@@ -104,13 +108,13 @@ const OFFLINE = "You are offline. Try again when you are connected.";
 const OPENING = "The shared records are still opening. Try again in a moment.";
 const NO_TEAM = "Open this app in a team workspace to share its records.";
 
-interface Sharing { on: boolean; by: { id: string; name: string }; at: number }
+interface Sharing { on: boolean; by: { id: string; name: string }; at: number; /** Stopped, and the records were deleted. */ gone?: true }
 /** What this device remembers about the app in this workspace: enough to open the app offline as it was. */
-interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string> }
+interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string>; /** The round this person shared with their own records, until those are on their way. */ copying?: number }
 
 function readSharing(x: unknown): Sharing | null {
   if (!isRecord(x) || typeof x.on !== "boolean" || typeof x.at !== "number" || !isRecord(x.by)) return null;
-  return { on: x.on, at: x.at, by: { id: String(x.by.id ?? ""), name: String(x.by.name ?? "").slice(0, 80) } };
+  return { on: x.on, at: x.at, by: { id: String(x.by.id ?? ""), name: String(x.by.name ?? "").slice(0, 80) }, ...(x.on === false && x.gone === true ? { gone: true } : {}) };
 }
 
 /** The people who use the shared records, one entry each beside `sharing`: `p-<id>`. */
@@ -170,19 +174,21 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   const remember = async (s: CollabScope) => {
     try { await host.kv.set(memoryKey(s), known, workspace()); } catch { /* the workspace moved on, or storage is full: only offline opens lose by it */ }
   };
+  /** What this person chose is one choice for the app, also when it is open twice on this device: the last one said holds. */
+  const recall = async (s: CollabScope) => {
+    try { const saved = await host.kv.get<Remembered>(memoryKey(s), workspace()); if (isRecord(saved) && team === s) known = saved as Remembered; } catch { /* the workspace moved on */ }
+  };
   /**
    * `team/v1/in-use` says where the shared copy is on this device while it is what this person uses. The app's actions run with no
    * page open (apps/builder/src/core/app/records.ts), and this is how they know which records are meant.
    */
-  let marked: string | undefined;
   const mark = async () => {
     const want = using === "team" && team ? `collab/v1/t/${team.key}/${key}.t-` : "", k = "team/v1/in-use";
     try {
-      if (marked === undefined) { const m = await host.kv.get<{ at?: string }>(k, workspace()); marked = m?.at ?? ""; }
-      if (marked === want) return;
-      await (want ? host.kv.set(k, { at: want }, workspace()) : host.kv.delete(k, workspace()));
-      marked = want;
-    } catch { marked = undefined; /* the workspace moved on: read again there */ }
+      // Read each time: the app may be open twice here, and both keep this.
+      const m = await host.kv.get<{ at?: string }>(k, workspace());
+      if ((m?.at ?? "") !== want) await (want ? host.kv.set(k, { at: want }, workspace()) : host.kv.delete(k, workspace()));
+    } catch { /* the workspace moved on: it is looked at again there */ }
   };
   const teamHost: CollabHost = {
     ...host,
@@ -218,6 +224,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   async function read(): Promise<void> {
     const s = team, mine = ++reads;
     if (!s) return;
+    await recall(s);
+    if (mine !== reads || team !== s) return;
     let r: Record<string, unknown>;
     try { r = await request<Record<string, unknown>>("GET", path(s, CONTROL)); }
     catch (e) {
@@ -373,13 +381,13 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     call(stateSubs);
     if (was !== using) for (const subs of tableSubs.values()) call(subs);
   }
-  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); if (team && using === "team" && rooms) await enrol(team, true); });
+  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); if (team && using === "team" && rooms) { await enrol(team, true); await copyIn(team).catch((e) => { notice = plain(e).message; call(stateSubs); }); } });
 
   /** The workspace this app is open in: what this device remembers of it. The Portal is asked after, so an app never waits for it to open. */
   async function enter() {
     closeRooms();
     reads++;
-    using = "mine"; known = {}; offline = false; removed = false; notice = undefined; marked = undefined;
+    using = "mine"; known = {}; offline = false; removed = false; notice = undefined;
     const s = host.scope();
     if (s.kind === "personal" || !s.account || !s.self?.id) { team = null; return; }
     team = workspaceScope(s, s.role, s.capabilities.canWrite);
@@ -395,6 +403,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (id.slice(id.lastIndexOf("/") + 1) === CONTROL) void check();
   });
   for (const type of ["portal.resync", "hello", "events.lagged"]) hear(type, () => { if (team) void check(); });
+  const offLocal = host.onLocal?.((m) => { if (m.room === CONTROL && m.scopeKey === team?.key) void check(); });
+  if (offLocal) offs.push(offLocal);
   offs.push(host.onScope((s) => {
     const next = s.kind === "personal" ? null : workspaceScope(s, s.role, s.capabilities.canWrite).key;
     if (next !== (team?.key ?? null)) void step(async () => { await enter(); call(stateSubs); for (const subs of tableSubs.values()) call(subs); await settle(); await read(); await settle(); });
@@ -464,7 +474,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       using, undecided: shared && known.choice?.round !== s.at,
       readOnly: open.length > 0 && open.every((r) => r.readOnly), offline: offline || open.some((r) => r.status === "offline"), removed, opening: using === "team" && !rooms,
       canShare: canWrite, canStop: shared && canWrite && (known.canManage === true || s.by.id === me().id), canDelete: canWrite && known.canManage === true,
-      kept: !!team && s?.on === false,
+      kept: !!team && s?.on === false && !s.gone,
       ...(notice ? { notice } : {}),
       unsent: open.reduce((n, r) => n + r.unsent().length, 0),
     };
@@ -479,13 +489,62 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (round === undefined) throw new Error("Nobody is sharing this app's records.");
     known = { ...known, choice: { round, using: which } };
     await remember(s);
+    // The app's other panes here follow at once.
+    host.post?.("collab.local", { room: CONTROL, scopeKey: s.key, payload: { k: "choice" } });
     await settle();
     await enrol(s, which === "team");
+  }
+
+  /** Refused before anything is sent: more than a shared table takes. */
+  async function fits() {
+    for (const t of tables) {
+      const rows = await mine(t).load();
+      if (rows.length > ROOM_ROWS) throw new Error(`A shared table holds ${ROOM_ROWS.toLocaleString("en-US")} records, and this app has ${rows.length.toLocaleString("en-US")} in one. Remove some, or share without them.`);
+      const sizes = rows.map((r) => new TextEncoder().encode(JSON.stringify(r.value)).length);
+      if (sizes.some((n) => n > ENTRY_BYTES)) throw new Error("One of your records is too large to share. Make it shorter, or share without them.");
+      if (sizes.reduce((n, x) => n + x, 0) > ROOM_BYTES) throw new Error("Your records are too large to share together. Remove some, or share without them.");
+    }
+  }
+  /** This person's own records, into the ones they just shared. Offline they wait like any change; after a crash it goes on. */
+  async function copyIn(s: CollabScope) {
+    if (known.copying === undefined || known.copying !== known.sharing?.at || !rooms) return;
+    try {
+      for (const t of tables) {
+        const room = rooms.get(t), rows = (await mine(t).load()).filter((r) => !room?.get(r.id));
+        if (room && rows.length) await room.batch(rows.map((r) => ({ op: "set" as const, id: r.id, value: r.value })));
+      }
+    } catch (e) { throw new Error(`Sharing is on, but not all of your records went along: ${plain(e).message} They are still on this device.`); }
+    finally {
+      const { copying: _done, ...rest } = known;
+      known = rest;
+      await remember(s);
+    }
+  }
+  async function erase(s: CollabScope) {
+    const left = "Sharing is off, but the shared records could not be deleted. Press Share to find Delete the ones shared before.";
+    try { for (const t of tables) await request("DELETE", path(s, roomName(t))); } catch { throw new Error(left); }
+    if (known.sharing && !(await write(s, { ...known.sharing, on: false, gone: true }).catch(() => false))) throw new Error(left);
+    call(stateSubs);
   }
 
   return {
     state, me,
     people: () => (using === "team" ? Object.entries(known.people ?? {}).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) : []),
+    async now(t, id, value) {
+      const s = team, room = roomOf(t);
+      if (!s || using !== "team") throw new Error("These records are not shared.");
+      if (!room) throw new Error(OPENING);
+      if (room.readOnly) throw new Error(READ_ONLY);
+      const seq = room.get(id)?.seq ?? 0;
+      // Half a number: this device's own change to it is still on its way.
+      if (!Number.isSafeInteger(seq)) throw new Error("This record is still being saved. Try again in a moment.");
+      let r: Record<string, unknown>;
+      try { r = await request<Record<string, unknown>>("POST", path(s, roomName(t), "/ops"), { session: `now_${Math.random().toString(36).slice(2)}`, ops: [value ? { op: "set", id, value, ifSeq: seq } : { op: "del", id, ifSeq: seq }] }); }
+      catch (e) { const why = plain(e); throw why.message === OFFLINE ? new Error("The workspace cannot be reached right now, so nothing was changed. Try again later.") : why; }
+      if (Array.isArray(r.applied) && r.applied.length === 1) return;
+      const code = Array.isArray(r.rejected) && isRecord(r.rejected[0]) ? String(r.rejected[0].code) : "";
+      throw new Error(code === "conflict" ? CHANGED_FIRST : code === "forbidden" ? READ_ONLY : "The change was not saved. Try again.");
+    },
     onState(cb) { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; },
     store,
     async countMine() { return (await Promise.all(tables.map((t) => mine(t).load()))).reduce((n, rows) => n + rows.length, 0); },
@@ -496,32 +555,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const s = needTeam();
       if (offline) { call(stateSubs); throw new Error(OFFLINE); }
       if (!known.sharing?.on) {
-        if (copy) for (const t of tables) {
-          const n = (await mine(t).load()).length;
-          if (n > ROOM_ROWS) throw new Error(`A shared table holds ${ROOM_ROWS.toLocaleString("en-US")} records, and this app has ${n.toLocaleString("en-US")} in one. Remove some, or share without them.`);
-        }
-        const added: [CollabRoom<RecordValue, unknown>, string][] = [];
-        try {
-          if (copy) {
-            const open = await openRooms();
-            for (const t of tables) {
-              const room = open.get(t), rows = (await mine(t).load()).filter((r) => !room?.get(r.id));
-              if (!room || !rows.length) continue;
-              if (!live(room)) throw new Error(OFFLINE);
-              await room.batch(rows.map((r) => ({ op: "set" as const, id: r.id, value: r.value })), { onApplied: (i) => { const r = rows[i]; if (r) added.push([room, r.id]); } });
-            }
-          }
-          const at = Math.max(Date.now(), (known.sharing?.at ?? 0) + 1);
-          if (!(await write(s, { on: true, by: me(), at }))) { await read(); if (!known.sharing?.on) throw new Error("Someone else changed this first. Try again."); }
-        } catch (e) {
-          // All or nothing: what was copied before it failed is taken back, and sharing stays off.
-          await Promise.allSettled(added.map(([room, id]) => room.remove(id)));
-          notice = undefined;
-          await settle();
-          throw plain(e);
-        }
+        if (copy) await fits();
+        const at = Math.max(Date.now(), (known.sharing?.at ?? 0) + 1);
+        // The switch first, straight to the Portal: until everyone may see them, no record of this person leaves the device,
+        // and none waits in a queue where a later share could send it.
+        if (!(await write(s, { on: true, by: me(), at }))) { await read(); if (!known.sharing?.on) throw new Error("Someone else changed this first. Try again."); }
       }
+      if (copy && known.sharing) { known = { ...known, copying: known.sharing.at }; await remember(s); }
       await choose(s, "team");
+      await copyIn(s);
     }),
     join: () => step(async () => choose(needTeam(), "team")),
     leave: () => step(async () => choose(needTeam(), "mine")),
@@ -533,10 +575,11 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (keepCopy) {
         const open = await openRooms();
         for (const t of tables) {
-          const ids = async () => new Set((await mine(t).load()).map((r) => r.id));
-          const have = await ids(), wantedRows = (open.get(t)?.entries() ?? []).filter((e) => !have.has(e.id));
+          // Records this person shared are here twice: the newer of the two stays, which is what the team made of it.
+          const have = new Map((await mine(t).load()).map((r) => [r.id, r.at ?? 0]));
+          const wantedRows = (open.get(t)?.entries() ?? []).filter((e) => (have.get(e.id) ?? -1) < e.at);
           await Promise.all(wantedRows.map((e) => mine(t).set(e.id, e.value)));
-          const now = await ids();
+          const now = new Set((await mine(t).load()).map((r) => r.id));
           if (wantedRows.some((e) => !now.has(e.id))) throw new Error("Your copy could not be saved, so sharing is still on. Try again.");
         }
       }
@@ -546,9 +589,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       // Sharing again asks everyone again: nobody counts as using them until they join.
       const ops = Object.keys(known.people ?? {}).map((id) => ({ op: "del", id: PERSON + id }));
       if (ops.length) await request("POST", path(s, CONTROL, "/ops"), { session: `share_${Math.random().toString(36).slice(2)}`, ops }).catch(() => {});
-      if (!remove) return;
-      try { for (const t of tables) await request("DELETE", path(s, roomName(t))); }
-      catch { throw new Error("Sharing is off, but the shared records could not be deleted. Try again."); }
+      if (remove) await erase(s);
+    }),
+    deleteKept: () => step(async () => {
+      await read();
+      const s = needTeam(), can = state();
+      if (offline) throw new Error(OFFLINE);
+      if (!can.kept) return;
+      if (!can.canDelete) throw new Error("Only an owner or admin can delete the shared records.");
+      await erase(s);
     }),
     opened: opened.then(() => {}), checked: checked.then(() => {}),
     say(message) { notice = message; call(stateSubs); },
