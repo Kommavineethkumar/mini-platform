@@ -9,7 +9,7 @@ import { type HiddenPart, type HiddenStore, letGoScript, type PageParts, partsFo
 import { KV, type Tab } from "./core/types";
 import { heldSites, hiddenSites, hidePartsOn, mayHideParts, pageParts } from "./hidePartsLab";
 import { mini } from "./mini";
-import { pages, visible } from "./pages";
+import { pageColorAgain, pages, visible } from "./pages";
 import { siteKey } from "./siteLayout";
 import { activeTab, tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
@@ -46,6 +46,9 @@ function setState(tabId: string, p: PageParts | undefined) {
   if (p && JSON.stringify(now[tabId]) === JSON.stringify(p)) return;
   const { [tabId]: _old, ...rest } = now;
   pageParts.value = p ? { ...rest, [tabId]: p } : rest;
+  // A bar at the top of the page may have given Mini's own bar its colour. It folds away first (core/hideParts.page.js).
+  const count = (x: PageParts | undefined) => (x && x.mode !== "off" ? Object.values(x.parts).filter((y) => y.state === "hidden").length : 0);
+  if (viewOf(tabId) && count(p) !== count(now[tabId])) setTimeout(() => pageColorAgain(tabId, true), 300);
 }
 const ask = async (wvId: string, script: string): Promise<PageParts | null> => readPage(await wv.eval(wvId, script).catch(() => null));
 

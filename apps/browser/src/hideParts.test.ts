@@ -6,11 +6,11 @@ import { type HiddenPart, HIDE_KEY, pageMark, partPlace, partsFor, PARTS_MAX, re
 
 const h = vi.hoisted(() => ({
   evals: [] as { id: string; what: string; script: string }[], kv: new Map<string, unknown>(), hear: [] as ((e: unknown) => void)[], fail: false, answer: undefined as unknown, taken: undefined as unknown,
-  pick: undefined as undefined | { onChange(s: unknown): void; onEnd(how: string): void }, stopped: 0, workspace: "w",
+  pick: undefined as undefined | { onChange(s: unknown): void; onEnd(how: string): void }, stopped: 0, workspace: "w", colour: [] as string[],
 }));
 const mark = (words: string) => ({ tag: "div", id: "", cls: ["promo"], stems: [], attrs: [], role: "", name: "", head: "", words, src: "", nth: 1, up: [], lay: "flow", one: true });
 vi.mock("./state", () => ({ tabs: signal({ tabs: [], activeId: null }), settings: signal({ labsHideParts: false }), activeTab: signal(null) }));
-vi.mock("./pages", () => ({ pages: signal({}), visible: signal(true), evalIn: async (_t: string, s: string) => { h.evals.push({ id: "pick", what: /t\.step\(/.test(s) ? "step" : "take", script: s }); return h.taken; } }));
+vi.mock("./pages", () => ({ pages: signal({}), visible: signal(true), pageColorAgain: (id: string) => { h.colour.push(id); }, evalIn: async (_t: string, s: string) => { h.evals.push({ id: "pick", what: /t\.step\(/.test(s) ? "step" : "take", script: s }); return h.taken; } }));
 vi.mock("./partsPicker", () => ({ pickParts: async (_t: string, o: never) => { h.pick = o; return { stop: () => { h.stopped++; }, key: () => {}, drop: () => {}, widen: () => {} }; } }));
 vi.mock("./webview", () => ({ wv: {
   onEvent: (fn: (e: unknown) => void) => { h.hear.push(fn); return () => { h.hear.splice(h.hear.indexOf(fn), 1); }; },
@@ -45,7 +45,7 @@ let stop: () => void = () => {};
 
 beforeEach(() => {
   pick.stopHiding(); stop(); live.resetHidePartsForTests();
-  Object.assign(h, { evals: [], fail: false, answer: undefined, stopped: 0, workspace: "w", taken: { ok: true, part: { d: mark("Winter sale"), kind: "box", box: { x: 0, y: 0, w: 1, h: 0.05 } } } }); h.kv.clear();
+  Object.assign(h, { evals: [], colour: [], fail: false, answer: undefined, stopped: 0, workspace: "w", taken: { ok: true, part: { d: mark("Winter sale"), kind: "box", box: { x: 0, y: 0, w: 1, h: 0.05 } } } }); h.kv.clear();
   must(settings).value = { labsHideParts: true }; put([news]);
 });
 const begin = async () => { stop = live.startHideParts(); await settle(); };
@@ -58,6 +58,8 @@ describe("which pages", () => {
     expect(what("a")[0]).toBe("set"); expect(what("b")).toEqual([]);
     expect(lab.pageParts.value.a?.parts).toEqual({ [id(1)]: { state: "hidden" } });
     expect(lab.hiddenHere("a")).toEqual({ count: 1, paused: false });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(h.colour).toEqual(["a"]); // Mini's bar had the colour of the bar that went.
   });
   it("a private tab is not given what was kept, and an Agent's tab never anything", async () => {
     h.kv.set("browser.hiddenParts", { "news.example": [part(1)] });
