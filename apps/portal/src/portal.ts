@@ -1836,6 +1836,11 @@ export const projectSearch = async (p: string, q: string, signal?: AbortSignal):
 };
 /** One task through the normal checks (`GET /tasks/{id}`). */
 export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask({ ...(r?.task ?? r), ...r?.standing }); };
+/** A new task on a workspace's or a project's board, through the board's own checks. `assignee` is an address of this portal. */
+export const createTask = async (at: { workspace: string; project?: string }, t: { title: string; notes?: string; due?: string; assignee?: string }): Promise<OrgTask> => {
+  const r: any = await req("POST", at.project ? `/projects/${enc(at.project)}/tasks` : `/workspaces/${enc(at.workspace)}/tasks`, t);
+  return normTask(r?.task ?? r);
+};
 export const deleteSnapshot = (org: string, id: string, targetAccount: string) =>
   req("DELETE", `/orgs/${enc(org)}/snapshots/${enc(id)}`, undefined, targetAccount);
 /** `POST /orgs/{o}/snapshots/{id}/pin`: pin a project-scoped snapshot to its project's home, or unpin it (Prompt 21). */

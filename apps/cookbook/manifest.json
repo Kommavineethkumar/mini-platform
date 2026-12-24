@@ -2640,6 +2640,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "cookbook.launcher.dishes.v1"
+    },
     "commands": [
       {
         "id": "dish",
@@ -2677,7 +2680,8 @@
             "title": "2 onions",
             "required": true
           }
-        ]
+        ],
+        "fallback": true
       }
     ]
   },

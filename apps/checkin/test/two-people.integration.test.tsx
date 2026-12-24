@@ -8,6 +8,7 @@ import { KEY, ROOM as DAYS, type DaysValue } from "../src/checkinDays";
 import { REMIND, reminderId } from "../src/dayReminder";
 import { key } from "../src/service";
 import { clearedId, helpId, ROOM as WAY, wayKey, type WayValue } from "../src/openBlockers";
+import { KEY as ASKED, ROOM as ASKS, type QuestionsValue } from "../src/questions";
 import { ROOM, saidKey, type SignValue } from "../src/signoffs";
 
 const APP = "dev.mini.checkin", BOARD = "dev.mini.teamboard";
@@ -442,5 +443,81 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release on one person’s screen open
     await act(async () => { sb.to.open?.("release:gone"); });
     await pb.says("That release is not among this project’s open milestones any more.");
     expect(pb.root.querySelector<HTMLSelectElement>("select")?.value).toBe(other?.value);
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a team’s own questions are one list for everyone, and what somebody is answering outlives a change of them", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  try {
+    const [a, b, v] = await Promise.all(["Asha", "Ben", "Vic"].map(n => t.of(n).mini(APP))) as [Mini, Mini, Mini];
+    // The offer comes once somebody has checked in.
+    await t.admin("POST", `/projects/${t.project}/updates`, { health: "on_track", body: "## Completed\n- Set up\n\n## Up next\nNone\n\n## Blockers\nNone", syncProjectHealth: false });
+    const [pa, pb, pv] = [await pageOf(a), await pageOf(b), await pageOf(v)];
+    const put = (el: HTMLInputElement | HTMLTextAreaElement, text: string) => act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    const rows = (p: Page) => [...p.root.querySelectorAll<HTMLInputElement>(".asks-edit input")];
+    const asked = (p: Page) => [...p.root.querySelectorAll(".asked-field label")].map(l => l.textContent);
+    const answer = (p: Page, words: string) => [...p.root.querySelectorAll(".asked-field")].find(f => f.querySelector("label")?.textContent === words)?.querySelector("textarea");
+    const lineOf = (p: Page) => p.root.querySelector(".asks .who-line")?.textContent ?? "";
+    const learn = "What did you learn?", help = "Who helped you?", surprise = "What surprised you?";
+
+    // Both write the first question in the same moment. One is kept; the other sees both together, and nothing is lost.
+    for (const [p, words] of [[pa, learn], [pb, help]] as const) {
+      await p.press("Add your team’s own questions");
+      await put(await until("a question", () => rows(p)[0]), words);
+    }
+    const both = [await until("Asha’s", () => pa.button("Ask everyone")), await until("Ben’s", () => pb.button("Ask everyone"))];
+    for (const x of both) x.click();
+    await until("one list for Vic", () => /^Launch also asks 1 question$/.test(lineOf(pv)));
+    const second = await until("who was second", () => [pa, pb].find(p => p.root.querySelector(".asks-together")));
+    const [first, kept, mine] = second === pb ? ["Asha", learn, help] : ["Ben", help, learn];
+    expect(second.root.querySelector(".asks-together")?.textContent).toBe(`${first} changed the questions first. It is “${kept}” now. Yours are put together with that below. Nothing is saved yet: look it over, then save.`);
+    expect(rows(second).map(r => r.value)).toEqual([kept, mine]);
+    await second.press("Save for everyone");
+    for (const p of [pa, pb]) await until("both questions in the form", () => asked(p).join() === [kept, mine].join());
+    await until("two for Vic", () => /2 questions$/.test(lineOf(pv)));
+    expect(asked(pv)).toEqual([]);
+    expect(pv.button("Change questions")).toBeUndefined();
+
+    // Ben is answering both while Asha rewords one and takes the other out.
+    await put(await until("Ben’s first box", () => answer(pb, learn)), "Ask for the keys early");
+    await put(await until("Ben’s second box", () => answer(pb, help)), "Asha\n## and Cara");
+    if (!pa.button("Change questions")) await act(async () => { pa.root.querySelector<HTMLElement>(".asks .who-line")?.click(); });
+    await pa.press("Change questions");
+    await until("her rows", () => rows(pa).length === 2);
+    await pa.press(`Take out “${help}”`);
+    await put(await until("the row left", () => rows(pa)[0]), surprise);
+    await pa.press("Save for everyone");
+    await pb.says(`Your team now asks “${surprise}”.`);
+    await pb.says("Your team does not ask this any more.");
+    expect([answer(pb, learn)?.value, answer(pb, help)?.value]).toEqual(["Ask for the keys early", "Asha\n## and Cara"]);
+    await until("Post check-in", () => pb.button("Post check-in")?.disabled === false);
+    await pb.press("Post check-in");
+
+    await pb.says("Check-in posted.");
+
+    // It is posted under the words he answered, and the Portal holds ordinary text. Vic opens Check-ins again and reads it.
+    await pv.leave();
+    const again = await pageOf(v);
+    await again.says("Ask for the keys early");
+    const { updates } = await v.portal.request<{ updates: { body: string }[] }>(t.of("Vic").account, "GET", `projects/${t.project}/updates`);
+    // The one the team still asks comes first, whoever wrote theirs first at the start.
+    const body = updates.map(u => u.body).find(text => text.includes("keys early"));
+    expect(body).toBe(`# Check-in\n\n## Completed\nNone\n\n## Up next\nNone\n\n## Blockers\nNone\n\n## ${learn}\nAsk for the keys early\n\n## ${help}\nAsha\n\\## and Cara`);
+    await until("the new question alone for Ben", () => asked(pb).join() === surprise);
+    expect(answer(pb, surprise)?.value).toBe("");
+
+    // The answer is found under the question as it reads now, by the viewer too, who sees who changed it.
+    await until("one question for Vic", () => /1 question$/.test(lineOf(again)));
+    await act(async () => { again.root.querySelector<HTMLElement>(".asks .who-line")?.click(); });
+    await until("who changed it", () => again.root.querySelector(".asks")?.textContent?.includes("Asha changed this last, today."));
+    await again.press(`Read 1 answer to “${surprise}”`);
+    const page = await until("the answers", () => document.querySelector('[role="dialog"] .given li'));
+    expect(page.textContent).toBe(`Ask for the keys earlyBen, today, when it read “${learn}”`);
+
+    // The room holds that one list, and Portal refuses a viewer’s write to it.
+    const room = await v.collab.room<QuestionsValue>(ASKS), entry = await until("the room", () => room.get(ASKED));
+    expect(entry.value.list).toEqual([{ id: expect.any(String), words: surprise, was: [learn] }]);
+    await expect(room.update(ASKED, { ...entry.value, list: [] }, { ifSeq: entry.seq })).rejects.toThrow();
+    expect(room.get(ASKED)?.value.list).toHaveLength(1);
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
