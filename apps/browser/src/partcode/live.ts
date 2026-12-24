@@ -10,6 +10,7 @@ import { evalIn } from "../pages";
 import { tabs } from "../state";
 import { type PagePart, readPart } from "./core";
 import { mayOpenPartCode, partCodeOn } from "./door";
+import { pageLookOn } from "../pagelook/door";
 import { pageWordsOn } from "../pagewords/door";
 import source from "./page/part.js?raw";
 import { asData, bodyOf } from "./page/raw";
@@ -23,8 +24,8 @@ export const partScript = (at: At, n: number): string => `${bodyOf(source)}(${as
 /** Take the answer to ask `n`, once. */
 export const takeScript = (n: number): string => `(function(){var s=window.__miniPart;if(!s||s.n!==${n})return null;if(!s.done)return{done:false};delete window.__miniPart;return{done:true,part:s.part}})()`;
 
-/** Its own switch, or the one that changes words, which leads here when it is not sure where they are. */
-const on = (): boolean => partCodeOn.peek() || pageWordsOn.peek();
+/** Its own switch, or one that changes the page and leads here when it is not sure where that is written. */
+const on = (): boolean => partCodeOn.peek() || pageWordsOn.peek() || pageLookOn.peek();
 const tabOf = (tabId: string) => tabs.peek().tabs.find((t) => t.id === tabId);
 
 export interface PartDeps {

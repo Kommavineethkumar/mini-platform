@@ -268,6 +268,47 @@
       "handler": "worker"
     },
     {
+      "id": "editor.look.change.v1",
+      "title": "Change how part of a page looks in its style sheet",
+      "description": "Finds the one rule with this selector in the workspace's style sheets and writes new values for its colors, text size, room and corners. Writes nothing when no sheet has it or several do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": { "type": "string", "maxLength": 1000, "description": "The rule's selector as the page has it" },
+          "media": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "The conditions of the @media rules round it" },
+          "set": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "prop": { "type": "string", "enum": ["color", "background-color", "font-size", "font-weight", "padding", "border-radius", "gap", "opacity", "text-align"] },
+                "value": { "type": ["string", "null"], "description": "Null takes the declaration out" }
+              },
+              "required": ["prop", "value"]
+            }
+          },
+          "file": { "type": "string", "maxLength": 1000, "description": "The style sheet the page names, when it names one" },
+          "exact": { "type": "boolean", "description": "Only in that file" }
+        },
+        "required": ["selector", "set"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" },
+          "was": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["state"]
+      },
+      "preview": { "kind": "text", "template": "Changes how {selector} looks in the one style sheet that has it" },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "editor.files.recent.v1",
       "title": "List the files open in the editor",
       "description": "The workspace files the Editor has open in this workspace (from its remembered tabs; never draft text), the one in front first. With \"path\", only whether that file still exists.",

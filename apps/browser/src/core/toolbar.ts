@@ -83,6 +83,8 @@ export interface ToolbarInput {
   partCode?: boolean;
   /** Labs, Change the words on your page: this page is one of theirs. */
   pageWords?: boolean;
+  /** Labs, Change how it looks: the same. */
+  pageLook?: boolean;
   /** Labs, Live cards for websites: this page can have a card (siteCards.ts `mayHaveCard`). */
   liveCard?: boolean;
   /** Labs, Translate a page: this tab's words may be translated (src/translateLab.ts): the menu offers Translate page. */
@@ -170,6 +172,7 @@ const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page
 const MENU_RECORD_CHECK: ToolbarMenuEntry = { id: "menu:recordCheck", label: "Record a page check", icon: "play" };
 const MENU_PART_CODE: ToolbarMenuEntry = { id: "menu:partCode", label: "Open the code for a part…", icon: "code" };
 const MENU_PAGE_WORDS: ToolbarMenuEntry = { id: "menu:pageWords", label: "Change words on this page…", icon: "edit" };
+const MENU_PAGE_LOOK: ToolbarMenuEntry = { id: "menu:pageLook", label: "Change how a part looks…", icon: "sliders" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_TRANSLATE: ToolbarMenuEntry = { id: "menu:translate", label: "Translate page", icon: "globe" };
@@ -304,6 +307,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.partCode) m.push(MENU_PART_CODE);
   if (i.web && !i.standalone && i.pageWords) m.push(MENU_PAGE_WORDS);
+  if (i.web && !i.standalone && i.pageLook) m.push(MENU_PAGE_LOOK);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
   if (i.web && !i.standalone && i.liveCard) m.push(MENU_CARD_PARTS, MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);

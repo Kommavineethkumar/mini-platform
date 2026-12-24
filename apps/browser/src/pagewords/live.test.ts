@@ -18,7 +18,7 @@ const invoke = vi.fn(), showCode = vi.fn();
 const deps = () => {
   let turn = 0;
   return {
-    evalIn: async (_: string, script: string) => { const a = JSON.parse(/\)\((\{[^()]*\})\)$/.exec(script)?.[1] ?? "{}") as Record<string, unknown>; asked.push(a); if (gone && a.do === "say") return null; if (a.do === "undo" || a.do === "say") return { on: true, editing: false, changes: [], acts: [] }; turn++; return { on: turn < 4, editing: false, changes: turn === 2 ? [change] : [], acts: turn === 3 ? acts : [] }; },
+    evalIn: async (_: string, script: string) => { const a = JSON.parse(/\)\((\{"do"[^()]*\}), (?:null|\()/.exec(script)?.[1] ?? "{}") as Record<string, unknown>; asked.push(a); if (gone && a.do === "say") return null; if (a.do === "undo" || a.do === "say") return { on: true, editing: false, changes: [], acts: [] }; turn++; return { on: turn < 4, editing: false, changes: turn === 2 ? [change] : [], acts: turn === 3 ? acts : [] }; },
     invoke, showCode, sleep: () => new Promise<void>((r) => setTimeout(r, 1)), accent: () => "blue", toast,
     part: async () => ({ v: 1 as const, url: "", tag: "h1", file: { path: "/src/Hero.jsx", line: 9 } }),
   };

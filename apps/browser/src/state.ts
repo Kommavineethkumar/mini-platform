@@ -66,6 +66,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
   if (typeof raw.labsPartCode === "boolean") s.labsPartCode = raw.labsPartCode;
   if (typeof raw.labsPageWords === "boolean") s.labsPageWords = raw.labsPageWords;
+  if (typeof raw.labsPageLook === "boolean") s.labsPageLook = raw.labsPageLook;
   if (typeof raw.labsPractice === "boolean") s.labsPractice = raw.labsPractice;
   if (typeof raw.labsMarkup === "boolean") s.labsMarkup = raw.labsMarkup;
   if (typeof raw.labsCollect === "boolean") s.labsCollect = raw.labsCollect;

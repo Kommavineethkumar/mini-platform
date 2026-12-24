@@ -161,6 +161,7 @@ import { canLassoRegion } from "../core/regionLasso";
 import { markUp, markupOn } from "../markup/door";
 import { guideBegun, guideOn, makeGuide } from "../guide/door";
 import { codeOfPart, offersPartCode } from "../partcode/door";
+import { lookOfPage, offersPageLook } from "../pagelook/door";
 import { offersPageWords, wordsOfPage } from "../pagewords/door";
 import { canCollect, collectBegun, collectFrom, collectOn } from "../collect/door";
 import { TabStrip } from "./TabStrip";
@@ -1412,6 +1413,7 @@ export function Main() {
     designPick: canPointOut,
     partCode: mode.value !== "iframe" && !covered && offersPartCode(tab),
     pageWords: mode.value !== "iframe" && !covered && offersPageWords(tab),
+    pageLook: mode.value !== "iframe" && !covered && offersPageLook(tab),
     practice: canPractice,
     pageChecks: !settings.value.labsPageChecks ? undefined : web && tab && !tab.private && !tab.agent ? "record" : "list",
     translate: canTranslate,
@@ -1566,6 +1568,7 @@ export function Main() {
         case "menu:liveCard": if (tab) void editCard(tab.id); break;
         case PART_CODE_ITEM: case "menu:partCode": if (tab) void codeOfPart(tab.id); break;
         case "menu:pageWords": if (tab) void wordsOfPage(tab.id); break;
+        case "menu:pageLook": if (tab) void lookOfPage(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case "menu:markPage": if (tab) markUp(tab.id); break;
@@ -2029,6 +2032,7 @@ export function Main() {
             {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
             {tab && !standalone && mode.value !== "iframe" && offersPartCode(tab) && <MenuItem icon="code" onClick={() => { setMenu(null); void codeOfPart(tab.id); }}>Open the code for a part…</MenuItem>}
             {tab && !standalone && mode.value !== "iframe" && offersPageWords(tab) && <MenuItem icon="edit" onClick={() => { setMenu(null); void wordsOfPage(tab.id); }}>Change words on this page…</MenuItem>}
+            {tab && !standalone && mode.value !== "iframe" && offersPageLook(tab) && <MenuItem icon="sliders" onClick={() => { setMenu(null); void lookOfPage(tab.id); }}>Change how a part looks…</MenuItem>}
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
             {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="plus" onClick={() => { setMenu(null); void pickCard(tab.id); }}>Make a live card from parts of this page…</MenuItem>}
             {detailsOn.value && <MenuItem icon="user" onClick={() => { const { x, y } = menu; setMenu(null); openDetails(tab, x, y); }}>{detailsRow(tab)}</MenuItem>}

@@ -8,6 +8,7 @@ import { recentKey } from "./recent";
 import { readWork, workKey } from "./lastWork";
 import { recentScreen } from "./launcherScreen";
 import type { GitStatus, LauncherAnswer, WidgetData } from "@mini/types";
+import { changeLook, type LookAnswer, type LookAsk } from "./pagelook/change";
 import { changeInFiles, type WordsAnswer, type WordsAsk } from "./pagewords/change";
 import { readSession, sessionKey } from "./session";
 import { madeKey, readMade, withMade } from "./place";
@@ -21,6 +22,7 @@ export type EditorActions = {
   "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean; kinFrom?: string; expectedSha256?: string }; output: { path: string; bytes: number; undo?: EditorUndo } };
   "editor.write.undo.v1": { input: { id: string; path: string; writtenHash: string }; output: { path: string; bytes: number; restored: true; undo?: EditorUndo } };
   "editor.words.change.v1": { input: WordsAsk; output: WordsAnswer };
+  "editor.look.change.v1": { input: LookAsk; output: LookAnswer };
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
   "editor.widget.recent.v1": { input: Record<string, never>; output: ReturnType<typeof recentWidget> };
@@ -150,6 +152,21 @@ async function checkExpected(ctx: WorkerCtx, rel: string, expected: unknown): Pr
   if ((await sha256Hex(held)) !== want) throw refuse(WRITE_CHANGED);
 }
 
+/** The workspace's files, for what a person changed on a page they are building: found by the words in them, read and written. */
+function folderFiles(ctx: WorkerCtx): { search(query: string): Promise<string[]>; read(path: string): Promise<string>; write(path: string, content: string): Promise<void> } {
+  let scanned: Promise<string[]> | null = null;
+  // Without the Files app, or when it does not answer, every file of the folder is looked in, up to a point.
+  const scan = () => (scanned ??= scanChanged(async (dir) => (await ctx.cap<{ entries?: FsListEntry[] }>("host.fs", "list", { path: toHostPath(dir) }))?.entries ?? []).then((r) => r.files.map((f) => f.path)));
+  return {
+    search: async (query) => {
+      const r = await ctx.invoke<{ results?: { path?: unknown; kind?: unknown }[] }>("files.search.v1", { query, maxDepth: 8, byteBudget: 5_000_000 }).catch(() => null);
+      return Array.isArray(r?.results) ? r.results.flatMap((x) => (x.kind === "file" && typeof x.path === "string" ? [x.path] : [])) : scan();
+    },
+    read: async (path) => String((await ctx.cap<{ content?: unknown }>("host.fs", "read", { path: toHostPath(path) }))?.content ?? ""),
+    write: async (path, content) => { await ctx.cap("host.fs", "write", { path: toHostPath(path), content }); ctx.log("changed from the page", path); },
+  };
+}
+
 const isPerson = (actor: unknown) => (actor as { kind?: unknown } | null | undefined)?.kind === "user";
 
 export default defineWorker<EditorActions>({
@@ -222,19 +239,10 @@ export default defineWorker<EditorActions>({
   },
 
   /** Words a person changed on a page they are building, in the file that has them (./pagewords/change). */
-  async "editor.words.change.v1"(input, ctx) {
-    let scanned: Promise<string[]> | null = null;
-    // Without the Files app, or when it does not answer, every file of the folder is looked in, up to a point.
-    const scan = () => (scanned ??= scanChanged(async (dir) => (await ctx.cap<{ entries?: FsListEntry[] }>("host.fs", "list", { path: toHostPath(dir) }))?.entries ?? []).then((r) => r.files.map((f) => f.path)));
-    return changeInFiles(input, {
-      search: async (query) => {
-        const r = await ctx.invoke<{ results?: { path?: unknown; kind?: unknown }[] }>("files.search.v1", { query, maxDepth: 8, byteBudget: 5_000_000 }).catch(() => null);
-        return Array.isArray(r?.results) ? r.results.flatMap((x) => (x.kind === "file" && typeof x.path === "string" ? [x.path] : [])) : scan();
-      },
-      read: async (path) => String((await ctx.cap<{ content?: unknown }>("host.fs", "read", { path: toHostPath(path) }))?.content ?? ""),
-      write: async (path, content) => { await ctx.cap("host.fs", "write", { path: toHostPath(path), content }); ctx.log("changed words in", path); },
-    });
-  },
+  "editor.words.change.v1": (input, ctx) => changeInFiles(input, folderFiles(ctx)),
+
+  /** How a part looks, changed on that page, in the style sheet that says so (./pagelook/change). */
+  "editor.look.change.v1": (input, ctx) => changeLook(input, folderFiles(ctx)),
 
   /**
    * The files the Editor has open in this workspace, read from the same per-workspace session the UI keeps (session.ts) in

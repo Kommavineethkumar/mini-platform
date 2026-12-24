@@ -164,6 +164,8 @@ export interface Settings {
   labsPartCode: boolean;
   /** Labs, Change the words on your page (pagewords/): on a page served from this computer, press words, type others, and the file that has them changes. Off by default. */
   labsPageWords: boolean;
+  /** Labs, Change how it looks (pagelook/): on a page served from this computer, press a part and change its colors, sizes and corners; its style sheet changes. Off by default. */
+  labsPageLook: boolean;
   /** Labs, Practice copy (core/practice.ts): build an action for a site on a copy of the page's fields and buttons, and save it as a recipe. Off by default. */
   labsPractice: boolean;
   /** Labs, Mark up a page (markup/): picture a page, number what to look at, cover what is private, and hand it on. Off by default. */
@@ -222,6 +224,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDesignPick: false,
   labsPartCode: false,
   labsPageWords: false,
+  labsPageLook: false,
   labsPractice: false,
   labsMarkup: false,
   labsGuide: false,

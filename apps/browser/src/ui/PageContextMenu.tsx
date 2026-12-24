@@ -9,6 +9,7 @@ import { Popup } from "./common";
 import { isCurrentPageActionSource, pageActionChanged, type PageActionSource } from "../integrations";
 import { PageActions } from "./PageActions";
 import { codeOfPart, offersPartCode } from "../partcode/door";
+import { lookOfPage, offersPageLook } from "../pagelook/door";
 import { offersPageWords, wordsOfPage } from "../pagewords/door";
 import type { HitTest } from "../webview";
 import { gravityOn } from "../gravity";
@@ -121,6 +122,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
     </>}
     <MenuSep />
     {offersPageWords(tab) && !!info?.wvId && <MenuItem icon="edit" onClick={() => run(() => wordsOfPage(tabId, { x: menu.pageX, y: menu.pageY }))}>Change these words</MenuItem>}
+    {offersPageLook(tab) && !!info?.wvId && <MenuItem icon="sliders" onClick={() => run(() => lookOfPage(tabId, { x: menu.pageX, y: menu.pageY }))}>Change how this looks</MenuItem>}
     {offersPartCode(tab) && !!info?.wvId && <MenuItem icon="code" onClick={() => run(() => codeOfPart(tabId, { x: menu.pageX, y: menu.pageY }))}>Open the code for this part</MenuItem>}
     <PageActions part="daily" sendAtRest={sendAtRest} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {onLiveCard && <MenuItem icon="eye" onClick={() => run(() => onLiveCard(atPoint))}>Make a live card from this…</MenuItem>}
