@@ -103,6 +103,7 @@ import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntent
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
 import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
+import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
 /** Put the keyboard in the pane beside the one in focus, going round at the end. Does nothing with one pane. */
@@ -294,6 +295,7 @@ export const COMMANDS: Record<string, () => void> = {
   "quickStyle.toggle": () => { paletteOpen.value = false; toggleQuickStyle(); },
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...DISCUSSION_COMMANDS,
+  ...SHELF_COMMANDS,
   ...RESUME_FOCUS_COMMANDS,
   ...TOOLS_COMMANDS,
   // Lasso area capture (frame/lassoCommands.ts).
@@ -433,6 +435,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...RESUME_FOCUS_PALETTE_COMMANDS,
   ...DISCUSSION_PALETTE_COMMANDS,
+  ...SHELF_PALETTE_COMMANDS,
   ...TOOLS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,
   ...ROOMS_PALETTE_COMMANDS,
@@ -511,6 +514,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...forkPaletteCommands(),
     // Shared items (frame/discussionCommands.ts): Discuss and Hand over, for what the pane in front shows.
     ...discussionPaletteCommands(),
+    // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
+    ...shelfPaletteCommands(),
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
     ...deskTabPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
@@ -585,6 +590,8 @@ export function runCommand(name: string): boolean {
   if (FORK_NAMES.includes(name)) return runForkCommand(name);
   // Shared items (frame/discussionCommands.ts).
   if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
+  // The team shelf (frame/shelfCommands.ts).
+  if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
   // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
   if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
