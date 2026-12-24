@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import type { LabGuestApp, LabPart } from "./labPlaces";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -52,6 +52,8 @@ export const REMOTE_APP = "dev.mini.remote";
 export const VOICE_APP = "dev.mini.voice";
 export const READER_APP = "dev.mini.reader";
 export const FOCUS_APP = "dev.mini.focus";
+export const TEAMBOARD_APP = "dev.mini.teamboard";
+export const CHECKIN_APP = "dev.mini.checkin";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
@@ -59,7 +61,7 @@ export const BUILDER_LAB_APP = BUILDER_APP;
  * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
  * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
  */
-export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader", [FOCUS_APP]: "Focus" } as const;
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader", [FOCUS_APP]: "Focus", [TEAMBOARD_APP]: "Board", [CHECKIN_APP]: "Check-ins" } as const;
 export type LabApp = keyof typeof LAB_APP_NAMES;
 
 /** A group on the Labs page: a part of Mini itself, or an app. */
@@ -1077,6 +1079,48 @@ export const LABS: readonly Lab[] = [
     sentence: "Schedule shows a day as one river, running down or across as you choose: events are stones, short check-ins float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, a narrow pane and the Up next widget (and its preview in the Widget Gallery) show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as a block that stays on this device (an Only me block where the schedule is shared), with an undo.",
     where: "Schedule, the River view",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
+  },
+  {
+    id: "leftoff",
+    name: "Pick up where you left off",
+    sentence: "The Up next and Blockers lines of your own last check-in wait above the form, so you can mark each one done, still going or dropped as you write the new one.",
+    where: "Check-ins, above the form",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsLeftOff" },
+  },
+  {
+    id: "blockersstay",
+    name: "Blockers that stay",
+    sentence: "Gathers the blockers from each person's latest check-in in one list, with who wrote each, since when, and for how many check-ins in a row.",
+    where: "Check-ins, above Recent check-ins",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsBlockersStay" },
+  },
+  {
+    id: "healthweeks",
+    name: "How it is going, week by week",
+    sentence: "Shows the health your check-ins gave in each of the last 8 weeks, with one plain sentence about it. Press a week to see only its check-ins.",
+    where: "Check-ins, under Recent check-ins, once two weeks have a check-in",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsHealthWeeks" },
+  },
+  {
+    id: "walkboard",
+    name: "Walk the board",
+    sentence: "Runs a stand-up from the board, one person at a time: what is in progress, blocked or overdue, done recently and next, with a quiet clock and a summary to copy. It changes no task and tells nobody.",
+    where: "Board: More, Walk the board",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWalkBoard" },
+  },
+  {
+    id: "whohasroom",
+    name: "Who has room",
+    sentence: "Shows how the board's open tasks are spread, person by person and in no ranking, with the tasks nobody has at the top, ready to hand to someone with an undo.",
+    where: "An organisation's Board: More, Who has room",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWhoHasRoom" },
+  },
+  {
+    id: "quietcards",
+    name: "Cards gone quiet",
+    sentence: "A started card that nobody has edited or moved for a while says so, such as No change in 9 days, and Filters gets a Gone quiet chip while there is one. You choose 3, 5, 7 or 14 days.",
+    where: "Board, on the cards and under Filters",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsQuietCards" },
   },
   {
     id: "focustasks",

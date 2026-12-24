@@ -94,7 +94,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
 
   const owner = layout.value.items.find((i) => i.id === e.ownerInstance && i.appId === e.appId
     && (i.slot === "dock" || columns(layout.value).slice(0, layout.value.mode).some((c) => c.id === i.id)) && frameById(i.id));
-  const hiddenHome = !owner && cmd === "activate" && !into ? hiddenOwner(e) : undefined;
+  const hiddenHome = !owner && (cmd === "activate" || cmd === "close") && !into ? hiddenOwner(e) : undefined;
   const target = !owner && cmd === "activate" && into ? layout.value.items.find((i) => i.id === into && i.appId === e.appId) : undefined;
   // Activating: show the app's main view (open it if needed, focus it otherwise). Going back to a place from a row's menu
   // ("Back to …", "Back to where you were") shows it too, so the place opens where the person can see it and never in a
@@ -122,8 +122,10 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   const args = { id: e.id, ...extra };
   const tried = new Set<string>();
   for (;;) {
-    const next = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? hiddenHome?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) })
-      .find((f) => !tried.has(f.ctx.itemId) && (!target || f.ctx.itemId === target.id));
+    const frames = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? hiddenHome?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) });
+    const untried = frames.filter((f) => !tried.has(f.ctx.itemId) && (!target || f.ctx.itemId === target.id));
+    // Closing does not bring a hidden view to the front first, so the order would ask the one on screen.
+    const next = untried.find((f) => f.ctx.itemId === hiddenHome?.id) ?? untried[0];
     if (!next) break;
     tried.add(next.ctx.itemId);
     if (!(await waitReady(next.ctx, 8000))) continue;
@@ -131,6 +133,8 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
     if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return null; }
     if (cmd === "activate") openAnother(e.appId, mainView, res.output);
+    // A hidden view that keeps its row ("Discard your changes?") is asking something: it comes to the front, so the person can answer.
+    if (cmd === "close" && hiddenHome?.id === next.ctx.itemId && (res.output as { closed?: unknown } | null | undefined)?.closed === false) openView({ appId: e.appId, viewId: hiddenHome.viewId, back: hiddenHome.id });
     return res.output ?? null;
   }
   if (cmd === "activate" || tried.size) return null;

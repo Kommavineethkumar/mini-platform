@@ -242,6 +242,16 @@ export const sidebarMode = computed<SidebarMode>(() => {
   if (winW.value < 1100) return hideSidebarOnCollapse.value ? "hidden" : "rail";
   return sidebarCollapsed.value ? "rail" : "full";
 });
+/** The window has room for the sidebar beside the page: the ordinary shell, and wide enough that it would not fold on its own. */
+export const sidebarCanDock = computed(() => layoutMode.value === "shell" && !phoneMode.value && winW.value >= 1100);
+/** Keep the sidebar beside the page again, from wherever it is: hidden, folded, or floating over the page. */
+export function dockSidebar() {
+  batch(() => {
+    sidebarHidden.value = false;
+    sidebarCollapsed.value = false;
+    sidebarSheet.value = false;
+  });
+}
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
 /** The main pointer is a finger (`(pointer: coarse)`). Followed as a convertible switches by state/tabletRoomsStore.ts. */

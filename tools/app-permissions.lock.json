@@ -104,7 +104,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.1.1",
+    "version": "0.2.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -330,7 +330,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.1.2",
+    "version": "1.2.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
