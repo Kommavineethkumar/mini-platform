@@ -30,12 +30,17 @@ const words = (s: string): number => s.split(/\s+/).filter(Boolean).length;
 const isValue = (s: string): boolean => s.length <= 40 && words(s) <= VALUE_WORDS;
 const isLabel = (s: string): boolean => s.length <= 40 && words(s) <= VALUE_WORDS && LABEL.test(s) && !/\d/.test(s) && !HAS_STATE.test(s);
 
-interface Row { key: string; text: string; /** Worth telling of when it is new on the page. */ says: boolean }
+interface Row {
+  key: string; text: string; /** The words of it, as `same` leaves them. */ id: string;
+  /** Worth telling of when it is new on the page. */ says: boolean;
+  /** What was taken out of the key: the times, places and states of the line, in its order. */ parts: string[];
+  /** The line up to how things stand, when it has a time or a number: "11:20 Pier 1", whatever comes after it. */ stem: string;
+}
 
 /** The lines that hold a detail, each with what it is found again by. */
 function rowsOf(lines: readonly string[]): Row[] {
-  const out: Row[] = [], seen = new Map<string, number>();
-  const put = (key: string, text: string, says: boolean): void => { const n = seen.get(key) ?? 0; seen.set(key, n + 1); out.push({ key: `${key}#${n}`, text, says }); };
+  const out: Row[] = [];
+  const put = (key: string, text: string, says: boolean, parts: string[] = [], stem = ""): void => { out.push({ key, text, id: same(text), says, parts, stem }); };
   lines.forEach((line, i) => {
     if (line.length > LINE_MAX) return;
     const s = same(line);
@@ -46,20 +51,46 @@ function rowsOf(lines: readonly string[]): Row[] {
     const time = HAS_TIME.test(s), place = HAS_PLACE.test(s) && /\d/.test(s), state = HAS_STATE.test(s);
     if (!time && !place && !state) return;
     // Everything that can change is taken out of the key, so "Departs 10:15" is found again as "Departs 11:05".
-    const key = s.replace(ALL_TIMES, "#").replace(ALL_STATES, "#").replace(/(?<![\p{L}\p{M}\p{N}])(?=[\p{L}\d]{0,5}\d)[\p{L}\d]{1,5}(?![\p{L}\p{M}\p{N}])/gu, "#").replace(/\s+/g, " ").trim();
+    const parts: string[] = [], take = (v: string): string => { parts.push(v); return "#"; };
+    const key = s.replace(ALL_TIMES, take).replace(ALL_STATES, take).replace(/(?<![\p{L}\p{M}\p{N}])(?=[\p{L}\d]{0,5}\d)[\p{L}\d]{1,5}(?![\p{L}\p{M}\p{N}])/gu, take).replace(/\s+/g, " ").trim();
     // A time without a word beside it is a clock as often as not.
     if (!/\p{L}/u.test(key) && !state) return;
-    put(key, line, state && words(line) <= 12 ? true : place || (time && HAS_MOMENT.test(s)));
+    put(key, line, state && words(line) <= 12 ? true : place || (time && HAS_MOMENT.test(s)), parts, state ? stemOf(s) : "");
   });
+  return out;
+}
+
+const stemOf = (s: string): string => { const at = s.search(HAS_STATE), stem = s.slice(0, Math.max(at, 0)).trim(); return /\d/.test(stem) ? stem : ""; };
+
+/**
+ * Which line each one was. A board of departures is the same line many times over, with other times in it, so its lines are never counted
+ * off: one that stands there as before is itself, whatever left the board above it, and the others go by what they still have in common.
+ * Paired wrongly, "11:20 delayed" would be told as the 14:00.
+ */
+function pairs(before: readonly Row[], now: readonly Row[]): Map<Row, Row> {
+  const out = new Map<Row, Row>(), left = new Set(before), by = (rows: readonly Row[], what: (r: Row) => string) => { const m = new Map<string, Row[]>(); for (const r of rows) { const have = m.get(what(r)); if (have) have.push(r); else m.set(what(r), [r]); } return m; };
+  const put = (r: Row, was: Row | undefined): void => { if (was) { out.set(r, was); left.delete(was); } };
+  const whole = (r: Row): string => `${r.key}\n${r.id}`, asBefore = by(before, whole), stems = by(before, (r) => r.stem), had = by(before, (r) => r.key), has = by(now, (r) => r.key);
+  const free = (rows: readonly Row[] | undefined): Row[] => (rows ?? []).filter((r) => left.has(r)), rest = () => now.filter((r) => !out.has(r));
+  for (const r of now) put(r, free(asBefore.get(whole(r)))[0]);
+  // "11:20 Pier 1 On time" and "11:20 Pier 1 Delayed to 11:45" have another shape, and are one departure.
+  for (const r of rest()) if (r.stem) put(r, free(stems.get(r.stem))[0]);
+  for (const r of rest()) {
+    const alike = (was: Row): number => r.parts.filter((v, i) => v === was.parts[i]).length, best = free(had.get(r.key)).reduce<Row | undefined>((a, was) => (a && alike(a) >= alike(was) ? a : was), undefined);
+    // One line of its kind on the page, before and now, is the same one with all of it changed. On a board that takes half.
+    if (best && (alike(best) * 2 >= r.parts.length || (had.get(r.key)?.length === 1 && has.get(r.key)?.length === 1))) put(r, best);
+  }
+  // Lines with a single value have nothing else to go by: as many as before, and they stand in their order.
+  for (const r of rest()) if (r.parts.length < 2 && had.get(r.key)?.length === has.get(r.key)?.length) put(r, free(had.get(r.key))[0]);
   return out;
 }
 
 /** The details that are different, the ones that changed before the ones that are new. */
 export function detailsChanged(before: readonly string[], now: readonly string[]): Detail[] {
-  const was = new Map(rowsOf(before).map((r) => [r.key, r.text])), rows = rowsOf(now), had = new Set([...was.values()].map(same));
-  const changed = rows.flatMap((r): Detail[] => { const old = was.get(r.key); return old !== undefined && same(old) !== same(r.text) ? [{ was: old, now: r.text }] : []; });
+  const old = rowsOf(before), rows = rowsOf(now), was = pairs(old, rows), had = new Set(old.map((r) => r.id));
+  const changed = rows.flatMap((r): Detail[] => { const from = was.get(r); return from && from.id !== r.id ? [{ was: from.text, now: r.text }] : []; });
   // Told already as the same value somewhere else on the page, or only in another place on it.
-  const fresh = rows.filter((r) => r.says && !was.has(r.key) && !had.has(same(r.text))).map((r): Detail => ({ was: "", now: r.text }));
+  const fresh = rows.filter((r) => r.says && !was.has(r) && !had.has(r.id)).map((r): Detail => ({ was: "", now: r.text }));
   const told = new Set<string>();
   return [...changed, ...fresh].filter((d) => { const k = same(`${d.was}>${d.now}`); return !told.has(k) && !!told.add(k); }).slice(0, DETAILS_MAX);
 }

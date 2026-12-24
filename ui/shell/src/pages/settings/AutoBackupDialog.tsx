@@ -4,7 +4,7 @@
 import { useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, Select, tidyPath } from "@mini/kit";
 import { api, type AutoBackupStatus, type BackupEvery } from "../../api/client";
-import { pathExample, typedPath } from "../../state/typedPath";
+import { FolderField } from "../common/FolderField";
 import { useAction } from "../common/hooks";
 import { needsSecret } from "./backupModel";
 import { backupSecretProblem } from "./privacyModel";
@@ -64,7 +64,7 @@ export function AutoBackupDialog({ status: s, onClose, onDone }: { status: AutoB
           <div class="lbl">How often</div>
           <Segmented<BackupEvery> kind="choice" label="How often" value={every} onChange={setEvery} items={[{ value: "day", label: "Every day" }, { value: "week", label: "Every week" }]} />
         </div>
-        <Field label="Folder" value={folder} onInput={(v) => { setFolder(typedPath(v)); setFolderBad(undefined); }} mono autoFocus={!s.on} error={folderBad} placeholder={pathExample("~/Backups")} onEnter={() => void send()}
+        <FolderField label="Folder" value={folder} onInput={(v) => { setFolder(v); setFolderBad(undefined); }} autoFocus={!s.on} error={folderBad} example="~/Backups" onEnter={() => void send()}
           hint="A folder that exists. Best on another disk, or one that is copied to your other devices." />
         {asking ? (
           <>

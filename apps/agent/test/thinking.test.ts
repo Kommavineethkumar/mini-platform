@@ -136,7 +136,7 @@ describe("the composer", () => {
       kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
       model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 100_000 }] },
       cap: async (c: string, op: string) => (c === "storage.kv" && op === "compareExchange" ? Promise.reject(Object.assign(new Error("No such operation."), { code: "not_found" })) : c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
-      capStream: async function* (_c: string, _o: string, req: any) {
+      capStream: async function* (_c: string, _o: string, req: unknown) {
         reqs.push(structuredClone(req));
         yield { type: "thinking", text: "hm" };
         yield { type: "text", text: "ok" };

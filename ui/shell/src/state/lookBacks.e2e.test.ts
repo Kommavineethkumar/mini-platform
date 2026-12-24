@@ -58,10 +58,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one starts it, three write, one reads, 
     const reviews = l.notes[2], shipped = l.notes[0];
     // Quick presses end as the last ones.
     expect(await Promise.all([pressToo(scope, id, reviews.ref), pressToo(scope, id, shipped.ref), pressToo(scope, id, shipped.ref)])).toEqual([null, null, null]);
-    await writeCoreRoom(scope, "asked", "e2e-forged", [
+    const forged = await writeCoreRoom(scope, "asked", "e2e-forged", [
       { op: "set", id: noteKey(id, cy.id, "x"), value: noteValue({ part: "hard", text: "Forged", byName: "Cy", asked: Date.now() }) },
       { op: "set", id: tooKey(id, cy.id), value: tooValue([reviews.ref]) },
+      { op: "del", id: reviews.key },
     ]);
+    expect([forged?.applied, forged?.rejected.map((r) => r.code)]).toEqual([[], ["not_yours", "not_yours", "not_yours"]]);
     l = (await now(scope)).open[0];
     expect([l.notes.length, l.notes[2].too, l.notes[0].too, l.people.length]).toEqual([4, [ben.id], [], 2]);
     // Ben signed as Asha: everybody reads Ben.

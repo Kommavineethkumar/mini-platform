@@ -35,8 +35,8 @@ const refused = async (p: Promise<unknown>): Promise<Coded> => {
   expect(e?.code).toBe("invalid_input");
   return e ?? new Error("not refused");
 };
-/** What was asked of the host, but for looking at what is kept. */
-const changes = (calls: Call[]) => calls.filter((x) => x.op !== "get");
+/** What was asked of the host, but for looking at what is kept and which timers there are. */
+const changes = (calls: Call[]) => calls.filter((x) => x.op !== "get" && !(x.capability === "schedule" && x.op === "list"));
 type Guide = { capabilities: CapabilityGuide[] };
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -224,7 +224,7 @@ describe("platform worker", () => {
     expect(made.id).toMatch(/^r[a-z0-9]+$/);
     // A new one can be taken back.
     expect(made).toMatchObject({ undo: { action: "platform.reminder.remove.v1", input: { id: made.id }, title: "Take off “Stand up”" } });
-    expect(d.calls[1]?.args).toMatchObject({ daily: "09:00", tzOffsetMinutes: 330, input: { id: made.id } });
+    expect(changes(d.calls)[1]?.args).toMatchObject({ daily: "09:00", tzOffsetMinutes: 330, input: { id: made.id } });
     const w = ctx();
     expect(await run("platform.reminder.set.v1", { id: "bins", text: "Bins out", daily: "19:00", days: [4, 1, 4] }, w.c)).toMatchObject({ daily: "19:00", days: [1, 4] });
     expect(changes(w.calls).map((x) => x.args)).toMatchObject([{ value: { text: "Bins out", daily: "19:00", days: [1, 4] } }, { daily: "19:00", days: [1, 4] }]);
@@ -235,6 +235,30 @@ describe("platform worker", () => {
     await refused(run("platform.reminder.set.v1", { text: "x", every: "30m", daily: "09:00" }, d.c));
     await refused(run("platform.reminder.set.v1", { text: "x", daily: "25:00" }, d.c));
     await refused(run("platform.reminder.set.v1", { id: "a b", text: "x", every: "1h" }, d.c));
+  });
+  it("the same words for the same time are one reminder, and anything else is another", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-24T10:00:00Z") });
+    try {
+      const kept: Record<string, unknown> = {}, timers = new Map<string, Args>();
+      const { c } = ctx({
+        "storage.kv/get": (a) => ({ value: kept[a.key as string] ?? null }), "storage.kv/set": (a) => { kept[a.key as string] = JSON.parse(JSON.stringify(a.value)); return {}; },
+        "schedule/set": (a) => { timers.set(a.id as string, a); return { schedule: { ...a, describe: "said", nextAt: 5 } }; }, "schedule/list": () => ({ schedules: [...timers.values()].map((t) => ({ ...t, describe: "said", nextAt: 5 })) }),
+      });
+      const set = (input: Args) => run<Args & { id: string }>("platform.reminder.set.v1", input, c);
+      const asks: Args[] = [
+        { text: "Pay", at: "2026-12-26T09:00Z" }, { text: "Pay", at: "2026-12-26T10:00Z" }, { text: "Pay", at: "2026-12-26T09:00Z", repeats: "month" }, { text: "Pay", at: "2026-12-26T09:00Z", about: { app: "dev.mini.bills", params: { bill: "b1" } } },
+        { text: "Pay", daily: "09:00", tzOffsetMinutes: 0 }, { text: "Pay", daily: "09:00", tzOffsetMinutes: 330 }, { text: "Pay", daily: "09:00", days: [1], tzOffsetMinutes: 0 }, { text: "Pay", every: "2h" }, { text: "Tea", inMinutes: 10 },
+      ];
+      const first = [];
+      for (const a of asks) { const r = await set(a); expect(r).not.toHaveProperty("already"); first.push(r.id); vi.advanceTimersByTime(1); }
+      expect(new Set(first).size).toBe(asks.length);
+      for (const [i, a] of asks.entries()) expect(await set(a)).toMatchObject({ id: first[i], already: true, undo: null });
+      expect(timers.size).toBe(asks.length);
+      // A while later "in 10 minutes" is another time, and an id always means that reminder.
+      vi.advanceTimersByTime(120_000);
+      expect((await set({ text: "Tea", inMinutes: 10 })).id).not.toBe(first[8]);
+      expect(await set({ id: "own", text: "Pay", every: "2h" })).toMatchObject({ id: "own", undo: { action: "platform.reminder.remove.v1" } });
+    } finally { vi.useRealTimers(); }
   });
   it("a repeating reminder is listed with how it was asked for, so it can be changed; one from before is listed without", async () => {
     const { c } = ctx({
@@ -352,7 +376,7 @@ describe("platform worker", () => {
       const set = ctx();
       expect(await run("platform.reminder.set.v1", { id: "rent", text: "Pay rent", at: "2026-01-31T09:00+01:00", repeats: "month", timeZone: "europe/berlin" }, set.c))
         .toMatchObject({ id: "rent", text: "Pay rent", when: "Every month", nextAt: Date.parse("2026-01-31T08:00Z"), repeats: "month", day: 31, timeZone: "Europe/Berlin" });
-      const value = (changes(set.calls)[0]?.args as { value: unknown }).value;
+      const value = (changes(set.calls)[0]?.args as { value: unknown } | undefined)?.value;
       expect(value).toEqual({ text: "Pay rent", at: Date.parse("2026-01-31T08:00Z"), again: { repeats: "month", day: 31, minute: 540, zone: "Europe/Berlin" } });
       vi.setSystemTime(Date.parse("2026-01-31T08:00:01Z"));
       const { c, calls } = timer({ "storage.kv/get": () => ({ value }) });
@@ -369,13 +393,13 @@ describe("platform worker", () => {
       expect(calls.find((x) => x.op === "set")?.args).toMatchObject({ value: { at: Date.parse("2027-03-05T08:00Z") } });
       const set = ctx();
       await run("platform.reminder.set.v1", { text: "Renew", at: "2027-03-05T09:00+01:00", repeats: "year" }, set.c);
-      expect(set.calls[0]?.args).toMatchObject({ value: { again } });
+      expect(changes(set.calls)[0]?.args).toMatchObject({ value: { again } });
     });
     it("keeps what it is about, gives it to the notice, and takes nothing that cannot be opened", async () => {
       const about = { app: "dev.mini.notes", params: { noteId: "n1" }, workspace: "local:ws_1" }, set = ctx();
       expect(await run("platform.reminder.set.v1", { id: "mum", text: "Budget", at: "2026-12-24T17:00Z", about }, set.c)).toMatchObject({ when: "Once", about });
-      const value = (changes(set.calls)[0]?.args as { value: Record<string, unknown> }).value;
-      expect(value.about).toEqual(about);
+      const value = (changes(set.calls)[0]?.args as { value: Record<string, unknown> } | undefined)?.value;
+      expect(value?.about).toEqual(about);
       vi.setSystemTime(AT + 2_000);
       const { c, calls } = timer({ "storage.kv/get": () => ({ value }), "schedule/list": () => ({ schedules: [{ id: "reminder-mum", action: "platform.reminder.fire.v1", input: { id: "mum" } }] }) });
       expect(await run("platform.reminder.list.v1", {}, c)).toMatchObject({ reminders: [{ id: "mum", about }] });

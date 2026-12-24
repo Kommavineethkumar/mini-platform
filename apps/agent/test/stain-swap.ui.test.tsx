@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { must, useStainCardEnv } from "./stainCardHarness";
 
 const env = useStainCardEnv();
-const { controllers, data, init, stub } = env;
+const { controllers, init, stub } = env;
 let root!: HTMLElement;
 beforeEach(() => { root = env.root; });
 describe("Stain · copies", () => {

@@ -1039,13 +1039,13 @@ describe("Comments to the Agent, switched on", () => {
   });
 
   it("closing the composer, the queue or an answer keeps the keyboard on the board", async () => {
-    const escape = async () => { await act(async () => { must(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await tick(); };
+    const pressEscape = async () => { await act(async () => { must(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await tick(); };
     await mount(true);
     await clickAt(450, 150);
     await act(async () => { canvas().focus(); canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true })); });
     await tick();
     expect(document.activeElement).toBe(composer());
-    await escape();
+    await pressEscape();
     expect(composer()).toBeNull();
     expect(document.activeElement).toBe(canvas());
 
@@ -1053,7 +1053,7 @@ describe("Comments to the Agent, switched on", () => {
     await comment(450, 150, "Darker fill", { metaKey: true });
     await click(pill());
     await act(() => { must(host.querySelector<HTMLInputElement>(".annot-tray input"), "the comment's box").focus(); });
-    await escape();
+    await pressEscape();
     expect(host.querySelector(".annot-tray")).toBeNull();
     expect(document.activeElement).toBe(pill());
 

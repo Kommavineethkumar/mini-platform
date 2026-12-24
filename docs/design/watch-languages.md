@@ -48,7 +48,7 @@ Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi an
 ## Not covered
 
 * A watch for new posts, and a question whose answer Mini brings back, are asked for in English.
-* "Add dates from this page" is not part of the watcher. It knows the month names of the page's own language, not its digits.
+* Taking dates from a page ("Add from this page…") is not part of the watcher. It knows the month names of the page's own language, not its digits.
 * Notices, hints and what a watch says it will do are in English.
 
 ## How sure each language is

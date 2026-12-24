@@ -18,6 +18,7 @@ import {
   DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver, seqIn, unreadIn,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
+import type { SharedTo } from "@mini/types/sharedItem";
 import type { InboxItem, NoteWords } from "./inboxLogic";
 import { resetYoursForTests, saidThere, setYours, tidyYours, wireYours, yours } from "./itemYours";
 import { yoursRows } from "./itemYoursLogic";
@@ -35,13 +36,13 @@ export const orgPath = (scope: CollabScope, path: string): string => `orgs/${enc
 // ---------------------------------------------------------------- the sheet
 
 export type DiscussionSheet =
-  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. `mention`: this person is put into the comment being written. `look`: with "Ask for a look" open. */
-  | { mode: "item"; item: DiscussedItem; hand?: boolean; look?: boolean; back?: boolean; mention?: { id: string; name: string } }
+  /** One item's discussion. `hand`: with "Hand to a teammate" open, `to`: for this person, if the team has them. `back`: it was opened from the list. `mention`: this person is put into the comment being written. `look`: with "Ask for a look" open. */
+  | { mode: "item"; item: DiscussedItem; hand?: boolean; to?: SharedTo; look?: boolean; back?: boolean; mention?: { id: string; name: string } }
   | { mode: "list"; scope: CollabScope };
 export const discussionSheet = signal<DiscussionSheet | null>(null);
 export const closeDiscussions = (): void => { discussionSheet.value = null; };
 
-export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; look?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
+export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; to?: SharedTo; look?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
   discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: v.scope }, ...o };
 }
 
@@ -385,7 +386,7 @@ export function wireDiscussions(): void {
   effect(() => {
     const ask = sharedAsked.value;
     if (!ask) return;
-    untracked(() => { sharedAsked.value = null; openDiscussion(ask.view, ask.act === "handOver" ? { hand: true } : {}); });
+    untracked(() => { sharedAsked.value = null; openDiscussion(ask.view, ask.act === "handOver" ? { hand: true, ...(ask.to ? { to: ask.to } : {}) } : {}); });
   });
   // A discussion of a workspace the person has left closes. Asked only when the workspace changes: one opened from the inbox is
   // for the workspace the window is about to show.

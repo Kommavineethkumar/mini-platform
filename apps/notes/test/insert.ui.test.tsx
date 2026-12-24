@@ -104,7 +104,7 @@ describe("with the switch on", () => {
     expect(menu()).toBeNull();
     expect(box().hasAttribute("aria-activedescendant")).toBe(false);
     expect(document.activeElement).toBe(box());
-    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_a", { text: "Weekly plan\n- [ ] " }, "local:ws_1"), { timeout: 2_000 });
+    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_a", { text: "Weekly plan\n- [ ] " }, "local:ws_1", expect.any(Number)), { timeout: 2_000 });
   });
 
   it("Escape closes it and leaves the slash, and it stays closed for that word", async () => {

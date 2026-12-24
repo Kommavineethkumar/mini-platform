@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("@mini/sdk", () => ({ mini: { cap: h.cap, fs: { read: h.fsRead } } }));
 import { makeRangeSource, openWorkspaceBytes, MIB, SLICE_BYTES, WHOLE_FILE_MAX } from "../src/ranged";
+import { WORKSPACE } from "../src/policy";
 
 const b64 = (u: Uint8Array) => Buffer.from(u).toString("base64");
 const pattern = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + (i >> 8)) & 255);
@@ -84,7 +85,7 @@ describe("makeRangeSource (slice-aligned, cached, de-duplicated)", () => {
 });
 
 describe("openWorkspaceBytes (what the host can do decides)", () => {
-  const path = "${workspace}/books/big.pdf";
+  const path = `${WORKSPACE}/books/big.pdf`;
 
   it("reads a small file whole in one call, without probing", async () => {
     h.fsRead.mockResolvedValue(b64(pattern(1000)));

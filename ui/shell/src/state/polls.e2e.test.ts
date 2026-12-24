@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // A poll for everyone, with four real people on one Portal (tools/e2e/two-people.ts): one asks, two answer, one may only look, and what a
-// changed Mini writes in somebody else's name counts for nothing. Opt in with a binary, after `pnpm build`:
+// changed Mini writes in somebody else's name is not kept. Opt in with a binary, after `pnpm build`:
 //   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/polls.e2e.test.ts
 import { expect, it, vi } from "vitest";
 import type { ContextsTree } from "@mini/types";
@@ -56,11 +56,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one asks, two answer, one reads, and no
     expect([a, b]).toEqual([null, null]);
     expect((await now(scope)).open[0].tally.picked).toEqual([[], [ben.id]]);
     expect(waiting()).toBe(0);
-    // Answers in Cy's name, and Asha's poll closed for her: the Portal takes the words, and nobody counts them.
-    await writeCoreRoom(scope, "asked", "e2e-forged", [
+    // Answers in Cy's name, and a poll in Asha's: the Portal keeps neither.
+    const forged = await writeCoreRoom(scope, "asked", "e2e-forged", [
       { op: "set", id: pollPickId(seen.poll, cy.id), value: pollPickValue(seen.poll, [0]) },
       { op: "set", id: pollKey("fake", asha.id), value: pollValue({ question: seen.poll.question, byName: "Asha", asked: Date.now() }) },
+      { op: "del", id: key },
     ]);
+    expect([forged?.applied, forged?.rejected.map((r) => r.code)]).toEqual([[], ["not_yours", "not_yours", "not_yours"]]);
     const after = await now(scope);
     expect([after.open.length, after.open[0].tally.people]).toEqual([1, 1]);
     // Not Ben's to close.

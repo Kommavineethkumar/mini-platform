@@ -220,9 +220,12 @@ describe("Memory · customs-crossing", () => {
 
   describe("the chip and the customs note", () => {
     let root: HTMLElement;
+    let canAsk = false;
     beforeEach(() => {
+      canAsk = false;
       root = document.createElement("div");
       document.body.appendChild(root);
+      canAsk = false;
     });
     afterEach(() => {
       render(null, root);
@@ -234,8 +237,6 @@ describe("Memory · customs-crossing", () => {
       bringAcross: vi.fn(), openCrossing: vi.fn(async () => true), editCrossing: vi.fn(), crossOver: vi.fn(async () => true), copyCrossing: vi.fn(async () => true), closeCrossing: vi.fn(),
       canAskAcross: vi.fn(() => canAsk),
     });
-    let canAsk = false;
-    beforeEach(() => { canAsk = false; });
 
     it("offers Ask in Client Birch instead beside Bring it into this room, and the press opens the note", async () => {
       const c = fakeCtl();
