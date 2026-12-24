@@ -5,18 +5,19 @@
 .approval-card.risk-high::before { background: var(--danger); }
 
 .ac-top { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); }
-.ac-who { font-weight: var(--fw-semibold); }
+.ac-who { min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
 /* A guest (TRUST-HOST.md Part 5): the violet ring and badge the kit's approval card gives a guest; the ink stays --ink2 on the
    private wash, since --private is a fill. */
 .approval-card.guest { box-shadow: 0 0 0 var(--bw-md) var(--private), var(--card-shadow); }
 /* Inside that ring the risk edge stands clear of it, so the two colours do not run into one uneven line. */
 .approval-card.guest::before { left: 4px; top: 10px; bottom: 10px; }
-.ac-who.external { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--private-wash); color: var(--ink2); box-shadow: inset 0 0 0 var(--bw) var(--private); }
+/* Half its height on one line, so a pill; a name on three lines keeps its corners clear of the words. */
+.ac-who.external { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-lg); background: var(--private-wash); color: var(--ink2); box-shadow: inset 0 0 0 var(--bw) var(--private); }
 .ac-waiting { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
 .ac-waiting-left, .ac-waiting-session { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ac-class { color: var(--muted); }
 .ac-class::before { content: "· "; }
-.ac-risk { font-weight: var(--fw-semibold); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--ok-wash); color: var(--ok-ink); }
+.ac-risk { flex: none; white-space: nowrap; font-weight: var(--fw-semibold); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--ok-wash); color: var(--ok-ink); }
 .ac-risk.medium { background: var(--warn-wash); color: var(--warn-ink); }
 .ac-risk.high { background: var(--danger-wash); color: var(--danger-ink); }
 
