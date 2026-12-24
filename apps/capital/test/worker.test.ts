@@ -98,4 +98,25 @@ describe("Capital worker", () => {
     await worker["capital.backlog.delete.v1"]({id:result.item.id,expectedWorkspace:"local:one"},ctx);
     expect(await worker["capital.backlog.list.v1"]({},ctx)).toEqual({backlog:[]});
   });
+  it("reads every record, also past what one read of the host returns", async () => {
+    const store = new Map<string, unknown>(), {ctx} = fake();
+    // The host's own limits: 500 rows unless a limit is given, at most 2,000, in key order; 500 keys to a getMany.
+    const answer = (op: string, args: {prefix?: string; limit?: number; keys?: string[]}): unknown => {
+      const keys = [...store.keys()].filter(k => k.startsWith(args.prefix ?? "")).sort(), asked = args.keys ?? [];
+      if (op === "getPrefix") return {entries: keys.slice(0, Math.min(args.limit ?? 500, 2000)).map(key => ({key, value: store.get(key)}))};
+      if (op === "list") return {keys};
+      if (op === "getMany") { if (asked.length > 500) throw new Error("too many keys"); return {values: Object.fromEntries(asked.map(k => [k, store.get(k)]))}; }
+      if (op === "get") return {value: null};
+      throw new Error(`unexpected ${op}`);
+    };
+    ctx.cap = async <T,>(_capability: string, op: string, args: unknown) => answer(op, args as {prefix?: string}) as T;
+    const fill = (n: number) => { store.clear(); for (let i = 0; i < n; i++) { const id = `h${String(i).padStart(5, "0")}`; store.set(`capital.hours.${id}`, {id, date: "2026-07-14", startTime: "09:00", status: "completed"}); } };
+    for (const n of [501, 1460, 2000, 3200]) {
+      fill(n);
+      const {hours} = await worker["capital.hour.list.v1"]({limit: 5000}, ctx) as {hours: {id: string}[]};
+      expect(new Set(hours.map(h => h.id)).size).toBe(n);
+      expect((await worker["capital.analytics.weekly.v1"]({date: "2026-07-14"}, ctx) as {count: number}).count).toBe(n);
+      expect((await worker["capital.backup.export.v1"]({}, ctx) as {hours: unknown[]}).hours.length).toBe(n);
+    }
+  });
 });

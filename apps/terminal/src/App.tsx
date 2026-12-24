@@ -1,7 +1,7 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, textPx, useListMotion } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion } from "@mini/kit";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -270,6 +270,8 @@ export function App() {
   const tabStripRef = useRef<HTMLDivElement>(null);
   /** The tab holding the row's one Tab stop while the keyboard is in the row; the active tab otherwise. */
   const [tabStop, setTabStop] = useState<string | null>(null);
+  /** The same for the Sessions list: the row the arrows went to, or none (then it is the one in front). */
+  const [rowStop, setRowStop] = useState<string | null>(null);
   /** The key of the tab the next arrange gives the keyboard back to, or "" for wherever it is, instead of the terminal. */
   const keepKeys = useRef<string | null>(null);
   const focusTab = (key: string | null | undefined) => tabStripRef.current?.querySelector<HTMLElement>(`[data-tab-key="${key}"]`)?.focus();
@@ -1865,6 +1867,18 @@ export function App() {
     </div>
   );
 
+  // The Sessions list is one Tab stop too: the arrows, Home and End move along it, Enter opens the row.
+  const rowsShown = inTabOrder(sessions ?? [], [...placeOf.keys()]);
+  const rowAt = [rowStop, activeId].find((id) => rowsShown.some((s) => s.id === id)) ?? rowsShown[0]?.id;
+  const onRowKey = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    const rows = [...(sideListRef.current?.querySelectorAll<HTMLElement>(".srow") ?? [])].filter((r) => !r.closest("[data-exit]"));
+    const to = listStep(e.key, rows.indexOf(e.target as HTMLElement), rows.length);
+    if (to === null) return;
+    e.preventDefault();
+    rows[to]?.focus();
+  };
+
   const menuTab = tabMenu ? tabs.find((t) => t.key === tabMenu.key) : undefined;
   const broadcastable = !!tab && (panes(tab.layout).length > 1 || tab.broadcast);
   // One primary New session among the ended cards: the focused pane's if it ended, else the first ended pane.
@@ -1961,12 +1975,13 @@ export function App() {
       {!compact && !lists.open && !team.open && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
-          <div class="list" ref={sideListRef} data-mini-region="sessions/list" data-mini-region-label="Session list">
-            {inTabOrder(sessions ?? [], [...placeOf.keys()]).map((s) => {
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the rows inside it */}
+          <div class="list" ref={sideListRef} onKeyDown={onRowKey} onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node) || !sideListRef.current?.contains(e.relatedTarget)) setRowStop(null); }} data-mini-region="sessions/list" data-mini-region-label="Session list">
+            {rowsShown.map((s) => {
               const at = placeOf.get(s.id);
               const sub = subline(s, !!at?.front, at?.pane);
               return (
-                <button type="button" key={s.id} class={`srow ${rowState(s)}${s.ended && s.exitCode ? " err" : ""}`} title={`${rowTip(s)} · ${sub}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
+                <button type="button" key={s.id} class={`srow ${rowState(s)}${s.ended && s.exitCode ? " err" : ""}`} title={`${rowTip(s)} · ${sub}`} aria-current={s.id === activeId} tabIndex={s.id === rowAt ? 0 : -1} onFocus={() => setRowStop(s.id)} onClick={() => select(s.id)}>
                   <span class="dot" aria-hidden="true" />
                   <span class="t"><b><span class="sname">{rowName(s)}</span>{!!at?.dup && at.name === rowName(s) && <span class="tdup"> {at.dup}</span>}</b><span>{sub}</span></span>
                 </button>
