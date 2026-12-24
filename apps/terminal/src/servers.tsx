@@ -10,6 +10,7 @@ import { copyToClipboard, type LiveSession } from "./live";
 import { samePlace, servingWords, takenWords, type Serving } from "./serving";
 import { ServerWatch } from "./serverWatch";
 import type { Site } from "./localSite";
+import { type SiteLink, siteLink, siteToTell } from "./siteLink";
 import "./servers.css";
 
 export interface ServersDeps {
@@ -19,6 +20,7 @@ export interface ServersDeps {
   agent(id: string): boolean;
   /** A narrow bar. */
   short: boolean;
+  /** Beside the terminal when there is room for it. */
   open(url: string): void;
   /** Bring a session to the front. */
   select(id: string): void;
@@ -61,6 +63,11 @@ export function useServers(d: ServersDeps): Servers {
 
   const mine = d.activeId ? known(d.activeId) : undefined, server: Serving | null = mine?.server ?? null, taken = mine?.port ?? null;
   const other = taken?.port ? [...watches.keys()].find((id) => id !== d.activeId && known(id)?.server?.port === taken.port) : undefined;
+  // The Editor offers the page beside the code (siteLink.ts).
+  const editor = useRef<SiteLink | null>(null), told = useRef<string | null>(null);
+  useEffect(() => { editor.current = siteLink(); editor.current.tell(told.current); return () => { editor.current?.close(); editor.current = null; }; }, []);
+  const site = siteToTell(server?.url ?? null, [...watches.keys()].flatMap((id) => known(id)?.server?.url ?? []), told.current);
+  useEffect(() => { told.current = site; editor.current?.tell(site); }, [site]);
   const copy = async (url: string) => {
     if (await copyToClipboard(url)) mini.ui.toast("Copied the address"); else mini.ui.toastError("Could not copy");
     if (now.current.activeId) now.current.live(now.current.activeId)?.focus();

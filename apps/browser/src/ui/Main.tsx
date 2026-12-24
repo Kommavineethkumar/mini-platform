@@ -143,6 +143,7 @@ import { loginOffer } from "../loginOffer";
 import { LoginSaveChip, LoginSaveNeverRow, LoginSavePanel } from "./LoginSave";
 import { saveOffer } from "../loginSave";
 import { canSavePdf, printFromCommand, printLabel } from "../printPage";
+import { REFRESH_LABEL, REFRESH_SUB, refreshOrigin, refreshesOnSave, setRefreshOnSave } from "../refreshOnSave";
 import { RegionLasso } from "./RegionLasso";
 import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
@@ -1009,6 +1010,10 @@ export function Main() {
   const bookmarked = tab ? findBookmark(bookmarks.value, tab.url) : undefined;
   /** The page in front waits on the Read later list: the menus offer "Mark as read" instead of saving it again. */
   const toRead = !!waitingRow(tab);
+  const refreshHere = web && refreshOrigin(tab) !== null;
+  const readLaterRow = web && !tab?.private && (toRead
+    ? <MenuItem icon="check" onClick={() => { setMenu(null); void markTabRead(tab); }}>Mark as read</MenuItem>
+    : <MenuItem icon="book" shortcut={formatShortcut(SAVE_LATER_KEY)} onClick={() => { setMenu(null); void saveTabForLater(tab?.id); }}>Read page later</MenuItem>);
   async function toggleBookmark() {
     if (bookmarkAsk) return;
     const t = activeTab.value;
@@ -1944,12 +1949,13 @@ export function Main() {
             if (!current()) { quietToast("The page or workspace changed. Reopen More to copy the current address."); return; }
             void copyAndToast(source.url, "Link copied", "Couldn't copy the link", current);
           }}>Copy link</MenuItem>
-          {web && !tab?.private && (toRead
-            ? <MenuItem icon="check" onClick={() => { setMenu(null); void markTabRead(tab); }}>Mark as read</MenuItem>
-            : <MenuItem icon="book" shortcut={formatShortcut(SAVE_LATER_KEY)} onClick={() => { setMenu(null); void saveTabForLater(tab?.id); }}>Read page later</MenuItem>)}
+          {tab && refreshHere && <MenuItem icon="refresh" check={refreshesOnSave(tab)} sub={REFRESH_SUB} onClick={() => { setMenu(null); setRefreshOnSave(tab, !refreshesOnSave(tab)); }}>{REFRESH_LABEL}</MenuItem>}
+          {/* A page this computer serves is not one to read later: its row waits below, in favour of the one above. */}
+          {!refreshHere && readLaterRow}
           <MenuSep />
           {!moreAll ? <MenuItem icon="more" onClick={() => { focusMoreRevealed.current = true; setMoreAll(true); }}>More…</MenuItem> : <>
             <span ref={moreRevealed} hidden />
+            {refreshHere && readLaterRow}
             <MenuItem icon="x" shortcut={isApplePlatform() ? "⌘W" : "Ctrl+W"} disabled={!tab} onClick={() => { setMenu(null); runCommand("browser.closeTab"); }}>Close tab</MenuItem>
             <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>

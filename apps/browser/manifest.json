@@ -4190,5 +4190,12 @@
         "about"
       ]
     }
+  ],
+  "consumes": [
+    {
+      "id": "editor.saved",
+      "range": "^1.0.0",
+      "optional": true
+    }
   ]
 }
