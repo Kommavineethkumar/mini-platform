@@ -442,7 +442,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-list-toggle { position: relative; display: inline-flex; flex: none; }
 /* The chats waiting on the person: a small count pill beside the list toggle, clear of its glyph and inside the bar (it hung over the icon's corner at the window's top edge). */
 .ag-attn { position: static; align-self: center; margin-inline: calc(-1 * var(--sp-05)) var(--sp-1); min-width: 14px; height: 14px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--muted); color: var(--ground); font-size: var(--fs-micro); line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
-.ag-attn.needs { background: var(--agent); color: var(--on-accent); }
+/* Deepened, as the sidebar's badge is, so the small white count keeps 4.5:1 (2.6:1 on the plain orange in dark). */
+.ag-attn.needs { background: color-mix(in srgb, var(--agent) 70%, black); /* style-ok: deepens the agent colour under white ink, as sidebar.css does */ color: var(--on-accent); }
 .ag-list .row .del { position: relative; }
 .rowmenu { position: fixed; width: min(220px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
 .mrow.danger .l { color: var(--danger-ink); }
@@ -1170,8 +1171,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-savebar { position: sticky; bottom: -14px; margin: 0 -2px -14px; z-index: 3; transform: translateZ(0); display: flex; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-05); background: var(--sheet); border-top: 1px solid var(--hair); }
 .bs-days { display: inline-flex; gap: var(--sp-1); flex-wrap: wrap; }
 .bs-day { min-width: 38px; height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-md)); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-meta); }
-.bs-day:hover { background: var(--hover); }
-.bs-day[aria-pressed="true"] { background: var(--agent); color: var(--on-accent); }
+.bs-day:hover { background: var(--sel); }
+/* The picked state of the Studio's other chips (.bs-tpl): white on the plain orange was 2.6:1 in dark. */
+.bs-day[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); }
 .bs-preview-card { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bs-preview-card.off { background: var(--wash); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
 .bs-trigger-card, .bs-handoff-row, .bs-dlq-row { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
