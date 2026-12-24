@@ -354,8 +354,9 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || !props.onEnter || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-            if (e.repeat) { e.preventDefault(); return; }
-            props.onEnter();
+            // Answered here: left to go on, the same press would also press the button that gets the keyboard when `onEnter` closes a dialog.
+            e.preventDefault();
+            if (!e.repeat) props.onEnter();
           }}
           style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--fs-sm)" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
