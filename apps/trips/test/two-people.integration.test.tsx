@@ -16,7 +16,7 @@ async function pageOf(mini: Mini): Promise<Page> {
   vi.resetModules();
   const shown: unknown[] = [], did: string[] = [];
   let opener: (key: string) => void = () => {};
-  const shared = { show: (i: unknown) => { shown.push(i); }, did: (words: string) => { did.push(words); }, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
+  const shared = { show: (i: unknown) => { shown.push(i); }, did: (words: string) => { did.push(words); }, linkable: () => {}, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
   const seen = new Proxy(mini, { get: (t, k) => (k === "shared" ? shared : Reflect.get(t, k)) });
   vi.doMock("@mini/sdk", async (orig) => ({ ...await orig<object>(), mini: seen }));
   const [{ render, h }, { act: acting }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);

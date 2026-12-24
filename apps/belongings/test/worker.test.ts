@@ -348,6 +348,27 @@ describe("the team's things, where Belongings is not open", () => {
   });
 });
 
+describe("belongings.linked.items.v1", () => {
+  const ask = async (input: Actions["belongings.linked.items.v1"]["input"], actor: { kind: "app" | "agent"; appId?: string }) => {
+    const out = await worker["belongings.linked.items.v1"](input, { ...host.ctx, actor, task: undefined } as never);
+    expect(misfit(out, (manifest.actions.find((a) => a.id === "belongings.linked.items.v1")?.output ?? {}) as Schema)).toBeNull();
+    return out;
+  };
+  const PERSON = { kind: "app" as const, appId: "dev.mini.platform" };
+  it("names things by their key or by words, with the place and never a price or a serial number", async () => {
+    expect(manifest.provides).toContainEqual({ id: "linked.items", version: "1.0.0" });
+    const { id } = await add("Washing machine", { place: "Kitchen", price: 449.5, serial: "FD 9907", bought: "2026-03-10" }), ring = await add("Ring");
+    const row = { key: `mine:${id}`, title: "Washing machine", kind: "Belonging", detail: "Kitchen" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
+    expect(await ask({ query: "washing" }, { kind: "agent" })).toEqual({ items: [row] });
+    expect(await ask({ query: "9907" }, PERSON)).toEqual({ items: [] });
+    expect(await ask({ keys: [`mine:${ring.id}`] }, PERSON)).toEqual({ items: [{ key: `mine:${ring.id}`, title: "Ring", kind: "Belonging" }] });
+    await run("belongings.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] }, PERSON)).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "ring" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});
+
 describe("on Notes' shelf", () => {
   const NOTES = { actor: { kind: "app" as const, appId: "dev.mini.notes" } };
   const shelf = async (input = {}) => {
