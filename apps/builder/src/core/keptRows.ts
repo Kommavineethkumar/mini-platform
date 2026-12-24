@@ -99,14 +99,14 @@ export class RowsStore {
   }
 }
 
-/** The rows as the preview's storage holds an app's records, by the table the page declares now. */
-export function previewRows(html: string, held: HeldRows): Record<string, unknown> {
+/** The rows as the preview's storage holds an app's records, by the table the page declares now. `most`: only the first ones. */
+export function previewRows(html: string, held: HeldRows, most = Number.POSITIVE_INFINITY): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   // In the order of the sheet, and all from before now.
   const from = Date.now() - held.kept.count - 60_000;
   let n = 0;
   for (const part of held.parts)
-    for (const r of fitTo(html, held.kept.table, part.records) ?? []) {
+    for (const r of n < most ? fitTo(html, held.kept.table, part.records.slice(0, most - n)) ?? [] : []) {
       const id = `row${n}`;
       out[`${RECORD_PREFIX}${held.kept.table}:${id}`] = { ...r, id, createdAt: from + n, updatedAt: from + n };
       n++;

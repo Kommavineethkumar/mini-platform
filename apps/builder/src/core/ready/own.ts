@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: pieces of the app's own script, whose template literals run there
 // An app about the person's own things, from what they want to note down (docs/design/builder-from-sheet.md): a name, what one of
 // them is called, and its fields. `ownApp` works out which views those fields are good for and writes the same spec a ready-made app
 // has (spec.ts), so compose.ts draws it and a later change by asking knows what it is.
@@ -78,15 +79,16 @@ const KEPT = /^(?:addedby|addedbyid|mine)$/i;
 const has = (words: string) => new RegExp(`(?:^|[^\\p{L}])(?:${words})(?:[^\\p{L}]|$)`, "iu");
 /** What a label or a choice is about, in the languages Mini's users write most. Not found: the app still has every field, only fewer extras. */
 const IS = {
-  name: has("name|full name|title|item|product|task|subject|what|company|client|customer|member|nombre|nom|naam|nome|bezeichnung|artikel|produit|producto|titre|título|titel|ad|adı|имя|название|नाम|名前|名称|姓名|الاسم"),
+  name: has("name|full name|title|item|product|task|subject|what|nombre|nom|naam|nome|bezeichnung|artikel|produit|producto|titre|título|titel|ad|adı|имя|название|नाम|名前|名称|姓名|الاسم"),
   code: has("id|no|nr|num|number|nummer|code|sku|ref|reference|phone|mobile|tel|telephone|telefon|téléphone|teléfono|fax|zip|postcode|plz|编号|番号"),
   status: has("status|state|stage|progress|phase|step|estado|etapa|fase|état|etat|statut|étape|stand|stato|staat|durum|aşama|статус|этап|स्थिति|状态|狀態|ステータス|状態|الحالة|상태"),
   due: has("due|due back|deadline|renew\\w*|next|expir\\w*|expiry|valid until|return by|follow[- ]?up|service due|pay by|fällig\\w*|frist|ablauf\\w*|échéance|expiration|prochain\\w*|vence|vencimiento|vencimento|próxim\\w*|scadenza|prossim\\w*|vervaldatum|son tarih|bitiş|срок|मियाद|期限|到期|截止|마감"),
   money: has("price|amount|cost|total|value|fee|paid|budget|salary|revenue|sales|income|spent|balance|preis|betrag|kosten|summe|umsatz|prix|montant|coût|precio|importe|monto|coste?|preço|valor|prezzo|importo|bedrag|prijs|fiyat|tutar|цена|сумма|कीमत|राशि|金额|价格|価格|金額|السعر|المبلغ|가격|금액"),
+  each: has("price|unit price|unit cost|preis|stückpreis|prix|precio|preço|prezzo|prijs|fiyat|цена|कीमत|价格|价格|単価|価格|السعر|가격"),
   amount: has("quantity|qty|count|stock|units|pieces|hours|minutes|km|miles|kg|anzahl|menge|stück|bestand|stunden|quantité|stock|cantidad|horas|quantidade|quantità|aantal|adet|miktar|количество|मात्रा|数量|수량|الكمية"),
   loose: has("year|age|rating|score|mark|grade|rank|floor|room|size|percent|rate|week|month|number|no|nr|lat|latitude|lng|longitude|jahr|alter|année|âge|note|año|edad|ano|idade|anno|età|jaar|leeftijd|yıl|yaş|год|возраст|वर्ष|年|年齢|年龄"),
   done: has("done|complete|completed|finished|closed|paid|returned|delivered|packed|received|erledigt|bezahlt|fertig|terminé|fini|payé|hecho|pagado|feito|pago|fatto|pagato|klaar|betaald|tamam|ödendi|готово|оплачено|पूरा|完成|完了|済|완료"),
-  over: has("done|closed|complete|completed|finished|paid|won|lost|cancelled|canceled|returned|sold|resolved|archived|delivered|past|inactive|former|published|erledigt|abgeschlossen|bezahlt|fertig|storniert|terminé|terminée|payé|annulé|fermé|hecho|cerrado|pagado|cancelado|terminado|concluído|pago|fechado|fatto|chiuso|pagato|klaar|betaald|gesloten|tamamlandı|bitti|kapalı|готово|закрыто|оплачено|पूरा|完成|已完成|完了|完成済み|완료"),
+  over: has("done|closed|complete|completed|finished|paid|won|lost|left|expired|cancelled|canceled|returned|sold|resolved|archived|delivered|past|inactive|former|published|erledigt|abgeschlossen|bezahlt|fertig|storniert|terminé|terminée|payé|annulé|fermé|hecho|cerrado|pagado|cancelado|terminado|concluído|pago|fechado|fatto|chiuso|pagato|klaar|betaald|gesloten|tamamlandı|bitti|kapalı|готово|закрыто|оплачено|पूरा|完成|已完成|完了|完成済み|완료"),
   begins: has("new|open|to do|todo|planned|not started|asked|requested|idea|offen|neu|geplant|nouveau|à faire|ouvert|nuevo|pendiente|abierto|novo|aberto|nuovo|aperto|nieuw|yeni|açık|новый|открыт|नया|新規|未着手|待办|신규"),
   hot: has("urgent|high|late|overdue|problem|blocked|broken|critical|out of stock|dringend|hoch|überfällig|haute|en retard|urgente|alta|atrasado|acil|срочно|紧急|緊急|高"),
   wait: has("waiting|pending|on hold|paused|low|wartet|wartend|en attente|pendiente|en espera|in attesa|wacht|bekliyor|ожидание|待機|等待|保留"),
@@ -209,7 +211,10 @@ export function ownApp(app: OwnApp): ReadySpec {
   const numbers = all.filter((f) => f.type === "number");
   const adds = new Set(numbers.filter((f) => f.sum ?? (IS.money.test(f.label) || IS.amount.test(f.label) || !IS.loose.test(f.label))));
   const sums = [...adds];
-  const number = sums.find((f) => IS.money.test(f.label)) ?? sums.find((f) => IS.amount.test(f.label)) ?? sums[0];
+  // The price of one, beside how many there are, says nothing added up: then it is how many.
+  const money = sums.find((f) => IS.money.test(f.label));
+  const amount = sums.find((f) => IS.amount.test(f.label));
+  const number = (money && amount && IS.each.test(money.label) ? amount : money) ?? amount ?? sums[0];
   const dates = rest.filter((f) => f.type === "date" || f.type === "datetime");
   const due = dates.find((f) => IS.due.test(f.label));
   const date = due ?? dates[0];
@@ -218,7 +223,7 @@ export function ownApp(app: OwnApp): ReadySpec {
   const texts = rest.filter((f) => f.type === "text");
   const under = [...texts.filter((f) => IS.person.test(f.label)), ...texts.filter((f) => !IS.person.test(f.label))].slice(0, 2);
   const tag = status ?? choices[0];
-  const byTitle = js(`byName(${J(title.key)})`);
+  const byTitle = js("inOrder");
 
   const day = (f: OwnKey) => (f.type === "datetime" ? `(r.${f.key} || "").slice(0, 10)` : `r.${f.key}`);
   const search = js(`(r) => [${all.filter((f) => !["number", "yesno", "file"].includes(f.type)).map((f) => (f.type === "list" ? `...r.${f.key}` : f.type === "date" ? `dateWords(r.${f.key})` : `r.${f.key}`)).join(", ")}]`);
@@ -232,7 +237,7 @@ export function ownApp(app: OwnApp): ReadySpec {
   const views: Record<string, ReadyView> = {
     all: {
       kind: "list", label: capital(many), about: `every ${one}, with search${picks.length ? ` and a filter by ${picks.map((f) => f.label).join(", ")}` : ""}`, table, search,
-      ...(picks.length ? { filters, order } : {}), sort: hasOver ? js(`(a, b) => isOver(a) - isOver(b) || byName(${J(title.key)})(a, b)`) : byTitle, empty: nothing(first),
+      ...(picks.length ? { filters, order } : {}), sort: hasOver ? js("(a, b) => isOver(a) - isOver(b) || inOrder(a, b)") : byTitle, empty: nothing(first),
     },
   };
   if (status) views.board = {
@@ -259,7 +264,7 @@ export function ownApp(app: OwnApp): ReadySpec {
       const known = all.filter((r) => r.${number.key} !== null);
       return {
         figures: [
-          [${J(`Total ${number.label}`)}, numberWords(sum(all)), count(all.length, ${J(one)}, ${J(many)})],
+          [${J(`Total ${number.label}`)}, numberWords(sum(all)), counted(all.length, ${J(one)}, ${J(many)})],
           ["Average", known.length ? numberWords(sum(all) / known.length) : "0", ${J(`for each ${one}`)}],
         ],
         charts: [${charts.join(", ")}],
@@ -269,6 +274,8 @@ export function ownApp(app: OwnApp): ReadySpec {
   }
 
   const helpers = [
+    "const counted = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;",
+    `/** From A to Z, and 2 before 10. */\nconst letters = new Intl.Collator(undefined, { numeric: true });\nconst inOrder = (a, b) => letters.compare(a.${title.key}, b.${title.key});`,
     ...(numbers.length ? ["/** A number as a person writes it: 1,234.5. */\nconst numberWords = (n) => (n === null ? \"\" : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n));"] : []),
     ...(all.some((f) => f.type === "datetime") ? ["const momentWords = (at) => (at ? new Date(at).toLocaleString(undefined, { day: \"numeric\", month: \"short\", year: \"numeric\", hour: \"numeric\", minute: \"2-digit\" }) : \"\");"] : []),
     ...(hasOver ? [`const isOver = (r) => ${done ? `r.${done.key}` : `${J(over)}.includes(r.${status?.key})`};`] : []),
@@ -295,7 +302,7 @@ function kept(file) {
   const long = rest.filter((f) => f.type === "long");
   const facts = rest.filter((f) => f.type !== "long" && f !== status);
   const fact = (f: OwnKey) => [f.label, js(said(f, adds))] as const;
-  const dueSet = due ? [`count(rows(MAIN).filter(soon).length || "nothing", "coming up", "coming up")`] : [];
+  const dueSet = due ? [`counted(rows(MAIN).filter(soon).length || "nothing", "coming up", "coming up")`] : [];
   const widget: Js = due
     ? js(`(own) => {
   const next = ${own}.filter((r) => ${day(due)}${hasOver ? " && !isOver(r)" : ""} && daysTo(${day(due)}) >= -30).sort(byDate(${J(due.key)}));
@@ -306,7 +313,7 @@ function kept(file) {
     : views.summary && number
       ? js(`(own) => {
   const all = ${own};
-  return { label: ${J(`Total ${number.label}`)}, value: numberWords(sum(all)), caption: count(all.length, ${J(one)}, ${J(many)}) };
+  return { label: ${J(`Total ${number.label}`)}, value: numberWords(sum(all)), caption: counted(all.length, ${J(one)}, ${J(many)}) };
 }`)
       : js(`(own) => {
   const all = ${own}${hasOver ? ".filter((r) => !isOver(r))" : ""};
@@ -344,7 +351,7 @@ function kept(file) {
     },
     pages: { [table]: { ...(status ? { quick: [status.key] } : {}), facts: facts.map(fact), texts: long.map(fact) } },
     tones,
-    headline: js(`() => line(count(rows(MAIN).length, ${J(one)}, ${J(many)})${dueSet.length ? `, ${dueSet[0]}` : ""})`),
+    headline: js(`() => line(counted(rows(MAIN).length, ${J(one)}, ${J(many)})${dueSet.length ? `, ${dueSet[0]}` : ""})`),
     ...(helpers ? { helpers: js(helpers) } : {}),
     widget,
     ...(due ? { reminders: js(`(own) => ${own}.filter((r) => r.${due.key}${hasOver ? " && !isOver(r)" : ""}).map((r) => ({ date: ${day(due)}, set: r.updatedAt, text: titleOf(MAIN, r) + ${J(`: ${due.label} is today`)} }))`) } : {}),

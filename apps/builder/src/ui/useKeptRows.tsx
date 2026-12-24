@@ -5,6 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { HeldRows, RowsKv } from "../core/keptRows";
 import { ROWS_KEY } from "../core/persist";
+import { uniqueId } from "../core/visual";
 import type { Draft } from "../core/types";
 import type { InstalledApp } from "./PublishMenu";
 
@@ -17,6 +18,8 @@ export interface RowsHost {
 const mod = () => import("../core/keptRows");
 /** An app that was added a moment ago may not answer yet. */
 const TRIES_MS = [0, 800, 2500];
+/** A screen as big as a stamp shows no more than its first rows. */
+const PICTURED = 60;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function useKeptRows(host: { rows?: RowsHost; installed?: () => Promise<InstalledApp[]>; onShown?: (f: () => void) => () => void; load: (project: string) => Promise<Draft> }, draft: Draft) {
@@ -97,7 +100,10 @@ export function useKeptRows(host: { rows?: RowsHost; installed?: () => Promise<I
   const html = draft.app?.html;
   const rows = held && held.project === project ? held.rows : null;
   const sample = useMemo(() => (rows && html && preview ? preview(html, rows) as Record<string, string> : undefined), [rows, html, preview]);
+  const few = useMemo(() => (rows && html && preview && sample ? preview(html, rows, PICTURED) as Record<string, string> : undefined), [sample]);
   return {
+    /** Some of them, for the small pictures of its screens. */
+    few,
     /** The records of the app on screen, for its preview. Absent: it was not made from a spreadsheet, or they are in the app. */
     sample: sample && Object.keys(sample).length > 0 ? sample : undefined,
     /** Keeps the rows of an app that was just made. */
@@ -116,6 +122,13 @@ export function useKeptRows(host: { rows?: RowsHost; installed?: () => Promise<I
       const had = await store.read(id).catch(() => null);
       await store.drop(id).catch(() => {});
       return had;
+    },
+    /** A duplicate has the rows too, under a name of their own, so that both apps can take them. */
+    copy: async (from: string, to: string): Promise<void> => {
+      if (!rowsHost) return;
+      const store = new (await mod()).RowsStore(rowsHost.kv);
+      const had = await store.read(from);
+      if (had) await store.keep(to, { ...had, kept: { ...had.kept, once: `sheet-${uniqueId()}` } });
     },
     putBack: async (id: string, had: HeldRows): Promise<void> => {
       gone.current.delete(id);

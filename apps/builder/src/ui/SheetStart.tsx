@@ -116,7 +116,7 @@ export function useSheetStart(p: SheetStartProps | undefined): { entry: Componen
       <>
         <div class="bd-sheet-in" data-prominent="">
           <Icon name="columns" size={20} />
-          <p><b>Or start from a spreadsheet</b><span class="muted small">Your stock list, members or jobs become an app with your rows in it. Drop a file here, or paste its rows.</span></p>
+          <p><b>Start from a spreadsheet</b><span class="muted small">Your stock list, members or jobs become an app with your rows in it. Drop a file here, or paste its rows.</span></p>
           {pick}
         </div>
         {wrong}
