@@ -347,7 +347,6 @@ const ADDED_RULES: readonly string[] = [
   ".mini-listbox .t[data-placeholder]{color: var(--muted);}",
   // What a person is looking at stands under their name; a widget row's icon and face take one place (tokens.css, widgets.css).
   ".live-person-focus{padding-inline-start: calc(40px + var(--sp-2));}",
-  ".wv-row > .wv-ic{min-width: 16px;}",
   // Long names stay inside: cards, hints, pills, the approval card's buttons and badge, empty states, the pane mark and the setup card.
   ".conn-pill .conn-word{flex: none;}",
   ".conn-pill .conn-note{min-width: 0;overflow: hidden;text-overflow: ellipsis;}",
