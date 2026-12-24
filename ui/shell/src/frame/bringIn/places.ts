@@ -13,7 +13,7 @@ export const APP = {
   flashcards: { id: "dev.mini.flashcards", name: "Flashcards" }, cookbook: { id: "dev.mini.cookbook", name: "Cookbook" },
   belongings: { id: "dev.mini.belongings", name: "Belongings" }, bills: { id: "dev.mini.bills", name: "Bills" },
   trips: { id: "dev.mini.trips", name: "Trips" }, sharedcosts: { id: "dev.mini.sharedcosts", name: "Shared costs" },
-  habits: { id: "dev.mini.habits", name: "Habits" }, chores: { id: "dev.mini.chores", name: "Chores" },
+  habits: { id: "dev.mini.habits", name: "Habits" }, chores: { id: "dev.mini.chores", name: "Chores" }, canvas: { id: "dev.mini.canvas", name: "Canvas" },
 } as const;
 export type AppKey = keyof typeof APP;
 

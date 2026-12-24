@@ -36,7 +36,7 @@ describe("tables", () => {
   it("says it is not sure when the columns settle nothing", () => {
     expect(says(kindOfText("x.csv", csv("Alpha,Beta", "1,2")))).toBe("Table, 1 row -> board/belongings/flashcards ?");
     expect(says(kindOfText("x.csv", csv("Name,Price", "Lamp,2")))).toBe("Table, 1 row -> spending/bills/belongings ?");
-    expect(says(kindOfText("x.csv", "just words"))).toBe("Table -> files ?");
+    expect(says(kindOfText("x.csv", "just words"))).toBe("Table -> files/canvas ?");
   });
   it("never repeats anything from a password file", () => {
     const k = kindOfText("p.csv", csv("name,url,username,password", "Zebra,https://zebra.example,ann,hunter2"));
@@ -113,5 +113,18 @@ describe("names and bytes", () => {
     expect(says(kindOfBytes("x.bin", new Uint8Array([1, 0, 2])))).toBe("Other files -> files");
     expect(kindOfBytes("x.csv", new Uint8Array([0xff, 0xfe, 0x41, 0]))).toBeNull();
     expect(kindOfBytes("x.txt", b("words"))).toBeNull();
+  });
+});
+
+describe("boards", () => {
+  it("go to Canvas, told by what is in them", () => {
+    expect(says(kindOfText("a.miniboard", '{"format":"mini.canvas.board","v":1,"title":"x","shapes":[["a:1",{}],["a:2",{}]]}'))).toBe("Board from Canvas, 2 shapes -> canvas");
+    expect(says(kindOfText("a.json", '{"type":"excalidraw","version":2,"elements":[{"id":"a"},{"id":"b","isDeleted":true}],"files":{}}'))).toBe("Excalidraw drawing, 1 shape -> canvas");
+    expect(says(kindOfText("a.excalidraw", '{\n  "type": "excalidraw", "elements": [{', false))).toBe("Excalidraw drawing -> canvas");
+    expect(says(kindOfText("a.drawio", '<mxfile host="app.diagrams.net"><diagram id="a" name="Page-1">7V</diagram></mxfile>'))).toBe("draw.io diagram -> canvas");
+    expect(says(kindOfText("a.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="x"></mxfile>'))).toBe("draw.io diagram -> canvas");
+    expect(says(kindOfText("flow.mmd", "flowchart TD\n A --> B"))).toBe("Mermaid diagram -> canvas");
+    expect(says(kindOfText("stickies.csv", '"Content","Created by"\n"Hi","Ann"\n'))).toBe("Sticky notes from FigJam, 1 note -> canvas");
+    expect(says(kindOfText("passwords.csv", '"Content","Created by","password","url"\n"Hi","Ann","x","y"\n'))).toContain("-> vault");
   });
 });

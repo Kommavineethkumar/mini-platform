@@ -43,6 +43,13 @@ app's own import.
 * Of a password file the sheet says how many entries it has and that anyone who opens it can read them. It goes to Vault or nowhere.
 * An app that is not here is named, and is added only on the person's press, through its usual review.
 
+## Boards
+
+Canvas saves a board as one file (`apps/canvas/src/bring/boardFile.ts`, ending `.miniboard`) and reads back exactly what it wrote. The file holds
+what a board shared with a team may hold: no people, comments, chat or history, no path or id of something on this computer. It also reads
+Excalidraw, draw.io (packed pages too), Mermaid, outlines and tables of notes. Each reader draws through `making.ts`, which holds the
+limits for all of them. The person picks a new board, or beside what is on the open one; both can be taken back.
+
 ## Shared parts
 
 | Need | Use |
@@ -56,7 +63,7 @@ app's own import.
 | Words out of a piece of HTML, nothing run | `htmlText`, `unescapeHtml` |
 | Days as other tools write them, and which number is the day | `readDay`, `dayOrder` |
 | What an import shows first, and the way back later | `BringPreview`, `LastImport` (`preview.tsx`) |
-| ZIP in and out, one gzip file | `openZip`, `gunzip`, `zipFile` |
+| ZIP in and out, one gzip file, bytes deflated bare | `openZip`, `gunzip`, `inflateRaw`, `zipFile` |
 | A calendar file | `icsFile` |
 | The window that shows what a file would add, with its questions, one button and the way back | `ImportWindow`, `DayOrder`, `ColumnChoices` (`importWindow.tsx`) |
 | What was found, and what is left out and why, in words | `Found`, `leftParts` (`found.ts`) |

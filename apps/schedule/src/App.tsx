@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -107,7 +107,9 @@ import { useBring } from "./useBring";
 import { ReadyForDialog } from "./ReadyForDialog";
 import { thingSent, type ReadyThing } from "./readyFor";
 import { NOTHING, isEmpty, summaryText } from "./cameOfIt";
-import { SHARED_EVENT_WORDS, dayToOpen, useSharedEvent } from "./sharedEvent";
+import { SHARED_EVENT_WORDS, dayToOpen, useLinkableEvent, useSharedEvent } from "./sharedEvent";
+import { mineId } from "@mini/sdk/linked";
+import { eventLinkKey } from "./linkedEvents";
 import { BOARD_APP } from "./stepTask";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
@@ -217,7 +219,9 @@ const REST_MS = 500;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
 /** The header's More menu, in pixels. */
-const MORE_WIDTH = 240;
+const MORE_WIDTH = 270;
+/** Rows the More menu shows in one list. With more than this, those about a person's own time fold under one name (docs/dev/SIMPLE_FIRST.md). */
+const MORE_ROWS = 10;
 /** How often other apps are asked again. */
 const OVERLAY_REFRESH_MS = 5 * 60_000;
 
@@ -1194,8 +1198,11 @@ export function App() {
 
   // The open event as one of the team's shared items (sharedEvent.ts): only one that is on the shared schedule, by its title there.
   const openShared = shared && open?.mode === "edit" && !open.reviewed.private && ownsOverlayRoom() ? stored.find((s) => !s.private && s.id === open.reviewed.id) : undefined;
+  const onlyMine = (s: Stored) => s.private || room?.scope.kind === "personal";
+  const openOne = open?.mode === "edit" && ownsOverlayRoom() ? stored.find((s) => s.id === open.reviewed.id && s.private === open.reviewed.private) : undefined;
+  useLinkableEvent(openOne ? { key: eventLinkKey({ id: openOne.id, private: onlyMine(openOne) }), title: openOne.value.title } : null);
   useSharedEvent(openShared ? { key: openShared.id, title: openShared.value.title } : meets.item(meetsOpen), {
-    ready: !!room && rs.status !== "loading", busy: !!open || !!moving || sharing || !!teamAwayOpen || !!meetsOpen || keptOpen,
+    ready: !!room && rs.status !== "loading", waits: (key) => mineId(key) !== null && room?.scope.kind !== "personal" && !(privateRoom ? ps.status !== "loading" : privateRecovery !== null && privateRecovery !== "loading"), busy: !!open || !!moving || sharing || !!teamAwayOpen || !!meetsOpen || keptOpen,
     onWait: (key) => {
       const title = shared && stored.find((s) => !s.private && s.id === key)?.value.title;
       if (!title) return;
@@ -1203,6 +1210,15 @@ export function App() {
       if (typeof mini.ui.toast === "function") mini.ui.toast(said); else setSpoken(said);
     },
     onOpen: (key) => {
+      const ownId = mineId(key), mine = ownId ? stored.find((s) => s.id === ownId && onlyMine(s)) : undefined;
+      if (ownId) {
+        // One of this person's own, from an item it is linked to in another app.
+        const day = mine && dayToOpen(mine.value, Date.now()), at = mine && day ? occurrenceAt([mine], { eventId: ownId, day }) : null;
+        if (!at?.occurrence) { setNotice(SHARED_EVENT_WORDS.ownGone); return; }
+        setAnchor(at.dayStart);
+        openFound.current(at.occurrence);
+        return;
+      }
       if (!shared) { setNotice(SHARED_EVENT_WORDS.noTeam); return; }
       const offered = hoursKey(key);
       if (offered) { setMeetsOpen(offered); return; }
@@ -2350,9 +2366,14 @@ export function App() {
     .map((g) => ({ ...g, planned: g.items.length > 0 || g.allDay.length > 0 || g.timed.length > 0 || g.marks.length > 0 || g.away.length > 0 }))
     .filter((g) => g.planned || (g.says && !q));
 
-  const agendaEmptyTitle = scope.kind !== "personal" && room.status === "offline"
+  const agendaOffline = scope.kind !== "personal" && room.status === "offline";
+  const agendaEmptyTitle = agendaOffline
     ? "Shared events can’t be confirmed while offline."
     : only && !q ? `Nothing of ${project.name} is planned this week.` : q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week.";
+
+  /** The Agenda has nothing to show. When nothing is planned at all, its New event is the one that stands out, not the bar's. */
+  const agendaEmpty = view === "agenda" && !agenda.some((g) => g.planned), offersNew = agendaEmpty && canCreate && agendaEmptyTitle === "Nothing is planned this week.";
+  const newEvent = () => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)));
 
   const agendaKey = countedKeys();
 
@@ -2429,12 +2450,15 @@ export function App() {
     if (seenKey) mini.cap("storage.kv", "set", { key: seenKey, value: { at } }).catch(() => { /* called new again next time */ });
   };
   const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan;
+  const fitRow = fitShown && !moreAt?.fitOnLine;
+  const moreGroups = useMenuGroups("schedule-more");
+  const moreRows = offered.length + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
+    offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
     moreWrap.current?.querySelector("button")?.focus();
   };
-  const fitRow = fitShown && !moreAt?.fitOnLine;
 
   // One banner at a time, the most important first; "N more" steps to the next.
   type Notice = { key: string; tone?: "danger"; role: "status" | "alert"; body: ComponentChildren; action?: ComponentChildren; dismiss?: () => void };
@@ -2651,7 +2675,7 @@ export function App() {
   const toTalkAbout = whoIsComing && meeting && theirs && editing && talk.state !== "off" ? <TalkAbout key={`${meeting.event}@${meeting.day}`} talk={talk} meeting={meeting}
     start={talkStart?.event === meeting.event && talkStart.day === meeting.day ? talkStart.text : undefined} onStart={() => setTalkStart(null)}
     title={theirs.title} people={[theirs.host, ...theirs.attendees]} known={known} now={now}
-    ticksSteps={labs.nextSteps} startsFrom={labs.pointSets ? theirs.kind : undefined} openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
+    notesKey={meetingId(meeting.event, false, theirs, meeting.day)?.key} ticksSteps={labs.nextSteps} startsFrom={labs.pointSets ? theirs.kind : undefined} openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
     day={oneOff(editing.value) ? undefined : occurrenceDay} over={meeting.end <= now} hosts={!!talk.me && editing.value.host.id === talk.me.id} /> : undefined;
 
   const manyThen = meeting && theirs && manyAway(meeting.event, !oneOff(theirs), meeting.day, { ...theirs, start: meeting.start, end: meeting.end });
@@ -2836,7 +2860,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind={(fitShown && fit.open) || restOpen ? undefined : "primary"} size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
+        <Button kind={(fitShown && fit.open) || restOpen || offersNew ? undefined : "primary"} icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={newEvent}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -2868,20 +2892,22 @@ export function App() {
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
             {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
-            {catchShown && <MenuItem icon="clock" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
+            {catchShown && <MenuItem icon="history" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
             {fitRow && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
             {wentShown && <MenuItem icon="chart" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
+            <MenuGroup id="time" label="Your time" icon="clock" groups={moreGroups} flat={moreRows <= MORE_ROWS}>
             {offersAway && <MenuItem icon="user" onClick={() => moreRow(() => { setNotice(null); setInfo(null); setTeamAwayOpen({}); })}
               sub={nextAway ? `${spanAlone(nextAway, now)}${teamAway.mine.length > 1 ? ` and ${teamAway.mine.length - 1} more` : ""}` : "Everyone here sees which days"}>{nextAway ? "Your days away…" : "Say you are away…"}</MenuItem>}
             {teamAway.state === "failed" && <MenuItem icon="refresh" sub="They could not be loaded" onClick={() => moreRow(teamAway.retry)}>Retry days away</MenuItem>}
             {offersKept && <KeptRow kept={kept} hour12={hour12} onOpen={() => moreRow(openKeptTimes)} onRetry={() => moreRow(kept.retry)} />}
             <OpenHoursRows hours={meets} onOpen={(at) => moreRow(() => openMeets(at))} onRetry={() => moreRow(meets.retry)} />
             {offersBusy && <MenuItem icon="share" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
-              sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
+              sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE.replace(/\.$/, "")}>Share when I’m busy</MenuItem>}
             {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
             {labs.workHours && <MenuItem icon="clock" sub={hours ? hoursShort(hours, { hour12, weekStart }) : `Monday to Friday, ${commonSaid(hour12)}`} onClick={() => moreRow(() => setHoursOpen(true))}>My working hours…</MenuItem>}
+            </MenuGroup>
           </>}
         </Popover>
       )}
@@ -2965,7 +2991,9 @@ export function App() {
         />
       ) : view === "agenda" ? (
         <section class="agenda" aria-label="Agenda" ref={agendaRoot}>
-          {!agenda.some((g) => g.planned) && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} body={canCreate && !q && agendaEmptyTitle === "Nothing is planned this week." ? "Choose New event to add one." : undefined} />}
+          {agendaEmpty && <EmptyPanel fill={agenda.length === 0} icon={agendaOffline ? "cloudoff" : q ? "search" : "cal"} title={agendaEmptyTitle}
+            action={offersNew ? { label: "New event", icon: "plus", onClick: newEvent } : undefined}
+            secondary={q ? { label: "Clear search", onClick: clearSearch } : undefined} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
               <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>

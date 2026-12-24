@@ -353,6 +353,20 @@ it("makes a second change while the first is still on its way", async () => {
   expect(team.values()["i:1"]).not.toHaveProperty("holder");
 });
 
+describe("the list as a message", () => {
+  it("is copied with everyone's name, my own too", async () => {
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal("navigator", { ...navigator, languages: ["en"], language: "en", clipboard: { writeText } });
+    team.put("u1", "i:1", { ...drill, holder: { ...me, since: "2026-12-20" } });
+    await mount();
+    await press("Studio");
+    await press("More");
+    await press("Copy as text");
+    expect(writeText).toHaveBeenCalledWith("What Studio shares, 24 December 2026\n\n1 thing, 1 in use.\n\nShelf\nDrill: Ben has it since 20 Dec. Asha looks after it.");
+    expect(text()).toContain("Copied as text");
+  });
+});
+
 describe("looking for what everyone has", () => {
   const check = { kind: "check", ...asha, on: "2026-12-24" }, tent = { kind: "item", name: "Tent", owner: me };
   it("is started by whoever manages, and each thing is answered for by who has it", async () => {
