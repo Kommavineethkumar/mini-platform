@@ -8,7 +8,7 @@ import { teamPlace } from "../state/homeTeamStore";
 import type { Thing } from "../state/newHere";
 import { gotIt, helloCame, joinThem, lookIfNew, newHere, openThing } from "../state/newHereStore";
 import { STARTER_APPS } from "../state/starterApps";
-import { placeName } from "../state/starters";
+import { openStory, placeName } from "../state/starters";
 import { connection, eventTaps } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
@@ -20,7 +20,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
   useEffect(() => { void lookIfNew(); }, [place, online]);
   useEffect(() => { eventTaps.add(helloCame); return () => { eventTaps.delete(helloCame); }; }, []);
   if (!it || quiet) return null;
-  const { scope, started, people, words, things, first, join } = it;
+  const { scope, started, people, words, things, first, join, past } = it;
   const open = (t: Thing) => { if (openThing(t)) focusFrontView(); };
   return (
     <section class="new-here" aria-labelledby="new-here-title">
@@ -55,6 +55,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
       <div class="new-here-acts">
         {first && <Button size="sm" kind="primary" onClick={() => open(first)}>{first.kind === "task" ? "Open the first task" : "Read what the team keeps"}</Button>}
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}
+        {past && <Button size="sm" onClick={() => openStory(scope)}>Read the story so far</Button>}
         <Button size="sm" kind="ghost" onClick={() => { gotIt(); keepHomeFocus(); }}>Got it</Button>
       </div>
     </section>
