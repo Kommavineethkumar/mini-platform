@@ -1,5 +1,6 @@
 // Pure helpers for session lists (no DOM, no SDK): titles, status words, ordering, output slicing.
 import type { PtySession, SidebarEntry } from "@mini/sdk";
+import type { WidgetData } from "@mini/types";
 import type { KinLink } from "@mini/types/sidebar";
 import { agentSidebarState, agentTitle, parseAgent, statusText, type AgentInfo, type WatchedSession } from "./agents";
 import { tidyPath, tildePath } from "@mini/kit/src/nativePath";
@@ -122,14 +123,47 @@ export function endedAlert(v: SessionView | undefined, code: number | null, now:
   };
 }
 
-/** The running shells as a widget list (AK8): title, folder and when each started. Ended sessions are not "running", so they are left out. */
-export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { agents?: boolean } = {}) {
-  const running = list.map((s) => toView(s, opts)).filter((v) => !v.ended);
-  if (!running.length) return { kind: "empty" as const, title: "Running sessions", updatedAt: now, empty: { text: "No shells are running." } };
+/** "under a minute", "12 min", "3 h", "2 days". */
+function howLong(ms: number): string {
+  const min = Math.floor(Math.max(0, ms) / 60_000), h = Math.floor(min / 60);
+  return min < 1 ? "under a minute" : min < 60 ? `${min} min` : h < 48 ? `${h} h` : `${Math.floor(h / 24)} days`;
+}
+type WidgetTint = "agent" | "ok" | "warn" | "danger";
+/** What a session is doing, for a widget row: `rank` puts what waits for the person first, then what failed, runs, finished, is idle, ended. */
+function widgetState(v: SessionView, now: number): { rank: number; words: string; badge?: string; tint?: WidgetTint } {
+  const forLong = v.startedAt ? `open ${howLong(now - v.startedAt)}` : "";
+  if (v.ended) return typeof v.exitCode === "number" && v.exitCode !== 0 ? { rank: 5, words: `Ended with an error (exit code ${v.exitCode})`, badge: "Ended" } : { rank: 5, words: "Ended", badge: "Ended" };
+  if (v.agent) {
+    const a = v.agent, words = [agentLine(a), a.since ? howLong(now - a.since) : ""].filter(Boolean).join(" · ");
+    if (a.status === "waiting") return { rank: 0, words, badge: "Needs you", tint: "warn" };
+    if (a.status === "failed") return { rank: 1, words, badge: "Failed", tint: "danger" };
+    if (a.status === "working") return { rank: 2, words, badge: "Working", tint: "agent" };
+    if (a.status === "done") return { rank: 3, words, badge: "Finished", tint: "ok" };
+    return { rank: 4, words };
+  }
+  // The host names the program and not when it started, so the time is the session's.
+  if (v.fg || v.running) return { rank: 2, words: [v.fg ? `Running ${v.fg}` : "Running a command", forLong].filter(Boolean).join(" · "), badge: "Running", tint: "ok" };
+  if (typeof v.lastExit === "number" && v.lastExit !== 0) return { rank: 1, words: `Last command failed (exit code ${v.lastExit})`, badge: "Failed", tint: "danger" };
+  return { rank: 4, words: ["Ready", forLong].filter(Boolean).join(" · ") };
+}
+
+/** The terminal sessions as a widget list (AK8): what each is doing and for how long, the ones that wait for the person first, with a button for a new one. */
+export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { agents?: boolean } = {}): WidgetData {
+  const title = "Terminals", fresh = { id: "terminal.start.v1", label: "New session", icon: "plus", input: {}, done: "Session started" };
+  const home = { text: "Open Terminal", open: { app: "dev.mini.terminal", view: "main" } };
+  const rows = list.map((s, i) => { const v = toView(s, opts); return { v, i, state: widgetState(v, now) }; }).sort((a, b) => a.state.rank - b.state.rank || a.i - b.i);
+  if (!rows.length) return { kind: "empty", title, updatedAt: now, empty: { text: "No terminal is open." }, actions: [fresh], footer: home, glance: { text: "No sessions", icon: "term" } };
+  const waits = rows.filter((r) => r.state.rank === 0).length, busy = rows.filter((r) => r.state.rank === 2).length, open = rows.filter((r) => !r.v.ended).length;
+  const need = `${waits > 99 ? "99+" : waits} ${waits === 1 ? "needs" : "need"} you`;
   return {
-    kind: "list" as const, title: "Running sessions", subtitle: `${running.length} running`, updatedAt: now,
-    items: running.slice(0, 8).map((v) => ({ id: v.id, title: v.title, ...(v.cwd ? { subtitle: v.cwd } : {}), icon: "term", ...(v.startedAt ? { time: v.startedAt } : {}), open: { app: "dev.mini.terminal", view: "main" } })),
-    footer: { text: "Open Terminal", open: { app: "dev.mini.terminal", view: "main" } },
+    kind: "list", title, updatedAt: now, ...(waits ? { value: waits, subtitle: waits === 1 ? "needs you" : "need you" } : busy ? { value: busy, subtitle: "running" } : { value: open, subtitle: "open" }),
+    items: rows.slice(0, 8).map(({ v, state }) => ({
+      id: v.id, title: v.title, subtitle: [state.words, v.cwd].filter(Boolean).join(" · "), icon: v.agent ? "agent" : "term",
+      ...(state.badge ? { badge: state.badge } : {}), ...(state.tint ? { tint: state.tint } : {}),
+      open: { app: "dev.mini.terminal", view: "main", params: { sessionId: v.id } },
+    })),
+    actions: [fresh], footer: home,
+    glance: waits ? { text: need, icon: "term", tint: "warn" } : { text: busy ? `${busy} running` : `${open} open`, icon: "term" },
   };
 }
 

@@ -88,11 +88,12 @@
       "preview": {
         "kind": "list",
         "title": "Waiting for approval",
-        "subtitle": "Acme",
+        "value": 3,
+        "subtitle": "waiting",
         "items": [
           {
             "title": "Run a shell command on the build server",
-            "subtitle": "Priya Nair \u00b7 high risk",
+            "subtitle": "High risk · waiting 3 h · Priya Nair",
             "icon": "hand",
             "tint": "danger",
             "private": true,
@@ -100,13 +101,14 @@
               "app": "dev.mini.portal",
               "view": "main",
               "params": {
-                "section": "approvals"
+                "section": "approvals",
+                "request": "req_1"
               }
             }
           },
           {
             "title": "Install the Reports app for the design team",
-            "subtitle": "Sam Ortiz \u00b7 medium risk",
+            "subtitle": "Medium risk · runs out in 20 min · Sam Ortiz",
             "icon": "hand",
             "tint": "warn",
             "private": true,
@@ -114,26 +116,28 @@
               "app": "dev.mini.portal",
               "view": "main",
               "params": {
-                "section": "approvals"
+                "section": "approvals",
+                "request": "req_2"
               }
             }
           },
           {
             "title": "Share the launch notes with a guest",
-            "subtitle": "Lee Chen \u00b7 low risk",
+            "subtitle": "Low risk · waiting 2 days · Lee Chen",
             "icon": "hand",
             "private": true,
             "open": {
               "app": "dev.mini.portal",
               "view": "main",
               "params": {
-                "section": "approvals"
+                "section": "approvals",
+                "request": "req_3"
               }
             }
           }
         ],
         "footer": {
-          "text": "Open approvals",
+          "text": "Open approvals · Acme",
           "open": {
             "app": "dev.mini.portal",
             "view": "main",

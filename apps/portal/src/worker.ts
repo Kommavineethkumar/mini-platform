@@ -119,7 +119,8 @@ export default defineWorker<PortalActions>({
       optional(get(ctx, `orgs/${enc(w.org)}`)),
       get(ctx, `orgs/${enc(w.org)}/agent-requests?status=pending`),
     ]);
-    return approvalsWidget(list(rows, "requests"), (org?.org ?? org)?.name);
+    const about = org?.org ?? org;
+    return approvalsWidget(list(rows, "requests"), about?.name, Date.now(), about?.role);
   },
 
   async "portal.widget.organisation.v1"(_input, ctx) {

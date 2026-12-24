@@ -185,7 +185,8 @@ describe("pause, resume, run and delete", () => {
     expect(routines[0]).toMatchObject({ enabled: false, pausedReason: "Paused after 5 failed runs in a row: boom" });
     expect((store.get(`routine:${routine.id}`) as Routine).enabled).toBe(false);
     const w = await worker["recipes.widget.next.v1"]({}, ctx);
-    expect(w.kind).toBe("empty");
+    expect(w.items?.[0]).toMatchObject({ subtitle: "Paused after 5 failed runs in a row: boom", tint: "danger" });
+    expect(w.actions).toMatchObject([{ id: "recipes.routine.resume.v1", input: { id: routine.id } }]);
   });
 
   it("run now goes through the host's scheduler; a skipped overlap is reported", async () => {
