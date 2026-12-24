@@ -958,7 +958,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .work-hours .wh-track { height: 88px; }
   .work-hours .wh-row { grid-template-columns: minmax(0, 1fr) 36px; row-gap: var(--sp-1); }
   .work-hours .wh-times { grid-row: 2; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-  .work-hours .wh-none { justify-self: end; }
+  .work-hours .wh-row:has(.wh-none) { grid-template-columns: minmax(0, 1fr) auto 36px; }
 }
 @media (forced-colors: active) { .work-hours .wh-part { background: Highlight; color: HighlightText; } .work-hours .wh-track { outline: 1px solid CanvasText; } }
 
