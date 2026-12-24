@@ -16,6 +16,7 @@ function newsOfThing(row: Row, old: Row | undefined, by: string, me: Me, today: 
   if (mine?.no && old?.mine && !old.mine.no) return `${mine.no} said not now to your ask for ${thing}`;
   if (row.last?.not && old && !old.last?.not && item.owner.id === me.id && row.last.id !== me.id) return `${row.last.name} did not find ${thing}`;
   if (!old || by === me.id || row.seq === old.seq) return;
+  if (old.item.owner.id === me.id && item.owner.id !== me.id) return `${item.owner.name} looks after ${thing} now`;
   if (item.holder?.id === me.id && old.item.holder?.id !== me.id) return `${nameOf(by, entries) ?? "A teammate"} handed you ${thing}`;
   if (item.fault && !old.item.fault && item.owner.id === me.id) return `${item.fault.name} says ${thing} does not work`;
   if (mine && !mine.no && old.item.holder && mayTake(item, me, today)) return `${thing}, which you asked for, is free now`;

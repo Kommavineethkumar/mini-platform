@@ -398,7 +398,7 @@ export function App() {
           {headMenu && (
             <Popover x={headMenu.x} y={headMenu.y} width={HEAD_MENU_WIDTH} label="More" onClose={() => setHeadMenu(null)}>
               <MenuItem icon="agent" onClick={() => { setHeadMenu(null); setPanel({ kind: "heartbeat" }); }}>Continue a chat on a schedule…</MenuItem>
-              {anyDeleted && <MenuItem icon="clock" onClick={() => { setHeadMenu(null); setShowDeleted(true); }}>Recently deleted…</MenuItem>}
+              {anyDeleted && <MenuItem icon="trash" onClick={() => { setHeadMenu(null); setShowDeleted(true); }}>Recently deleted…</MenuItem>}
               {files.on && <MenuItem icon="upload" onClick={() => { setHeadMenu(null); files.choose(); }}>Open a recipe file…</MenuItem>}
             </Popover>
           )}
@@ -667,10 +667,10 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
                 <span class="main">
                   <span class="t">{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
-                    <span title={r.when ? undefined : r.host?.describe ?? undefined}><Icon name="clock" size={11} />{r.after?.gone ? <span class="rc-err">{startWords(r)}</span> : startWords(r)}</span>
+                    <span title={r.when ? undefined : r.host?.describe ?? undefined}><Icon name="clock" size={12} />{r.after?.gone ? <span class="rc-err">{startWords(r)}</span> : startWords(r)}</span>
                     {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : r.enabled ? (isOnce(r) && next ? "" : next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : onceLine(r) ?? (paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused")}</span>}
-                    {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
-                      : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={11} />A recipe note in Notes</span>
+                    {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={12} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
+                      : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={12} />A recipe note in Notes</span>
                       : recipe ? recipe.title !== r.label && <span>{recipe.title}</span> : <span class="rc-err">Recipe deleted</span>}
                     {last && <span title={new Date(last.at).toLocaleString()}>{lastLine(last)}</span>}
                   </span>
@@ -690,7 +690,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
             {menu?.id === r.id && (
               <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${r.label}`} onClose={() => setMenu(null)}>
                 {!waits && <MenuItem icon={again ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r, on); }}>{runLabel}</MenuItem>}
-                {did && last && <MenuItem icon="history" onClick={() => { setMenu(null); showLast(r.id, last.id); }}>{canUndo(did).length ? "Undo last run…" : "What the last run did"}</MenuItem>}
+                {did && last && <MenuItem icon={canUndo(did).length ? "undo" : "history"} onClick={() => { setMenu(null); showLast(r.id, last.id); }}>{canUndo(did).length ? "Undo last run…" : "What the last run did"}</MenuItem>}
                 <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : onceOver(r, Date.now()) ? "Choose a new date" : "Resume"}</MenuItem>
                 {skipped !== undefined ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); void stopSkipping(r); }}>Stop skipping runs</MenuItem>
                   : r.enabled && next && !isOnce(r) ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); setSkipFor(r); }}>Skip runs…</MenuItem> : null}

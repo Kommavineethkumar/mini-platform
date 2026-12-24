@@ -19,8 +19,8 @@ import type { Team } from "./useTeam";
 
 const answersWord = (n: number): string => (n === 0 ? "No answers yet" : n === 1 ? "1 answer" : `${n} answers`);
 const tooLong = (over: number): string | undefined => (over > 0 ? `This is ${over.toLocaleString()} ${over === 1 ? "character" : "characters"} too long. Shorten it first.` : undefined);
-const Waits = ({ children }: { children: ComponentChildren }) => <div class="rf-note quiet" role="status"><Icon name="cloudoff" size={13} /><span>{children}</span></div>;
-const Warns = ({ children }: { children: ComponentChildren }) => <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{children}</span></div>;
+const Waits = ({ children }: { children: ComponentChildren }) => <div class="rf-note quiet" role="status"><Icon name="cloudoff" size={14} /><span>{children}</span></div>;
+const Warns = ({ children }: { children: ComponentChildren }) => <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">{children}</span></div>;
 
 /** So many answers are in sight before the rest is asked for. */
 const FIRST = 5;
@@ -56,7 +56,7 @@ function AskDialog({ team, recipe, input, onHeld, onDone }: { team: Team; recipe
   return (
     <Dialog title={`Ask ${team.name}`} label="Ask the team" width={440} onClose={cancel}
       sub={`Everyone in ${team.name} can read the question and the answers. Only the question goes, with your name: nothing else of your recipe or what you typed.`}
-      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="users" onClick={() => void ask()} disabled={busy || !!secret || over > 0 || !cleanQuestion(text)}>{busy ? "Asking…" : "Ask"}</Button></>}>
+      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void ask()} disabled={busy || !!secret || over > 0 || !cleanQuestion(text)}>{busy ? "Asking…" : "Ask"}</Button></>}>
       <div class="rf">
         <TextArea label="Question" value={text} onInput={setText} rows={3} error={tooLong(over)} />
         <SecretNote secret={secret} what="sent" onHide={() => setText(maskSecrets(text))} />
@@ -240,7 +240,7 @@ function AnswerDialog({ team, ask, gone, onHeld, onDone }: { team: Team; ask: Te
   return (
     <Dialog title={before ? "Change your answer" : `Answer ${ask.by}`} width={440} onClose={cancel}
       sub={`Everyone in ${team.name} can read it, with your name. ${ask.by} can put it in a recipe and run that.`}
-      footer={<>{before && !gone && <Button kind="ghost" onClick={() => void takeBack()} disabled={busy}>Take it back</Button>}<Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="check" onClick={() => void send()} disabled={busy || gone || !!secret || over > 0 || !clean || text === before}>{busy ? "Sending…" : before ? "Change answer" : "Send answer"}</Button></>}>
+      footer={<>{before && !gone && <Button kind="ghost" onClick={() => void takeBack()} disabled={busy}>Take it back</Button>}<Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void send()} disabled={busy || gone || !!secret || over > 0 || !clean || text === before}>{busy ? "Sending…" : before ? "Change answer" : "Send answer"}</Button></>}>
       <div class="rf">
         {gone && !busy && <Warns><bdi>{ask.by}</bdi> stopped asking this, so your answer can’t be sent.</Warns>}
         <div class="rv-text" dir="auto">{ask.text}</div>

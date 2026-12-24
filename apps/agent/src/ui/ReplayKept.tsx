@@ -340,7 +340,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
       </div>
       {(done?.at === "done" || done?.at === "undoing") && (
         <div style={row}>
-          <Button size="sm" kind="ghost" icon="history" disabled={done.at === "undoing"} onClick={() => void undo()}
+          <Button size="sm" kind="ghost" icon="undo" disabled={done.at === "undoing"} onClick={() => void undo()}
             title="Keep these copies again, as they were">
             {done.at === "undoing" ? "Undoing…" : "Undo"}
           </Button>

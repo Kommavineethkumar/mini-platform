@@ -106,5 +106,11 @@
   "chat": "message-circle",
   "phone": "phone",
   "hangup": "phone-off",
-  "voicemail": "voicemail"
+  "voicemail": "voicemail",
+  "undo": "undo-2",
+  "redo": "redo-2",
+  "share": "share-2",
+  "grip": "grip-vertical",
+  "print": "printer",
+  "fit": "maximize"
 }

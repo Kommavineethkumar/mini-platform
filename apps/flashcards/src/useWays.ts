@@ -24,8 +24,9 @@ export interface Ways {
   setCheck: (card: SharedCard, to: { ask: string } | "right" | null) => Promise<() => Promise<void>>;
   /** Cards that wait for an answer. `fronts`: what the deck asks already. */
   wanted: (fronts: readonly string[]) => Wanted[];
-  /** Asks for the answer to one more. Answers with the way back. */
-  want: (front: string, fronts: readonly string[]) => Promise<() => Promise<void>>;
+  /** Asks for the answers to these. Those that the deck has, or that somebody asks for already, are left out; with none left it says
+   *  why. Answers with how many were new, and the way back. */
+  want: (asked: readonly string[], fronts: readonly string[]) => Promise<{ asked: number; undo: () => Promise<void> }>;
   /** It has its answer, or nobody asks for it any more. Answers with the way back. */
   unwant: (card: Wanted) => Promise<() => Promise<void>>;
 }
@@ -60,16 +61,19 @@ export function useWays(team: TeamDecks | undefined, shared: { id: string; place
       };
     },
     wanted: (fronts) => wantedOf(rs.entries, me, fronts),
-    want: async (text, fronts) => {
-      const front = tidy(text), all = room.entries().filter((e) => e.id.startsWith("n:")), there = wantedOf(all, me, fronts), twin = there.find((w) => sameFront(w.front, front));
-      if (fronts.some((f) => sameFront(f, front))) throw new Error("The deck already has a card with this front.");
-      if (twin) throw new Error(twin.from === me ? "You ask for this one already." : `${twin.who} asks for this one already.`);
-      if (there.length >= WANTED_MAX) throw new Error(`${WANTED_MAX} cards of this deck wait for an answer already. Answer some of them first.`);
+    want: async (texts, fronts) => {
+      const all = room.entries().filter((e) => e.id.startsWith("n:")), there = wantedOf(all, me, fronts), fresh: string[] = [];
+      for (const front of texts.map(tidy)) if (![...fronts, ...there.map((w) => w.front), ...fresh].some((f) => sameFront(f, front))) fresh.push(front);
+      if (!fresh.length) {
+        const one = texts.length === 1 ? there.find((w) => sameFront(w.front, texts[0] ?? "")) : undefined;
+        throw new Error(one ? (one.from === me ? "You ask for this one already." : `${one.who} asks for this one already.`) : texts.length === 1 ? "The deck already has a card with this front." : "The deck has all of these already, or somebody asks for them.");
+      }
+      if (there.length + fresh.length > WANTED_MAX) throw new Error(`${WANTED_MAX} cards of a deck can wait for an answer. ${there.length ? `${there.length} ${there.length === 1 ? "waits" : "wait"} already.` : "Ask for fewer at a time."}`);
+      const ids = fresh.map(() => wantedEntry(newTag()));
       // Those that the deck got in another way are swept up here, since nobody sees them any more.
-      for (const e of all) if (!there.some((w) => wantedEntry(w.id) === e.id)) await put(e.id, undefined);
-      const id = wantedEntry(newTag());
-      await put(id, { front, from: me, who });
-      return async () => { await put(id, undefined); };
+      const old = all.filter((e) => !there.some((w) => wantedEntry(w.id) === e.id));
+      try { await room.batch([...old.map((e) => ({ op: "del" as const, id: e.id })), ...ids.map((id, i) => ({ op: "set" as const, id, value: { front: fresh[i] ?? "", from: me, who } }))]); } catch { throw away(); }
+      return { asked: ids.length, undo: async () => { const left = ids.filter((id) => room.get(id)); try { if (left.length) await room.batch(left.map((id) => ({ op: "del" as const, id }))); } catch { throw away(); } } };
     },
     unwant: async ({ id, front, from, who: name }) => {
       await put(wantedEntry(id), undefined);

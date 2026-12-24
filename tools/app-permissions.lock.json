@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.53.0",
+    "version": "1.54.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -60,7 +60,7 @@
     }
   },
   "dev.mini.belongings": {
-    "version": "0.13.0",
+    "version": "0.14.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -125,7 +125,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.19.1",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -208,7 +208,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.22.0",
+    "version": "1.23.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -239,7 +239,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.19.0",
+    "version": "1.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -266,7 +266,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -277,7 +277,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -334,7 +334,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.45.0",
+    "version": "1.46.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -394,7 +394,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.24.0",
+    "version": "1.25.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -529,7 +529,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.46.0",
+    "version": "0.48.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -539,7 +539,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.13.0",
+    "version": "0.13.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -646,7 +646,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.13.0",
+    "version": "0.13.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -663,14 +663,14 @@
     }
   },
   "dev.mini.vault": {
-    "version": "1.10.0",
+    "version": "1.11.0",
     "permissions": {
       "storage.kv": {},
       "vault": {}
     }
   },
   "dev.mini.voice": {
-    "version": "2.15.0",
+    "version": "2.17.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
