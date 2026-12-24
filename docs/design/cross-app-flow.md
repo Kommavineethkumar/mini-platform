@@ -37,6 +37,8 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Notes** ("Kept about this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
 
+**Any app to Recipes** ("Run a recipe on this"): `params.forThing = { kind, title, id | url | path }`, `kind` one of `note` and `event` and `task` (with `id`), `page` (with `url`, http or https), `file` and `folder` (with `path`, inside the workspace). Recipes reads only these fields (`apps/recipes/src/forThing.ts` `readForThing`), cuts the title to 200 characters, drops what is malformed or of another kind, and offers the recipes with an input of that type. Nothing runs until the person presses Run.
+
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.
 
 ## Private state

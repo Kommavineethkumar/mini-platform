@@ -29,7 +29,7 @@
 //   Can use: notes.search.v1, browser.read.v1           more actions the Agent part may use
 //
 // An input's modifiers go in one pair of brackets at the end of its line, split by ";": `required`, `optional`,
-// `web address`, `path`, `one of: a, b, c`, `default: x`. A step's input is a JSON object on the same line, or a fenced
+// `web address`, `path`, `note`, `folder`, `one of: a, b, c`, `default: x`. A step's input is a JSON object on the same line, or a fenced
 // ```json block on the lines after it; `(asks first)` at the end means it waits for the person's yes at every run.
 //
 // Notebook notes are Moldable's own Markdown: prose, ```moldscript fences (scripts) and ```moldscript example fences
@@ -105,7 +105,7 @@ const splitLines = (text: string) => text.replace(/\r\n?/g, "\n").split("\n");
 
 // ---------------------------------------------------------------- recipe notes
 
-export type RecipeInputType = "text" | "url" | "choice" | "path";
+export type RecipeInputType = "text" | "url" | "choice" | "path" | "note" | "folder";
 export type RecipeMode = "read" | "ask" | "full";
 
 export interface RecipeNoteInput {
@@ -181,6 +181,7 @@ function inputOf(name: string, rest: string, line: number, problems: RunProblem[
       else if (low === "optional") input.required = false;
       else if (low === "web address" || low === "url" || low === "link") input.type = "url";
       else if (low === "path" || low === "file") input.type = "path";
+      else if (low === "note" || low === "folder") input.type = low;
       else if (oneOf) {
         input.type = "choice";
         input.options = [...new Set((oneOf[1] ?? "").split(",").map((o) => o.trim()).filter(Boolean))].slice(0, 20).map((o) => o.slice(0, 200));
@@ -331,7 +332,7 @@ export function recipeNoteText(r: {
     for (const i of r.inputs) {
       const mods = [
         ...(i.type === "choice" && i.options?.length ? [`one of: ${i.options.join(", ")}`] : []),
-        ...(i.type === "url" ? ["web address"] : i.type === "path" ? ["path"] : []),
+        ...(i.type === "url" ? ["web address"] : i.type === "path" || i.type === "note" || i.type === "folder" ? [i.type] : []),
         ...(i.default ? [`default: ${i.default}`] : []),
         ...(i.required ? ["required"] : []),
       ];

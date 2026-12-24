@@ -123,6 +123,14 @@ describe("parseRecipeNote", () => {
 });
 
 describe("recipeNoteText", () => {
+  it("keeps an input that holds a note or a folder as one, both ways", () => {
+    const inputs = [{ name: "from", label: "Note", type: "note" as const, required: true }, { name: "into", label: "Keep it in", type: "folder" as const, default: "docs/plans" }];
+    const text = recipeNoteText({ title: "File a note", inputs, prompt: "Go" });
+    expect(text).toContain("- from: Note (note; required)\n- into: Keep it in (folder; default: docs/plans)");
+    const { recipe, problems } = parseRecipeNote(text);
+    expect(problems).toEqual([]);
+    expect(recipe.inputs).toEqual(inputs);
+  });
   it("is read back as it was written", () => {
     const r = {
       title: "Watch a web page", description: "Compare a page's text.", mode: "full" as const,

@@ -55,16 +55,18 @@ const formOf = (r: Recipe): RecipeForm => ({
  * `draft`: what the person had written before, over the recipe as saved. `onDraft` hears each change (null: as saved), and
  * `asking` shows the question whether to discard it.
  */
-export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea }: {
+export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea, starter }: {
   recipe?: Recipe; draft?: RecipeForm; actions: ActionInfo[]; routines?: RoutineRow[]; onClose: () => void; onSaved: (r: Recipe) => void; onDeleted?: () => void;
   onDraft?: (form: RecipeForm | null) => void; onHeld?: (held: boolean) => void; asking?: boolean; onKeep?: () => void;
+  /** `draft` is only a start Recipes gives (../forThing.ts), not the person's words: as with an idea, it is not kept until they change it. */
+  starter?: boolean;
   /** `draft` is Mini's own suggestion (../ideas.ts), not the person's words: it is not kept as a draft until they change it. */
   idea?: IdeaNote;
 }) {
   const base = recipe ?? BLANK;
   const failLab = useLab("labsStepRetry");
   const [saved] = useState(() => formOf(base));
-  const [asSaved] = useState(() => JSON.stringify(idea ? { ...formOf(base), ...draft } : formOf(base)));
+  const [asSaved] = useState(() => JSON.stringify(idea || starter ? { ...formOf(base), ...draft } : formOf(base)));
   const [start] = useState<RecipeForm>(() => ({ ...formOf(base), ...draft }));
   const [title, setTitle] = useState(start.title);
   const [description, setDescription] = useState(start.description);
@@ -245,7 +247,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
               <div class="rc-edit-row">
                 <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
                 <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
-                <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }]} />
+                <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }, { value: "note", label: "Note" }, { value: "folder", label: "Folder" }]} />
                 <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter(row => row !== i))} />
               </div>
               {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}

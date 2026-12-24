@@ -10,7 +10,8 @@ import type { ExpectedRoutine, RecipesUndo } from "./undo";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 
-export type InputType = "text" | "url" | "choice" | "path";
+/** `note` holds a note's id and `folder` a folder's path inside the workspace ("." is the workspace itself): both plain text in a run. */
+export type InputType = "text" | "url" | "choice" | "path" | "note" | "folder";
 export type Mode = "ask" | "full" | "read";
 export type Category = "notes" | "browser" | "developer" | "team" | "other";
 export type SideEffect = "none" | "local" | "external" | "destructive";
@@ -389,7 +390,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const INPUT_RE = /^[a-z][a-zA-Z0-9_]{0,31}$/;
 const ACTION_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(v\d+|\*)$|^[a-z0-9-]+\.\*$/;
-const TYPES: InputType[] = ["text", "url", "choice", "path"];
+const TYPES: InputType[] = ["text", "url", "choice", "path", "note", "folder"];
 const CATS: Category[] = ["notes", "browser", "developer", "team", "other"];
 const MODES: Mode[] = ["ask", "full", "read"];
 
@@ -518,6 +519,17 @@ export function validateRecipe(raw: unknown): Recipe {
   return r;
 }
 
+/** A note's id as Notes makes them. */
+export const NOTE_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+/** A folder inside the workspace, as Files names it: "a/b", and "." for the workspace itself. Null when it points anywhere else. */
+export function folderPath(raw: string): string | null {
+  const p = raw.trim().replace(/^\$\{workspace\}(\/|$)/, "./");
+  if (/^(\/|[a-zA-Z]:)/.test(p) || /[\\\p{Cc}]/u.test(p)) return null;
+  const parts = p.split("/").filter((x) => x && x !== ".");
+  return parts.includes("..") ? null : parts.join("/") || ".";
+}
+
 /** Fill defaults and check required inputs and types. Returns the values to render with. */
 export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {}): Record<string, string> {
   const out: Record<string, string> = {};
@@ -529,6 +541,12 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
     if (v && i.type === "url" && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
     if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw new Error(`${i.label} must be one of: ${i.options.join(", ")}.`);
     if (v && i.type === "path" && (v.includes("\0") || v.split("/").includes(".."))) throw new Error(`${i.label} must be a path inside the workspace.`);
+    if (v && i.type === "note" && !NOTE_ID.test(v)) throw new Error(`${i.label} must be one of your notes. Choose it from the list.`);
+    if (v && i.type === "folder") {
+      const folder = folderPath(v);
+      if (folder === null) throw new Error(`${i.label} must be a folder inside the workspace, like docs/plans.`);
+      v = folder;
+    }
     out[i.name] = v.slice(0, 4000);
   }
   return out;
