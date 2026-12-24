@@ -3,7 +3,6 @@ import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
-import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
 import { type AppMark, faceFrom } from "../core/appIcon";
@@ -41,17 +40,6 @@ export const NEW_FOR_MS = 24 * 60 * 60_000;
 /** Whether to mark an app "New" on Start: it was first kept within the last day. */
 export const isNewApp = (a: Pick<ProjectInfo, "createdAt">, now = Date.now()): boolean =>
   typeof a.createdAt === "number" && now - a.createdAt >= 0 && now - a.createdAt < NEW_FOR_MS;
-
-/** The name a duplicate is kept under: "Tally copy", "Tally copy 2", … never the same as an app already kept, and within the name limit. */
-export function duplicateName(name: string, taken: readonly string[] = []): string {
-  const base = (name.trim() || "Untitled app").replace(/ copy(?: \d+)?$/, "");
-  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
-  for (let n = 1; ; n++) {
-    const tag = n === 1 ? " copy" : ` copy ${n}`;
-    const candidate = `${base.slice(0, MAX_NAME - tag.length).trimEnd()}${tag}`;
-    if (!used.has(candidate.toLowerCase())) return candidate;
-  }
-}
 
 /** The full time an app was last changed, for the tooltip on "Edited 5 min ago": "Last edited Thursday, 17 December 2026 at 14:32". */
 export function editedOn(at: number): string {
@@ -105,6 +93,8 @@ export interface StartScreenProps {
   onNameApp?: (id: string) => void;
   /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
   onDuplicateApp?: (id: string) => void;
+  /** Copy the app to another workspace (Labs): Mini's own window asks which. Absent: the lab is off, or there is no other. */
+  onCarryApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
   /** The order of "Your apps" and the apps pinned to its top, and a way to change them. Absent: they last while Start is open. */
   prefs?: StartPrefs;
@@ -358,7 +348,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, notice, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onCarryApp, onDeleteApp, notice, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -497,6 +487,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyName(a); }}>Copy name</MenuItem>
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
           {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
+          {onCarryApp && all?.find((a) => a.id === menu.id)?.mark && <MenuItem icon="layers" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onCarryApp(id); }}>Copy to another workspace…</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}

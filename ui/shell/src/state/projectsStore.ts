@@ -271,6 +271,24 @@ export function addFound(id: string, found: readonly ProjectItem[]): boolean {
   announce(`Added ${r.added.length === 1 ? r.added[0]?.title : things(r.added.length)}`);
   return true;
 }
+/** The projects saved for another workspace of the person, the one opened last first. None with the lab off, or where the file can't be read. */
+export function projectsOf(ws: string): Project[] {
+  if (!labProjects.peek()) return [];
+  const saved = read(ws);
+  return saved.keep ? [] : listProjects(saved.state, []);
+}
+/** Put a thing in a project of another workspace, in that workspace's own file. False when it is not in it after: the file can't be read, or the project is full or gone. */
+export function addToProjectOf(ws: string, projectId: string, item: ProjectItem): boolean {
+  const here = ws === loadedWs;
+  if (here) flushProjects();
+  const saved = read(ws), project = saved.keep ? undefined : saved.state.projects.find((p) => p.id === projectId);
+  if (!project) return false;
+  const r = addItems(saved.state, projectId, [item]);
+  if (!r.added.length) return !r.full;
+  try { local?.setItem(projectsKey(ws), serializeProjects(r.state)); } catch { return false; }
+  if (here) projectsState.value = r.state;
+  return true;
+}
 /** The project in words for the Agent, or null while someone else may be looking. */
 export const projectBrief = (p: Project): string | null => (onlyYou.peek() ? briefOf(p, appName) : null);
 

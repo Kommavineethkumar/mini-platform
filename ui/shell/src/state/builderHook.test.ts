@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // AK15: "Build one" opens the Builder app when it is installed and on; the stand-in dialog only when it is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apps, layout } from "./store";
-import { BUILDER_APP, builderInstalled, builderRequest, builderShareRequest, canChangeApp, changeAppInBuilder, closeBuilder, nameAppInBuilder, openBuilder, tellBuilderSent, type BuilderPrefill } from "./builderHook";
+import { apps, contexts, layout } from "./store";
+import { BUILDER_APP, builderCarryRequest, builderInstalled, builderRequest, builderShareRequest, canChangeApp, changeAppInBuilder, closeBuilder, nameAppInBuilder, openBuilder, tellBuilderSent, type BuilderPrefill } from "./builderHook";
 
 const app = (id: string, enabled = true) => ({ id, enabled, scope: { kind: "local" }, manifest: { name: "Builder", category: "developer", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Builder", slots: ["pane"] }] } }) as never;
 const PREFILL: BuilderPrefill = { app: "dev.mini.notes", appName: "Notes", action: "notes.search.v1", actionTitle: "Search notes", from: "suggestion" };
@@ -130,5 +130,34 @@ describe("an app handed over to be shared", () => {
     const own = frameOf(BUILDER_APP).contentWindow;
     for (const bad of [{ appId: "../x" }, { version: "1" }, { base64: 3 }, { appId: undefined }]) post({ ...pkg, ...bad }, own);
     expect(builderShareRequest.value).toBeNull();
+  });
+});
+
+describe("an app handed over to be copied to another workspace", () => {
+  const parcel = { type: "mini.builder.carry", project: "p1", name: "Tally", about: "", picture: "", header: { name: "Tally" }, html: "<h1>x</h1>", number: 2, version: "a".repeat(64), keeps: false, uses: [], fromTeam: false, shown: false };
+  const frameOf = (appId: string) => {
+    layout.value = { mode: 1, items: [{ id: "it_1", appId, viewId: "main" } as never] };
+    const frame = document.createElement("iframe"); frame.dataset.item = "it_1"; document.body.appendChild(frame);
+    return frame;
+  };
+  const post = (data: unknown, source: unknown) => window.dispatchEvent(new MessageEvent("message", { data, source: source as Window }));
+  beforeEach(() => { contexts.value = { local: [{ id: "personal", name: "Home" }], accounts: [], active: { workspace: "personal" } } as never; });
+  afterEach(() => { builderCarryRequest.value = null; contexts.value = null; document.body.innerHTML = ""; });
+  it("is taken from Builder's own frame, with the workspace that is in front and nothing it was not asked for", () => {
+    apps.value = [app(BUILDER_APP)];
+    post({ ...parcel, turns: ["chat"], from: "elsewhere" }, frameOf(BUILDER_APP).contentWindow);
+    const { type: _t, ...want } = parcel;
+    expect(builderCarryRequest.value).toEqual({ parcel: want, from: "personal" });
+  });
+  it("is not taken from another app, from nowhere, while Builder is off, or when it is not an app", () => {
+    apps.value = [app(BUILDER_APP), app("com.other.app")];
+    post(parcel, frameOf("com.other.app").contentWindow);
+    post(parcel, null);
+    document.body.innerHTML = "";
+    const own = frameOf(BUILDER_APP).contentWindow;
+    for (const bad of [{ html: 3 }, { html: "x".repeat(200_000) }, { version: "1" }, { project: "a b" }]) post({ ...parcel, ...bad }, own);
+    apps.value = [app(BUILDER_APP, false)];
+    post(parcel, own);
+    expect(builderCarryRequest.value).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 // Opens Builder with a widget prefill, or with a sentence for an app to build, and receives requests for the normal install review.
 import { signal } from "@preact/signals";
 import type { Context } from "@mini/types";
+import { type CarryParcel, readParcel } from "./carryApp";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { activeContext, appById, contexts, focusedId, layout, openView, switchContext, toast } from "./store";
 import { addUserPack, setThemePack, themePackPref } from "./themePack";
@@ -110,8 +111,14 @@ export function changeAppInBuilder(appId: string): boolean {
 }
 /** Opens the Builder on one of its apps, in the workspace the app was made in. */
 function openMade(appId: string, params: Record<string, string>): boolean {
-  if (!builderInstalled()) return false;
-  const home = homeOf(appId);
+  return builderInstalled() && openIn(homeOf(appId), params);
+}
+/** Opens a copy that the person made in another workspace (frame/CarryApp.tsx), there. */
+export function openAppIn(context: Context, project: string): boolean {
+  const there = resolveContext(contexts.peek(), context);
+  return there !== null && openIn(there, { project });
+}
+function openIn(home: Context | undefined, params: Record<string, string>): boolean {
   if (!home || sameContext(home, activeContext.peek())) return openInBuilder(params);
   // Another workspace opens in its own time. A later switch wins, and then nothing opens here.
   void switchContext(home).then(() => { if (sameContext(home, activeContext.peek())) openInBuilder(params); });
@@ -162,6 +169,9 @@ const fromBuilderFrame = (source: MessageEventSource | null): boolean => {
   const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===source);
   return !!frame && layout.peek().items.some(item=>item.id===frame.dataset.item&&item.appId===BUILDER_APP) && builderInstalled();
 };
+/** An app the Builder asks to copy to another workspace, and the workspace it is in: the shell's own window asks where (frame/CarryApp.tsx). */
+export interface CarryRequest { parcel: CarryParcel; from: string }
+export const builderCarryRequest = signal<CarryRequest | null>(null);
 const THEME_MAX = 64*1024;
 const themeSentence = (errors: readonly string[]): string => errors.some(e=>/contrast|read/i.test(e)) ? "Mini could not use this theme: some text would be hard to read." : "Mini could not use this theme.";
 /** The Builder hands over a theme it made. It is added to the person's own themes and chosen, and a notice with Undo says so. */
@@ -181,6 +191,13 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
   const value:unknown=event.data;
   if (!value || typeof value!=="object" || !("type" in value)) return;
   if (value.type==="mini.builder.theme") { if (fromBuilderFrame(event.source)) applyBuilderTheme("pack" in value ? value.pack : undefined, event.source); return; }
+  if (value.type==="mini.builder.carry") {
+    const from = activeContext.peek()?.workspace;
+    if (!fromBuilderFrame(event.source) || !from) return;
+    const parcel = readParcel(value as Record<string, unknown>);
+    if (parcel) builderCarryRequest.value = { parcel, from }; else toast("This app could not be read, so it can't be copied from here.", { icon: "warn" });
+    return;
+  }
   if (value.type==="mini.builder.share") {
     const v=value as Record<string,unknown>;
     if (!fromBuilderFrame(event.source)) return;

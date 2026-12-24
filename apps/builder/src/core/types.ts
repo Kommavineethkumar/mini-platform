@@ -72,6 +72,8 @@ export interface Draft {
   copyOf?: string;
   /** The teammate's app, and its version, that this one is a copy of, so that it can be suggested back (core/teamSuggest.ts). */
   fromTeam?: import("./teamBase").TeamOrigin;
+  /** The app in another workspace that this one was copied from, and its version then (core/carry.ts). */
+  carried?: import("./carried").CarriedFrom;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
