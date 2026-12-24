@@ -9,7 +9,7 @@ import { type OnStart, StartRows } from "./FirstHabits";
 import type { Details } from "./edits";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
 import { Counted } from "./motion";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { type OnTick, Tick } from "./Tick";
 import { type Group, noteWith } from "./together";
 import { TogetherList } from "./TogetherView";
@@ -56,7 +56,7 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, r
   lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: (from?: Details) => void; onStart: OnStart; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onImport: () => void; onExport: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void; /** Asks when the person is back, from what they keep with others. */ onAway: () => void;
 }) {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
-  if (!lists) return <Waiting class="loading" aria-hidden="true"><Skeleton width="40%" height={20} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</Waiting>;
+  if (!lists) return <Waiting class="loading" aria-hidden="true"><Skeleton width="40%" height={24} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</Waiting>;
   const { habits, stopped, deleted } = lists, today = parseDate(lists.date) ?? 0, rows = { ...shared, today };
   const due = habits.filter((h) => h.today.due), rest = habits.filter((h) => !h.today.due);
   const left = due.filter(isLeft);

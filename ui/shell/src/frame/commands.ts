@@ -114,6 +114,7 @@ import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./desk
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
+import { LINKED_COMMAND, linkedPaletteCommands, runLinkedCommand } from "./LinkedButton";
 import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
 import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
@@ -405,7 +406,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   // Handled by the palette too: it shows the form (frame/picker/customize.ts).
   { name: "launcher.newCommand", title: "New command…", sub: "Make your own: ask the agent something, or open a link", keywords: ["create", "quicklink", "prompt", "launcher", "custom", "add command"], icon: "plus", available: () => true },
   // Handled by the palette too: it types "?" (frame/palette/typeSheet.ts).
-  { name: "launcher.whatToType", title: "What you can type", sub: "Ten things to try in this field", keywords: ["help", "examples", "how to", "what can i do", "what can i type", "tips", "guide"], icon: "info", available: () => true },
+  { name: "launcher.whatToType", title: "What you can type", sub: "Examples to try in this field", keywords: ["help", "examples", "how to", "what can i do", "what can i type", "tips", "guide"], icon: "info", available: () => true },
   { name: "openAgentsInbox", title: "Agents", sub: "What your agents need, are doing and have finished", keywords: ["agents", "attention", "needs you", "working", "finished", "approvals", "requests", "inbox"], icon: "bell", available: () => true },
   // Agent storage (the Browser's view of what agents saved for the site in front): listed only while the Browser is in front, since it needs a tab.
   { name: "browser.agentStorage", title: "Agent storage", sub: "See what agents saved for this site", keywords: ["agents", "agent", "storage", "saved", "site", "notes", "remember", "memory", "data", "browser"], icon: "agent", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+K" },
@@ -568,6 +569,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...forkPaletteCommands(),
     // Shared items (frame/discussionCommands.ts): Discuss, Hand over and Copy link, for what the pane in front shows.
     ...discussionPaletteCommands(),
+    // What the item in front belongs with in other apps (frame/LinkedButton.tsx).
+    ...linkedPaletteCommands(),
     // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
     ...shelfPaletteCommands(),
     // The person's sets of sidebar widgets (frame/widgetSetCommands.ts): show one, or keep the widgets there now.
@@ -654,6 +657,7 @@ export function runCommand(name: string): boolean {
   // Fork the moment (labs.fork; frame/forkCommands.ts).
   if (FORK_NAMES.includes(name)) return runForkCommand(name);
   // Shared items (frame/discussionCommands.ts).
+  if (name === LINKED_COMMAND) return runLinkedCommand();
   if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
   // The team shelf (frame/shelfCommands.ts).
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
@@ -734,6 +738,8 @@ export function askAgent(text: string): boolean {
 /** Execute an item dispatched from the standalone global floating palette inside the main shell window. */
 export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   const kind = typeof payload.kind === "string" ? payload.kind : "";
+  // Something of this window by its id, or done here with nothing brought forward (palette/linkAnswers.ts).
+  if (payload.quiet === true || kind === "need" || kind === "change" || kind === "notice") { void import("./palette/linkAnswers").then((m) => m.runFromLauncher(payload), failToast); return; }
   if (kind === "command" && typeof payload.command === "string") {
     runCommand(payload.command);
     return;

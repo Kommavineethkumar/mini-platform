@@ -3,31 +3,30 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ActionInfo, Context } from "@mini/types";
 import { api } from "../../api/client";
+import { readingAt } from "../../state/byTime";
 import { readGlance, type Glance } from "../../state/dayGlance";
 import { askGlance, glanceSources, type GlanceAnswer } from "../../state/dayGlanceAsk";
-import { dateOrder } from "../../state/quickAdd";
 import type { PaletteItem } from "../../state/rank";
 import { failureNotice } from "../../state/crossSearch";
 import { glanceItems } from "./glance";
 
 const AFTER_MS = 180;
-let kept: ReturnType<typeof dateOrder> | null = null;
-/** Worked out once: how this person writes dates. */
-const order = () => { kept ??= dateOrder(); return kept; };
 
 export interface GlanceNow { glance: Glance | null; items: PaletteItem[]; failed: readonly string[] }
 export interface GlanceOptions {
   on: boolean; q: string; actions: readonly ActionInfo[]; workspace: string; context?: Context;
   /** Which opening of the launcher this is: a floating one shown again asks again. */
   opening: number;
+  /** Somebody else may see the screen: what is private is counted, not named (othersLook.ts). */
+  hide: boolean;
   /** Rows are about to come in, so the selected one can be followed. */
   before: () => void;
 }
 const NONE: readonly string[] = [];
 
-export function useGlance({ on, q, actions, workspace, context, opening, before }: GlanceOptions): GlanceNow {
+export function useGlance({ on, q, actions, workspace, context, opening, hide, before }: GlanceOptions): GlanceNow {
   const now = useMemo(() => Date.now(), [q, on, opening]);
-  const read = useMemo(() => (on ? readGlance(q, { now, order: order() }) : null), [on, q, now]);
+  const read = useMemo(() => (on ? readGlance(q, readingAt(now)) : null), [on, q, now]);
   const key = read && glanceSources(read, actions).size ? JSON.stringify([workspace, opening, read]) : "";
   const [got, setGot] = useState<{ key: string; answer: GlanceAnswer } | null>(null);
   useEffect(() => {
@@ -44,7 +43,7 @@ export function useGlance({ on, q, actions, workspace, context, opening, before 
     return () => { live = false; clearTimeout(t); };
   }, [key, actions]);
   const answer = key && got?.key === key ? got.answer : null;
-  const items = useMemo(() => (key && read ? glanceItems(read, answer, actions, now) : []), [key, answer, actions]);
+  const items = useMemo(() => (key && read ? glanceItems(read, answer, actions, now, hide) : []), [key, answer, actions, hide]);
   const failed = answer?.failed ?? NONE;
   return useMemo(() => ({ glance: key ? read : null, items, failed }), [key, items, failed]);
 }

@@ -26,7 +26,7 @@ const names = async () => (await list()).bills.filter((b) => b.group !== "over")
 
 describe("the manifest", () => {
   it("describes exactly the actions the worker has, with previews that hold", () => {
-    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
     for (const a of manifest.actions) {
       if (a.sideEffect === "none") continue;
       expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
@@ -230,4 +230,19 @@ describe("what is asked", () => {
     expect(sections[0]?.items[0]?.actions?.[0]).toMatchObject({ do: "run", action: "bills.paid.v1" });
     expect(checkLauncherScreen(await createTestHost({ manifest }).run(worker, "bills.launcher.upcoming.v1", {}))).toBeNull();
   });
+});
+
+describe("bills.linked.items.v1", () => {
+  const ask = (input: Actions["bills.linked.items.v1"]["input"], actor: { kind: string; appId?: string }) => worker["bills.linked.items.v1"](input, { ...host.ctx, actor, task: undefined } as never);
+  const PERSON = { kind: "app", appId: "dev.mini.platform" };
+  it("names bills by their key or by words, with when and never how much", async () => {
+    const { bill } = await add("Rent", 25000);
+    await add("Music", 119);
+    const row = { key: `mine:${bill.id}`, title: "Rent", kind: "Bill", detail: "Next payment in 3 days, 27 Dec" };
+    expect(await ask({ keys: [`mine:${bill.id}`, bill.id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
+    expect(await ask({ query: "rent" }, { kind: "agent" })).toEqual({ items: [row] });
+    await run("bills.delete.v1", { id: bill.id });
+    expect(await ask({ keys: [`mine:${bill.id}`] }, PERSON)).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "rent" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

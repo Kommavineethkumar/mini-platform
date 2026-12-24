@@ -83,6 +83,25 @@ describe("the card under the page", () => {
     expect((await stored())[0]).toMatchObject({ id: "hours", state: "done", seen: true });
   });
 
+  it("hands the keyboard on when the last card is put away", async () => {
+    await seed(done("hours"));
+    const onAway = vi.fn();
+    await act(async () => { render(h(JobStrip, { onOpen, onShowTab, onAll, onAway }), root); await wait(20); });
+    await press("Put this away. It stays in Answers");
+    expect(onAway).toHaveBeenCalledOnce();
+  });
+
+  it("makes a long answer, which scrolls in the card, a stop for the keyboard, and a short one none", async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    await seed(done("hours"));
+    await strip();
+    expect(root.querySelector(".job-answer")?.getAttribute("tabindex")).toBe("0");
+    expect(root.querySelector(".job-answer")?.getAttribute("aria-label")).toBe("Answer");
+    tall.mockReturnValue(0);
+    await act(async () => { render(null, root); }); await strip();
+    expect(root.querySelector(".job-answer")?.hasAttribute("tabindex")).toBe(false);
+  });
+
   it("says why a job failed and offers it again", async () => {
     await seed(job("hours", { state: "failed", endedAt: Date.now(), problem: "The site did not answer." }));
     await strip();
@@ -119,7 +138,7 @@ describe("the Answers page", () => {
   it("offers no way to remove one under way", async () => {
     await seed(job("a"));
     await page();
-    expect(labels()).toEqual(["Stop"]);
+    expect(labels()).toEqual(["Get one thing from a page", "Stop"]);
     expect(jobs.value).toHaveLength(1);
   });
 });

@@ -35,9 +35,9 @@ export const LAB_SETS: readonly LabSetInfo[] = [
   },
   {
     id: "web", name: "Pages on the web", icon: "globe",
-    gives: "Compare, translate and save pages. Mini presses no on cookie notices for you. Translating sends a page's words to your AI model.",
+    gives: "Compare and translate pages. Mini presses no on cookie notices for you. Translating sends a page's words to your AI model.",
     words: ["Web pages", "Websites", "Reading the web"],
-    labs: ["translate", "comparepages", "collectpage", "player", "darkpages", "cookienotices"],
+    labs: ["translate", "comparepages", "player", "darkpages", "cookienotices"],
   },
   {
     id: "day", name: "Plan my day", icon: "cal",
@@ -55,7 +55,7 @@ export const LAB_SETS: readonly LabSetInfo[] = [
     id: "coding", name: "Coding", icon: "code",
     gives: "Run your project, go from an error to its line, then review and commit.",
     words: ["Programming", "Developer switches"],
-    labs: ["scripts", "runandfix", "afterfail", "runerrors", "repeatrun", "gitchanges", "commitfiles", "filesgit", "codeleftoff", "branchwork"],
+    labs: ["scripts", "runandfix", "afterfail", "runerrors", "seevalue", "repeatrun", "afterpull", "gitchanges", "commitfiles", "filesgit", "codeleftoff", "branchwork"],
   },
 ];
 

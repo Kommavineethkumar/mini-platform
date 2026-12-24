@@ -553,14 +553,23 @@ fn du(p: &Path) -> u64 {
     }
 }
 
+fn du_sizes() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>> {
+    static SIZES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>>> = std::sync::OnceLock::new();
+    SIZES.get_or_init(Default::default)
+}
+
+/// Forget the size kept for `p`: a download was put there or removed, so the kept one is wrong.
+fn du_forget(p: &Path) {
+    if let Ok(mut g) = du_sizes().lock() {
+        g.remove(p);
+    }
+}
+
 /// Cached `du(p)` with a short TTL so 5s `GET /api/v1/engines` polling does not recursively `stat()`
 /// thousands of Chromium bundle & cache files on every poll.
 fn du_cached(p: &Path) -> u64 {
-    use std::sync::OnceLock;
-    use std::time::{Duration, Instant};
     const TTL: Duration = Duration::from_secs(30);
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>>> = OnceLock::new();
-    let map = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let map = du_sizes();
     let now = Instant::now();
     if let Ok(g) = map.lock() {
         if let Some(&(at, bytes)) = g.get(p) {
@@ -1213,6 +1222,7 @@ impl Engines {
             let progress_update = match result {
                 Ok(()) => {
                     retire_staging(&staging, &id2);
+                    du_forget(&pack_root(&me.profile, &id2));
                     tracing::info!(pack = %id2, %version, "engine downloaded");
                     Progress { phase: "ready", received: total, total, error: None }
                 }
@@ -1310,7 +1320,11 @@ impl Engines {
         self.remove_download_progress(id);
         let root = pack_root(&self.profile, id);
         // A browser build is thousands of files: walk and delete them off the async workers (`_writer` stays held).
-        let freed = tokio::task::spawn_blocking(move || free_download(&root)).await.unwrap_or(0);
+        let freed = tokio::task::spawn_blocking(move || {
+            let freed = free_download(&root);
+            du_forget(&root);
+            freed
+        }).await.unwrap_or(0);
         if current(state) == id {
             set_engine(state, SYSTEM, id);
         }
@@ -3139,7 +3153,7 @@ mod tests {
         assert_eq!(m.id, "dev.mini.engine.chromium");
         let s = EngineSpec::parse(m.engine_block().unwrap()).unwrap();
         assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
-        assert_eq!(s.min_upstream.as_deref(), Some("2026-11-03"), "the pack says which upstream stable it includes");
+        assert_eq!(s.min_upstream.as_deref(), Some("2026-12-17"), "the pack says which upstream stable it includes");
         for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {
             let a = &s.artifacts[p];
             assert!(a.url.contains(&s.version) && a.url.ends_with(&format!("chrome-{p}.zip")), "{p}");

@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", () => {
   const on = (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
     handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, ui: { setTitle: shell.setTitle, openView: shell.openView }, typed: () => ({ call }), call, on,
-    onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
+    activities: { onOpen: () => () => {} }, onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
@@ -582,7 +582,7 @@ describe("Schedule", () => {
     expect([calendar.days, text()]).toEqual([["Tuscany 2027-05-14..2027-05-21"], expect.stringContaining("On your Schedule")]);
     // The dates change somewhere that does not reach Schedule, as a teammate's change would.
     await run("trips.update.v1", { trip: id, to: "2027-05-23" }); await act(async () => send("visibility", true)); await settle(80);
-    await press("More"); await press("Move on Schedule");
+    await press("More"); await press("Update on Schedule");
     expect(calendar.days).toEqual(["Tuscany 2027-05-14..2027-05-23"]);
     await press("More"); await press("Take off Schedule");
     expect(calendar.days).toEqual([]);
@@ -634,6 +634,14 @@ describe("Shared costs", () => {
     expect(text()).toContain("€80 of the €200 budget spent, €120 left");
     await press("Add a cost"); expect(tripAsked(asked())?.cost).toEqual({ what: "" });
     await press("Open in Shared costs"); expect(asked()).toEqual({ group: group.id });
+  });
+  it("calls the phone number of a booking with one press, and only shows what is not clearly one number", async () => {
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", phone: "+39 055 123 4567" });
+    await run("trips.booking.add.v1", { trip: id, type: "other", title: "Table for two", from: "2027-05-15", phone: "Ask at the desk, ext. 12" });
+    await mount({ trip: id, tab: "bookings" });
+    const links = [...root.querySelectorAll<HTMLAnchorElement>('a[href^="tel:"]')];
+    expect(links.map((a) => [a.getAttribute("href"), nameOf(a), a.textContent, a.target])).toEqual([["tel:+390551234567", "Call Hotel Giotto, +39 055 123 4567", "+39 055 123 4567", "_blank"]]);
+    expect(has("Copy the phone number of Hotel Giotto")).toBe(true); expect(text()).toContain("Ask at the desk, ext. 12");
   });
   it("sends what a booking was for and its day, and nothing else of it", async () => {
     await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", code: "HX7K2P", phone: "+39 055 1", place: "Via Roma 6", note: "Ask for Luca" });

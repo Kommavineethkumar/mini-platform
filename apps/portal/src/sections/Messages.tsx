@@ -26,7 +26,7 @@ import {
   MAX_ITEMS, itemsWords, mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, previewText, readSeqOf, resolveRecipient, rowKey, splitItems, suggest,
   unreadOf, upsert, viaWords, whoText, withItems, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
-import { Rows, useArrive, useShown } from "../moves";
+import { Reveal, Rows, useArrive, useShown } from "../moves";
 import { useFold } from "../fold";
 import { aboutWords, named, openItem, openLinked, titleRefusal, useItemDiscussions, type About, type ItemNames } from "../itemDiscussions";
 import { SlashHint, usePageSearch } from "../pageSearch";
@@ -633,7 +633,7 @@ export function Messages() {
     const sent = message && !message.pending ? message : undefined;
     // Unsent words come before what was last said, unless somebody has written something new.
     const mine = c.id !== openId && !unread ? unsentHere.get(c.id) : undefined;
-    const line = mine ? unsentWords(mine) : c.head !== head ? "" : brief && sent ? lastLine(lastWords(sent), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message, names, me);
+    const line = mine ? unsentWords(mine) : c.head !== head ? "" : brief && sent ? lastLine(asRead(lastWords(sent)), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message && asRead(message), names, me);
     const remote = c.members.some((a) => addressParts(a)?.host);
     const place = distinctPlaces.get(c.id);
     // The app goes before the last words, so the item's own name has the line above to itself.
@@ -1572,8 +1572,8 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
           const doc = e.currentTarget.ownerDocument;
           if (!e.repeat && doc.hasFocus() && doc.activeElement === e.currentTarget) input.current?.focus();
         }} />}
-      {answering}
-      <DraftItems items={items} onRemove={(i) => { edit({ items: currentDraft.current.items.filter((x) => !sameItem(x, i)) }); input.current?.focus(); }} />
+      <Reveal shows={replying?.id ?? ""}>{answering}</Reveal>
+      <Reveal shows={items.length ? "items" : ""}><DraftItems items={items} onRemove={(i) => { edit({ items: currentDraft.current.items.filter((x) => !sameItem(x, i)) }); input.current?.focus(); }} /></Reveal>
       <div class="msg-compose-row">
         <div class="msg-input">
           <textarea ref={input} class="inp" rows={brief ? 1 : 2} aria-label="Message" aria-describedby="msg-compose-keys" placeholder="Message, @ to mention" value={draft}

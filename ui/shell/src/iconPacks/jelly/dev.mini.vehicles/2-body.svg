@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Car and bike, layer 2</title>
+<defs>
+  <linearGradient id="vehicles-body" gradientUnits="userSpaceOnUse" x1="26" y1="26" x2="34" y2="52">
+    <stop offset="0" stop-color="#FFC9BC"/>
+    <stop offset="1" stop-color="#FF7455"/>
+  </linearGradient>
+</defs>
+<rect x="4" y="26" width="56" height="26" rx="9" fill="url(#vehicles-body)"/>
+</svg>

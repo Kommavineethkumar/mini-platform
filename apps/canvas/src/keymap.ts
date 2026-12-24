@@ -33,7 +33,7 @@ export interface KeyActs {
   frame?(): void;
   /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
   textStep?(by: 1 | -1): boolean;
-  /** Borrow a look (Labs): copy the selection's look or paste the copied one; false when the switch is off. */
+  /** Copy the selection's look or paste the copied one. */
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
   sayKey?(): boolean;

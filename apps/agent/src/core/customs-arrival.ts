@@ -29,7 +29,7 @@ export const MAX_ARRIVALS = 200;
 /** The longest question that may cross (the shell's `ROOM_ASK_TEXT_MAX`). */
 export const MAX_CROSSED_CHARS = 4000;
 
-const CROSSING_ID = /^cx_[a-z0-9]{16}$/;
+export const CROSSING_ID = /^cx_[a-z0-9]{16}$/;
 
 /** How a chat came across the wall: from which Room (by the shell's name; none for the hallway), with how many characters. */
 export interface Arrival {

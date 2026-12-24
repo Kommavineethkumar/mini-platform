@@ -1,5 +1,5 @@
 // One trip: its head, its tabs, and the menu for the trip as a whole.
-import { AsideTime, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { AsideTime, Button, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingsTab } from "./BookingsTab";
@@ -11,6 +11,7 @@ import { useOnSchedule } from "./schedule";
 import { ExportTrip } from "./ImportTrip";
 import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
 import { PackingTab, untickAll } from "./PackingTab";
+import { usePages } from "./PagePart";
 import { dots } from "./parts";
 import { PlanTab } from "./PlanTab";
 import { type Seat, stillTheirs } from "./leaving";
@@ -26,6 +27,7 @@ type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop" | "leave" 
 export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
   const { trip, packing } = data, { shared } = trip, { fixed } = desk;
   const costs = useTripCosts(data, !sharing, asked === "costs"), tab: Tab = asked === "costs" && costs === null ? "plan" : asked;
+  const pages = usePages(data, desk);
   const calendar = useOnSchedule(trip, data.today);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
@@ -66,6 +68,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
         <p class="muted">{dots(trip.when, trip.dates, trip.places)}</p>
         {trip.from && isAhead(trip) && <AsideTime host={mini} date={{ id: trip.id, title: trip.name, day: trip.from, open: { view: "main", params: { trip: trip.id } } }} />}
         {shared && sharing && <SharedLines shared={shared} sharing={sharing} desk={desk} />}
+        {shared && !shared.unread && calendar.behind && <p class="muted tr-behind"><span>Your Schedule shows this trip as it was before.</span><Button size="sm" onClick={() => void toSchedule()}>Update</Button></p>}
       </div>
       <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => setMenu(under(e, MENU))} />
     </header>
@@ -75,8 +78,8 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
         : shared?.unread && tab !== "packing" ? (sharing?.offline
         ? <EmptyPanel level={2} icon="cloudoff" title="This trip has not been read yet" body="It was shared while this computer was away. It comes as soon as you are online." />
         : <div class="tr-parts" aria-busy="true"><Skeleton height={48} /><Skeleton height={120} /></div>)
-        : tab === "plan" ? <PlanTab data={data} desk={desk} toDo={toDo} onToDo={() => setToDo(false)} onDates={edit} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
-        : tab === "bookings" ? <BookingsTab data={data} desk={desk} costs={costs} show={show} onShown={() => setShow(null)} />
+        : tab === "plan" ? <PlanTab data={data} desk={desk} pages={pages} toDo={toDo} onToDo={() => setToDo(false)} onDates={edit} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
+        : tab === "bookings" ? <BookingsTab data={data} desk={desk} pages={pages} costs={costs} show={show} onShown={() => setShow(null)} />
         : <PackingTab data={data} desk={desk} starting={starting} onStart={setStarting} />}
     </div>
     {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>

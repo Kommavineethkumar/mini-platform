@@ -13,28 +13,31 @@
 // What a card draws has been through the shared redaction function as on the sidebar; while Mini is locked there is none.
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, widgetThemeAttrs, type WgActions, type WgData } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, widgetThemeAttrs, type WgActions, type WgData, useExit } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } from "@mini/types";
 import { WidgetIcon } from "./widgetIcon";
 import { announce } from "../state/announce";
 import { keepClearBoxes, keepClearRev } from "../state/keepClear";
-import { boxOf, CORNERS, KEPT_MARGIN, moveBy, placeAt, placeWords, roomFor, samePlace, stepAside, type Box, type KeptPlace, type KeptSize, type KeptWidget } from "../state/keptModel";
-import { changeKept, keptShown, takeOffScreen } from "../state/keptWidgets";
+import { asideFrom, boxOf, CORNERS, KEPT_MARGIN, moveBy, placeAt, placeWords, roomFor, samePlace, type Box, type KeptPlace, type KeptSize, type KeptWidget } from "../state/keptModel";
+import { changeKept, keepTyped, keptShown, takeOffScreen, typedIn } from "../state/keptWidgets";
 import { desktopHeld, isDesktop, LIFTABLE_REASONS, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import { overlapsAny, seamHoldWanted } from "../state/seamsOcclusion";
 import { appById, islandOpen, layout, sidebarMode, sidebarSheet, sidebarWidth, toasts } from "../state/store";
 import { visibleInterval } from "../state/visibleInterval";
 import { audienceFilter } from "../state/widgetAudience";
+import { coverAgain, isCovered } from "../state/widgetsCovered";
 import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { canChoose, openChoices, titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, topbarChip } from "../state/widgetsModel";
 import { ChoiceName } from "./ChoiceName";
+import { CopyWidgetText } from "./CopyWidgetText";
 import { frontPane, giveFocus } from "./focusKeeper";
 import { trafficRoom } from "./frames/actions";
 import { restingToasts } from "./toastLift";
 import { useSaid } from "./useSaid";
+import { WidgetCovered } from "./WidgetCovered";
 import { RedactedView } from "./WidgetView";
 import "./keptWidgets.css";
 
@@ -52,7 +55,7 @@ const TRAFFIC: Box = { x: 0, y: 0, w: 80, h: 40 };
 
 const rectOf = (el: Element): Box => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
 /** Those that can be seen: a view that is open and not in front keeps its frame, unseen, in its place. */
-const seen = (sel: string): Box[] => [...document.querySelectorAll(sel)].filter((el) => getComputedStyle(el).visibility !== "hidden").map(rectOf).filter((b) => b.w > 0 && b.h > 0);
+const seen = (sel: string): Box[] => [...document.querySelectorAll(sel)].filter((el) => !el.hasAttribute("data-exit") && getComputedStyle(el).visibility !== "hidden").map(rectOf).filter((b) => b.w > 0 && b.h > 0);
 const nativePages = (): Box[] => seen("iframe[data-native]");
 function standing(): Box[] {
   const notices = restingToasts();
@@ -116,6 +119,8 @@ function useDesk(list: readonly KeptWidget[], root: { current: HTMLDivElement | 
     const taken: Box[] = [], nowBehind = new Set<string>(), nowTight = new Set<string>();
     const others = standing();
     let over = false, used = 0;
+    /** How wide the card that shows whole at each side is. */
+    const wide = { left: 0, right: 0 };
     for (const w of order) {
       const el = here.querySelector<HTMLElement>(`[data-kept="${CSS.escape(w.id)}"]`);
       if (!el) continue;
@@ -125,17 +130,20 @@ function useDesk(list: readonly KeptWidget[], root: { current: HTMLDivElement | 
       const size = { w: el.offsetWidth, h: el.offsetHeight };
       if (!folded) whole.set(w.id, { size: w.size, ...size });
       const full = whole.get(w.id);
-      if (!w.folded && full?.size === w.size) { if (opened.has(w.id) || roomFor(full, area, used)) used += full.w * full.h; else nowTight.add(w.id); }
+      if (!w.folded && full?.size === w.size) { 
+        const side = (moving.get(w.id) ?? w.place).h, across = wide[side === "left" ? "right" : "left"];
+        if (opened.has(w.id) || roomFor(full, area, used, across)) { used += full.w * full.h; wide[side] = Math.max(wide[side], full.w); } else nowTight.add(w.id);
+      }
       if (dragged.current?.id === w.id) { taken.push(dragged.current.box); over ||= overlapsAny([dragged.current.box], pages); continue; }
       const p = moving.get(w.id) ?? w.place, was = stood.get(w.id);
       const wanted = boxOf(p, size, area), clear = [...others, ...taken];
-      let to = stepAside(wanted, clear, area).box, hidden = false;
+      const rests = !!was && samePlace(was.place, p) && same(was.area, area) && was.box.w === size.w && was.box.h === size.h, atRest = rests && was ? was.box : null;
+      let to = asideFrom(wanted, atRest, clear, area).box, hidden = false;
       if (pages.length && isDesktop() && !lift) {
-        const off = stepAside(wanted, [...clear, ...pages], area);
+        const off = asideFrom(wanted, atRest, [...clear, ...pages], area);
         if (off.clear) to = off.box; else hidden = overlapsAny([to], pages);
       }
       // A notice that comes or goes never pulls a card away from under the pointer.
-      const rests = !!was && samePlace(was.place, p) && same(was.area, area) && was.box.w === size.w && was.box.h === size.h;
       if (rests && was && el.matches(":hover")) to = was.box;
       // It glides to a new place, and follows the window and the sidebar at once.
       el.toggleAttribute("data-still", !was || !same(was.area, area));
@@ -250,15 +258,19 @@ function useMover(w: KeptWidget, desk: Desk, card: { current: HTMLElement | null
   };
 }
 
+/** The person is on the card: with the pointer, or with the keyboard. A button pressed with the mouse keeps the focus and says neither. */
+const onIt = (card: HTMLElement | null): boolean => !!card && (card.matches(":hover") || !!card.querySelector(":focus-visible"));
+
 function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behind: boolean; tight: boolean }) {
   const ref = useRef<HTMLElement>(null);
+  useExit(ref);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const { said, say, clear } = useSaid();
   const mover = useMover(w, desk, ref);
   const refocus = useRef(false);
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
-  const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
+  const own = instanceKey(w.app, w.widget, w.input), covered = isCovered(own), st = widgetStates.value[own];
   const live = useCountdown(st?.data);
   const folded = !!w.folded || tight;
   // Folding and opening swap what is drawn: the focus goes to what took its place.
@@ -266,7 +278,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
   // This card does not close by itself, so what it said goes after a while.
   useEffect(() => {
     if (!said) return;
-    const t = setInterval(() => { if (!ref.current?.matches(":hover, :focus-within")) clear(); }, SAID_MS);
+    const t = setInterval(() => { if (!onIt(ref.current)) clear(); }, SAID_MS);
     return () => clearInterval(t);
   }, [said]);
   if (!app || !def) return null;
@@ -279,11 +291,11 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
   };
   const cls = `kw wg-themed${theme.class ? ` ${theme.class}` : ""}`;
   const icon = <WidgetIcon app={w.app} widget={w.widget} size={16} />;
-  const swap = (to: boolean) => { refocus.current = !!ref.current?.contains(document.activeElement); if (!to) desk.open(w.id); if (!!w.folded !== to) changeKept(w.id, { folded: to }); };
+  const swap = (to: boolean) => { refocus.current = !!ref.current?.contains(document.activeElement); if (to) coverAgain(own); else desk.open(w.id); if (!!w.folded !== to) changeKept(w.id, { folded: to }); };
 
   if (folded) {
     // Never more than the widget's glance, as in the top bar, whoever is looking.
-    const chip = live ? topbarChip(audienceFilter(live, def.privacy, "topbar"), def.title) : null;
+    const chip = live ? topbarChip(audienceFilter(live, def.privacy, "topbar", own), def.title) : null;
     return (
       <section ref={ref} class={cls} data-folded="" {...attrs}>
         <button type="button" class="kw-pill kw-move" aria-label={`${chip?.label ?? def.title}. Open the card`} title="Open the card. Drag it, or use the arrow keys, to move it." {...mover.on as object}
@@ -294,17 +306,19 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
     );
   }
 
-  const f = live ? audienceFilter(live, def.privacy, "sidebar") : null;
+  const f = live ? audienceFilter(live, def.privacy, "sidebar", own) : null;
   const full = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
   const drawn = f?.level === "glance" ? f.glance : undefined;
-  const state = widgetLine(w, st), { line } = state;
+  const state = widgetLine(w, st), line = covered ? null : state.line;
   const rows = ROWS[w.size];
   const act = f?.interactive ? {
+    // What is typed in the box outlives a card that folds, or goes for a slide show.
+    typed: { read: () => typedIn(w.id), write: (text: string) => keepTyped(w.id, text) },
     open: (to: WidgetOpen) => openWidgetTarget(to),
     run: (a: Parameters<typeof runWidgetButton>[1]) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); },
     runMany: (list: Parameters<typeof runWidgetMany>[1]) => { clear(); return runWidgetMany(w.app, list, () => void readWidget(w, true), say); },
   } as unknown as WgActions : undefined;
-  const body = full ? undefined
+  const body = covered ? <WidgetCovered k={own} title={def.title} /> : full ? undefined
     : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={rows} />
     : drawn?.text ? <div class="wv wv-empty">{drawn.icon && <Icon name={drawn.icon} size={13} />} {drawn.text}</div>
     : f?.level === "hidden" ? <div class="wv wv-empty">Hidden for privacy.</div>
@@ -340,6 +354,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
         <Popover x={menu.x} y={menu.y} width={210} label={`${title} options`} onClose={() => setMenu(null)}>
           <MenuItem icon="link" onClick={from(() => openWidgetTarget({ app: w.app, view: def.detail?.view, params: def.detail?.params }))}>Open {name}</MenuItem>
           {canChoose(w) && <MenuItem icon="sliders" onClick={from(() => openChoices("screen", w.id))}>Choose what it shows…</MenuItem>}
+          <CopyWidgetText w={w} title={title} onDone={() => setMenu(null)} />
           <MenuSep />
           {SIZES.map((s) => <MenuItem key={s.size} check={w.size === s.size} onClick={from(() => changeKept(w.id, { size: s.size }))}>{s.label}</MenuItem>)}
           <MenuSep />

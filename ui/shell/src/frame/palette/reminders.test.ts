@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readReminders } from "../../pages/reminders/logic";
+import { signal } from "@preact/signals";
+import { noteWentOff, wentOff } from "../../state/reminderWent";
 import { must } from "../../testSupport";
 import type { PaletteGroup } from "./bar";
 import { findReminders, nextRow, placeNext, placeReminders, readReminderJob, readRemindersAsk, reminderRow, reminderVerbs, wentVerbs } from "./reminders";
@@ -80,4 +82,22 @@ describe("the row before anything is typed", () => {
     expect(keys(placeNext(gs, row, "2", lead))).toEqual(["asked", "a", "launcher:next", "b"]);
     expect(placeNext(gs, null, null, lead)).toBe(gs);
   });
+});
+
+it("putting off a reminder about a note keeps what it opens", () => {
+  const about = { app: "dev.mini.notes", params: { noteId: "n1" } };
+  const r = must(readReminders({ reminders: [{ id: "venue", text: "Look at the venue list", when: "Once", nextAt: NOW + 60 * MIN, about }] })[0]);
+  const later = reminderVerbs(r, NOW).filter((v) => ["in-10", "in-60", "morning"].includes(v.id));
+  expect(later).toHaveLength(3);
+  for (const v of later) expect(v.does).toMatchObject({ do: "set", input: { id: "venue", about } });
+});
+
+it("a reminder that came keeps what it opens when it is put off, from its notice on", () => {
+  const about = { app: "dev.mini.notes", params: { noteId: "n1" } };
+  wentOff.value = [];
+  noteWentOff({ text: "Look at the venue list", about }, 1, signal([]), NOW);
+  const verbs = wentVerbs(must(wentOff.value[0]), NOW).filter((v) => ["in-10", "in-60", "morning"].includes(v.id));
+  expect(verbs).toHaveLength(3);
+  for (const v of verbs) expect(v.does).toMatchObject({ do: "set", input: { text: "Look at the venue list", about } });
+  wentOff.value = [];
 });

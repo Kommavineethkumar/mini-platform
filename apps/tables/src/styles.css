@@ -103,12 +103,15 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .start-more:hover { background: var(--hover); color: var(--ink); }
 .start-note { margin: var(--sp-4) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 
+/* One row at any width: a long name gives way, not the bar. */
+@media (min-width: 561px) { .tbar { flex-wrap: nowrap; } }
+
 @media (max-width: 560px) {
   /* Find waits behind its button and opens as a row of its own; the number of changes is said by the button's description. */
   .find { display: none; order: 9; flex: 1 0 100%; }
   .find[data-open] { display: flex; }
   .find-open, .file-dot { display: block; }
-  /* The name gives way first, so the bar stays one row. */
+  /* The name takes what is left. */
   .grow { display: none; }
   .file { flex: 1 1 0; }
   .save-n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -152,3 +155,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .team-place svg { flex: none; }
 .share-what { margin: 0 0 var(--sp-35); line-height: var(--lh); overflow-wrap: anywhere; }
 @media (max-width: 560px) { .team-name { flex: 1 1 0; } .team-place { flex-shrink: 4; } }
+
+@media (forced-colors: active) { .tidy-said { border: 1px solid CanvasText; } }
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.tidy-said) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.tidy-said) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }

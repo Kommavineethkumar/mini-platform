@@ -3,7 +3,7 @@
 // saves what is on screen, so it also works for a note that is not saved yet.
 import { useBrought } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
-import { saveZip } from "@mini/bring/save";
+import { saveFile, saveZip } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import type { ComponentChildren, ComponentType } from "preact";
@@ -13,14 +13,20 @@ import type { ImportNotesProps } from "../bring/ImportNotes";
 import { titleOf, type NoteView } from "../core";
 import { saveTextFile } from "../noteFiles";
 import { labSwitchOn } from "../labSwitch";
+import { withoutPaths, type Turned } from "../leave/turn";
+import { useLeave } from "../leave/useLeave";
 import { picturesForPage } from "../pictures/host";
 import { usePrint } from "../print/usePrint";
-import { exportNote, type ExportFormat } from "../portable";
+import { exportNote, type ExportFormat, type WrittenAs } from "../portable";
 import type { Announce, Ref } from "./types";
 
 export interface NoteFiles {
   /** Save the open note's text as a file. */
   exportAs: (format: ExportFormat) => void;
+  /** Save the open note as a Word document. */
+  exportWord: () => void;
+  /** Ask how the note's sources are written before it is copied (leave/): true when it has any, and the copy is made there. */
+  copyOut: (way: "copyFormatted" | "copyMarkdown") => boolean;
   /** Save the open note as a PowerPoint file: each heading a slide. */
   exportSlides: () => void;
   /** Print the open note, or save it as a PDF (labs): absent while the switch is off, or with no note open. */
@@ -29,7 +35,7 @@ export interface NoteFiles {
   exportAll: () => void;
   /** Open the import window. Absent where importing does not apply (a shared space, or view only). */
   pick: (() => void) | undefined;
-  /** The import window; drawn once, by the app's root. */
+  /** The import window, and the one a note with sources leaves by; drawn once, by the app's root. */
   view: ComponentChildren;
 }
 
@@ -48,19 +54,27 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   const busy = useRef(false);
 
   const pagePictures = async () => (labSwitchOn("labsPictures") && draft.includes("![") ? picturesForPage(draft) : undefined);
-  const exportAs = async (format: ExportFormat, said?: string) => {
+  const save = (format: ExportFormat, said?: string, pictures?: ReadonlyMap<string, string>, as?: WrittenAs) => {
     const now = Date.now();
-    const pictures = format === "html" ? await pagePictures() : undefined;
-    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format, pictures);
+    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format, pictures, as);
     // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
     if (saveTextFile(file)) void mini.ui.toast(said ?? `Saving as ${file.fileName}`);
     else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
   };
 
-  const print = usePrint({ draft, open: noteOpen, pictures: pagePictures, saveInstead: (said) => void exportAs("html", said) });
+  const exportAs = async (format: ExportFormat, said?: string) => save(format, said, format === "html" ? await pagePictures() : undefined);
+  const saveWord = (t?: Turned) => {
+    const title = titleOf(draft);
+    void Promise.all([import("../leave/word"), import("../leave/turn")]).then(([w, { turnSources }]) => {
+      const name = w.wordName(title);
+      return saveFile(name, w.wordFile(title, t ?? turnSources(draft, { as: "asIs", style: "apa" })), w.WORD_TYPE) ? name : null;
+    }).catch(() => null).then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the document here. Try again."); });
+  };
+  const leave = useLeave({ draft, noteKey: noteOpen ? current?.id ?? "new" : "", pictures: pagePictures, saveAs: (format, as, said) => save(format, said, undefined, as), saveWord });
+  const print = usePrint({ draft, open: noteOpen, pictures: pagePictures, sources: () => leave.ask("print"), saveInstead: (said) => void exportAs("html", said) });
 
   const exportSlides = () => {
-    void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: draft, team: mini.team ?? null })).catch(() => null)
+    void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: withoutPaths(draft), team: mini.team ?? null })).catch(() => null)
       .then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the slides here. Try again."); });
   };
 
@@ -105,7 +119,8 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   const pick = async (brought?: BroughtFile[]) => {
     const ws = workspace.current;
     try {
-      const m = await import("../bring/ImportNotes");
+      const marked = !!brought && await (await import("../highlights/read")).areHighlights(brought);
+      const m = marked ? await import("../highlights/ImportHighlights") : await import("../bring/ImportNotes");
       setOpen({ Window: m.default, workspace: ws, ...(brought ? { brought } : {}) });
     } catch { mini.ui.toastError("The import window did not open. Try again."); }
   };
@@ -115,7 +130,7 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   });
   const onAdded: ImportNotesProps["onAdded"] = (r) => {
     void import("../bring/desk").then(({ addedWords, restWords }) => {
-      const said = r.added ? addedWords(r.added, r.from, r.pictures?.there) : "These notes were already here", rest = restWords(r);
+      const said = r.said ?? (r.added ? addedWords(r.added, r.from, r.pictures?.there) : "These notes were already here"), rest = restWords(r);
       // What it added can be taken back also when it stopped half way.
       if (r.added) listen(r.import, open?.workspace);
       mini.ui.toast(r.error === undefined ? (rest ? `${said}. ${rest}` : said) : `${said}. The rest were not: ${explain(r.error)}`, r.added ? TAKE_BACK : undefined);
@@ -124,6 +139,6 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
     });
   };
 
-  const view = open && canImport && <open.Window workspace={open.workspace} brought={open.brought} onAdded={onAdded} onTakeBack={(l) => void takeBack(l.id, open.workspace)} onClose={() => setOpen(null)} />;
-  return { exportAs: (format) => void exportAs(format), exportSlides, exportAll: () => void exportAll(), print, pick: canImport ? () => void pick() : undefined, view };
+  const view = <>{leave.view}{open && canImport && <open.Window workspace={open.workspace} brought={open.brought} onAdded={onAdded} onTakeBack={(l) => void takeBack(l.id, open.workspace)} onHighlights={(files) => void pick(files)} onClose={() => setOpen(null)} />}</>;
+  return { exportAs: (format) => { if (!leave.ask(format)) void exportAs(format); }, exportWord: () => { if (!leave.ask("word")) saveWord(); }, copyOut: leave.ask, exportSlides, exportAll: () => void exportAll(), print, pick: canImport ? () => void pick() : undefined, view };
 }

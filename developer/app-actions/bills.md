@@ -11,6 +11,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [See one bill](#see-one-bill) | Returns one bill with its past payments, the prices it has had and what it has cost this year. | Reads |
 | [See the next 12 months](#see-the-next-12-months) | Returns this month and the eleven after it, each with its total and its bills. | Reads |
 | [See payments between two days](#see-payments-between-two-days) | Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. | Reads |
+| [Name bills for a link](#name-bills-for-a-link) | For links between items of different apps: what the bills with these keys are called, or which bills a few words find. | Reads |
 | [Export the bills](#export-the-bills) | Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. | Reads |
 | [Check a list of bills before importing](#check-a-list-of-bills-before-importing) | Says what importing a CSV file would add, which bills are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
@@ -30,6 +31,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [Take back the last change to a bill](#take-back-the-last-change-to-a-bill) | Puts a bill back as it was before its last change, or brings back one that was deleted. | Changes |
 | [Change the currency](#change-the-currency) | Changes the currency all amounts are in. | Changes |
 | [Put a payment into Spending](#put-a-payment-into-spending) | Writes payments of a bill that are paid into the Spending app, each once, or takes them out again. | Changes |
+| [Turn the morning reminder for bills on or off](#turn-the-morning-reminder-for-bills-on-or-off) | Turns Bills' own morning reminder on or off, and sets its time. | Changes |
 | [Import a list of bills](#import-a-list-of-bills) | Adds the bills of a CSV file that Bills made, or of any list with a name and an amount, and a day and how often when it has them. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the bills one import added. | Changes |
 
@@ -335,6 +337,37 @@ const out = await ctx.invoke("bills.payments.v1", { from: "…", to: "…" });
 | `paid` | number | Sum. |
 | `waiting` | number | Sum. |
 | `coming` | number | Sum. |
+
+## Name bills for a link
+
+`bills.linked.items.v1`
+
+For links between items of different apps: what the bills with these keys are called, or which bills a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("bills.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Export the bills
 
@@ -1326,6 +1359,34 @@ const out = await ctx.invoke("bills.spending.set.v1", {});
 | `dates` | list of strings |  |
 | `message` | string |  |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+
+## Turn the morning reminder for bills on or off
+
+`bills.reminder.set.v1`
+
+Turns Bills' own morning reminder on or off, and sets its time. It says how many bills are to pay and when a free trial or a last day to cancel is near. Use this when the person asks to be told about their bills each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("bills.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | true turns the reminder on, false turns it off. |
+| `time` | string | When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | The time it is set to, like 09:00, also while it is off. |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of Bills' own actions and its input, with what it does. Null when it was so already. |
 
 ## Import a list of bills
 

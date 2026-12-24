@@ -20,12 +20,12 @@ export type Actions = FileActions & {
   "habits.today.v1": { input: Record<string, never>; output: { date: string; done: number; total: number; skipped: number; text: string; habits: HabitView[]; notToday: HabitView[] } };
   "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number } };
   "habits.history.v1": { input: Which & { weeks?: number }; output: HistoryView };
-  "habits.add.v1": { input: Details; output: OneHabit };
+  "habits.add.v1": { input: Details; output: OneHabit & { undo: Undo } };
   "habits.update.v1": { input: Update; output: OneHabit };
   "habits.tick.v1": { input: Which & TickInput & { date?: string }; output: Marked };
   "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: Marked };
   "habits.order.v1": { input: { ids: string[] }; output: { ids: string[] } };
-  "habits.delete.v1": { input: Which; output: { id: string; name: string } };
+  "habits.delete.v1": { input: Which; output: { id: string; name: string; undo: Undo } };
   "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
   "habits.restore.v1": { input: { id: string }; output: OneHabit };
   "habits.follow.v1": { input: Record<string, never>; output: { ticked: Followed[] } };
@@ -49,9 +49,9 @@ async function one(ctx: WorkerCtx, h: Habit, today: number): Promise<OneHabit> {
 function untick(h: Habit, day: number, was: Mark, now: Mark, today: number): Undo | null {
   const which = { id: h.id, date: dateText(day) }, on = day === today ? "today" : `on ${longDate(day, today)}`;
   if (was.skip) {
-    // A tick can write over part of an amount, which skipping again would not bring back.
-    const back = skipped(h, day, now, true, today);
-    return back.n === was.n ? { action: "habits.skip.v1", input: which, title: `Skip “${h.name}” ${on} again` } : null;
+    // Skipping again does not take off what a tick added to part of an amount: then the tick is taken off, and the day skipped with it.
+    const back = skipped(h, day, now, true, today), title = `Skip “${h.name}” ${on} again`;
+    return back.n === was.n ? { action: "habits.skip.v1", input: which, title } : { action: "habits.tick.v1", input: { ...which, add: was.n - now.n, skip: true }, title };
   }
   return now.n === was.n ? null : { action: "habits.tick.v1", input: { ...which, add: was.n - now.n }, title: now.n > was.n ? `Take back “${h.name}” ${on}` : `Tick “${h.name}” ${on} again` };
 }
@@ -87,7 +87,7 @@ export default defineWorker<Actions>({
     const h = newHabit(input ?? {}, newId(), today, Math.max(Date.now(), ...habits.map((x) => x.created + 1)));
     checkNameFree(habits, h);
     await addHabit(ctx, h, habits);
-    return one(ctx, h, today);
+    return { ...await one(ctx, h, today), undo: { action: "habits.delete.v1", input: { id: h.id }, title: `Take off “${h.name}”` } };
   },
   async "habits.update.v1"(input, ctx) {
     const { id, habit, paused: pause, pausedUntil: until, stopped: stop, ...details } = input ?? {};
@@ -123,7 +123,7 @@ export default defineWorker<Actions>({
     const h = findHabit(await readHabits(ctx), input ?? {});
     await removeHabit(ctx, h, Date.now());
     await pushWidget(ctx, localDay());
-    return { id: h.id, name: h.name };
+    return { id: h.id, name: h.name, undo: { action: "habits.restore.v1", input: { id: h.id }, title: `Bring back “${h.name}”` } };
   },
   async "habits.restore.v1"(input, ctx) {
     const habits = await readHabits(ctx);

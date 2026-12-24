@@ -2,6 +2,8 @@
 // ptylink.ts for the flow control that keeps a flood from burying the webview); keystrokes go back the same way.
 import { focusOrFirstKey } from "@mini/kit/src/firstKey";
 import type { AfterFail } from "./afterFailBar";
+import type { AfterPull } from "./afterPullBar";
+import type { ServerNow } from "./serverLine";
 import { outputText } from "./cmdStatus";
 import { FitAddon } from "@xterm/addon-fit";
 import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
@@ -10,7 +12,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IMarker } from "@xterm/xterm";
 import type { PaneNow } from "./callType";
 import { copilotView, type CopilotView } from "./copilot";
-import { dragLabel, readDropped, type Dropped } from "./drop";
+import { dragLabel, readDropped, type Dropped, type ShellKind } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { SecretCovers } from "./coverSecrets";
 import { isSecretPrompt } from "./history";
@@ -87,7 +89,7 @@ export interface LiveHooks {
   /** Labs, Drop files to paste paths: something was dropped on this pane. Only names and URLs were read, never a file's contents. */
   onDropped?(drop: Dropped, id: string): void;
   /** Labs, Commands in this session and Errors you can open: a session's command log changed. */
-  onLogChange?(): void;
+  onLogChange?(id?: string): void;
   /** Labs, What to do after a command fails: its Run again and Ask the Agent were pressed in this session. */
   onRunAgain?(id: string): void;
   /** Another app opened this session for this very command, to run it (task.ts). */
@@ -96,6 +98,8 @@ export interface LiveHooks {
   onRunOnly?(id: string, command: string, cwd: string): void;
   /** Put this command at the prompt, for the person to start. */
   onPutNext?(id: string, command: string, cwd: string): void;
+  /** How its shell reads a line, for a folder's name in a command. */
+  shellOf?(id: string): ShellKind;
   onAskLast?(id: string): void;
   /** ... and its words, which go to where the command started. */
   onShowLast?(id: string): void;
@@ -168,6 +172,7 @@ const loadSearch = () => (searchMod ??= import("@xterm/addon-search"));
 let afterFailMod: typeof import("./afterFailBar") | null = null;
 const loadAfterFail = async () => { afterFailMod ??= await import("./afterFailBar"); };
 if ((import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === "test") void loadAfterFail();
+let afterPullMod: typeof import("./afterPullBar") | null = null;
 
 const realDeps: RendererDeps = {
   probe: (() => { let v: GlProbe | null = null; return () => (v ??= probeGl()); })(),
@@ -392,6 +397,11 @@ export class LiveSession {
   private readonly promptLine = new PromptLine();
   /** Labs, What to do after a command fails: the line at the foot of the pane. */
   private afterFail: AfterFail | null = null;
+  /** Labs, What came in after a pull: the same place, when nothing failed. */
+  private afterPull: AfterPull | null = null;
+  /** The errors of the command that keeps running (serverErrors.ts), as servers.tsx tells them. */
+  errorsNow: ServerNow | null = null;
+  serverSaid(now: ServerNow | null): void { this.errorsNow = now; this.afterFail?.server(now); }
   /** Labs, Cover secrets on screen: the blocks (coverSecrets.ts), and whether the person switched them off in this session. */
   private covers: SecretCovers | null = null;
   private uncovered = false;
@@ -428,6 +438,7 @@ export class LiveSession {
     this.syncCommandLabs();
     this.syncCovers();
     this.syncAfterFail();
+    this.syncAfterPull();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
@@ -479,16 +490,16 @@ export class LiveSession {
 
   /** Make or drop the command log and the pinned line, as the Labs settings say. Off, neither exists and no mark is kept. */
   private syncCommandLabs(): void {
-    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups, labsSayIt, labsSessionNote } = this.settings;
-    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups || labsSayIt || labsSessionNote)) {
+    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups, labsSayIt, labsSessionNote, labsAtWork } = this.settings;
+    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups || labsSayIt || labsSessionNote || labsAtWork)) {
       this.sticky?.dispose(); this.sticky = null;
       this.log?.dispose(); this.log = null;
       return;
     }
-    this.log ??= new SessionLog(this.term, { cwd: () => this.cwd, changed: () => { this.sticky?.schedule(); this.o.hooks.onLogChange?.(); } });
+    this.log ??= new SessionLog(this.term, { cwd: () => this.cwd, changed: () => { this.sticky?.schedule(); this.o.hooks.onLogChange?.(this.id); } });
     const log = this.log;
     log.errors = labsOpenErrors;
-    log.localSites = labsLocalSite;
+    log.localSites = labsLocalSite || labsAtWork;
     if (labsStickyCommand) this.sticky ??= new StickyCommand(this.el, this.term, log, () => { if (this.id) this.o.hooks.onFocus?.(this.id); this.term.focus(); }, () => this.covering);
     else { this.sticky?.dispose(); this.sticky = null; }
     this.o.hooks.onLogChange?.();
@@ -513,9 +524,25 @@ export class LiveSession {
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
       start: () => h.onShowLast?.(this.id),
+      other: () => this.afterPull?.says ?? false,
+      session: () => this.id,
       shown: () => { h.onLogChange?.(); h.onAfterLine?.(); },
     });
+    if (this.errorsNow) this.afterFail.server(this.errorsNow);
     this.afterFail.schedule();
+  }
+  private syncAfterPull(): void {
+    if (!this.settings.labsAfterPull) { this.afterPull?.dispose(); this.afterPull = null; return; }
+    if (!afterPullMod) { void import("./afterPullBar").then((m) => { afterPullMod = m; if (!this.disposed) this.syncAfterPull(); }, () => { /* asked for again with the next session or setting */ }); return; }
+    const h = this.o.hooks;
+    this.afterPull ??= new afterPullMod.AfterPull(this.el, this.term, this.last, {
+      shell: () => h.shellOf?.(this.id) ?? (this.o.os === "win" ? "powershell" : "posix"),
+      went: () => h.onFocus?.(this.id),
+      put: (command, cwd) => h.onPutNext?.(this.id, command, cwd),
+      failed: () => this.afterFail?.saysFailed ?? false,
+      first: () => this.afterFail?.clear(),
+      moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
+    });
   }
   /** The line after a failure is on screen and says that it failed. */
   get failureInLine(): boolean { return this.afterFail?.saysFailed ?? false; }
@@ -558,6 +585,7 @@ export class LiveSession {
       if (m.kind === "promptStart") this.promptLine.prompt();
       this.last.mark(m, m.kind === "commandExecuted" ? this.outStart : this.outEnd);
       this.afterFail?.changed();
+      this.afterPull?.changed();
       if (done) {
         h.onCommandDone?.(done.exitCode, this.id);
         if (this.settings.commandMarks && done.exitCode !== null && done.exitCode !== 0) this.flagFailure();
@@ -805,7 +833,7 @@ export class LiveSession {
 
   private key(e: KeyboardEvent): boolean {
     if (pasteChord(e, this.o.os)) return false; // the webview's own paste follows, and `onPaste` takes it
-    const sc = shortcutFor(e, this.o.os, this.term.hasSelection(), this.settings.labsCommandList, this.settings.labsSayIt, this.settings.labsScripts);
+    const sc = shortcutFor(e, this.o.os, this.term.hasSelection(), this.settings.labsCommandList, this.settings.labsSayIt, this.settings.labsScripts, this.settings.labsAtWork);
     if (!sc) return true;
     e.preventDefault();
     const h = this.o.hooks;
@@ -1113,7 +1141,7 @@ export class LiveSession {
     if (this.ended) return;
     this.ended = true; this.exitCode = code;
     // xterm may still have the last output to parse, which can hold the end mark of the last command.
-    if (this.last) this.term.write("", () => { this.log?.ended(); this.last.over(); this.afterFail?.clear(); });
+    if (this.last) this.term.write("", () => { this.log?.ended(); this.last.over(); this.afterFail?.clear(); this.afterPull?.clear(); });
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
     this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`); // no cursor: nothing can be typed here any more
     this.o.hooks.onExit(code, this.id);
@@ -1153,7 +1181,7 @@ export class LiveSession {
     this.visible = true;
     this.el.classList.remove("hidden");
     if (!was) { this.renderer.resume(); this.el.dataset.renderer = this.renderer.kind; }
-    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); this.afterFail?.schedule(); if (focus) this.focus(); });
+    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); this.afterFail?.schedule(); this.afterPull?.schedule(); if (focus) this.focus(); });
   }
   get shown(): boolean { return this.visible; }
   hide(): void {
@@ -1196,6 +1224,7 @@ export class LiveSession {
     this.syncCommandLabs();
     this.syncCovers();
     this.syncAfterFail();
+    this.syncAfterPull();
     this.refreshCopilot();
     if (!this.o.scheme && s.scheme !== this.scheme) this.setScheme(s.scheme);
     this.renderer.prefer(s.renderer);
@@ -1267,6 +1296,7 @@ export class LiveSession {
     this.sticky?.dispose(); this.sticky = null;
     this.log?.dispose(); this.log = null;
     this.afterFail?.dispose(); this.afterFail = null;
+    this.afterPull?.dispose(); this.afterPull = null;
     this.covers?.dispose(); this.covers = null;
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];

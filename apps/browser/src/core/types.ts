@@ -1,6 +1,7 @@
 // Shared data model. Pure types, used by the UI and the worker.
 import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import type { GivenPlace, MorePlace, Spot } from "./place";
+import type { SnoozeBack, SnoozeChange } from "./snoozeChange";
 
 export interface Tab {
   id: string;
@@ -60,6 +61,12 @@ export interface Tab {
    * `snoozedUntil` was worked out in the time zone of that moment; the day keeps "9:00 on Monday" true after a trip (core/snooze.ts).
    */
   snoozeDay?: string;
+  /** While snoozed: the tab waits for its page to change, and `snoozedUntil` is the latest it stays away (core/snoozeChange.ts). */
+  snoozeChange?: SnoozeChange;
+  /** Why a tab that waited for a change is back, and what changed. Gone once the person has put the line away or snoozes the tab again. */
+  snoozeBack?: SnoozeBack;
+  /** Where the person was on the page when it was snoozed, to be there again when it is back (snoozeSpot.ts). */
+  snoozeSpot?: Spot;
   /**
    * Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. `foundBy` (Kin): the chat
    * whose run that is, when the Agent may name it (core/kinFound.ts); the tab publishes it as a `found` link.
@@ -95,11 +102,24 @@ export interface Tab {
  */
 export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[] }
 
+/** A page of a set. `id` is the id of its tab, which it has again each time the set opens. */
+export interface SetPage { id: string; url: string; title: string; profile?: string }
+
+/**
+ * A set of pages that opens by itself (core/pageSets.ts), as one tab group whose id it shares. `when` is the rule for the time and
+ * `day` the calendar day it holds for next, kept instead of a moment so that it moves with the clock on the wall. `ready`: the day its
+ * tabs were made for already, snoozed until the time. `opened`: when it last opened, and how many times in a row before that nobody
+ * looked at it.
+ */
+export interface PageSet { id: string; name: string; color: string; pages: SetPage[]; when: SnoozeRepeat; day: string; ready?: string; opened?: { at: number; unread: number } }
+
 export interface TabsState {
   tabs: Tab[];
   groups: Group[];
   activeId: string | null;
   rev: number;
+  /** Pages that open by themselves at a time the person chose (core/pageSets.ts). Never a private tab's. */
+  sets?: PageSet[];
 }
 
 /**
@@ -167,10 +187,14 @@ export interface Settings {
   /** Labs, The web, rewritten for you (core/rewrite.ts, ui/Rewrite.tsx): in Reader, rewrite the article shorter, plainer or for a goal, every sentence tied to its source. Off by default. */
   labsRewrite: boolean;
 
-  /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
-  labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
   labsDesignPick: boolean;
+  /** Labs, Open the code for this part (partcode/): on a page served from this computer, press a part and the Editor opens the lines that draw it. Off by default. */
+  labsPartCode: boolean;
+  /** Labs, Change the words on your page (pagewords/): on a page served from this computer, press words, type others, and the file that has them changes. Off by default. */
+  labsEditWords: boolean;
+  /** Labs, Change how it looks (pagelook/): on a page served from this computer, press a part and change its colors, sizes and corners; its style sheet changes. Off by default. */
+  labsPageLook: boolean;
   /** Labs, Practice copy (core/practice.ts): build an action for a site on a copy of the page's fields and buttons, and save it as a recipe. Off by default. */
   labsPractice: boolean;
   /** Labs, Mark up a page (markup/): picture a page, number what to look at, cover what is private, and hand it on. Off by default. */
@@ -234,19 +258,21 @@ export const DEFAULT_SETTINGS: Settings = {
   labsHands: false,
   labsLookAgain: false,
   labsAskWhere: false,
-  labsGathered: false,
+  labsGathered: true,
   labsZoom: false,
-  labsDownloads: false,
+  labsDownloads: true,
   labsTypeset: false,
   labsXray: false,
   labsRewrite: false,
 
-  labsExtHole: false,
   labsDesignPick: false,
+  labsPartCode: false,
+  labsEditWords: false,
+  labsPageLook: false,
   labsPractice: false,
-  labsMarkup: false,
+  labsMarkup: true,
   labsGuide: false,
-  labsCollect: false,
+  labsCollect: true,
   labsFrameRefused: false,
   labsPageChecks: false,
   labsPageCalls: false,

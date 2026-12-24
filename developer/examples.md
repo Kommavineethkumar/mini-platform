@@ -173,7 +173,7 @@ Each note is a key `note:<id>`. Writes are small and independent, `list` finds t
 
 ```ts file=../apps/notes/src/worker.ts region=create
 async "notes.create.v1"(input, ctx) {
-  if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+  if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
   // A capture (an intent with a source) keeps where it came from as a citation footer.
   const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
   const asked = optionalKind(input?.kind);
@@ -198,7 +198,9 @@ async "notes.create.v1"(input, ctx) {
   const way = wayOfCreate(input, ctx.actor);
   if (way) try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); }
   await publishSidebar(ctx);
-  return { id: note.id, note: view(note), undo: undoCreate(note) };
+  // With a sum of its words: a line added since and taken out again leaves it the note that was made, and it can still go.
+  const undo = undoCreate(note);
+  return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } } };
 },
 ```
 
@@ -314,7 +316,8 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
     "result": {
       "view": "main",
       "params": {
-        "noteId": "$.id"
+        "noteId": "$.id",
+        "made": "app"
       }
     }
   }

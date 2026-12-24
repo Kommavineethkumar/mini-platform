@@ -4,6 +4,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { askAgain } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { ScheduleEvent } from "../src/model";
 
 // Monday 5 February 2024, 9:30 in the morning.
@@ -73,6 +75,7 @@ afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   vi.useRealTimers();
+  askAgain(mini);
   mock.room.mockReset();
   mock.call.mockReset();
   mock.cap.mockReset();
@@ -250,4 +253,27 @@ it("says how much of a live event is left in Up next", async () => {
   await start();
   await vi.waitFor(() => expect(root.querySelectorAll(".next .card")).toHaveLength(1));
   expect(root.querySelector(".next .card-foot")?.textContent).toContain("Live now · 20 min left");
+});
+
+it("folds the rows about your own time under one name once the menu is long", async () => {
+  mock.org = "org_fixture";
+  mock.kind = "project";
+  mock.shared = [{ id: "e1", value: ev({}), seq: 1 }];
+  mock.settings = { labsShareFree: true };
+  await start();
+  await openMore();
+  // Short enough: every row in one list.
+  expect(menuRow("Your time")).toBeUndefined();
+  expect(menuRow("Copy my free times")).toBeTruthy();
+  await act(() => render(null, root));
+
+  mock.installed = [{ id: "dev.mini.teamboard" }, { id: "dev.mini.focus" }];
+  mock.settings = { ...mock.settings, labsWorkHours: true, labsAppDates: true, labsRepeatWeek: true, labsWeekWent: true, labsCatchUp: true, labsNextSteps: true, labsFitTasks: true, labsRestOfDay: true, labsMeetingTalk: true };
+  await start();
+  await openMore();
+  const group = need(menuRow("Your time"), "Your time");
+  expect(group.getAttribute("aria-expanded")).toBe("false");
+  expect(menuRow("Copy my free times")).toBeUndefined();
+  await act(() => group.click());
+  expect(menuRow("Copy my free times")).toBeTruthy();
 });

@@ -4,7 +4,7 @@
 // computer. What is held comes with every Remote state (../tophone.ts checks it again as it arrives); the phone tells the computer
 // two things and no more: that it showed an item, and that the person is done with it.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Checkbox, Icon, ago } from "@mini/kit";
+import { Checkbox, Icon, ago, useListMotion, useMakesRoom } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteCommandResult } from "../protocol";
 import { linesOf, phoneWord, siteOf, withTicks, type PhoneItem, type ToPhone, type ToPhoneWire } from "../tophone";
 import { AppGlyph } from "./bits";
@@ -138,12 +138,14 @@ export function FromComputer({ from, apps, say, haptic }: FromComputerProps) {
     document.addEventListener("visibilitychange", shown);
     return () => document.removeEventListener("visibilitychange", shown);
   }, [shown]);
+  const first = all ? items : items.slice(0, CARDS_FIRST), box = useRef<HTMLElement>(null);
+  // A card that is done leaves, with Undo above the ones that are left.
+  useListMotion(box, [...(undoable ? ["undo"] : []), ...first.map((x) => x.id)]);
   if (!items.length && !undoable) return null;
-  const first = all ? items : items.slice(0, CARDS_FIRST);
   return (
-    <section class="fc" aria-label="From your computer">
+    <section ref={box} class="fc" aria-label="From your computer">
       {undoable && (
-        <p class="fc-undo" role="status"><span class="fc-undo-text">Done with “{undoable.title}”.</span>
+        <p class="fc-undo" data-flip-key="undo" role="status"><span class="fc-undo-text">Done with “{undoable.title}”.</span>
           <button type="button" class="tb-btn sm" onClick={() => { haptic?.(); from.undo(); }}>Undo</button></p>
       )}
       {first.map((x) => <Card key={x.id} x={x} from={from} apps={apps} say={say} haptic={haptic} />)}
@@ -177,8 +179,10 @@ function Card({ x, from, apps, say, haptic }: { x: PhoneItem } & FromComputerPro
   while (count < lines.length && count < LINES_FIRST && chars < CHARS_FIRST) chars += lines[count++]?.text.length ?? 0;
   const long = count < lines.length || chars > CHARS_FIRST * 2;
   const shown = whole || !long ? lines : lines.slice(0, count);
+  const text = useRef<HTMLDivElement>(null), headless = lines[0]?.head && lines[0].text === x.title ? 1 : 0;
+  useMakesRoom(text, whole ? "whole" : "", `:scope > :nth-child(n + ${count - headless + 1})`);
   return (
-    <article class="deck-sec fc-card" aria-label={`From your computer: ${x.title}`}>
+    <article class="deck-sec fc-card" data-flip-key={x.id} aria-label={`From your computer: ${x.title}`}>
       <div class="fc-head">
         {app ? <AppGlyph app={app} size={16} via="direct" /> : <Icon name={x.kind === "link" ? "globe" : "doc"} size={14} />}
         <span class="fc-from">{x.from ? `From ${x.from} on your computer` : "From your computer"}</span>
@@ -187,7 +191,7 @@ function Card({ x, from, apps, say, haptic }: { x: PhoneItem } & FromComputerPro
       <strong class="fc-title">{x.title}</strong>
       {site && site !== x.title && <span class="fc-site">{site}</span>}
       {x.kind === "text" && (
-        <div class={`fc-text${long && !whole ? " clipped" : ""}`}>
+        <div ref={text} class={`fc-text${long && !whole ? " clipped" : ""}`}>
           {shown.map((l, i) => i === 0 && l.head && l.text === x.title ? null : l.box
             ? <div key={i} class="fc-tick" style={{ paddingInlineStart: `calc(${l.box.indent} * var(--sp-4))` }}>
                 <Checkbox checked={l.box.done} onChange={() => { haptic?.(); from.tick(x.id, i); }} label={<span class={l.box.done ? "fc-off" : undefined}>{l.text}</span>} />
@@ -203,7 +207,7 @@ function Card({ x, from, apps, say, haptic }: { x: PhoneItem } & FromComputerPro
           ? <a class="tb-btn on fc-open" href={x.url} target="_blank" rel="noopener noreferrer" onClick={() => haptic?.()}><Icon name="popout" size={14} />Open</a>
           : <button type="button" class={`tb-btn${boxes.length ? "" : " on"}`} onClick={() => void copy()}><Icon name="copy" size={14} />Copy</button>}
         {x.kind === "link" && <button type="button" class="tb-btn" onClick={() => void copy()}><Icon name="copy" size={14} />Copy</button>}
-        {share && <button type="button" class="tb-btn" onClick={shareIt}>Share</button>}
+        {share && <button type="button" class="tb-btn" onClick={shareIt}><Icon name="share" size={14} />Share</button>}
         <button type="button" class={`tb-btn fc-done${allTicked ? " on" : ""}`} aria-label={`Done with “${x.title}”`} onClick={() => { haptic?.(); from.done(x); }}><Icon name="check" size={14} />Done</button>
       </div>
     </article>

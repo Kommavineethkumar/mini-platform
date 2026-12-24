@@ -14,6 +14,8 @@ const DEFAULT_AT = "09:00";
 const TOLD = "reminded";
 
 export interface Reminder { on: boolean; /** "09:00", on the person's own clock. */ at: string }
+/** A time as the person's own clock writes it: "9:00 AM" or "09:00". */
+export const clock = (at: string): string => new Date(2000, 0, 1, Number(at.slice(0, 2)), Number(at.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 export const isClock = (v: unknown): v is string => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 export const readReminder = (s: Record<string, unknown> | undefined): Reminder => ({ on: s?.remind === true, at: isClock(s?.remindAt) ? s.remindAt : DEFAULT_AT });
 

@@ -304,7 +304,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
   const snippet = cfg.persona === "custom" ? CUSTOM_PERSONA_SNIPPET : personaPrompt(cfg.persona);
   const hasSnippet = !!snippet && cfg.instructions.includes(snippet);
   const insert = () => onChange({ instructions: `${cfg.instructions.trimEnd()}${cfg.instructions.trim() ? "\n\n" : ""}${snippet}`.slice(0, BOT_LIMITS.instructions) });
-  const fallback = botModelOptions(s, "The Agent's fallback (Settings)");
+  const fallback = botModelOptions(s, "The one in Settings");
   const thinking: { value: "" | Thinking; label: string }[] = [{ value: "", label: "Same as your chats" }, { value: "off", label: "Off" }, { value: "on", label: "On" }, { value: "hard", label: "Hard" }];
   const picked = cfg.skills ?? [];
   const skills = [...s.skills.filter((k) => !k.shadowed).map((k) => ({ name: k.name, sub: k.description })), ...picked.filter((n) => !s.skills.some((k) => k.name === n)).map((n) => ({ name: n, sub: "Not installed right now" }))];
@@ -345,8 +345,8 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
             <section class="bs-card" aria-label="Models and thinking">
               <div class="bs-card-title">Models &amp; thinking</div>
               <TriageField {...fields} />
-              <ModelSelect label="Fallback model (optional)" saved={cfg.fallbackModel} options={fallback} onChange={(v) => onChange({ fallbackModel: v })}
-                hint="What a run switches to when the bot's model keeps failing." />
+              <ModelSelect label="Backup model (optional)" saved={cfg.fallbackModel} options={fallback} onChange={(v) => onChange({ fallbackModel: v })}
+                hint="Goes on with a run when the bot's model is busy or down." />
               <Select label="Thinking" value={cfg.thinking ?? ""} options={thinking} onChange={(v) => onChange({ thinking: v || undefined })} hint="How much the bot reasons before it answers." />
             </section>
             <section class="bs-card" aria-label="Limits">

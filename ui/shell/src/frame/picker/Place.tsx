@@ -23,6 +23,7 @@ import type { SortSession } from "../palette/sortRun";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { idsOf, paged, sameQuestion, useStaysCurrent, type Question } from "./current";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
+import { groupStarts, listJump } from "./listKeys";
 import { Detail, FilterButton, Mark, Nothing, Waiting, scrollDetail } from "./ScreenParts";
 import { screenActions } from "./screenActions";
 
@@ -111,20 +112,21 @@ function FormPlace({ place, top, pop }: { place: Extract<Place, { kind: "form" }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // One press can reach the field and the form around it (⌘Return in a date): it is sent once.
+  const sending = useRef(false);
   const box = useRef<HTMLFormElement>(null);
   const focusOn = (key?: string) => box.current?.querySelector<HTMLElement>(key ? `[data-field="${key}"] :is(input,select,textarea,[role="checkbox"])` : "input,select,textarea")?.focus();
   // The first field still empty: a command reached through its alias arrives with the first one filled in.
   useLayoutEffect(() => { if (top) focusOn(place.fields.find((f) => !values[f.key])?.key ?? place.fields[0]?.key); }, [top]);
   const submit = async () => {
-    if (busy) return;
+    if (sending.current) return;
     const { input, errors: bad } = coerceInput(place.fields, values);
     setErrors(bad);
     const first = place.fields.find((f) => bad[f.key]);
     if (first) { focusOn(first.key); return; }
+    sending.current = true;
     setBusy(true);
-    const no = await place.done(input);
-    setBusy(false);
-    setSaid(no ?? null);
+    try { setSaid((await place.done(input)) ?? null); } finally { sending.current = false; setBusy(false); }
   };
   const set = (k: string, v: string | boolean) => { setValues((p) => ({ ...p, [k]: v })); setSaid(null); if (errors[k]) setErrors(({ [k]: _, ...rest }) => rest); };
   const row = inline(place.fields);
@@ -349,7 +351,8 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
     if (e.key === "Enter") { stop(); if (!stale) actions[0]?.run(); return; }
     const digit = /^[1-9]$/.test(e.key) && keyIs(`Mod+${e.key}`, e) ? Number(e.key) - 1 : -1;
     if (digit >= 0) { stop(); const it = behind || slipped("ids") ? undefined : items[digit]; if (it) { select(digit); if (it.actions?.[0]) void press(it.actions[0], it.title); } return; }
-    const to = moveBy(e.key, at, items.length, grid ? columns(list.current) : 1);
+    const cols = grid ? columns(list.current) : 1;
+    const to = listJump(e, { at, count: items.length, starts: groupStarts(sections.map((s) => s.items.length)), list: list.current, cols }) ?? moveBy(e.key, at, items.length, cols);
     if (to !== null && !(q && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) { stop(); go(to); return; }
     const own = actions.find((a) => a.key && keyIs(a.key, e));
     if (own) { stop(); own.run(); }

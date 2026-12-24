@@ -122,7 +122,7 @@ export function fakeCollabHost(scope: CollabScope, o: { kv?: ReturnType<typeof f
   const kv = o.kv ?? fakeKv(scope.workspaceId);
   const scopeSubs = new Set<(s: CollabScope) => void>(), visSubs = new Set<(v: boolean) => void>();
   const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
-  const hostSubs = new Map<string, Set<(e: MiniEvent) => void>>();
+  const hostSubs = new Map<string, Set<(e: MiniEvent) => void>>(), leaving = new Set<() => void>();
   const posts: { type: string; payload: any }[] = [];
   const requests: { method: string; path: string; body?: any }[] = [];
   const workspace = scope.workspaceId;
@@ -138,6 +138,7 @@ export function fakeCollabHost(scope: CollabScope, o: { kv?: ReturnType<typeof f
     onLocal(cb) { localSubs.add(cb); return () => { localSubs.delete(cb); }; },
     hostEvent(type, cb) { let s = hostSubs.get(type); if (!s) hostSubs.set(type, (s = new Set())); s.add(cb); return () => { s!.delete(cb); }; },
     onVisibility(cb) { visSubs.add(cb); return () => { visSubs.delete(cb); }; },
+    onLeaving(cb) { leaving.add(cb); return () => { leaving.delete(cb); }; },
   };
   return {
     host, kv, posts, requests,
@@ -146,6 +147,8 @@ export function fakeCollabHost(scope: CollabScope, o: { kv?: ReturnType<typeof f
     local(room: string, scopeKey: string, payload: unknown) { [...localSubs].forEach((cb) => cb({ room, scopeKey, payload })); },
     hostEmit(type: string, e: Record<string, unknown> = {}) { hostSubs.get(type)?.forEach((cb) => cb({ type, at: 1, ...e } as MiniEvent)); },
     setVisible(v: boolean) { [...visSubs].forEach((cb) => cb(v)); },
+    /** The shell's "save now", about 300 ms before the page goes. */
+    leave() { for (const cb of [...leaving]) cb(); },
   };
 }
 

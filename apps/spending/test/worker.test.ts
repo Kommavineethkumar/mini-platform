@@ -4,6 +4,7 @@ import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
+import { newlyAside } from "../src/aside";
 import { addDays, dayOf } from "../src/days";
 import type { Actions } from "../src/worker";
 import worker from "../src/worker";
@@ -127,6 +128,19 @@ describe("a month", () => {
   });
 });
 
+it("puts aside what it cannot read before writing over it", async () => {
+  const book = { v: 2, money: "INR", sections: ["Food", "Boat"] }, month = { v: 2, days: { "2026-12-01": "40 rope" } };
+  restore();
+  start(new Date(2026, 11, 20, 10), { "month:2026-12": structuredClone(month), book: structuredClone(book) });
+  await add("3 tea");
+  await add("4 tea");
+  expect([...host.kv].filter(([k]) => k.startsWith("aside:")).map(([k, v]) => [k.replace(/:\d+$/, ""), v]).sort()).toEqual([["aside:book", book], ["aside:month:2026-12", month]]);
+  expect((await run("spending.setup.v1", {})).months).toEqual(["2026-12"]);
+  // The person hears of it once.
+  const cap = <T>(c: string, op: string, args: unknown): Promise<T> => host.ctx.cap<T>(c, op, args);
+  expect([await newlyAside(cap), await newlyAside(cap)]).toEqual([true, false]);
+});
+
 describe("changing and deleting", () => {
   it("changes the fields given, moves between months, and can be put back", async () => {
     const id = await add("300 groceries 2026-12-02");
@@ -192,7 +206,9 @@ describe("the currency, limits and categories", () => {
     const m = await run("spending.month.v1", {});
     expect(m.limitNote).toBe("₹700 left of ₹1,000, about ₹58 a day");
     expect(m.byCategory[0]).toMatchObject({ name: "Food", limit: 200 });
-    await run("spending.limit.set.v1", { limit: null });
+    // Each says how to go back to the limit there was.
+    expect((await run("spending.limit.set.v1", { limit: 50, category: "Food" })).undo).toEqual({ action: "spending.limit.set.v1", input: { limit: 200, category: "Food" }, title: "Put back the limit for Food" });
+    expect((await run("spending.limit.set.v1", { limit: null })).undo).toMatchObject({ input: { limit: 1000 } });
     await run("spending.limit.set.v1", { limit: null, category: "Food" });
     expect(await run("spending.month.v1", {})).toMatchObject({ limit: null, byCategory: [{ limit: null }] });
     expect(await refusal("spending.limit.set.v1", {})).toContain("null to have no limit");
