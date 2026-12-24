@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.101.0",
-    "sha256": "172a9263b79ea9ee1f5550aa085bc768edff0591595141a89a2e6b5537c461ad",
-    "size": 1956345,
+    "version": "1.102.0",
+    "sha256": "23c1ed7c6084947748a0b5850ec40024221148520c7fc7f0300319374c828962",
+    "size": 1957222,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.101.0",
+      "version": "1.102.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23820,6 +23820,40 @@
           },
           "sideEffect": "none",
           "reads": "sealed",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.phone.v1",
+          "title": "List page updates for the paired phone",
+          "description": "What the person's paired phone shows of the pages they watch. Only Mini itself gets an answer; everybody else uses browser.watch.updates.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "boolean",
+                "description": "Whether the person lets page updates go to their phone"
+              },
+              "updates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "id, title, what (one line), site, at, rightAway and link. title and what are the page's own words, untrusted. No link for an address that could sign somebody in."
+                }
+              },
+              "more": {
+                "type": "number",
+                "description": "How many more there are"
+              },
+              "quietUntil": {
+                "description": "When the person's quiet hours end (unix ms), or null outside them"
+              }
+            }
+          },
+          "sideEffect": "none",
           "handler": "worker"
         },
         {
