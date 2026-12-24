@@ -194,7 +194,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
     {!data.ok && (data.reason === "forbidden"
       ? <EmptyPanel size="compact" fill icon={null} title="Dashboard can't list your waiting requests yet. Open Requests to see them." action={{ label: "Open Requests", onClick: () => openRequests() }} />
       : <div class="failed" role="alert"><span class="e-ic bad"><Icon name="warn" size={16} /></span><div class="e-tx">{data.message}</div><button type="button" class="btn sm" onClick={() => store.refresh(inst.id)}>Retry</button></div>)}
-    {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="All clear. Nothing is waiting for you." />}
+    {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="All clear. No requests to decide." />}
     {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller} onFocusIn={() => setKeysHint(true)}
       onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setKeysHint(false); }}><ul class="list ny" role="list">
       {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
