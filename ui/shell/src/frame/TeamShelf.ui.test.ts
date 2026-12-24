@@ -69,7 +69,7 @@ const showing = (key: string, title: string) => act(() => sharedSaid("p", { appI
 const open = async () => { await act(async () => { openShelf(); }); await flush(); };
 const sheet = () => must(document.querySelector<HTMLElement>(".shelf"));
 const titles = () => [...document.querySelectorAll(".shelf .mini-lr-title")].map((x) => x.textContent);
-const row = (title: string) => must([...document.querySelectorAll<HTMLElement>(".shelf-list li")].find((li) => li.querySelector(".mini-lr-title")?.textContent === title));
+const row = (title: string) => must([...document.querySelectorAll<HTMLElement>(".team-list li")].find((li) => li.querySelector(".mini-lr-title")?.textContent === title));
 const words = (b: Element) => b.getAttribute("aria-label") ?? b.textContent?.trim();
 const button = (name: string, at: ParentNode = document) => [...at.querySelectorAll<HTMLButtonElement>("button")].find((b) => words(b) === name);
 const item = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.querySelector(".t")?.textContent === name);
@@ -268,14 +268,14 @@ describe("who may, and when it does not go through", () => {
     portal.down = true;
     await act(async () => { contexts.value = tree("member", "offline"); });
     expect(titles()).toEqual(["a", "b"]);
-    expect(sheet().querySelector(".shelf-old")?.textContent).toContain("Mini cannot reach your team right now.");
+    expect(sheet().querySelector(".sheet-old")?.textContent).toContain("Mini cannot reach your team right now.");
     await choose("a", "Take off the team shelf");
     expect(titles()).toEqual(["a", "b"]);
     expect(said()).toEqual(["Still on the shelf. Mini cannot reach your team right now. Try again when you are connected."]);
     portal.down = false; mate("c");
     await act(async () => { contexts.value = tree("member"); }); await flush();
     expect(titles()).toEqual(["a", "b", "c"]);
-    expect(sheet().querySelector(".shelf-old")).toBeNull();
+    expect(sheet().querySelector(".sheet-old")).toBeNull();
   });
 
   it("a window opened offline shows what this computer saw last, and forgets it with the account", async () => {

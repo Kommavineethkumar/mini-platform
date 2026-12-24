@@ -12,6 +12,7 @@ import { connection, focused } from "../state/store";
 import { closeShelf, keepForTeam, keptEntry, loadShelf, moveOnShelf, rowsOf, setShelfNote, shelfIsOld, shelfOf, shelfSheet, takeOffShelf, type ShelfRow } from "../state/teamShelf";
 import { SHELF_MAX, SHELF_NOTE_MAX } from "../state/teamShelfLogic";
 import { focusFrontView } from "./focusReturn";
+import "./teamSheet.css";
 import "./teamShelf.css";
 
 const MENU_W = 232;
@@ -52,7 +53,7 @@ function Sheet({ scope }: { scope: CollabScope }) {
       </div>
       <div class="db shelf-body" ref={body}>
         {rows.length > 0 && shelfIsOld(scope) && (
-          <div class="shelf-old" role="status"><span>You are seeing the shelf as it was. Mini cannot reach your team right now.</span><Button size="sm" onClick={again}>Try again</Button></div>
+          <div class="sheet-old" role="status"><span>You are seeing the shelf as it was. Mini cannot reach your team right now.</span><Button size="sm" onClick={again}>Try again</Button></div>
         )}
         {rows.length > 0 ? <Rows list={list} rows={shown} scope={scope} canWrite={canWrite} editing={editing} setEditing={setEditing} onOpen={open} />
           : !shelf || shelf.status === "loading" ? <StatePanel kind="loading" title="Loading the team shelf" rows={4} />
@@ -84,11 +85,11 @@ function Rows({ list, rows, scope, canWrite, editing, setEditing, onOpen }: {
   const endEdit = (id: string) => { setEditing(null); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-flip-key="${id}"] .mini-lr-main`)?.focus()); };
   return (
     <>
-      <ul class="shelf-list" ref={list} aria-label="On the shelf">
+      <ul class="team-list" ref={list} aria-label="On the shelf">
         {rows.map((r) => (
           <li key={r.id} data-flip-key={r.id}>
             <ListRow size="lg" lead={<AppIcon src={r.app ? api.iconUrl(r.appId) : ""} size={18} fallback="box" />} title={r.title}
-              sub={<>{r.note && <span class="shelf-note">{r.note}</span>}<span class="shelf-by">{r.blocked ?? `${r.app}, kept by ${r.by}`}</span></>}
+              sub={<>{r.note && <span class="sheet-line shelf-note">{r.note}</span>}<span class="sheet-line">{r.blocked ?? `${r.app}, kept by ${r.by}`}</span></>}
               onClick={() => onOpen(r)}
               actions={canWrite && editing !== r.id ? (
                 <IconButton icon="more" label={`Change ${r.title}`} haspopup="menu" expanded={menu?.id === r.id}

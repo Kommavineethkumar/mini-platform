@@ -426,12 +426,12 @@ describe("the list", () => {
     note("d", { conversation: d.id, resolved: { by: "u_priya", byName: "Priya", at: 1 } }, "Done thing");
     await show();
     await act(async () => { openDiscussionList(); }); await flush();
-    const rows = () => [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-row")];
-    expect(rows().map((r) => must(r.querySelector(".idisc-who")).textContent)).toEqual(["Copy", "Budget"]);
+    const rows = () => [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-list .mini-lr")];
+    expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Copy", "Budget"]);
     expect(rows()[0].textContent).toContain("With you, from Priya");
     expect(rows()[0].textContent).toContain("2 comments, 2 unread");
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Resolved"));
-    expect(rows().map((r) => must(r.querySelector(".idisc-who")).textContent)).toEqual(["Done thing"]);
+    expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Done thing"]);
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Open"));
     await click(rows()[0]);
     expect(layout.value.items.some((i) => i.appId === CANVAS && (i.params as { sharedItem?: string })?.sharedItem === "c")).toBe(true);
@@ -445,7 +445,7 @@ describe("the list", () => {
     portal.room.set("junk2", { value: "nope", seq: ++portal.head });
     await show();
     await act(async () => { openDiscussionList(); }); await flush();
-    expect(sheet().querySelectorAll(".idisc-row")).toHaveLength(0);
+    expect(sheet().querySelectorAll(".idisc-list .mini-lr")).toHaveLength(0);
     expect(sheet().textContent).toContain("No open discussions");
   });
 });
