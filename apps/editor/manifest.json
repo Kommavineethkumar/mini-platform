@@ -1093,6 +1093,11 @@
       "id": "coding.site",
       "range": "^1.0.0",
       "optional": true
+    },
+    {
+      "id": "agent.changes",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "roles": [

@@ -19,6 +19,7 @@ import { inListOrder, type Look, lookOf } from "./gitFeed";
 import { committed, patchFor, textIn } from "./gitRead";
 import { type ChangedFile, changedFiles, NO_COMMIT, reviewAsk, reviewPaths, type Why, whyNot } from "./model";
 import { textBefore, breaksChanged, firstLine, type PathPatch, rowsOf } from "./patch";
+import type { AskedRun } from "./putBack";
 import { readMark, useReview } from "./useReview";
 
 /** One file against the last commit, for the Diff view: rows, or in words why there are none. `mark`: which change it was (looked.ts). */
@@ -59,7 +60,7 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
   /** That list is on screen. */
   const [along, setAlong] = useState(false);
   /** Another app asked for the changes (`show.changes`), at the person's press: the list then also shows while the switch is off. */
-  const [asked, setAsked] = useState<{ paths: ReadonlySet<string>; title?: string } | null>(null);
+  const [asked, setAsked] = useState<{ paths: ReadonlySet<string>; title?: string; run?: AskedRun } | null>(null);
   const [guest, setGuest] = useState(false);
   const asks = (lab || guest) && !taken;
   const [look, setLook] = useState<Look>({});
@@ -214,10 +215,10 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
   }, [refresh]);
   const show = useCallback(() => { if (!asksRef.current) return; clear.current(); leave(); list(false, frontRef.current); }, [list, leave]);
   const close = useCallback(() => { setShown(false); setAsked(null); }, []);
-  /** `show.changes`: these files first, under `title`. */
-  const showAsked = useCallback((paths: ReadonlySet<string>, title?: string) => {
+  /** `show.changes`: these files first, under `title`. `run`: the Agent can put them back to before it (putBack.tsx). */
+  const showAsked = useCallback((paths: ReadonlySet<string>, title?: string, run?: AskedRun) => {
     clear.current(); leave(); narrow();
-    setAsked({ paths, ...(title ? { title } : {}) }); setGuest(!labRef.current);
+    setAsked({ paths, ...(title ? { title } : {}), ...(run ? { run } : {}) }); setGuest(!labRef.current);
     list();
   }, [list, leave, narrow]);
   useEffect(() => { if (other) { setShown(false); leave(); } }, [other, leave]);

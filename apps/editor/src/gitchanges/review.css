@@ -25,6 +25,9 @@
 .ed .rv-note .on { flex: none; font-variant-numeric: tabular-nums; }
 .ed .rv-note input { flex: 1; min-width: 0; height: calc(28px * var(--text-scale) + 2px); padding: 0 calc(var(--sp-2) + 1px); border: 0; border-radius: var(--r-md); background: var(--ground); box-shadow: var(--field-ring); color: var(--ink); font-size: var(--fs-sm); }
 @media (forced-colors: active) { .ed .rv-note input { border: 1px solid CanvasText; } }
+/* What came of putting a file back: it says all of it, and stands over the lines it is about. */
+.ed .rv-back { border-top: 0; border-bottom: 1px solid var(--hair); }
+.ed .rv-back .w { overflow: visible; white-space: normal; }
 .ed .rv-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); min-height: calc(28px * var(--text-scale)); padding: 0 var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
 .ed .rv-keys { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); }
 .ed .rv-keys .kbd:not(:first-child, .kbd + .kbd) { margin-left: var(--sp-2); }

@@ -1545,9 +1545,9 @@ export function App() {
 
   /** `show.changes`: the changes since the last commit, these files first (./gitchanges). */
   const showChanges = async (data: unknown) => {
-    const { paths, title } = changesToShow(data), seq = contextSeq.current;
-    const asked = await askedPaths(paths, (p) => mini.fs.stat(p));
-    if (live(seq)) git.showAsked(asked, title);
+    const { paths, title, run } = changesToShow(data), seq = contextSeq.current, names = new Map<string, string>();
+    const asked = await askedPaths(paths, (p) => mini.fs.stat(p), names);
+    if (live(seq)) git.showAsked(asked, title, run && { ...run, names });
   };
 
   /** `commit.message`: what the Agent wrote, for the message box of the Changes view (./commit/messageBack.ts). */

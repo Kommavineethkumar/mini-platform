@@ -7981,27 +7981,26 @@ export class Controller {
    * Put the files and notes a run changed back to how its checkpoint has them, from the full copies kept out of band.
    * A file changed since the run is left alone unless its current state matches the review; `dryRun` only plans and checks;
    * `paths` or `targets` narrow it to selected files. `restored` counts everything put back (rewritten or removed).
+   * `chat`: another chat than the open one (changesLink.ts).
    */
-  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
-    if (opts.dryRun) return this.putFilesBack(checkpointId, opts);
-    return this.oneUndo(() => this.putFilesBack(checkpointId, opts), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }));
+  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}, chat = this.state.conv): Promise<RestoreFilesResult> {
+    if (opts.dryRun) return this.putFilesBack(checkpointId, opts, chat);
+    return this.oneUndo(() => this.putFilesBack(checkpointId, opts, chat), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }), chat?.id);
   }
 
   /** Chats an Undo, Redo or Go back is writing files for right now. */
   private readonly undoing = new Set<string>();
 
   /** Undo, Redo and Go back run one at a time in a chat: two at once could put the same file back and forth. */
-  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T): Promise<T> {
-    const id = this.state.conv?.id;
+  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T, id = this.state.conv?.id): Promise<T> {
     if (!id) return run();
     if (this.undoing.has(id)) return busy("Wait for the last undo to finish first.");
     this.undoing.add(id);
     try { return await run(); } finally { this.undoing.delete(id); }
   }
 
-  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
+  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets">, conv: Conversation | undefined): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
-    const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
@@ -8030,21 +8029,22 @@ export class Controller {
 
   /**
    * Redo: write the files Undo put back again as the run left them (or as the person had them, for one they chose to
-   * replace), each only while it is still as Undo left it. One changed since is left alone and named.
+   * replace), each only while it is still as Undo left it. One changed since is left alone and named. `only`: just that
+   * file, of a chat that need not be the open one (changesLink.ts).
    */
-  redoCheckpointFiles(checkpointId: string): Promise<ReapplyResult> {
-    return this.oneUndo(() => this.writeFilesAgain(checkpointId), (error) => ({ changed: [], skipped: [], errors: [error] }));
+  redoCheckpointFiles(checkpointId: string, only?: { chat: Conversation; file: string }): Promise<ReapplyResult> {
+    const conv = only?.chat ?? this.state.conv;
+    return this.oneUndo(() => this.writeFilesAgain(checkpointId, conv, only?.file), (error) => ({ changed: [], skipped: [], errors: [error] }), conv?.id);
   }
 
-  private async writeFilesAgain(checkpointId: string): Promise<ReapplyResult> {
+  private async writeFilesAgain(checkpointId: string, conv: Conversation | undefined, only?: string): Promise<ReapplyResult> {
     const none = (error: string): ReapplyResult => ({ changed: [], skipped: [], errors: [error] });
-    const conv = this.state.conv;
     const cp = conv?.checkpoints?.find((c) => c.id === checkpointId);
     if (!conv || !cp?.undone) return none("There is nothing to redo.");
     if (this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     let r: ReapplyResult;
     try {
-      r = await reapplyScopeFiles(this.byPress(), conv, cp.files, cp.undone.files, checkpointId, cp.undone.mine);
+      r = await reapplyScopeFiles(this.byPress(), conv, cp.files, only === undefined ? cp.undone.files : cp.undone.files.filter((f) => f === only), checkpointId, cp.undone.mine);
     } catch (e) {
       return none(errMessage(e));
     }

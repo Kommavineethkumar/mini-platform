@@ -149,6 +149,10 @@
       "types": "./src/codingSite.ts",
       "default": "./src/codingSite.ts"
     },
+    "./agent-changes": {
+      "types": "./src/agentChanges.ts",
+      "default": "./src/agentChanges.ts"
+    },
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"

@@ -25,6 +25,7 @@ import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPageDrops } from "./ui/pageDrop";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
+import { answerChanges } from "./changesLink";
 import { watchCopyCall } from "./ui/copyCall";
 import { watchGravity } from "./ui/gravity";
 import { watchProjectNames } from "./ui/projectNames";
@@ -211,6 +212,8 @@ async function boot() {
   const sentFrom = seamItemOf(init.view?.params);
   if (sentFrom) void c.seamGoBack(sentFrom.convId, sentFrom.item);
   c.watchHandoffs();
+  // The Editor's review of what a run changed can have one file put back, on the person's press there (ui/RunReceipt.tsx says so here).
+  answerChanges(c);
   publishSidebar(mini, c, { kinMoves });
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });
