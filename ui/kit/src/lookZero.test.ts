@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A dialog opened from inside a sheet that scrolls is not cut off by the sheet's faded edges (tokens.css).
+  ".mini-sheet .db:is([data-more-top], [data-more-bottom]):has(.mini-dialog, .mini-sheet){-webkit-mask-image: none;mask-image: none;}",
   // "Show 3 more" under a widget's list (widgets.tsx, WgUnfold).
   ".wv-more-b{border: 0;background: none;font-family: inherit;text-align: start;border-radius: var(--r-sm);padding: var(--sp-1) 0;}",
   ".wv-more-b:hover{color: var(--wv-ink);}",
