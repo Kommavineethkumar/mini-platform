@@ -43,6 +43,8 @@ export interface WeekPlan {
   takeOn?: (m: Planned, on: boolean) => Promise<Done>;
   /** "I'm in" or not for a shared dinner; null takes one's word back. Only on the shared week. */
   eat?: (m: Planned, yes: boolean | null) => Promise<Done>;
+  /** On the shared week: what this person brings along. Nothing when `what` is empty. */
+  bring?: (m: Planned, what: string) => Promise<Done>;
   /** What of these days could go on the shopping list. */
   needs: () => Promise<{ meals: NeededMeal[]; leftOut: string[] }>;
   shop: (meals: string[]) => Promise<Done>;
