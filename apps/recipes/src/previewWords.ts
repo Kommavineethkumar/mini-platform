@@ -18,7 +18,7 @@ const DOES: Readonly<Record<string, Does>> = {
   "files.move.v1": ["move", "file", "files"], "files.copy.v1": ["make", "copy", "copies"], "files.write.many.v1": ["write", "file", "files"], "files.rename.v1": ["rename", "file", "files"],
   "files.trash.v1": ["move", "file", "files", "to Trash"], "files.folder.create.v1": ["make", "folder", "folders"], "files.tidy.apply.v1": ["tidy", "folder", "folders"],
   "files.bookmark.add.v1": ["bookmark", "folder", "folders"], "files.checkpoint.create.v1": ["keep a copy of", "file", "files"],
-  "browser.bookmark.add.v1": ["add", "bookmark", "bookmarks"],
+  "browser.bookmark.add.v1": ["add", "bookmark", "bookmarks"], "browser.open.v1": ["open", "page", "pages"], "browser.navigate.v1": ["open", "page", "pages"],
   "teamboard.task.create.v1": ["add", "task", "tasks", "to the board"], "teamboard.task.update.v1": ["change", "task", "tasks", "on the board"],
   "teamboard.task.comment.v1": ["comment on", "task", "tasks"], "teamboard.task.delete.v1": ["delete", "task", "tasks"],
   "focus.session.start.v1": ["start", "focus block", "focus blocks"],
@@ -85,8 +85,10 @@ export function previewLine(steps: readonly PreviewStep[], agent: PracticeAgent 
   if (work) out.push(`Would ${work}${agentToo ? ", then ask Mini’s agent to do the rest" : ""}.`);
   if (asked) out.push(`${work ? "It would also" : "Would"} ${asked}, once you say yes.`);
   if (!work && agentToo) out.push(asked || by("read").length ? "Then it would ask Mini’s agent to do the rest." : "Would ask Mini’s agent to do it.");
-  const later = by("waits", "screen").length, skipped = by("skipped").length;
-  const stops = steps.findIndex((s) => s.fate === "missing" || (s.fate === "failed" && !s.carried));
+  const later = by("waits", "screen").length, skipped = by("skipped").filter((s) => !s.quiet).length;
+  // A step with nothing to do is only worth a word when it is all there is.
+  if (!out.length && !agentToo && by("skipped").some((s) => s.quiet)) out.push("There is nothing to do now.");
+  const stops = steps.findIndex((s) => (s.fate === "missing" || s.fate === "failed") && !s.carried);
   if (!out.length && !later && !skipped && stops < 0 && !stopped) out.push("Would only read.");
   if (later) out.push(`${later === 1 ? "1 step" : `${later} steps`} can only be seen in a real run.`);
   if (skipped) out.push(`${skipped === 1 ? "1 step" : `${skipped} steps`} would be skipped.`);
@@ -158,7 +160,9 @@ export function whatFound(output: unknown, asked?: unknown): Found {
   const lists = Object.entries(v).filter(([, x]) => Array.isArray(x));
   if (w.text === undefined && lists.length === 1) return { list: lists[0]?.[1] as unknown[], facts: {}, more: true };
   // A yes or no and the times are for the details; so is a title the text opens with.
-  const facts = Object.fromEntries(Object.entries(w.facts).filter(([k, x]) => typeof x !== "boolean" && typeof x !== "number" && k !== "kind" && !(isRecord(asked) && k in asked) && !(k === "title" && typeof x === "string" && typeof w.text === "string" && w.text.trimStart().replace(/^#+\s*/, "").startsWith(x))));
+  // With words of its own, a list of the same things and the days it looked at are for the details too.
+  const said = w.text !== undefined;
+  const facts = Object.fromEntries(Object.entries(w.facts).filter(([k, x]) => !(said && (Array.isArray(x) || (typeof x === "string" && /^\d{4}-\d{2}-\d{2}/.test(x)))) && typeof x !== "boolean" && typeof x !== "number" && k !== "kind" && !(isRecord(asked) && k in asked) && !(k === "title" && typeof x === "string" && typeof w.text === "string" && w.text.trimStart().replace(/^#+\s*/, "").startsWith(x))));
   return { ...(w.text !== undefined ? { text: w.text } : {}), facts, more: true };
 }
 
