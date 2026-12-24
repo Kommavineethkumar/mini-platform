@@ -316,7 +316,10 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
   const engine = engineByIdFrom(env.engines?.engines, owner?.engine ?? env.engines?.effective(t.id));
-  if (engine && !engine.builtIn) e.badge = shortName(engine);
+  // Named only when it is not the engine new tabs open in, so a person's own choice of engine marks nothing. Mini draws it as a dot,
+  // and only while tabs in two engines are open.
+  const usual = engineByIdFrom(env.engines?.engines, env.engines?.current);
+  if (engine && (usual ? engine.id !== usual.id : !engine.builtIn)) e.badge = shortName(engine);
   if (owner) e.ownerInstance = owner.instance;
   if (t.private) e.subtitle = "Private";
   else {
@@ -981,7 +984,7 @@ export function closedEntries(list: readonly ClosedTab[], env: { now: number; ic
 }
 
 /** Compare image strings separately so each refresh avoids copying them into every row's JSON. */
-export interface SentEntry { body: string; thumb?: string; icon?: string }
+export interface SentEntry { body: string; thumb?: string; icon?: string; badge?: string }
 export type SentEntries = ReadonlyMap<string, SentEntry>;
 
 function sentEntryOf(e: SidebarEntry): SentEntry {
@@ -993,11 +996,14 @@ function sentEntryOf(e: SidebarEntry): SentEntry {
       body = JSON.stringify(rest);
       entryBodyJson.set(e, body);
     }
-    sent = { body, thumb: e.thumbnail, icon: e.icon };
+    sent = { body, thumb: e.thumbnail, icon: e.icon, badge: e.badge };
     entrySentCache.set(e, sent);
   }
   return sent;
 }
+
+/** The host keeps a row's `badge` when an update leaves it out, so a tab back in the usual engine says an empty one. */
+const withoutOldBadge = (e: SidebarEntry, was: SentEntry | undefined): SidebarEntry => (was?.badge && !e.badge ? { ...e, badge: "" } : e);
 
 /** What to send to move the host's copy of our entries from `prev` (what we sent, by id) to `next`. */
 export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, SentEntry> } {
@@ -1017,7 +1023,7 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
       const was = prev.get(e.id);
       json.set(e.id, sent);
       if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon)) {
-        upsert.push(e);
+        upsert.push(withoutOldBadge(e, was));
       }
     }
     sentEntriesSource.set(json, next);
@@ -1031,7 +1037,7 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
     json.set(e.id, sent);
     const was = prev.get(e.id);
     if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon)) {
-      upsert.push(e);
+      upsert.push(withoutOldBadge(e, was));
     }
   }
   const remove: string[] = [];

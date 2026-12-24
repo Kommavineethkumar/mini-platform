@@ -31,7 +31,7 @@ export function HolePiece({ hole, active, onOpen }: { hole: HoleRead | undefined
 }
 
 /** Where "Use this" goes in the Browser itself; the panel's owner (Main) opens these. */
-export type HoleMenu = "more" | "site" | "downloads" | "lens";
+export type HoleMenu = "more" | "site" | "downloads";
 
 export interface HolePanelProps {
   tab: HoleTab;
@@ -48,7 +48,6 @@ const VIA: Record<Offer["via"], string> = { builtin: "Mini already does this", l
 const LAB_ON: Record<LabRef["id"], HoleMenu | string> = {
   xray: "site",
   downloads: "downloads",
-  lens: "lens",
   lookagain: "Look again is on: pages you visit are kept on this device, and the address bar says when one has changed.",
   gathered: "Gathered highlights is on: open an article in Reader and select a passage to mark it.",
   rewrite: "Rewrite for me is in Reader: open an article and press Reader mode.",
@@ -98,7 +97,7 @@ export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelPr
       case "appearance": onDone(); open({ app: "core", view: "settings", params: { section: "appearance" } }, "Settings couldn't be opened from here."); return;
       case "lab": {
         const where = LAB_ON[t.lab.id];
-        if (where === "site" || where === "downloads" || where === "lens") onMenu(where);
+        if (where === "site" || where === "downloads") onMenu(where);
         else { onDone(); quietToast(where); }
         return;
       }
