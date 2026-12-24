@@ -164,6 +164,19 @@ async "captour.fetch.v1"(input, ctx) {
 },
 ```
 
+`request` also takes:
+
+| Option | What it does |
+| --- | --- |
+| `followRedirects: false` | Gives a redirect back as it is instead of following it |
+| `timeoutMs` | 1000 to 120000, for the whole request |
+| `attach: { itemId, as, name? }` | The host puts a saved key or login from the person's vault into the request: `bearer`, `basic` (a login's name and password), `header` or `query` (both need `name`). Your code never sees it. Declare `vault` too. The person is asked for each key and server, and agents are refused |
+| `ownCertificate: true` | Accepts a certificate the server signed itself, on the person's own computer or network only |
+
+The answer adds `elapsedMs`, `size` (bytes) and `redirects` (`[{ status, url }]`, each `url` being where that redirect led).
+
+To let a person reach servers on their own network that you cannot name in advance, add `"askLocal": true` to the declaration. An own-network address that is not listed is then asked about once instead of refused, and a yes is remembered for that address and port. A no fails with `request_denied`.
+
 A host that is not on the list fails with `forbidden` and a message naming it. The page's own CSP also allows connections only to the host and to your declared `net.fetch` hosts, so a direct `fetch()` from your iframe works only for those. Prefer the capability: it is the one a person reviewed.
 
 ## host.webview

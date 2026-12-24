@@ -7,13 +7,8 @@
 .shelf-acts { margin-top: var(--sp-2); }
 .shelf-acts .btn { max-width: 100%; height: auto; min-height: var(--hit-sm); padding-block: var(--sp-1); white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .mini-sheet .shelf-body { padding: var(--sp-15); gap: var(--sp-2); }
-.shelf-list { margin: 0; padding: 0; list-style: none; }
-.shelf-note, .shelf-by { display: block; overflow: hidden; text-overflow: ellipsis; }
 .shelf-note { color: var(--ink2); }
 .shelf-quiet { margin: 0; padding: 0 var(--sp-3) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.shelf-old { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); }
-.shelf-old span { flex: 1; min-width: 0; }
-.shelf-old .btn { flex: none; }
 .shelf-edit { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3) var(--sp-3); }
 .shelf-edit input { width: 100%; box-sizing: border-box; }
 .shelf-save { display: flex; justify-content: flex-end; gap: var(--sp-15); }

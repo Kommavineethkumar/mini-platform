@@ -4,10 +4,12 @@ import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherC
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
+import { recap, type TeamRecap } from "./teamRecap";
+import { handOver, keepOnShelf, reply, takeOffShelf, type ItemInput } from "./teamWrite";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
-type Reminder = { id: string; text: string; when: string; nextAt: number | null };
+type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string };
 
 export type Actions = {
   "platform.guide.v1": { input: { capability?: string }; output: { capabilities: CapabilityGuide[] } };
@@ -34,8 +36,13 @@ export type Actions = {
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
   "platform.team.items.v1": { input: { show?: string; limit?: number }; output: TeamItems };
+  "platform.team.recap.v1": { input: { since?: string; hours?: number }; output: TeamRecap };
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
+  "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
+  "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
+  "platform.team.shelf.keep.v1": { input: ItemInput & { note?: string }; output: { kept: boolean; note?: string } };
+  "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
 };
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
@@ -45,10 +52,14 @@ const text = (v: unknown, what: string, max: number): string => {
   return v;
 };
 const scheduleId = (id: string) => `reminder-${id}`;
-type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number };
+type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number; /** One that repeats: as it was asked for. */ every?: string; daily?: string };
+const repeats = (k: { every?: string; daily?: string } | null | undefined) => ({ ...(k?.every ? { every: k.every } : {}), ...(k?.daily ? { daily: k.daily } : {}) });
 /** Set the timer of a one-time reminder. A moment missed while Mini was closed is shown when it is open again. */
 const waitFor = (ctx: WorkerCtx, id: string, words: string, at: number) =>
   ctx.cap("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), every: reminderWait(at, Date.now()), catchUp: true });
+
+/** In the window, and as the computer's own notification when Mini is not in front: a reminder nobody sees is no reminder. */
+const tell = (ctx: WorkerCtx, words: string) => ctx.cap("notify", "toast", { text: `Reminder: ${words}`, deliver: true });
 
 export default defineWorker<Actions>({
   async "platform.guide.v1"(input) {
@@ -151,13 +162,13 @@ export default defineWorker<Actions>({
     if (at !== null && (input.every || input.daily)) throw coded("invalid_input", "Say when only once: at, every or daily.");
     const when = at === null ? reminderWhen(input) : null;
     const id = reminderId(input.id, Date.now());
-    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, ...(at === null ? {} : { at }) } });
+    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, ...(at === null ? repeats(when) : { at }) } });
     if (at !== null) {
       await waitFor(ctx, id, words, at);
       return { id, text: words, when: "Once", nextAt: at };
     }
     const r = await ctx.cap<{ schedule?: Schedule }>("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), ...when });
-    return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null };
+    return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null, ...repeats(when) };
   },
   async "platform.reminder.list.v1"(_input, ctx) {
     const r = await ctx.cap<{ schedules?: Schedule[] }>("schedule", "list", {});
@@ -167,7 +178,7 @@ export default defineWorker<Actions>({
       if (s.action !== REMINDER_ACTION || !id) continue;
       const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
       const at = kept.value?.at;
-      reminders.push({ id, text: kept.value?.text ?? "", when: at ? "Once" : s.describe ?? "", nextAt: at ?? s.nextAt ?? null });
+      reminders.push({ id, text: kept.value?.text ?? "", when: at ? "Once" : s.describe ?? "", nextAt: at ?? s.nextAt ?? null, ...(at ? {} : repeats(kept.value)) });
     }
     return { reminders };
   },
@@ -192,14 +203,14 @@ export default defineWorker<Actions>({
     const over = timer || (input.due === true && !!at && at <= Date.now() + 1_000);
     if (input.due === true && !over) return { shown: false };
     if (!at || !over) {
-      await ctx.cap("notify", "toast", { text: `Reminder: ${words}` });
+      await tell(ctx, words);
       return { shown: true };
     }
     // Two windows and the timer can all come for it: the one that takes it off is the one that shows it.
     const gone = await ctx.cap<{ removed?: boolean } | null>("schedule", "remove", { id: scheduleId(id) });
     if (gone?.removed === false) return { shown: false };
     try {
-      await ctx.cap("notify", "toast", { text: `Reminder: ${words}` });
+      await tell(ctx, words);
     } catch (e) {
       await waitFor(ctx, id, words, Date.now());
       throw e;
@@ -209,6 +220,11 @@ export default defineWorker<Actions>({
   },
 
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
+  "platform.team.recap.v1": (input, ctx) => recap(ctx, input),
   "platform.team.discussion.read.v1": (input, ctx) => readDiscussion(ctx, input),
   "platform.team.discussion.join.v1": (input, ctx) => joinDiscussion(ctx, input),
+  "platform.team.discussion.reply.v1": (input, ctx) => reply(ctx, input),
+  "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
+  "platform.team.shelf.keep.v1": (input, ctx) => keepOnShelf(ctx, input),
+  "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
 });
