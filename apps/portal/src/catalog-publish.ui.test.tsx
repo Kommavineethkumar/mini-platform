@@ -167,26 +167,34 @@ it("validates and publishes the current Catalog package path before repaint", as
   }
 });
 
-it("shows one status at a time from chips with counts, without asking the portal again", async () => {
+it("says status and place as one sentence with counts in its choices, without asking the portal again", async () => {
   fixture.isAdmin = true;
   const listing = {
     id: "listing-1", packageId: "fixture-app", version: "1.0.0", name: "Approved listing", scopeKind: "org",
     scopeId: "fixture-org", status: "approved", availability: "available", requestedByName: "Fixture Author", requestedAt: 1,
   };
   fixture.listings.mockResolvedValue([
-    listing, { ...listing, id: "listing-2", name: "Pending listing", status: "pending" }, { ...listing, id: "listing-3", name: "Returned listing", status: "rejected", requestedByName: "Rosa" },
+    listing, { ...listing, id: "listing-2", name: "Pending listing", status: "pending" }, { ...listing, id: "listing-3", name: "Returned listing", status: "rejected", scopeKind: "user", scopeId: null, requestedByName: "Rosa" },
   ]);
   const root = document.body.appendChild(document.createElement("div"));
-  const chips = () => [...root.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Status"] button')];
-  const chip = (name: string) => chips().find(b => b.textContent?.startsWith(name));
+  const pick = (label: string) => must(root.querySelector<HTMLSelectElement>(`.portal-sentence select[aria-label="${label}"]`), label);
+  const choose = (label: string, value: string) => act(() => { const el = pick(label); el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  const choices = (label: string) => [...pick(label).options].map(o => o.textContent);
   const rows = () => [...root.querySelectorAll('table[aria-label="Catalog listings"] tbody tr')].map(r => r.textContent ?? "");
   try {
     await act(async () => render(<Catalog />, root));
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
     // Statuses nothing has are not offered, and "Sent back" is what the status pill calls it.
-    expect(chips().map(b => b.textContent)).toEqual(["All3", "Pending1", "Approved1", "Sent back1"]);
-    await act(() => chip("Pending")?.click());
-    expect(chip("Pending")?.getAttribute("aria-pressed")).toBe("true");
+    expect(choices("Status")).toEqual(["All (3)", "Pending (1)", "Approved (1)", "Sent back (1)"]);
+    expect(choices("For")).toEqual(["Anyone", "Everyone in Fixture", "Private"]);
+    expect(root.querySelector(".portal-sentence")?.textContent).toContain("With any status,");
+    await choose("For", "user ");
+    expect(rows()).toHaveLength(1);
+    expect(choices("Status")).toEqual(["All (1)", "Sent back (1)"]);
+    await act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Clear")?.click());
+    expect(rows()).toHaveLength(3);
+    await choose("Status", "pending");
+    expect(root.querySelector(".portal-sentence")?.textContent).toContain("Waiting for review,");
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toContain("Pending listing");
     expect(fixture.listings).toHaveBeenCalledTimes(1);
@@ -304,7 +312,7 @@ async function openTemplates(root: HTMLElement) {
   const more = root.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
   if (!more) throw new Error("Missing More actions button");
   await act(() => more.click());
-  expect(labelledSelect(root, "Show").value).toBe("listings");
+  expect(root.querySelector<HTMLSelectElement>('select[aria-label="Show"]')?.value).toBe("listings");
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === "Templates");
   if (!item) throw new Error("Missing Templates in More actions");
   await act(() => item.click());

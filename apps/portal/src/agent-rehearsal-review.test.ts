@@ -519,7 +519,7 @@ if (base) it("keeps the preview private and shares once after exact confirmation
     expect(await marker()).toEqual(privateReceipt);
     await showPrepare(authorAccount,authorId,workspace,service,otherTeams);
     await click("Check exact share");
-    await vi.waitFor(() => expect(text()).toContain("Shared with olga for revision 2"));
+    await vi.waitFor(() => expect(text()).toContain("Shared with olga for version 2"));
     expect(await marker()).toBeUndefined();
     const newSent = await readSent();
     const newReceived = await readReceived();
@@ -1209,7 +1209,7 @@ it.each([false, true])("retries the saved rehearsal share check without sending 
   await vi.waitFor(() => expect(fx.kv.get.mock.calls).toHaveLength(2));
   expect(fx.kv.get.mock.calls[1]).toEqual(fx.kv.get.mock.calls[0]);
   await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeNull());
-  if (saved) await vi.waitFor(() => expect(text()).toContain("Check the exact share for revision 2."));
+  if (saved) await vi.waitFor(() => expect(text()).toContain("Check the exact share for version 2."));
   else expect(text()).toContain("Offline rehearsal loaded. Nothing shared.");
   expect(fx.request).not.toHaveBeenCalled();
   expect(fx.kv.compareExchange).not.toHaveBeenCalled();

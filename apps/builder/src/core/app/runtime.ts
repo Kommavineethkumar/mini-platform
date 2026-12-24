@@ -30,6 +30,8 @@ import { toolBootSource } from "./tools";
 import { linkBootSource, type OpenAnswer } from "./links";
 import type { OpenedAt } from "./openRecord";
 import { type SendAnswer, sendBootSource } from "./sends";
+import { showBootSource } from "./shows";
+import { watchBootSource } from "./watch";
 import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
@@ -56,7 +58,7 @@ export interface AppHost {
   /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
   moveTime?(trigger: string, at: string | null): Promise<unknown>;
   /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
-  share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
+  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string; fields?: { name: string; type: string }[] }>): Promise<RecordStore>;
   /** For an app whose records can be shared: answers its actions that need the page. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** For an app that keeps records: what Mini opened the app at (openRecord.ts), also while it is open. */
@@ -65,6 +67,8 @@ export interface AppHost {
   open?(url: string): Promise<OpenAnswer>;
   /** Asks Mini to hand a task, a note or an event to another app (sends.ts). Absent in the preview and the smoke run. */
   send?(intent: string, data: Record<string, unknown>): Promise<SendAnswer>;
+  /** Asks Mini to open one thing in its own app (shows.ts). Absent in the preview and the smoke run. */
+  show?(intent: string, data: Record<string, unknown>): Promise<OpenAnswer>;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -90,12 +94,12 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends">, html = "", panel = ""): string {
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends" | "shows" | "watches">, html = "", panel = ""): string {
   const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
-  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts) or
-  // `mini.send` (sends.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}`;
+  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
+  // `mini.send` (sends.ts), `mini.show` (shows.ts) or `mini.watch` (watch.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches ? watchBootSource() : ""}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -457,9 +461,13 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
   const start = async (fn: (localStorage: unknown, sessionStorage: unknown, mini: unknown) => unknown, map?: LineMap) => {
     if (map && Number.isFinite(map.at) && Number.isFinite(map.from)) lineMap = { at: map.at, from: map.from };
     const shim = local ?? kv(memory());
+    // Thousands of records take a few seconds after Mini has started: until the script runs, no button here does anything.
+    const opening = setTimeout(() => notice?.opening(true), config.save.openingMs);
     await ready;
     // A plug that reads something first (records.ts) does it here; what it could not read, it has said itself.
     for (const first of before) await first(host).catch(() => undefined);
+    clearTimeout(opening);
+    notice?.opening(false);
     patch();
     const h = host;
     type ReachApi = {

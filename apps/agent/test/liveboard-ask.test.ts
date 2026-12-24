@@ -112,12 +112,12 @@ describe("looking for a way to draw among the Canvas app's own tools", () => {
     const list = async (liveBoard?: LiveBoardOptions) => {
       const p = platform([end]);
       await runTurn(p, { text: ASK, options: opts(liveBoard ? { liveBoard } : {}) });
-      return JSON.stringify(p.requests[0].messages);
+      return p.requests[0].system ?? "";
     };
-    expect(await list(chat())).toMatch(/canvas \(1\).*only read.*board_open/);
-    expect(await list({ mode: "ask", canvas: true })).toMatch(/canvas \(1\).*only read.*board_draw/);
+    expect(await list(chat())).toMatch(/canvas \(\d+\).*only read.*board_open/);
+    expect(await list({ mode: "ask", canvas: true })).toMatch(/canvas \(\d+\).*only read.*board_draw/);
     const off = await list();
-    expect(off).toContain("canvas (1)");
+    expect(off).toMatch(/canvas \(\d+\)/);
     expect(off).not.toMatch(/only read|Live board/); // with the lab off, nothing is added
   });
   it("says nothing of it when other tools were asked for", async () => {

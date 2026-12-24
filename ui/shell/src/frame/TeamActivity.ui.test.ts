@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { closeDiscussions, openDiscussion, resetDiscussionsForTests, wireDiscussions, discussionSheet } from "../state/itemDiscussions";
+import { closeDiscussions, openDiscussion, resetDiscussionsForTests, tellMe, wireDiscussions, discussionSheet } from "../state/itemDiscussions";
 import { showOpen } from "../state/peopleHere";
 import { sharedDid, sharedForgot, sharedSaid } from "../state/sharedItems";
 import { apps, connection, contexts, eventTaps, layout, toasts } from "../state/store";
@@ -118,6 +118,13 @@ describe("telling the team", () => {
     expect(room().get(activityId(CANVAS, "budget", "u_me"))?.value).not.toHaveProperty("did");
   });
 
+  it("a row that is named is told of, whatever is on show, and never in a personal place", async () => {
+    await start(); showing();
+    const row = (bound: object) => act(() => sharedDid("p", "took it", { appId: NOTES, viewId: "main", key: "camera", title: "Camera", bound: bound as never }));
+    row({ workspace: "local:me" }); row(team);
+    await pass(SETTLE_MS);
+    expect(wrote().map((o) => (o as { value?: unknown }).value)).toEqual([{ v: 1, app: NOTES, view: "main", key: "camera", title: "Camera", by: "u_me", byName: "Sara", did: ["took it"] }]);
+  });
   it("another window of the same person: both are kept", async () => {
     await start(); showing(); did("renamed it");
     portal.race = () => { mate("launch", "u_me", ["added a task"]); };
@@ -210,6 +217,15 @@ describe("reading it", () => {
     expect(must(seen).hasAttribute("data-line")).toBe(true);
   });
 
+  it("puts what the person hears about first among the new, and says so", async () => {
+    await start(); await pass();
+    await heard(mate("launch", "u_priya", ["added a task"], { title: "Launch plan" })); await heard(mate("budget", "u_leo", [], { title: "Budget" }));
+    act(() => tellMe({ scope: must(activeScope()), appId: CANVAS, key: "launch" }, true));
+    expect(news()).toBe("Leo and Priya changed Launch plan and 1 other thing since you were here");
+    await open();
+    expect(rows().map((r) => r[0])).toEqual(["Launch plan · Canvas", "Budget · Canvas"]);
+    expect([...sheet().querySelectorAll(".team-list li")].map((l) => l.querySelector(".activity-yours")?.textContent)).toEqual(["Yours", undefined]);
+  });
   it("the line stays while it is read, and the mark moves when the list goes", async () => {
     await away(); await open();
     await heard(mate("old", "u_leo", ["renamed it"], { title: "Older board" }));

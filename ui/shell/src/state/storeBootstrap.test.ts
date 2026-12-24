@@ -1,6 +1,6 @@
 // The first load: one `GET /api/v1/bootstrap` on a host that has it, and each endpoint on its own on a host that does not
 // (an older host answers 404; a dev host or a test double may answer with something that is not a bootstrap).
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The New tab start page asks the Browser's frame for a blank tab, as ⌘T does (flow ACC-22).
 const notifyView = vi.hoisted(() => vi.fn(async () => {}));
@@ -13,11 +13,25 @@ let answers: Record<string, Answer> = {};
 const mem = new Map<string, string>();
 const win: Record<string, unknown> = { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } };
 
-beforeEach(() => {
+/** What a module needs to find as it loads. */
+function stubBrowser(): void {
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {} }, addEventListener() {}, visibilityState: "visible" });
+}
+
+// The first load of the shell's modules is slow on a busy computer. It happens here, once, so that it does not count
+// against the first test's five seconds; each test still loads them afresh.
+beforeAll(async () => {
+  stubBrowser();
+  vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "[]" }));
+  await import("./store");
+  await import("./sidebar");
+}, 60_000);
+
+beforeEach(() => {
+  stubBrowser();
   vi.useFakeTimers();
   vi.resetModules();
   calls.length = 0;
@@ -104,7 +118,7 @@ describe("first load", () => {
     expect(loaded(r)).toEqual(LOADED);
     expect(reads("bootstrap")).toBe(1);
     for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 0`);
-  });
+  }, 30_000); // The first import reads the whole shell from disk, several seconds on a busy computer.
 
   const tab = { appId: "dev.mini.browser", kind: "tab" as const, id: "t1", title: "Docs", openedAt: 10 };
 

@@ -452,9 +452,11 @@ describe("the lock and the eye of a row", () => {
   it("a locked shape is passed by when pressed on the board, still picked in Layers, and free again once unlocked", async () => {
     await layers();
     expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Lock Rectangle: Second");
+    expect(mark("me1:2", "locked").querySelector(".open-lock")).not.toBeNull();
     await press("me1:2", "locked");
     await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).toMatchObject({ locked: true, text: "Second" }); });
     expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Unlock Rectangle: Second");
+    expect(mark("me1:2", "locked").querySelector("svg:not(.open-lock)")).not.toBeNull();
     expect(need(row("me1:2"), "row").textContent).toContain("locked");
     await click(250, 50);
     expect(picked()).toEqual([]);
@@ -467,6 +469,29 @@ describe("the lock and the eye of a row", () => {
     await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("locked"); });
     await click(50, 50);
     await click(250, 50);
+    expect(picked()).toEqual(["me1:2"]);
+  });
+
+  it("the keys leave a locked shape alone and one line says so, and Delete takes only the others", async () => {
+    await layers();
+    await press("me1:2", "locked");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).toMatchObject({ locked: true }); });
+    const says = () => [...el.querySelectorAll(".toast-wrap:not([data-leaving]) .mini-toast")].map((t) => t.textContent ?? "").join("|");
+    await act(async () => { need(row("me1:2"), "row").click(); });
+    await key("Delete");
+    await vi.waitFor(() => expect(says()).toContain("1 locked shape stayed. Unlock it in Layers first."));
+    await key("ArrowRight", { ctrlKey: true, shiftKey: true });
+    await key("[");
+    expect((await shapes()).get("me1:2")).toEqual({ ...(await shapes()).get("me1:2"), x: 200, w: 100, locked: true });
+    // Both picked: the free one goes, the locked one is still there and still picked, and Undo is offered with the count.
+    await click(50, 50);
+    await act(async () => { need(row("me1:2"), "row").dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); });
+    expect(picked().sort()).toEqual(["me1:1", "me1:2"]);
+    await key("Delete");
+    await vi.waitFor(async () => { expect([...(await shapes()).keys()]).not.toContain("me1:1"); });
+    expect((await shapes()).has("me1:2")).toBe(true);
+    await vi.waitFor(() => expect(says()).toContain("Deleted 1 shape. 1 locked shape stayed."));
+    expect(says()).toContain("Undo");
     expect(picked()).toEqual(["me1:2"]);
   });
 
@@ -486,6 +511,21 @@ describe("the lock and the eye of a row", () => {
     expect(picked()).toContain("me1:1");
     await key("z", { ctrlKey: true });
     await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("hidden"); });
+  });
+
+  it("says how many are hidden above the list, and Show all brings them back in one step", async () => {
+    await layers();
+    const line = () => el.querySelector(".layers-hidden");
+    expect(line()).toBeNull();
+    for (const id of ["me1:1", "me1:2"]) { await press(id, "hidden"); }
+    await vi.waitFor(() => expect(line()?.querySelector("span")?.textContent).toBe("2 hidden"));
+    const all = need(line()?.querySelector<HTMLButtonElement>("button"), "Show all");
+    await act(async () => { all.focus(); all.click(); });
+    await vi.waitFor(async () => { expect([...(await shapes()).values()].some((s) => "hidden" in s)).toBe(false); });
+    expect(line()).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBeDefined();
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(() => expect(line()?.querySelector("span")?.textContent).toBe("2 hidden"));
   });
 
   it("the arrow keys still go from row to row, and Tab reaches the lock and the eye of the row they are on alone", async () => {

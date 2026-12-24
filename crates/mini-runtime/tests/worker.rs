@@ -312,6 +312,42 @@ async fn run(
     .await
 }
 
+/// An app's own tests run in Node, which has more than a worker here does. A worker that trips over the difference while it loads takes
+/// every action, widget and search of its app with it, so each one that is built is loaded in the real runtime.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_app_worker_that_is_built_loads() {
+    let apps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps");
+    let exec = QuickJsExecutor::new(Limits::default());
+    let (mut loaded, mut broken) = (0, Vec::new());
+    for entry in std::fs::read_dir(apps).unwrap().flatten() {
+        let Ok(worker) = std::fs::read_to_string(entry.path().join("dist/worker.js")) else {
+            continue;
+        };
+        let mut a = app(&worker, json!([action("nobody.has.this.v1")]));
+        // The runtime keeps compiled code by app and hash: with the same ones for all, only the first would be loaded.
+        a.app.id = format!("dev.test.{}", entry.file_name().to_string_lossy());
+        a.app.sha256 = a.app.id.clone();
+        // It gets as far as looking for the action only once the whole module has run.
+        let said = run(
+            &exec,
+            &a,
+            "nobody.has.this.v1",
+            json!({}),
+            Arc::new(FakeEnv::default()),
+        )
+        .await
+        .expect_err("no app has it")
+        .message;
+        if said.contains("nobody.has.this.v1") {
+            loaded += 1;
+        } else {
+            broken.push(format!("{}: {said}", entry.file_name().to_string_lossy()));
+        }
+    }
+    assert!(broken.is_empty(), "these workers do not load: {broken:#?}");
+    println!("{loaded} workers loaded");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn abort_controller_notifies_once_and_honors_removal() {
     let a = app(
@@ -917,6 +953,77 @@ async fn cache_invalidates_on_change_and_paths_are_confined() {
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// `entry.widgetWorker`: what a widget reads runs from the small file and never loads the large one; every other action stays there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_widgets_action_runs_from_the_small_worker() {
+    let mut a = app(
+        r#"export default { "calc.list.v1"() { return "large"; }, "calc.widget.v1"() { return "large"; } };"#,
+        json!([action("calc.list.v1"), action("calc.widget.v1")]),
+    );
+    std::fs::write(
+        a.app.dir.join("widget-worker.js"),
+        r#"export default { "calc.widget.v1"() { return "small"; } };"#,
+    )
+    .unwrap();
+    let mut raw = serde_json::to_value(&a.app.manifest).unwrap();
+    raw["widgets"] =
+        json!([{ "id": "w", "title": "W", "action": "calc.widget.v1", "sizes": ["s"] }]);
+    a.app.manifest = serde_json::from_value(raw.clone()).unwrap();
+    let (exec, env) = (QuickJsExecutor::default(), Arc::new(FakeEnv::default()));
+    let says = |a: &App, name: &'static str| {
+        let (exec, app, env) = (exec.clone(), a.app.clone(), env.clone());
+        async move {
+            exec.run(app, name.into(), json!({}), Actor::User, ctx(), None, env)
+                .await
+                .unwrap()
+        }
+    };
+    // Without the field nothing changes: one file has every action.
+    assert_eq!(says(&a, "calc.widget.v1").await, json!("large"));
+
+    raw["entry"]["widgetWorker"] = json!("widget-worker.js");
+    a.app.manifest = serde_json::from_value(raw).unwrap();
+    for _ in 0..2 {
+        assert_eq!(says(&a, "calc.widget.v1").await, json!("small"));
+        assert_eq!(says(&a, "calc.list.v1").await, json!("large"));
+    }
+    assert_eq!(exec.compiles(), 2, "each file is compiled once");
+
+    a.app.manifest.entry.widget_worker = Some("../escape.js".into());
+    let e = exec
+        .run(
+            a.app.clone(),
+            "calc.widget.v1".into(),
+            json!({}),
+            Actor::User,
+            ctx(),
+            None,
+            env,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// The kept bytecode has no source text, and an error thrown from it still says on which line of the worker it happened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_from_the_cache_keeps_line_numbers_without_the_source() {
+    let a = app(
+        "export default {\n  \"calc.where.v1\"() {\n    return [new Error(\"x\").stack, String(function named() { return 1234; })];\n  },\n};",
+        json!([action("calc.where.v1")]),
+    );
+    let (exec, env) = (QuickJsExecutor::default(), Arc::new(FakeEnv::default()));
+    for _ in 0..2 {
+        let out = run(&exec, &a, "calc.where.v1", json!({}), env.clone())
+            .await
+            .unwrap();
+        let stack = out[0].as_str().unwrap();
+        assert!(stack.contains("worker.js:3"), "{stack}");
+        assert!(out[1].as_str().unwrap().starts_with("function named"));
+    }
+    assert_eq!(exec.compiles(), 1);
 }
 
 /// AK19: the executor reports the CPU a call used (JavaScript running, not waiting for the host) and the heap it ended with, and

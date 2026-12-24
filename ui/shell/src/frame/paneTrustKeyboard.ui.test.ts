@@ -96,8 +96,8 @@ describe("Escape in the Trust ledger sheet", () => {
     act(() => render(h(PaneTouchMount, {}), root));
     opener.focus();
     act(() => { paneTouchFor.value = { appId: APP }; });
-    await until(() => !!button("Open the Trust ledger"));
-    await press(button("Open the Trust ledger"));
+    await until(() => !!button("See what you've allowed"));
+    await press(button("See what you've allowed"));
     await until(() => !!sheetRow());
     expect(paneTouchFor.value).toBeNull();
     await pressEscape();
@@ -125,7 +125,7 @@ describe("Escape in the Trust ledger sheet", () => {
     ledger = [harness()];
     await openSheet();
     const strike = must(must(sheetRow()).querySelector<HTMLElement>(".tl-strike"));
-    expect(strike.getAttribute("aria-label")).toBe(`Strike: ${must(sheetRow()).querySelector(".tl-sentence")?.textContent}`);
+    expect(strike.getAttribute("aria-label")).toBe(`Remove: ${must(sheetRow()).querySelector(".tl-sentence")?.textContent}`);
     await press(strike);
     expect(must(document.querySelector(".tl-end")).contains(document.activeElement)).toBe(true);
     await pressEscape();

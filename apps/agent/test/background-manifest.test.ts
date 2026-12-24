@@ -31,8 +31,8 @@ const setting = (key: string): Setting => {
 };
 
 describe("the background settings in the manifest", () => {
-  it("is version 1.21.0", () => {
-    expect(manifest.version).toBe("1.41.0");
+  it("has the version the app list offers", () => {
+    expect(manifest.version).toBe(catalog.find((e) => e.packageId === "dev.mini.agent")?.manifest.version);
   });
 
   it("declares the three settings with their types and defaults", () => {

@@ -11,5 +11,6 @@ export function failedWords(problem: Pick<RepairProblem, "code" | "message"> | u
   if (problem.code === "format.truncated") return `The AI model's answer was cut off before the end.${kept}`;
   if (problem.code.startsWith("format.")) return `The AI model answered with something Builder can't use.${kept}`;
   if (problem.code.startsWith("edit.")) return `The AI model lost track of where to make the change.${kept}`;
+  if (/^The app is too large/.test(problem.message)) return `This change needs more room than one app has. Ask for a smaller change, or take out something you no longer use.${kept}`;
   return problem.message;
 }

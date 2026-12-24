@@ -263,7 +263,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     setDeciding(true); setProblem(""); setDismissibleRevision(undefined);
     try {
       if (dismiss) {
-        const ok = await confirmDialog({ title: "Dismiss this local revision approval check?", confirmLabel: "Confirm local revision dismissal",
+        const ok = await confirmDialog({ title: "Dismiss this local version approval check?", confirmLabel: "Confirm local version dismissal",
           body: "Mini will check Portal again first. This only clears the check on this device. It does not cancel an approval or send one again.", danger: false });
         if (!here()) return;
         if (!ok) { setDismissibleRevision(marker?.nonce); return; }
@@ -298,12 +298,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         if (cleared) {
           setRevisionPending(undefined);
           setRevisedOpen(undefined);
-          setProblem("Local revision approval check dismissed. No approval was sent again.");
+          setProblem("Local version approval check dismissed. No approval was sent again.");
         } else {
           const latest = await revisionReceipt.read();
           if (!here()) return;
           setRevisionPending(latest ?? "unavailable");
-          setProblem("The local revision approval check changed. Check Portal again.");
+          setProblem("The local version approval check changed. Check Portal again.");
         }
         return;
       }
@@ -316,7 +316,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (marker) setProblem("Portal did not confirm revised result approval. Check the recorded approval without submitting again.");
       else {
         setRevisionPending("unavailable");
-        setProblem("Mini could not save a private revision approval check. No approval was sent.");
+        setProblem("Mini could not save a private version approval check. No approval was sent.");
       }
     } finally {
       actionLock.current = false;
@@ -580,7 +580,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     </div>}
     {stored && canDismiss && !decision && <Button size="sm" disabled={deciding || busy || opening} onClick={() => void readDecision(true)}>Dismiss local approval check</Button>}
     {problem && <p role="status">{problem}</p>}
-    {decision && <p role="status">{seenRevision.current ? "Original result approval" : "Result approval"} recorded for agreement revision {decision.agreement.revision}. No work started.</p>}
+    {decision && <p role="status">{seenRevision.current ? "Original result approval" : "Result approval"} recorded for agreement version {decision.agreement.revision}. No work started.</p>}
     {revisionPending === "unavailable" && <div role="status">
       The private revision approval check is unavailable.{" "}
       <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryRevision.current?.()}>Retry saved revised approval check</Button>
@@ -589,11 +589,11 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <p role="status">A previous approval for version 2 is unconfirmed.</p>
       <Button size="sm" disabled={deciding || busy || opening} onClick={() => void decideRevision(reviewed)}>Check revised result approval</Button>
       {dismissibleRevision === revisionPending.nonce && <Button size="sm" disabled={deciding || busy || opening}
-        onClick={() => void decideRevision(reviewed, undefined, true)}>Dismiss local revision approval check</Button>}
+        onClick={() => void decideRevision(reviewed, undefined, true)}>Dismiss local version approval check</Button>}
     </>}
     {confirmedRevision && <p role="status">Version 2 approval recorded · {fmtTime(confirmedRevision.at)}. No work started.</p>}
-    {revised && <Section title={`Revised result · Version 2 · Agreement revision ${revised.agreement.revision}`}
-      sub={revised.reviewState === "approved" ? "Approval recorded for this revision." : "This revision has not been approved."}>
+    {revised && <Section title={`Revised result · Version 2 · Agreement version ${revised.agreement.revision}`}
+      sub={revised.reviewState === "approved" ? "Approval recorded for this version." : "This version has not been approved."}>
       <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised, reviewed)}>Read original feedback</Button>
       {revised.artifact ? <>
         <KV rows={[[ "Title", revised.artifact.title ], [ "Kind", revised.artifact.kind ], [ "Expires", fmtTime(revised.artifact.expiresAt) ]]} />
@@ -610,7 +610,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     </Section>}
     {result?.state === "notAttached" && <p role="status">No result has been attached to this agreement.</p>}
     {result?.state === "unavailable" && <p role="status">The attached result is no longer available. The agreement is unchanged.</p>}
-    {result?.state === "available" && <Section title={`Attached result · Agreement revision ${result.agreement.revision}`}
+    {result?.state === "available" && <Section title={`Attached result · Agreement version ${result.agreement.revision}`}
       sub={changes ? "Changes were requested for this result." : result.accepted || opened?.resultAccepted || decision ? "The recipient accepted the result." : "Result details only. This result has not been accepted."}>
       <KV rows={[["Title", result.artifact.title], ["Kind", result.artifact.kind], ["Expires", fmtTime(result.artifact.expiresAt)]]} />
       <Button size="sm" disabled={opening || deciding} onClick={() => void open(result, reviewed)}>{opening ? "Opening attached artifact…" : "Open attached artifact"}</Button>

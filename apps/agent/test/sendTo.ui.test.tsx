@@ -9,7 +9,9 @@ import { Chat } from "../src/ui/Chat";
 import { seamItemOf } from "../src/ui/chatPlace";
 import { Controller } from "../src/ui/controller";
 import { withSources } from "../src/ui/notesFromChat";
-import { answerRequest, selectedMarkdown } from "../src/ui/sendTo";
+import { offerSelectionWords } from "../src/ui/selectionWords";
+import { answerRequest } from "../src/ui/sendTo";
+import { selectedMarkdown } from "@mini/sdk/sendTo";
 
 const ANSWER = "# Before the offsite\n\nThree things are left:\n\n- [ ] Book the **room**\n- [x] Ask the caterer\n  - no nuts\n- [ ] Send the [agenda](https://example.com/a)\n\n1. First\n2. Second";
 
@@ -63,7 +65,7 @@ function stub(result: () => Promise<Sent>) {
     },
     capStream: async function* (...a: unknown[]) { calls.push(a); yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => [] }, activity: { list: async () => [] },
-    ui: { setTitle() {}, island() {}, toast() {}, toastError(t: string) { failures.push(t); }, openView() {} },
+    ui: { setTitle() {}, island() {}, toast() {}, toastError(t: string) { failures.push(t); }, openView: vi.fn((_: unknown) => {}) },
     invoke: async (...a: unknown[]) => { calls.push(a); return { status: "ok", output: {} }; },
   };
   return { mini, failures, calls };
@@ -120,6 +122,17 @@ describe("Send to… in the Agent", () => {
     expect(row()).toBeUndefined();
   });
 
+  it("reads an answer aloud in Voice, beside the chat, without its steps or sources", async () => {
+    const { mini } = await open();
+    const aloud = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent === "Read aloud");
+    await press(more());
+    await press(aloud());
+    expect(mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.voice", view: "main", slot: "pane", arrive: "glow", params: { intent: "share.text", from: "dev.mini.agent",
+      data: { text: ANSWER, title: "Before the offsite", back: { view: "main", params: { conversationId: "conv_1", seamItem: "i1", seam: true } }, play: expect.any(Number) } } });
+    await press(root.querySelector('[aria-label="More actions for this message"]'));
+    expect(aloud()).toBeUndefined();
+  });
+
   it("sends only the part selected in the answer, and never selected steps", async () => {
     const { mini } = await open();
     const sel = document.getSelection() as Selection;
@@ -135,6 +148,24 @@ describe("Send to… in the Agent", () => {
     expect(row()?.querySelector(".s")).toBeNull();
     await press(row());
     expect(mini.intents.send.mock.calls[1]?.[0]).toMatchObject({ data: { text: ANSWER } });
+  });
+
+  it("gives the shell's card the part selected as the answer keeps it, with the way back, and nothing for words that are not an answer's", async () => {
+    await open();
+    let words: (() => unknown) | undefined;
+    const stop = offerSelectionWords({ handle: (name: string, fn: () => unknown) => { if (name === "selection.words") words = fn; return () => { words = undefined; }; } } as never);
+    const sel = document.getSelection() as Selection;
+    const pick = (el: Element | null) => { sel.removeAllRanges(); if (!el) return; const r = document.createRange(); r.selectNodeContents(el); sel.addRange(r); };
+    expect(await words?.()).toBeNull();
+    // The words read aloud before a box are not selectable on screen, which this DOM does not know.
+    const li = root.querySelector(".msg-agent li") as Element;
+    li.querySelector(".visually-hidden")?.remove();
+    pick(li);
+    expect(await words?.()).toEqual({ text: "- [ ] Book the **room**", title: "Before the offsite", back: { view: "main", params: { conversationId: "conv_1", seamItem: "i1", seam: true } } });
+    pick(root.querySelector('[data-item="m1"]'));
+    expect(await words?.()).toBeNull();
+    stop();
+    expect(words).toBeUndefined();
   });
 
   it("says nothing when the person cancels and puts the focus back; says so when it fails", async () => {

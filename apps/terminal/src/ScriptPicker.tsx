@@ -36,11 +36,14 @@ export function groupScripts(rows: readonly ScriptRow[], ran: (r: ScriptRow) => 
   return only ? out.map((g) => ({ ...g, title: "" })) : out;
 }
 
+/** "test", or "cart: test" when the list has several projects' scripts. */
+export const scriptName = (r: ScriptRow): string => (r.project ? `${r.project}: ${r.name}` : r.name);
+
 /** The rows that hold every word, those named so first. Then the files no longer matter, so there are no groups. */
 export function searchScripts(rows: readonly ScriptRow[], query: string): ScriptRow[] {
   const q = query.trim().toLowerCase(), words = q.split(/\s+/);
   const rank = (r: ScriptRow) => { const name = r.name.toLowerCase(); return name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3; };
-  return rows.filter((r) => { const all = `${r.name} ${r.command} ${r.about ?? ""}`.toLowerCase(); return words.every((w) => all.includes(w)); }).sort((a, b) => rank(a) - rank(b));
+  return rows.filter((r) => { const all = `${scriptName(r)} ${r.command} ${r.about ?? ""}`.toLowerCase(); return words.every((w) => all.includes(w)); }).sort((a, b) => rank(a) - rank(b));
 }
 
 const NOT_READ = {
@@ -125,7 +128,7 @@ export function ScriptPicker(props: {
                 // biome-ignore lint/a11y/useFocusableInteractive: the same; the field names this row with aria-activedescendant
                 <div key={r.id} id={`script-o-${k}`} class="hrow scriptrow" role="option" aria-selected={k === at}
                   onMouseMove={() => { if (input.current?.value === q && k !== at) setI(k); }} onClick={() => { if (input.current?.value === q) pick(r, true); }}>
-                  <span class="scriptname"><b>{r.name}</b>{!g.files && folders > 1 && <span>in {folderWords(r.dir)}</span>}{r.needs && <span>needs {r.needs}</span>}{ran && <span class={ran.state === "ended" && ran.exit ? "bad" : ""} title={ran.exit ? `Exit code ${ran.exit}` : undefined}>{ranWords(ran)}</span>}</span>
+                  <span class="scriptname"><b>{scriptName(r)}</b>{!g.files && folders > 1 && !r.project && <span>in {folderWords(r.dir)}</span>}{r.needs && <span>needs {r.needs}</span>}{ran && <span class={ran.state === "ended" && ran.exit ? "bad" : ""} title={ran.exit ? `Exit code ${ran.exit}` : undefined}>{ranWords(ran)}</span>}</span>
                   <span class="scriptcmd"><code class="cmd" title={r.command}>{r.command}</code>{r.about && <span title={r.about}>{r.about}</span>}</span>
                   {/* The arrows pick a row; Tab then reaches that row's own button, not every row's. */}
                   <LinkButton tabIndex={k === at ? 0 : -1} onClick={(e) => { e.stopPropagation(); pick(r, false); }}>Edit first</LinkButton>

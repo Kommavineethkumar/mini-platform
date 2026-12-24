@@ -1,6 +1,6 @@
 // `dates.items` v1: the boundary parsers Schedule and every provider share.
 import { describe, expect, it } from "vitest";
-import { DATES_LIMITS, dayNumber, datesInRange, findDatesProviders, mayReadDates, parseDateItem, parseDatesInput, parseDatesList, type DateItem } from "../src/dates";
+import { DATES_LIMITS, dayNumber, datesInRange, findDatesProviders, mayReadDates, ownActs, parseAct, parseDateItem, parseDatesInput, parseDatesList, type DateItem } from "../src/dates";
 import * as sdk from "../src/index";
 
 const date = (o: Record<string, unknown> = {}) => ({ id: "t1", title: "Tuscany", day: "2027-05-14", open: { view: "main", params: { trip: "t1" } }, ...o });
@@ -44,6 +44,24 @@ describe("who offers dates", () => {
     for (const no of [{ sideEffect: "local" }, { handler: "ui" }, { id: "trips.dates.list.v2" }, { id: "trips.list.v1" }, { appId: "../x" }]) expect(findDatesProviders([action(no)])).toEqual([]);
     expect(findDatesProviders([action()], { exclude: "dev.mini.trips" })).toEqual([]);
     expect(findDatesProviders("nonsense")).toEqual([]);
+  });
+});
+
+describe("ticking a date off", () => {
+  const done = { label: "Mark done", said: "Marked done", action: "chores.done.v1", input: { id: "c1" } };
+  it("comes through as it was, and a date with an odd one is kept without it", () => {
+    expect(parseDateItem(date({ done }))).toEqual(date({ done }));
+    expect(parseDateItem(date({ done: { ...done, input: undefined, more: 1 } }))?.done).toEqual({ label: "Mark done", said: "Marked done", action: "chores.done.v1" });
+    for (const bad of [null, "chores.done.v1", { ...done, label: " " }, { ...done, said: undefined }, { ...done, action: "chores.done" }, { ...done, action: "Chores.done.v1" }, { ...done, action: `chores.${"x".repeat(130)}.v1` }, { ...done, input: [1] }, { ...done, input: { a: () => 1 } }]) {
+      expect(parseDateItem(date({ done: bad })), JSON.stringify(bad)).toEqual(date());
+    }
+    expect(parseAct({ action: "chores.entry.remove.v1", input: { id: "c1" } })).toEqual({ action: "chores.entry.remove.v1", input: { id: "c1" } });
+  });
+  it("may run only the app's own actions that change its own data", () => {
+    const act = (id: string, o: Record<string, unknown> = {}) => ({ appId: "dev.mini.chores", id, sideEffect: "local", handler: "worker", ...o });
+    const catalog = { actions: [act("chores.done.v1"), act("chores.delete.v1", { sideEffect: "destructive" }), act("chores.send.v1", { sideEffect: "external" }), act("chores.list.v1", { sideEffect: "none" }), act("chores.show.v1", { handler: "ui" }), act("notes.update.v1", { appId: "dev.mini.notes" }), null] };
+    expect([...ownActs(catalog, "dev.mini.chores")]).toEqual(["chores.done.v1"]);
+    expect([...ownActs("nonsense", "dev.mini.chores")]).toEqual([]);
   });
 });
 

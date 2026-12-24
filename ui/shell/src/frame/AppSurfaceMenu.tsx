@@ -49,10 +49,10 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   return (
     <Popover x={x} y={y} width={240} onClose={onClose} label={`${a.manifest.name} menu`}>
       <MenuItem icon="grid" onClick={() => { onClose(); openApp(a); }}>Open {a.manifest.name}</MenuItem>
-      {besideOpt && <MenuItem icon="columns" shortcut={MODIFIER_CLICK} onClick={() => { onClose(); arrangeApp(a, "attach-right"); }}>{besideOpt.label === "Replace focused" ? "Open in the focused pane" : besideOpt.label}</MenuItem>}
+      {besideOpt && <MenuItem icon={besideOpt.label === "Replace focused" ? "columns" : "beside"} shortcut={MODIFIER_CLICK} onClick={() => { onClose(); arrangeApp(a, "attach-right"); }}>{besideOpt.label === "Replace focused" ? "Open in the focused pane" : besideOpt.label}</MenuItem>}
       {create && <MenuItem icon="plus" onClick={() => { onClose(); void sidebarCreate(a.id); }}>{create}</MenuItem>}
       {member === "fill" && <MenuItem icon="lay1" onClick={() => { onClose(); fillWithPair(a.id); }}>Fill the window</MenuItem>}
-      {member === "restore" && <MenuItem icon="columns" onClick={() => { onClose(); restorePair(); }}>Restore Pair split</MenuItem>}
+      {member === "restore" && <MenuItem icon="split" onClick={() => { onClose(); restorePair(); }}>Restore Pair split</MenuItem>}
       {beside.length > 0 && <MenuSep />}
       {beside.length > 0 && <div class="sb-mh">Side by side with</div>}
       {beside.map((b) => <MenuItem key={b.appId} icon="beside" onClick={() => { onClose(); pairApps(a.id, b.appId); }}>{b.name}</MenuItem>)}

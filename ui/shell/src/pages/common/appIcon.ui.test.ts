@@ -27,6 +27,12 @@ describe("the Library's app icon", () => {
     expect(root.querySelector("img.mini-app-icon")?.getAttribute("src")).toBe(packIcon("dev.mini.files", "jelly"));
   });
 
+  it("draws an app that is not installed from the pack too, so its icon does not change once it is added", async () => {
+    const own = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64"/></svg>';
+    await mount({ icon: own, packId: "dev.mini.files", name: "Files", size: 24 });
+    expect(root.querySelector("img.mini-app-icon")?.getAttribute("src")).toBe(packIcon("dev.mini.files", "jelly"));
+  });
+
   it("keeps an app's own icon, in one piece, when the pack does not draw it", async () => {
     const own = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64"/></svg>';
     await mount({ icon: own, appId: "com.example.later", name: "Later", size: 40 });
