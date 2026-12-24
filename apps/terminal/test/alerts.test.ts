@@ -79,8 +79,8 @@ describe("a coding agent's alerts", () => {
   it("each has a way back to the session it is about", () => {
     const acts = ta.activitiesOf(manifest).filter((a) => a.id.startsWith("agent-"));
     expect(acts.map((a) => a.id)).toEqual(["agent-waiting", "agent-failed", "agent-done"]);
-    for (const a of acts) {
-      const card = ta.render(a, a.triggers[0]!, { agent: "Claude Code", session: "zsh · work", what: "Fix the build", sessionId: "p1" }, 10_000, "high") as Record<string, any>;
+    for (const [a, t] of acts.flatMap((x) => x.triggers.map((y) => [x, y] as const))) {
+      const card = ta.render(a, t, { agent: "Claude Code", session: "zsh · work", what: "Fix the build", sessionId: "p1" }, 10_000, "high") as Record<string, any>;
       expect(card.subtitle).toBe("zsh · work");
       expect(card.actions).toEqual([{ id: "show", label: "Show", action: "terminal.show.v1", input: { sessionId: "p1" } }]);
     }
