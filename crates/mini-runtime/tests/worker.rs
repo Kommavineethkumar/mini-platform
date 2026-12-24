@@ -320,13 +320,24 @@ async fn every_app_worker_that_is_built_loads() {
     let exec = QuickJsExecutor::new(Limits::default());
     let (mut loaded, mut broken) = (0, Vec::new());
     for entry in std::fs::read_dir(apps).unwrap().flatten() {
-        let Ok(worker) = std::fs::read_to_string(entry.path().join("dist/worker.js")) else { continue };
+        let Ok(worker) = std::fs::read_to_string(entry.path().join("dist/worker.js")) else {
+            continue;
+        };
         let mut a = app(&worker, json!([action("nobody.has.this.v1")]));
         // The runtime keeps compiled code by app and hash: with the same ones for all, only the first would be loaded.
         a.app.id = format!("dev.test.{}", entry.file_name().to_string_lossy());
         a.app.sha256 = a.app.id.clone();
         // It gets as far as looking for the action only once the whole module has run.
-        let said = run(&exec, &a, "nobody.has.this.v1", json!({}), Arc::new(FakeEnv::default())).await.expect_err("no app has it").message;
+        let said = run(
+            &exec,
+            &a,
+            "nobody.has.this.v1",
+            json!({}),
+            Arc::new(FakeEnv::default()),
+        )
+        .await
+        .expect_err("no app has it")
+        .message;
         if said.contains("nobody.has.this.v1") {
             loaded += 1;
         } else {
