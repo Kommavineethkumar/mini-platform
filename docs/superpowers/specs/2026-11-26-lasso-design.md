@@ -81,7 +81,7 @@ number, some words besides, under 600 characters and at most 12 lines. Dates, pr
 machines, code and lists of people do not count; when in doubt it stays away, since "Send to…" is still there. The test runs in
 the shell on the selection the panel already has, so a private selection or a password field is never looked at. Its press opens
 People's Add form through the usual intent delivery, with no chooser, and nothing is saved before Save. It comes last, and moves no
-other row: when ten rows are there without it, it waits behind "More…" at the end, unless the person moved it up in Settings.
+other row, unless the person moved it up in Settings.
 
 Running:
 

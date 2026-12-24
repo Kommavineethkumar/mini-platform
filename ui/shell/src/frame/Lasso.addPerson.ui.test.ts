@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // "Add to People" on the card beside a selection: there for someone's contact details while People is on, straight to People on
-// its press, never for a private selection, and behind More… when the card is full. Everyone here is made up.
+// its press, and never for a private selection. Everyone here is made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -116,24 +116,10 @@ describe("a full card", () => {
     expect(labels()).toEqual([...USUAL, "Mine 1", "Mine 2", "Add to People"]);
   });
 
-  it("keeps every row where it was and puts it behind More…, in place, with the keyboard still on it", async () => {
+  it("comes after the person's own rows however many there are, and stays where the person moved it", () => {
     withOwn(3);
     select();
-    const full = [...USUAL, "Mine 1", "Mine 2", "Mine 3"];
-    expect(labels()).toEqual([...full, "More…"]);
-    act(() => rows().at(-1)?.focus());
-    await press("More…");
-    expect(labels()).toEqual([...full, "Add to People"]);
-    expect(document.activeElement).toBe(rows().at(-1));
-    expect(calls).toEqual([]);
-    await press("Add to People");
-    expect(calls.filter((c) => c.path === "/api/v1/intents/deliver")).toHaveLength(1);
-  });
-
-  it("has no More… for text about nobody, and leaves the row where the person moved it", () => {
-    withOwn(3);
-    select("Just some words");
-    expect(labels()).toEqual([...USUAL, "Mine 1", "Mine 2", "Mine 3"]);
+    expect(labels()).toEqual([...USUAL, "Mine 1", "Mine 2", "Mine 3", "Add to People"]);
     act(() => { closeLasso(); lassoPrefs.value = moveAction(lassoPrefs.value, "add-person", 0); });
     select();
     expect(labels()).toEqual(["Add to People", ...USUAL, "Mine 1", "Mine 2", "Mine 3"]);

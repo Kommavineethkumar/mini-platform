@@ -3,8 +3,7 @@
 // It must never take focus from the app or collapse the selection by appearing, and a press on a row must not blur first.
 // Living seams (labs): with the lab on, a text selection also lists "Quote into Notes on the right" for each pane across a seam
 // from it that takes a quote (state/seamQuote.ts); only that press carries the selection, with its source, into that pane.
-// "Add to People" shows only beside someone's contact details, while People is on (state/lassoPeople.ts). When the card is full
-// without it, it waits behind a More… row at the end, unless the person moved it up in Settings.
+// "Add to People" shows only beside someone's contact details, while People is on (state/lassoPeople.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { visibleActions, type LassoContext } from "../state/lassoActions";
@@ -15,7 +14,6 @@ import { BROWSER_APP, labSeams } from "../state/labs";
 import { isAddPerson, peopleTakes } from "../state/lassoPeople";
 import { quoteLabel, quoteTargetName, quoteTargets, runQuote, seamLayout } from "../state/seamQuote";
 import { apps, openCore, openView, toast } from "../state/store";
-import { MENU_BUDGET, MORE_LABEL } from "./menuFold";
 import "./lasso.css";
 
 /** After the last selection report, so dragging a selection does not flicker a panel. */
@@ -47,18 +45,12 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const prefs = lassoPrefs.value;
   const run = lassoRun.value;
   const ctx: LassoContext = { kind: sel.kind, text: sel.text, app: sel.app, appName: sel.appName, url: sel.url, title: sel.title };
-  const shown = visibleActions(prefs, ctx).filter((a) => !isAddPerson(a) || peopleTakes(apps.value, sel.app));
+  const rows = visibleActions(prefs, ctx).filter((a) => !isAddPerson(a) || peopleTakes(apps.value, sel.app));
   const quotes = labSeams.value && sel.kind === "text" ? quoteTargets(sel.item, seamLayout.value) : [];
-  const last = shown.at(-1);
-  const folded = last && isAddPerson(last) && shown.length - 1 + quotes.length >= MENU_BUDGET ? last : null;
-  const rows = folded ? shown.slice(0, -1) : shown;
-  const count = rows.length + quotes.length + (folded ? 1 : 0);
-  const [more, setMore] = useState(false);
-  useEffect(() => setMore(false), [sel.text]); // another selection: folded again
-  const pickFolded = () => { if (folded && more) void runLasso(folded); else setMore(true); };
+  const count = rows.length + quotes.length;
   const pick = (i: number) => {
     const a = rows[i], q = quotes[i - rows.length];
-    if (a) void runLasso(a); else if (q) void runQuote(q); else if (folded) pickFolded();
+    if (a) void runLasso(a); else if (q) void runQuote(q);
   };
   const [active, setActive] = useState(0);
   const [typed, setTyped] = useState("");
@@ -144,11 +136,6 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
                     title={quoteLabel(q, quoteTargetName(q), quotes)} onMouseEnter={() => setActive(i)} onClick={() => void runQuote(q)} />
                 );
               })}
-              {/* One row that turns into what it hid, so focus stays on it. */}
-              {folded && (
-                <ListRow key="more" role="option" data-i={count - 1} selected={active === count - 1} tabIndex={active === count - 1 ? 0 : -1} lead={<Icon name={more ? folded.icon : "more"} size={15} />}
-                  title={more ? folded.label : MORE_LABEL} onMouseEnter={() => setActive(count - 1)} onClick={pickFolded} />
-              )}
             </div>
           )}
           <div class="ls-ask">
