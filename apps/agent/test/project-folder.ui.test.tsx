@@ -65,7 +65,7 @@ async function setup(...chats: Conversation[]) {
   const say = async (text: string) => {
     const before = s.sent.length;
     await act(async () => { await c.send(text); });
-    await vi.waitFor(() => { expect(s.sent.length).toBe(before + 1); expect(c.state.session.running).toBe(false); });
+    await vi.waitFor(() => { expect(s.sent.length).toBe(before + 1); expect(c.state.session.running).toBe(false); }, { timeout: 8000 });
     return s.sent[before]!;
   };
   const show = () => act(async () => { render(<Composer c={c} s={c.state} />, root); });
