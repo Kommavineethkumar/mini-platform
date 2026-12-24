@@ -34,6 +34,7 @@ import { wireLayoutEdit } from "../state/layoutEdit";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { WINDOW_RUN_COMMANDS, wireRunKeys } from "./runKeys";
+import { installPageBack } from "./pageBack";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import { wireMaterialsInWindow } from "../state/materialsStore";
 import { wireSitesWaitInWindow } from "./sitesWait";
@@ -83,6 +84,7 @@ export function RuntimeWindow() {
   useEffect(() => (seed ? bindWebPopSelf(effectiveWebKey, seed.appId, seed.viewId, receivePopParams) : undefined), [effectiveWebKey, seed?.appId, seed?.viewId]);
   // The person's own keys, and the ones an app frame here hands over: into this window's sidebar and back (sidebarKey.ts).
   useEffect(() => { wireShortcuts(); return wireRunKeys(); }, []);
+  useEffect(() => installPageBack(), []);
   // Ctrl/Cmd+W closes the focused view (the last one takes the window); Mod+Shift+W always closes the window;
   // Mod+Shift+M / Ctrl+Alt+M toggles the runtime switcher symmetrically with the main window.
   useEffect(() => {

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useCollabRoom } from "@mini/kit";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { bare, type Ctx } from "./core";
+import { atOnce } from "./roomNow";
 import { MAX_VIEWS, VIEWS_FULL, VIEWS_OFFLINE, VIEWS_ROOM, VIEW_CHANGED, VIEW_FAILED, VIEW_GONE, cleanName, newViewId, readViews, viewProblem, type SavedView, type Shows, type ViewEntry } from "./savedViews";
 
 type Room = CollabRoom<ViewEntry, never>;
@@ -82,16 +83,19 @@ export function useViewStore({ on, ctx, personal, canWrite }: { on: boolean; ctx
       if (!now) return new No(VIEW_GONE);
       if (now.value.at !== at) return new No(VIEW_CHANGED);
       const value = { ...make(r), name: now.value.name };
-      await r.update(id, value, { ifSeq: now.seq });
+      await atOnce(r, { op: "set", id, value, ifSeq: now.seq }, () => live.current === r);
       return { ...value, id };
     });
     /** The name it had. Undo gives the name it was given: a teammate's newer one stays. */
     const rename = (id: string, name: string, given?: string) => change<string>(async (r) => {
-      const was = r.get(id)?.value, next = cleanName(name);
-      if (!was) return new No(VIEW_GONE);
-      if (given !== undefined && was.name !== given) return new No(VIEW_CHANGED);
-      if (next && was.name !== next) await r.patch(id, { name: next }, was);
-      return was.name;
+      for (let again = false; ; again = true) {
+        const now = r.get(id), was = now?.value, next = cleanName(name);
+        if (!was) return new No(VIEW_GONE);
+        if (given !== undefined && was.name !== given) return new No(VIEW_CHANGED);
+        // A teammate who changes what it shows in the same moment is first: the name goes on theirs.
+        try { if (next && was.name !== next) await atOnce(r, { op: "set", id, value: { ...was, name: next }, ifSeq: now.seq }, () => live.current === r); return was.name; }
+        catch (e) { if (again || codeOf(e) !== "collab_conflict") throw e; }
+      }
     });
     return {
       save: (name, shows) => change<SavedView>(async (r) => {
@@ -106,7 +110,7 @@ export function useViewStore({ on, ctx, personal, canWrite }: { on: boolean; ctx
       remove: (id) => change<TakeBack>(async (r) => {
         const seen = r.get(id), was = seen?.value;
         if (!was) return new No(VIEW_GONE);
-        await r.remove(id, { ifSeq: seen.seq });
+        await atOnce(r, { op: "del", id, ifSeq: seen.seq }, () => live.current === r);
         return async () => (await change<true>(async (to) => (to.scope.key !== r.scope.key || to.get(id) ? true : add(to, id, was)))) === true;
       }),
     };

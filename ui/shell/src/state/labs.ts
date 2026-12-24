@@ -187,6 +187,9 @@ export type LabId =
   | "codeguides"
   | "codehelp"
   | "codeleftoff"
+  | "codemap"
+  | "codenotes"
+  | "codetodos"
   | "coins"
   | "columnroom"
   | "comesround"
@@ -343,6 +346,7 @@ export type LabId =
   | "librollback"
   | "lightup"
   | "linecomments"
+  | "linestory"
   | "lineup"
   | "listnotes"
   | "liveahead"
@@ -558,6 +562,7 @@ export type LabId =
   | "talkpoint"
   | "tallies"
   | "tape"
+  | "taskcode"
   | "taskline"
   | "taskseverywhere"
   | "tasksfromlist"
@@ -3363,6 +3368,41 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: EDITOR_APP, key: "labsProblems" },
   },
   {
+    id: "codenotes",
+    name: "Code in your notes",
+    sentence: "Select some lines in the Editor and choose Save to Notes. In the note they stay connected to the file: the note says when the code has changed, shows you how, and can take the new version. Open in Editor goes back to the lines, also after they moved.",
+    where: "Editor: select some lines, then \"Save to Notes\" in More or over the text",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsCodeNotes" },
+  },
+  {
+    id: "taskcode",
+    name: "Work on a task",
+    sentence: "Say which task of your Board you are working on, and the Editor remembers the lines you change for it. One press lists them, here or on the task. With Review and commit on, a commit names its task, for anyone who can read it. The rest is kept on this device.",
+    get where() { return `Editor: More, "Work on a task…" (${formatShortcut("Shift+Alt+J")}); a task on the Board: "Code"`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsTask" },
+  },
+  {
+    id: "linestory",
+    name: "The story of a line",
+    sentence: "Ask any line of code why it is here. A small card says which commit wrote it, who and when, its task, the notes that keep it and, for your own commits, the meeting before it. Go back through what the line was before each change. Nothing is asked until you press, and nothing is kept.",
+    get where() { return `Editor: More, "Why is this line here?" (${formatShortcut("Shift+Alt+W")})`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsLineStory" },
+  },
+  {
+    id: "codetodos",
+    name: "To-dos in your code",
+    sentence: "A comment that begins with TODO can become a task on your Board, and its line then says where the task stands. One list shows every to-do in the folder. When the comment is gone, the Editor asks once whether the task is done.",
+    get where() { return `Editor: a line with TODO in a comment; More, "To-dos in the code" (${formatShortcut("Shift+Alt+D")})`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsCodeTodos" },
+  },
+  {
+    id: "codemap",
+    name: "A map of your code",
+    sentence: "Draw a file with what it uses and what uses it, or a whole folder, on a canvas: a card for each file and an arrow to each file it uses. You see the drawing before it goes, and a card opens its file again. Selected lines can go on a canvas too.",
+    where: "Editor: More, or a file or folder in the file list, “Draw this on a canvas”; with lines selected, More, “Put on a canvas”",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsCodeMap" },
+  },
+  {
     id: "codehelp",
     name: "Code help",
     sentence: "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name to see what it is, press F12 to go to where it is defined, or F2 to rename it in every file. It asks before it starts a language program you have installed.",
@@ -3755,7 +3795,7 @@ export const LABS: readonly Lab[] = [
     id: "worktreeseed",
     name: "Worktree setup file",
     sentence: "Works for a new worktree thread when the project has a .mini/worktree.json file. You see it all first, and its setup script runs only if you tick the box. A change in a linked folder also changes the original.",
-    where: "Agent: New worktree thread",
+    where: "Agent: New chat with its own branch and folder",
     switch: { kind: "app", app: AGENT_APP, key: "labsWorktreeSeed" },
   },
   // Shell hub: Chrome on demand (shell.html#chrome-on-demand; CRITIQUE row "Chrome on demand", once parked because Snap Layouts

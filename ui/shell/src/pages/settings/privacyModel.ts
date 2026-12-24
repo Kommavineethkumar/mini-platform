@@ -1,5 +1,6 @@
 // Settings, Privacy and data: the words and rules that do not need a screen (unit tested in tests/privacy.model.test.ts).
 import { platformKind, type PlatformKind } from "@mini/kit";
+import { localDay } from "@mini/sdk/days";
 import { keyKeeper } from "../onboarding/recoveryModel";
 import type { AutoLock, BackupInfo, DataProtectionStatus } from "../../api/client";
 import { keychainWord } from "../onboarding/recoveryModel";
@@ -142,7 +143,7 @@ export const MAX_BACKUP_BYTES = 570 * 1024 * 1024;
 export const backupFileProblem = (bytes: number): string | undefined =>
   bytes > MAX_BACKUP_BYTES ? `This file is larger than Mini can restore (${sizeLabel(MAX_BACKUP_BYTES)}).` : bytes === 0 ? "This file is empty. Choose the backup again." : undefined;
 
-export const backupFileName = (d = new Date()) => `mini-backup-${d.toISOString().slice(0, 10)}${BACKUP_EXT}`;
+export const backupFileName = (d = new Date()) => `mini-backup-${localDay(d)}${BACKUP_EXT}`;
 
 export const MIN_BACKUP_PASSPHRASE = 8;
 /** A message for the backup passphrase form, or `undefined` when it can be used. */

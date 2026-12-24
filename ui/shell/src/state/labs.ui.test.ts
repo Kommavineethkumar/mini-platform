@@ -130,7 +130,7 @@ describe("labs", () => {
   it("The worktree setup file lives in the Agent, keeps its switch there and is off by default", () => {
     const seed = LABS.find((l) => l.id === "worktreeseed");
     if (!seed) throw new Error("no worktreeseed lab");
-    expect(seed).toMatchObject({ name: "Worktree setup file", where: "Agent: New worktree thread", switch: { kind: "app", app: AGENT_APP, key: "labsWorktreeSeed" } });
+    expect(seed).toMatchObject({ name: "Worktree setup file", where: "Agent: New chat with its own branch and folder", switch: { kind: "app", app: AGENT_APP, key: "labsWorktreeSeed" } });
     expect(seed.defaultOn).toBeUndefined();
     expect(labNeeds(seed, new Set([BROWSER_APP]))).toBe("Agent");
     expect(labNeeds(seed, new Set([AGENT_APP]))).toBeNull();

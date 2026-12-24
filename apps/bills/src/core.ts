@@ -108,6 +108,30 @@ export function readBill(v: unknown, cash: Cash): Bill | null {
   };
 }
 
+/** Money is never begun again over something that could not be read: it is left as it is, and the person is told. */
+export const unreadable = (what: string): Error => problem(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Bills, or a backup, may bring it back.`, "conflict");
+
+const alike = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** Whether its amounts are kept with the same decimals as `b` has them. */
+const sameScale = (kept: Record<string, unknown>, b: Bill): boolean => kept.scale === undefined || kept.scale === b.scale;
+/** A changed bill as it is written over `kept`. What the change left alone stays as it stands there, whether or not it can be read,
+ *  and so does one old price or one payment that cannot be. When none of the payments can be, they are not written over. */
+export function toStore(kept: unknown, before: Bill, after: Bill): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...after }, was = before as unknown as Record<string, unknown>, raw = isObj(kept) ? kept : {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (v === undefined || v === null || k === "v" || k === "scale" || k === "rev") continue;
+    if (k === "terms") out.terms = [...(Array.isArray(v) ? v.filter((t) => !readTerm(t, 1).length) : []), ...after.terms];
+    else if (k === "log" && isObj(v)) {
+      const stay = Object.entries(v).filter(([day]) => (sameScale(raw, before) ? alike(before.log[day], after.log[day]) : !before.log[day] && !after.log[day]));
+      out.log = { ...after.log, ...Object.fromEntries(stay) };
+    } else if (alike(was[k], out[k])) out[k] = v;
+    else if (k === "log") throw unreadable(`What you paid for “${before.name}”`);
+  }
+  return out;
+}
+/** The bill as it is stored, to put back later: read again it is the same one. */
+export const asStored = (kept: unknown, b: Bill): unknown => (isObj(kept) && sameScale(kept, b) ? { ...kept, scale: b.scale } : b);
+
 // ---------------------------------------------------------------- when its payments fall
 
 function nth(t: Term, k: number): string {

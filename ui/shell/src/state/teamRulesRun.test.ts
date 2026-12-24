@@ -310,11 +310,21 @@ describe("a task that is late", () => {
     rule("r", LATE, true, before); task("t1", { due: "2027-02-28", assignee: "user:u_ben" }); task("priyas", { due: "2027-02-28", assignee: "user:u_priya" }); task("nobodys", { due: "2027-02-28" }); task("today", { due: "2027-03-01", assignee: "user:u_ben" });
     await look(); await look();
     expect(portal.calls).toEqual(["COMMENT tasks/t1/comments"]);
-    expect(runs()[0]).toMatchObject({ late: true, who: { id: "u_ben" }, item: { title: "Task t1" } });
+    expect(runs()[0]).toMatchObject({ day: "late", who: { id: "u_ben" }, item: { title: "Task t1" } });
     // Undone or not, that day is seen to. A new day is another one.
     vi.setSystemTime(new Date("2027-03-04T09:00:00")); (portal.tasks.t1 as Task).due = "2027-03-03";
     await look();
     expect(portal.calls.filter((c) => c.includes("t1/"))).toHaveLength(2);
+  });
+  it("is seen to the day before it is due too, and once it is late by the other rule", async () => {
+    rule("s", { when: { on: "soon" }, does: [{ do: "say", text: "Is anything in the way?" }] }, true, before); rule("r", LATE, true, before);
+    task("t1", { due: "2027-03-02", assignee: "user:u_ben" }); task("far", { due: "2027-03-04", assignee: "user:u_ben" });
+    await look(); await look();
+    expect(runs().map((r) => [r.day, r.item.title])).toEqual([["soon", "Task t1"]]);
+    vi.setSystemTime(new Date("2027-03-02T09:00:00")); await look();
+    expect(runs()).toHaveLength(1);
+    vi.setSystemTime(new Date("2027-03-03T09:00:00")); await look();
+    expect(runs().map((r) => `${r.day} ${r.item.title}`).sort()).toEqual(["late Task t1", "soon Task far", "soon Task t1"]);
   });
   it("leaves what was late before the rule, for weeks, or has another label", async () => {
     rule("new", LATE, true, new Date("2027-03-01T08:00:00").getTime()); task("t1", { due: "2027-02-28", assignee: "user:u_ben" });
@@ -406,6 +416,13 @@ describe("about any item", () => {
   const NOTE = "dev.mini.notes";
   const note = (o: object = {}) => ({ scope: activeTeamScope.value, appId: NOTE, key: "n1", title: "Offsite plan", ...o }) as never;
   const act = async (moment: Parameters<typeof happened>[1], o: object = {}) => { happened(note(o), moment); await settle(); };
+  it("runs only for items of the app it names", async () => {
+    rule("r", { when: { on: "good", app: { id: "dev.mini.canvas", name: "Canvas" } }, does: [{ do: "task", title: "Print it", to: "none" }] });
+    await act({ m: "good" });
+    expect(runs()).toEqual([]);
+    await act({ m: "good" }, { appId: "dev.mini.canvas", key: "b1", title: "Poster" });
+    expect(runs().map((r) => [r.item.title, r.words])).toEqual([["Poster", "When somebody says that something in Canvas looks good, add a task “Print it”"]]);
+  });
   const here = (...ids: string[]) => { apps.value = ids.map((id) => ({ id, manifest: { id, name: id }, enabled: true })) as never; };
   it("adds a task that leads back to it, writes on it and hands it over", async () => {
     rule("r", { when: { on: "good" }, does: [{ do: "task", title: "Send it out", to: PRIYA }, { do: "say", text: "Ready to go", to: PRIYA }, { do: "hand", to: PRIYA }] });
