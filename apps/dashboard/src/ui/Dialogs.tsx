@@ -59,9 +59,11 @@ export function SettingsDialog({ instance }: { instance: Instance }) {
   const save = () => {
     if (Object.keys(built.errors).length) return;
     const input = spec?.settings === "links" ? { ...instance.input, links: links.filter((l) => l.title.trim() && (l.url ? /^https?:\/\//i.test(l.url) : l.app)) } : fields.length ? built.value : instance.input;
-    store.setSettings(instance.id, input && Object.keys(input).length ? input : undefined);
-    if (title.trim() !== (instance.title ?? "")) store.rename(instance.id, title.trim());
-    store.say(`${name} settings saved.`);
+    store.asOne(`${name} has its old settings again.`, instance.id, () => {
+      store.setSettings(instance.id, input && Object.keys(input).length ? input : undefined);
+      if (title.trim() !== (instance.title ?? "")) store.rename(instance.id, title.trim());
+    });
+    store.did(`${name} settings saved.`);
     modal.value = null;
   };
   return (
@@ -78,8 +80,8 @@ export function ResetDialog() {
   const store = useStore();
   return (
     <Dialog title="Start over with the default dashboard?" sub="Your arrangement goes back to how it was at first. Widgets you built are removed from the dashboard." width={460} onClose={() => (modal.value = null)}
-      footer={<><Button onClick={() => (modal.value = null)}>Keep my dashboard</Button><Button kind="danger" onClick={() => { store.resetToDefault(); modal.value = null; }}>Use the default</Button></>}>
-      <p class="muted">Export it first if you may want it back.</p>
+      footer={<><Button onClick={() => (modal.value = null)}>Keep my dashboard</Button><Button kind="danger" onClick={() => { store.resetToDefault(); store.did("Back to the default dashboard."); modal.value = null; }}>Use the default</Button></>}>
+      <p class="muted">Undo puts your arrangement back while the Dashboard stays open. To keep it for longer, export it first.</p>
     </Dialog>
   );
 }
@@ -89,7 +91,7 @@ export function PresetsDialog() {
   const store = useStore();
   const close = () => (modal.value = null);
   return (
-    <Dialog title="Choose a layout" sub="Switching replaces your arrangement, and widgets you built are removed from the dashboard. Export it first if you may want it back." width={520} onClose={close}
+    <Dialog title="Choose a layout" sub="Switching replaces your arrangement, and widgets you built are removed from the dashboard. Undo puts it back while the Dashboard stays open." width={520} onClose={close}
       footer={<Button onClick={close}>Close</Button>}>
       <ul class="list presets" role="list">
         {PRESETS.map((p) => (
@@ -127,7 +129,7 @@ export function IODialog() {
     <Dialog title="Export or import" sub="Save your dashboard as a file, with its widgets, sizes and the widgets you built, or load one." width={560} onClose={() => (modal.value = null)}
       footer={tab === "export"
         ? <><Button icon="copy" onClick={copy}>Copy</Button><Button kind="primary" icon="download" onClick={download}>Download file</Button></>
-        : <><Button onClick={() => (modal.value = null)}>Cancel</Button><Button kind="primary" disabled={!parsed?.ok} onClick={() => { if (parsed?.ok) { store.replaceDoc(parsed.doc); store.say(`Imported ${parsed.widgets} widgets.`); modal.value = null; } }}>Replace my dashboard</Button></>}>
+        : <><Button onClick={() => (modal.value = null)}>Cancel</Button><Button kind="primary" disabled={!parsed?.ok} onClick={() => { if (parsed?.ok) { store.replaceDoc(parsed.doc); store.did(`Imported ${parsed.widgets} widgets.`); modal.value = null; } }}>Replace my dashboard</Button></>}>
       <div role="tablist" class="io-tabs">
         {(["export", "import"] as const).map((t) => <button type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t === "export" ? "Export" : "Import"}</button>)}
       </div>

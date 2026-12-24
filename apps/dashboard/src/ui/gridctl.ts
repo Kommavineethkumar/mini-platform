@@ -229,7 +229,7 @@ export class GridCtl {
       if (live) {
         el.classList.remove("dragging"); this.box?.classList.remove("is-dragging");
         const changed = order.some((x, i) => x !== this.items[i]?.id);
-        if (changed) { this.store.focusId = document.activeElement === el ? id : null; this.store.reorder(order); this.store.say(`${this.store.titleOf(this.items.find((i) => i.id === id)!)}, moved to position ${order.indexOf(id) + 1} of ${order.length}.`); }
+        if (changed) { this.store.focusId = document.activeElement === el ? id : null; this.store.reorder(order, id); this.store.did(`${this.store.titleOf(this.items.find((i) => i.id === id)!)}, moved to position ${order.indexOf(id) + 1} of ${order.length}.`); }
         else this.layout();
       }
     };
@@ -266,9 +266,19 @@ export class GridCtl {
       handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", end); handle.removeEventListener("pointercancel", end);
       el.classList.remove("resizing");
       const final = this.sizes.get(id); this.sizes.delete(id);
-      if (final && final !== inst.size) { this.store.resize(id, final); this.store.say(`${this.store.titleOf(inst)}, size ${final.toUpperCase()}.`); } else this.layout();
+      if (final && final !== inst.size) { this.store.resize(id, final); this.store.did(`${this.store.titleOf(inst)}, size ${final.toUpperCase()}.`); } else this.layout();
     };
     handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", end); handle.addEventListener("pointercancel", end);
+  }
+
+  /** Remove a tile and keep the keyboard on the dashboard: on the tile that takes its place, or the one before. */
+  remove(id: string): void {
+    const at = this.items.findIndex((i) => i.id === id);
+    const inst = this.items[at]; if (!inst) return;
+    const title = this.store.titleOf(inst);
+    this.store.focusId = (this.items[at + 1] ?? this.items[at - 1])?.id ?? null;
+    this.store.remove(id);
+    this.store.did(`${title} removed.`);
   }
 
   // ---------------------------------------------------------------- keyboard
@@ -282,17 +292,17 @@ export class GridCtl {
       if (e.shiftKey) {
         const next = stepSize(inst.size, dir === "right" || dir === "down" ? 1 : -1, this.store.sizesOf(inst));
         if (next === inst.size) { this.store.say(`${title} is already the ${dir === "right" || dir === "down" ? "largest" : "smallest"} size.`); return true; }
-        this.store.focusId = id; this.store.resize(id, next); this.store.say(`${title}, size ${next.toUpperCase()}.`);
+        this.store.focusId = id; this.store.resize(id, next); this.store.did(`${title}, size ${next.toUpperCase()}.`);
         return true;
       }
       const ids = this.items.map((i) => i.id);
       const from = ids.indexOf(id);
       const to = keyboardTarget(this.rectList(ids), from, dir, GAP);
       if (to === from) { this.store.say(`${title} can't move ${dir}.`); return true; }
-      this.store.focusId = id; this.store.reorder(moveItem(ids, from, to)); this.store.say(`${title}, moved to position ${to + 1} of ${ids.length}.`);
+      this.store.focusId = id; this.store.reorder(moveItem(ids, from, to), id); this.store.did(`${title}, moved to position ${to + 1} of ${ids.length}.`);
       return true;
     }
-    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); this.store.remove(id); this.store.say(`${title} removed.`); return true; }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); this.remove(id); return true; }
     return false;
   }
 }

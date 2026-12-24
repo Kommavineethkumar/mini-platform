@@ -51,7 +51,7 @@ export function addEntry(store: Store, e: CatEntry, size: Size, at?: { cell: { c
   if (!e.placements.includes("dashboard")) { store.say(`${e.title} is not available on the Dashboard.`); return false; }
   if (e.kind === "builtin") {
     store.add({ ref: { t: "builtin", id: e.builtinId! }, size: e.sizes.includes(size) ? size : e.defaultSize });
-    store.say(`${e.title} added to your dashboard.`);
+    store.did(`${e.title} added to your dashboard.`);
     return true;
   }
   return store.place({ app: e.appId, widget: e.decl!.id, size, ...(at ?? {}) }).ok;
