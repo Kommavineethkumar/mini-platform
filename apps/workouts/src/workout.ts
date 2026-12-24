@@ -10,7 +10,12 @@ export const MONTH_MAX = 400, ITEMS_MAX = 60, SETS_MAX = 100, PLANS_MAX = 60;
 
 export interface Item { ex: string; sets: SetVals[] }
 /** `at`: when it was written down, which orders two on one day. */
-export interface Workout { id: string; date: string; at: number; name: string; note: string; items: Item[] }
+export interface Workout { id: string; date: string; at: number; name: string; note: string; items: Item[];
+  /** The import that brought it, until the person edits it. */
+  from?: string;
+  /** What it was in the file it came from (importPlan.ts), so the same file again is recognised after an edit. */
+  src?: string;
+}
 
 /** What a plan says about an exercise. Both may be left open: then the last time counts. */
 export interface Target { sets?: number; each?: SetVals }
@@ -31,9 +36,9 @@ const some = <T>(l: readonly (T | null)[]): T[] => l.filter((x): x is T => x !==
 
 // ------------------------------------------------------------------ storage
 
-interface KeptWorkout { id: string; date: string; at: number; name?: string; note?: string; items: { ex: string; s: KeptSet[] }[] }
+interface KeptWorkout { id: string; date: string; at: number; name?: string; note?: string; from?: string; src?: string; items: { ex: string; s: KeptSet[] }[] }
 
-export const keepWorkout = (w: Workout): KeptWorkout => ({ id: w.id, date: w.date, at: w.at, ...(w.name ? { name: w.name } : {}), ...(w.note ? { note: w.note } : {}), items: w.items.map((i) => ({ ex: i.ex, s: i.sets.map(keepSet) })) });
+export const keepWorkout = (w: Workout): KeptWorkout => ({ id: w.id, date: w.date, at: w.at, ...(w.name ? { name: w.name } : {}), ...(w.note ? { note: w.note } : {}), ...(w.from ? { from: w.from } : {}), ...(w.src ? { src: w.src } : {}), items: w.items.map((i) => ({ ex: i.ex, s: i.sets.map(keepSet) })) });
 
 export function readWorkout(v: unknown): Workout | null {
   if (!isObj(v) || typeof v.id !== "string" || !v.id || !isDay(v.date)) return null;
@@ -42,7 +47,7 @@ export function readWorkout(v: unknown): Workout | null {
     const sets = some(list(i.s).map(readKept));
     return sets.length ? { ex: i.ex, sets } : null;
   }));
-  return items.length ? { id: v.id, date: v.date, at: typeof v.at === "number" ? v.at : 0, name: text(v.name, TITLE_MAX), note: text(v.note, NOTE_MAX), items } : null;
+  return items.length ? { id: v.id, date: v.date, at: typeof v.at === "number" ? v.at : 0, name: text(v.name, TITLE_MAX), note: text(v.note, NOTE_MAX), ...(typeof v.from === "string" ? { from: v.from } : {}), ...(typeof v.src === "string" ? { src: v.src } : {}), items } : null;
 }
 
 export const newestFirst = (a: { date: string; at: number }, b: { date: string; at: number }): number => (a.date === b.date ? b.at - a.at : a.date < b.date ? 1 : -1);

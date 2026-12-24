@@ -17,10 +17,11 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { appVersion, raise } from "./app-version.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PACK = "dev.mini.engine.chromium";
-const MANIFEST = "apps/browser-chromium/manifest.json", CATALOG = "packages/catalog.json", LOCK = "tools/app-permissions.lock.json";
+const APP = "apps/browser-chromium", MANIFEST = `${APP}/manifest.json`;
 const PLATFORMS = ["mac-arm64", "mac-x64", "linux64", "win64"];
 
 /** The host's rule (crates/mini-host/src/engines/er1.rs REFUSE_AFTER_DAYS): started up to this many days after the release. */
@@ -51,17 +52,14 @@ export function age(minUpstream, on = today()) {
   return { days, until: isoOf(dayOf(minUpstream) + REFUSE_AFTER_DAYS), level: days > FAIL_AFTER_DAYS ? "fail" : days > SAY_AFTER_DAYS ? "say" : "ok" };
 }
 
-/** What is wrong with the pack as committed: its age, and a version that was moved in one place only. */
+/** What is wrong with the pack as committed: its age, and a Chrome version that was moved in one place only. */
 export function checkPack(root = ROOT, on = today()) {
   const m = JSON.parse(read(root, MANIFEST)), e = m.engine, problems = [];
   const a = age(e.minUpstream, on);
-  const line = `Chromium pack ${m.version}: Chrome ${e.version} is ${a.days} days old. Mini starts it until ${a.until}.`;
+  const line = `Chromium pack ${appVersion(join(root, APP), m)}: Chrome ${e.version} is ${a.days} days old. Mini starts it until ${a.until}.`;
   if (a.level === "fail") problems.push(`${line} Run "pnpm chromium:update" (docs/dev/chromium-update.md).`);
   for (const p of PLATFORMS) if (!e.artifacts[p]?.url.includes(`/${e.version}/`)) problems.push(`${MANIFEST}: the ${p} download is not version ${e.version}.`);
   if (!e.minUpstreamSource?.includes(e.version)) problems.push(`${MANIFEST}: minUpstreamSource does not say where the date of ${e.version} comes from.`);
-  const listed = JSON.parse(read(root, CATALOG)).find((x) => x.packageId === PACK);
-  if (listed?.version !== m.version || JSON.stringify(listed.manifest?.engine) !== JSON.stringify(e)) problems.push(`${CATALOG}: the entry of ${PACK} is not ${m.version} as in ${MANIFEST}.`);
-  if (JSON.parse(read(root, LOCK))[PACK]?.version !== m.version) problems.push(`${LOCK}: ${PACK} is not ${m.version}.`);
   return { line, level: a.level, problems };
 }
 
@@ -136,27 +134,16 @@ export async function fetchArtifact(url, entry, file) {
 
 // ---------------------------------------------------------------- writing it down
 
-/** The manifest's text with the new version in it. Only the values that change are touched, so the diff is what changed. */
+/** The manifest's text with the new Chrome in it. Only the values that change are touched, so the diff is what changed. */
 export function movedManifest(text, { version, released, source, artifacts, checked = today() }) {
   const m = JSON.parse(text), e = m.engine;
   const swap = (from, to) => { const at = text.indexOf(from); if (at < 0 || text.indexOf(from, at + 1) >= 0) throw new Error(`${MANIFEST}: expected ${from} once`); text = text.replace(from, () => to); };
-  const [major, minor, patch] = m.version.split(".").map(Number), packVersion = `${major}.${minor}.${patch + 1}`;
-  text = text.replace(`"version": "${m.version}"`, `"version": "${packVersion}"`);
   for (const p of PLATFORMS) { swap(e.artifacts[p].sha256, artifacts[p].sha256); swap(`"size": ${e.artifacts[p].size}`, `"size": ${artifacts[p].size}`); }
   swap(`"minUpstream": "${e.minUpstream}"`, `"minUpstream": "${released}"`);
   swap(JSON.stringify(e.minUpstreamSource), JSON.stringify(`Release date of Chrome ${version}, the stable version, from ${source}. Checked ${checked}. "pnpm chromium:update" writes this.`));
   text = text.replaceAll(e.version, version);
   JSON.parse(text);
-  return { text, packVersion };
-}
-
-/** The committed catalog with this pack's freshly built entry. */
-export function movedCatalog(text, built) {
-  const list = JSON.parse(text), fresh = JSON.parse(built).find((x) => x.packageId === PACK);
-  if (!fresh) throw new Error(`packages/.local/catalog.json has no ${PACK}`);
-  const next = `${JSON.stringify(list.map((x) => (x.packageId === PACK ? fresh : x)), null, 2)}\n`;
-  if (`${JSON.stringify(list, null, 2)}\n` !== text) throw new Error(`${CATALOG} is not written the way tools/pack-apps.mjs writes it`);
-  return next;
+  return text;
 }
 
 const here = { darwin: `mac-${process.arch === "arm64" ? "arm64" : "x64"}`, linux: "linux64", win32: "win64" }[process.platform];
@@ -182,14 +169,13 @@ export async function update({ root = ROOT, wanted, sources = SOURCES, binary, r
       log(`  ${p}: ${(artifacts[p].size / 1e6).toFixed(0)} MB, matches`);
       if (p !== here) rmSync(join(dir, `${p}.zip`));
     }
-    const { text, packVersion } = movedManifest(read(root, MANIFEST), { ...to, artifacts });
-    writeFileSync(join(root, MANIFEST), text);
+    writeFileSync(join(root, MANIFEST), movedManifest(read(root, MANIFEST), { ...to, artifacts }));
+    raise(join(root, APP), "patch", `Chrome ${to.version}`);
+    const packVersion = appVersion(join(root, APP));
     if (!run("pnpm", ["build"])) throw new Error('"pnpm build" failed; the new version is in the manifest.');
-    writeFileSync(join(root, CATALOG), movedCatalog(read(root, CATALOG), read(root, "packages/.local/catalog.json")));
-    if (!run(process.execPath, ["tools/app-permissions.mjs", "--update"])) throw new Error("tools/app-permissions.mjs --update failed.");
     const { problems } = checkPack(root);
     if (problems.length) throw new Error(problems.join("\n"));
-    log(`Written: pack ${packVersion}, in ${MANIFEST}, ${CATALOG} and ${LOCK}.`);
+    log(`Written: pack ${packVersion}, in ${MANIFEST} and a new file in ${APP}/changes/.`);
     if (!binary) { log('Not tried: there is no built Mini here. Build one and run "node tools/e2e/chromium-pack.e2e.mjs --binary <mini>" before you merge.'); return { version: to.version, packVersion, changed: true, tried: false }; }
     if (!run(process.execPath, ["tools/e2e/chromium-pack.e2e.mjs", "--binary", binary, "--zip", join(dir, `${here}.zip`)])) throw new Error("Mini could not use the new version (above). Do not merge it.");
     log("Tried in Mini on this computer. Try it on the other systems before a release.");

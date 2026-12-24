@@ -9,7 +9,6 @@ import "./openApps.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { AppIcon, gridStep, Icon, useScrollEdges } from "@mini/kit";
-import { sidebarCreateLabel } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { AGENT_APP } from "../../state/labs";
@@ -21,6 +20,7 @@ import type { RunPhase } from "../../state/agentRow";
 import { appById, winH } from "../../state/store";
 import { useAppButton } from "./appButton";
 import { sidebarCreate } from "./commands";
+import { newLabel } from "../../state/teamWrites";
 import { ARROW_LISTS, focusStop, stopsOf } from "./listStops";
 import { PHASE_WORDS, RunMark } from "./RunMark";
 import { EarlierFold, SectionHead, onListKey, useOpen } from "./rows";
@@ -81,7 +81,7 @@ const hint = (r: OpenRow): string => (r.title ? `${r.name}\n${r.title}` : r.name
 
 function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems; /** A switch above the list, whose own selected row is the current one. */ above?: boolean }) {
   const btn = useAppButton(a);
-  const create = sidebarCreateLabel(a.manifest);
+  const create = newLabel(a);
   const has = !!items?.count;
   const open = has && itemsOpen(r);
   // The line that is selected is the item when it is in sight, else the app.

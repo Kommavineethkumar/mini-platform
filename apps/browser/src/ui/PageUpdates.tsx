@@ -5,6 +5,7 @@ import { Button, Disclosure, Empty, Field, IconButton, PageHead, SettingRow, Tog
 import { QUIET_FROM, QUIET_TO, SUMMARY_AT, isClock, isQuietClock, summaryClock, type UpdatePrefs } from "../core/updateSummary";
 import { followPageUpdates, loadPageUpdates, markSeen, pageUpdates, saveUpdatePrefs, setRightAway, updatePrefs, type PageUpdate } from "../pageUpdates";
 import { newWords } from "../watch/posts/words";
+import { openWatchHistory } from "../watchPages";
 import { SiteTile, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import "./PageUpdates.css";
@@ -69,6 +70,7 @@ export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
                 <Words u={u} />
                 <span class="ho">{[placeOf(u.url, u.title), ago(u.at, now), !u.posts && u.times > 1 && `changed ${u.times} times`].filter(Boolean).join(" · ")}</span>
               </button>
+              {!u.posts && u.times > 1 && <IconButton icon="history" size={14} label={`See each change of ${u.title}`} title="See each change" onClick={() => void openWatchHistory(u.id)} />}
               {u.goesOn && <IconButton icon="bell" size={14} pressed={u.rightAway} active={u.rightAway} label={`Tell me right away when ${u.title} changes`} title={u.rightAway ? "Tells you right away. Press to wait for the summary instead" : "Tell me right away next time"}
                 onClick={() => void run(() => setRightAway(u.id, !u.rightAway), "Couldn’t save that. Try again.")} />}
               <IconButton icon="check" size={14} label={`Mark ${u.title} as seen`} title="Mark as seen" onClick={() => void seen([u], `Marked “${u.title}” as seen.`)} />

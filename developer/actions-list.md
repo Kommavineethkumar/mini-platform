@@ -41,7 +41,7 @@ try {
 | Notes | [`notes.todos.open.v1`](app-actions/notes.md#list-open-to-dos) | Lists the unticked checkboxes in all notes, each with its note; the notes changed last come first. |
 | Board | [`teamboard.tasks.list.v1`](app-actions/teamboard.md#list-team-board-tasks) | Lists the tasks of the board that is open, or of a project you name. |
 | Board | [`teamboard.task.create.v1`](app-actions/teamboard.md#create-a-team-board-task) | Adds a task to the board of the current workspace (or project). |
-| Schedule | [`schedule.events.list.v1`](app-actions/schedule.md#read-my-schedule) | Reads the events on the person's Schedule for a few days: title, start and end (local time), who is invited and what they answered, who leads it when people take turns, notes, join link and whether it repeats. |
+| Schedule | [`schedule.events.list.v1`](app-actions/schedule.md#read-my-schedule) | Reads the person's calendar (Schedule) for this week or other days: title, start and end (local time), who is invited and what they answered, who leads it when people take turns, notes, join link and whether it repeats. |
 | Schedule | [`schedule.event.create.v1`](app-actions/schedule.md#add-an-event-to-my-schedule) | Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). |
 | Files | [`files.list.v1`](app-actions/files.md#list-workspace-files) | Lists one folder and marks blocked credential paths. |
 | Files | [`files.read.v1`](app-actions/files.md#preview-a-workspace-file) | Reads one file of the workspace: its text, or the rows of a csv file. |
@@ -62,7 +62,7 @@ try {
 | [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 50 |
 | [Canvas](app-actions/canvas.md) | A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. | 9 |
 | [Capital](app-actions/capital.md) | Plan and review your hours privately. | 23 |
-| [Car and bike](app-actions/vehicles.md) | For the car, scooter or bike at home: fill-ups and how far a litre goes, work done and what it cost, and which papers run out next. | 8 |
+| [Car and bike](app-actions/vehicles.md) | For the car, scooter or bike at home: fill-ups and how far a litre goes, work done and what it cost, and which papers run out next. | 13 |
 | [Check-ins](app-actions/checkin.md) | Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, bring it to a meeting so that everyone sees where it will be talked about, turn a blocker into a task, hand over what is yours before you are away, not wait for whoever is away, go round them together, and sign off a release. | 12 |
 | [Chores](app-actions/chores.md) | Remembers when you last did the things that come round again, and says what is due. | 20 |
 | [Cookbook](app-actions/cookbook.md) | Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. | 30 |
@@ -96,7 +96,7 @@ try {
 | [Vault](app-actions/vault.md) | Keep logins, API keys and private notes locked on this computer, make strong passwords, and get your 2FA codes. | 1 |
 | [Voice](app-actions/voice.md) | Talk to Mini, and have it read to you. | 5 |
 | [Watch and read](app-actions/watchread.md) | One list for the films, series, books, podcasts and games people tell you about. | 12 |
-| [Workouts](app-actions/workouts.md) | Write down your sets, runs and other exercise in seconds, see what you did last time beside today, and look back at how each exercise is going. | 23 |
+| [Workouts](app-actions/workouts.md) | Write down your sets, runs and other exercise in seconds, see what you did last time beside today, and look back at how each exercise is going. | 27 |
 
 ## Apps made in Builder
 

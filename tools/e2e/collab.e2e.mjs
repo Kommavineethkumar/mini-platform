@@ -576,6 +576,12 @@ async function sdkLivePeerWrite() {
   return m;
 }
 
+/** Close a room's event socket and wait until it is gone: a closing one still delivers what the host had already sent. */
+async function unplug(events) {
+  const socket = events.ws;
+  events.close();
+  await until("the event socket to close", () => !socket || socket.readyState === 3, 5000, 5);
+}
 async function sdkRoomReplacement() {
   const room = roomName("replacement");
   const m = {};
@@ -601,7 +607,7 @@ async function sdkRoomReplacement() {
       // in-flight hello read can fetch the replacement during the simulated gap.
       await postOps(A, room, [{ op: "set", id: "after", value: { v: 2 } }]);
       await until("B's second socket to catch up", () => disconnected.room.get("after")?.seq === 2, 5000, 10);
-      disconnected.events.close();
+      await unplug(disconnected.events);
       await pcall("DELETE", `/orgs/${ORG}/collab/workspace/${WS}/${APP}/${room}`, opToken);
       await postOps(A, room, [{ op: "set", id: "fresh", value: {} }, { op: "set", id: "after", value: { v: 3 } }]);
       await until("live reader to see the second replacement", () => reader.room.get("after")?.value.v === 3, 5000, 10);
@@ -610,7 +616,7 @@ async function sdkRoomReplacement() {
       disconnected.events.reconnect();
       await until("B to detect reused row and revision after a socket gap", () => disconnected.room.get("after")?.value.v === 3, 5000, 10);
       m.rejoinMs = r1(now() - rejoin);
-      disconnected.events.close();
+      await unplug(disconnected.events);
       await pcall("DELETE", `/orgs/${ORG}/collab/workspace/${WS}/${APP}/${room}`, opToken);
       await postOps(A, room, [{ op: "set", id: "fresh", value: {} }, { op: "set", id: "after", value: { v: 4 } }]);
       const refused = await disconnected.room.update("after", { v: "stale draft" }).then(() => false, () => true);

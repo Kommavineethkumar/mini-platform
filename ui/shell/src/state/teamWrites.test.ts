@@ -3,8 +3,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ContextsTree } from "@mini/types";
+import { appCollabMode, setAppCollabMode } from "./collabScope";
 import { contexts } from "./store";
-import { mayRun, runnable } from "./teamWrites";
+import { mayMake, mayRun, newLabel, runnable } from "./teamWrites";
 
 const APPS = join(__dirname, "../../../../apps");
 const manifests = readdirSync(APPS).flatMap((d) => { try { return [JSON.parse(readFileSync(join(APPS, d, "manifest.json"), "utf8")) as { actions?: { id: string; sideEffect?: string }[] }]; } catch { return []; } });
@@ -21,7 +22,7 @@ const at = (roles: Roles, project = false, own = false) => {
 const left = () => runnable(all).map((a) => a.id);
 const gone = () => all.map((a) => a.id).filter((id) => !mayRun({ id }));
 
-afterEach(() => { contexts.value = null; });
+afterEach(() => { contexts.value = null; appCollabMode.value = {}; });
 
 const TASK = "teamboard.task.create.v1", SEND = "platform.team.message.send.v1", STATUS = "platform.team.status.set.v1", CHECKIN = "checkin.post.v1", ASK = "platform.team.question.ask.v1";
 
@@ -35,10 +36,10 @@ describe("what a person may run here", () => {
   it("leaves out every team write for a guest, and keeps what is read and what is their own", () => {
     at({ org: "guest" });
     const ids = left();
-    for (const id of [TASK, "teamboard.task.update.v1", "teamboard.task.comment.v1", SEND, STATUS, ASK]) expect(ids).not.toContain(id);
+    for (const id of [TASK, "teamboard.task.update.v1", "teamboard.task.comment.v1", "teamboard.request.send.v1", "teamboard.launcher.forms.v1", SEND, STATUS, ASK]) expect(ids).not.toContain(id);
     for (const id of ["notes.create.v1", "notes.todo.add.v1", "schedule.event.create.v1", "teamboard.tasks.list.v1", "platform.team.items.v1", "platform.team.search.v1", CHECKIN]) expect(ids).toContain(id);
-    // Nothing that only reads is ever left out.
-    expect(all.filter((a) => a.sideEffect === "none" && !ids.includes(a.id))).toEqual([]);
+    // Nothing that only reads is ever left out, but for the forms to pick one from: picking one is the start of a request.
+    expect(all.filter((a) => a.sideEffect === "none" && !ids.includes(a.id)).map((a) => a.id)).toEqual(["teamboard.launcher.forms.v1"]);
     // A new way to write to the team needs a place in one of the lists.
     expect(all.filter((a) => a.id.startsWith("platform.team.") && a.sideEffect !== "none").map((a) => a.id).filter((id) => ids.includes(id))).toEqual([]);
   });
@@ -51,6 +52,28 @@ describe("what a person may run here", () => {
     at({ ws: "member", prj: "viewer" }, true);
     for (const id of [TASK, CHECKIN, ASK]) expect(mayRun({ id })).toBe(false);
     expect(mayRun({ id: STATUS })).toBe(true);
+  });
+  it("begins a note or a task only where the person may write, and in a personal copy", () => {
+    const NOTES = "dev.mini.notes", BOARD = "dev.mini.teamboard";
+    for (const roles of [{ org: "guest" }, { ws: "viewer" }]) {
+      at(roles);
+      expect([NOTES, BOARD].map(mayMake)).toEqual([false, false]);
+      expect(mayRun({ id: "notes.new.v1" })).toBe(false);
+      // A canvas board is the person's own until they share it.
+      expect(mayMake("dev.mini.canvas")).toBe(true);
+      setAppCollabMode(NOTES, "personal");
+      expect([NOTES, BOARD].map(mayMake)).toEqual([true, false]);
+      expect(mayRun({ id: "notes.new.v1" })).toBe(true);
+      setAppCollabMode(NOTES, "team");
+    }
+    at({ ws: "member" });
+    expect([NOTES, BOARD].map(mayMake)).toEqual([true, true]);
+  });
+  it("gives an app's New a name only where it can be used", () => {
+    const board = { id: "dev.mini.teamboard", manifest: JSON.parse(readFileSync(join(APPS, "teamboard/manifest.json"), "utf8")) };
+    at({ ws: "member" }); expect(newLabel(board)).toBe("New task");
+    at({ ws: "viewer" }); expect(newLabel(board)).toBeNull();
+    expect(newLabel({ id: "dev.test.plain", manifest: {} })).toBeNull();
   });
   it("names only actions that there are", () => {
     at({ org: "guest", prj: "viewer" }, true);

@@ -5,7 +5,7 @@ import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
 import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
-import { categories, closeHourFromParams, explain, namesFrequent, placeFromParams, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
+import { closeHourFromParams, explain, namesFrequent, placeFromParams, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow, USUAL_CATEGORY } from "./core";
 import { focusSoon } from "./focusSoon";
 import { fillOn } from "./fillDay";
 import { planDayOn } from "./planDay";
@@ -61,9 +61,14 @@ function placeAfterUndo(undos: Undo[]): HTMLElement | null {
     ?? document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention") ?? document.querySelector<HTMLElement>(".sections [aria-current]");
 }
 
+/** How long to gather changes made elsewhere before the lists are read again. */
+const GATHER_MS = 150;
+/** What `refresh` calls each stored list. */
+const LISTS: Record<string, string> = { hours: "hour.changed", backlog: "backlog.changed", tasks: "task.changed" };
+
 export function App() {
   const [tab, setTab] = useState<string>("Today"), [hours, setHours] = useState<Row[]>([]), [backlog, setBacklog] = useState<Row[]>([]), [tasks, setTasks] = useState<Row[]>([]), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
-  const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(categories[0]), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
+  const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(USUAL_CATEGORY), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
   const [said, setSaid] = useState("");
   // Today keeps showing the day or the week while the person looks at another section.
   const [span, setSpan] = useState<TodaySpan>("day");
@@ -211,6 +216,22 @@ export function App() {
       setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null); setUndoable(null); setShownRow(null); setAhead(0);
       void refresh();
     });
+    // What the Agent, a widget or another window changed shows here at once. Capital's own changes are read again when they are done.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const theirs = new Set<string>();
+    const readTheirs = () => {
+      if (underWay.current.size) { timer = setTimeout(readTheirs, GATHER_MS); return; }
+      const lists = [...theirs];
+      theirs.clear();
+      void refresh(lists);
+    };
+    const offStored = mini.on("storage.changed", (change) => {
+      const list = /^capital\.(hours|backlog|tasks)\./.exec(String(change.key ?? ""))?.[1];
+      if (!list || change.workspace !== workspace.current) return;
+      theirs.add(LISTS[list] ?? list);
+      clearTimeout(timer);
+      timer = setTimeout(readTheirs, GATHER_MS);
+    });
     // A parked pane or a gap in events can leave the hours and agent tasks stale: read them again.
     const offVisible = mini.on("visibility", (visible) => { if (visible) void refresh(); });
     const offLag = mini.on("events.lagged", () => { void refresh(); });
@@ -219,7 +240,7 @@ export function App() {
       else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && undoNow.current && !(isTyping(e.target) && !isEmptyField(e.target)) && !document.querySelector("dialog[open]")) { e.preventDefault(); undoNow.current(); }
     };
     window.addEventListener("keydown", handler);
-    return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
+    return () => { clearTimeout(timer); offStored(); off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => {
     setTitle(tab);
