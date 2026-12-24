@@ -115,6 +115,7 @@
 .bd-app:hover { background-color: var(--hover); }
 .bd-app-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: pointer; }
 .bd-app-mark { width: var(--sp-8); height: var(--sp-8); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-in); background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
+.bd-app-mark.own { background: color-mix(in srgb, var(--app-accent) 14%, transparent); color: color-mix(in srgb, var(--app-accent) 72%, var(--ink)); }
 .bd-app-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 /* A long name wraps to a second line before it is cut: the name is how the person finds the app. */
 .bd-app-name { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
