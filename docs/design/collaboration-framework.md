@@ -106,6 +106,7 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 - Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
 - What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
 - On the phone: a phone paired with this Mini lists "Your team" on its Controls: who is here with what they say or show, and, once it is opened, everybody else in the place. A press on a name writes them a direct message, sent by the computer with the person's own rights, once. Nothing is there while Mini is locked, and a phone that may only read sends nothing. `ui/shell/src/state/phoneMates.ts`, `apps/remote/src/mates.ts`.
+- Check in from the phone: with a team's project in front, the same phone lists "Check-in". It opens with a draft that the Check-ins app makes from the person's own tasks, and Post sends it to that project, by that app and with the person's own rights, once. What was written for one project is never shown or posted for another. `ui/shell/src/state/phoneCheckin.ts`, `apps/remote/src/checkinpad.ts`.
 - **Being followed is said.** A window that follows someone names them in its heartbeat (`with: <user id>`), also with "Show teammates what I have open" off: following is something the person did, and they are told so before the press. The one followed sees "Following you" in the list and one quiet entry in the island, "Ben is following you". "Go on alone" there puts the followers in `alone` for 60 s; their windows stop following and say why, and nothing keeps them from following again after that. The entry waits while Mini is locked, Presenting is on or the screen is shared, and it never reaches a paired phone or the menu bar. `ui/shell/src/state/withYou.ts`, rules in `withYouLogic.ts`.
 
 ### One way in, and nothing for somebody alone
@@ -259,6 +260,18 @@ Added 2026-12-24. "Add to…" beside a message in Portal's Messages can also pin
 - It follows live, also when a pinned message is corrected. One that is taken back leaves the list. Someone who joined later does not see what was written before.
 - There is no pinning where someone in the conversation is on another portal or in another organisation, since they would not see it. A portal from before this shows none.
 
+### Words not sent yet
+
+What somebody has written in a conversation and not sent stays with that conversation: the words, the subject, the tasks and
+projects added, and the message it answers. It is there again when they come back from another conversation, and after Mini was
+closed. In the list the conversation says "Draft: …" in place of its last words, unless somebody has written there since.
+Sending or emptying the box forgets it, also when the message goes out after its conversation was left; one that could not be
+sent stays.
+
+It is kept in Portal's own `storage.kv` (`apps/portal/src/unsent.ts`), one entry for each conversation under the account,
+organisation and person, in the workspace it was written in. Nothing is sent to the portal and nobody else sees it. The hundred
+newest are kept, for thirty days.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
@@ -290,7 +303,7 @@ A task in "Waiting on you" says its date first in its last line, and what is due
 
 **What a teammate asks for on a task** is worded the same way and waits on the reader (`askedOf`, `requestNote`): "Ana wants you to look at", "Ana wants back" and "Ana sent back", then the title, with what Ana wrote under it. The first is read once the reader sends the work back or it is done; the other two once the task goes to somebody else or is done, and the second also once the reader says that they still have it.
 
-**What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays until it is read or answered: a question is still a question when the task is done. A snoozed task that settled meanwhile does not come back.
+**What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays until it is read or answered: a question is still a question when the task is done. What a teammate wrote to the reader in a comment is read once that comment was in sight in the task on Team Board (`apps/teamboard/src/inboxSeen.ts`, `notifications_looked`), and nobody is told; a question, a hand-over and a request stay, because they wait for an answer. A snoozed task that settled meanwhile does not come back.
 
 ### Waiting on others
 
