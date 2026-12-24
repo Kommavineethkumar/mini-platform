@@ -8,6 +8,7 @@ import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ASKS_KEY } from "./core/ask";
+import { canvasShelf } from "./core/kitShelf";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
@@ -137,6 +138,8 @@ async function boot() {
           new Promise<string>((_, no) => setTimeout(() => no(new Error("The agent took too long.")), 45000)),
         ])
       : null,
+    kits: inside ? canvasShelf((action, input) => mini.call(action, input)) : null,
+    ...(inside ? { kitTeam: () => import("./core/kitTeam").then((m) => m.openKitTeam(mini.collab)) } : {}),
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
     embedded: inShell(),
     loadWorkshop,

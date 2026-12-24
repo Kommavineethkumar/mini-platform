@@ -442,15 +442,24 @@ function SteerLine({ up, todo, onSend }: {
   const [words, setWords] = useState("");
   const [pick, setPick] = useState<string | null>(null);
   const chosen = (pick && todo.find((c) => c.id === pick)) || null;
+  // Opening the choices and leaving them each take away the button that was pressed: the keyboard goes to the first choice,
+  // and back to that button.
+  const line = useRef<HTMLDivElement>(null);
+  const was = useRef(other);
+  useEffect(() => {
+    if (was.current === other) return;
+    was.current = other;
+    line.current?.querySelector<HTMLElement>(other ? "input, textarea" : ".tg-other")?.focus();
+  }, [other]);
   return (
-    <div class="tg-steer-line">
+    <div ref={line} class="tg-steer-line">
       {!other && (
         <>
           <p class="tg-words">{up ? <><span class="muted">Up next: </span>{up.text}</> : <span class="muted">Nothing in To build yet. Write what to build next.</span>}</p>
           {up && <AboutChip about={up.about} />}
           <span class="grow" />
           {up && <Button size="sm" kind="primary" icon="send" onClick={() => onSend(up.text, up.id, up.about)}>Send to build</Button>}
-          <Button size="sm" kind="ghost" onClick={() => setOther(true)}>{up ? "Choose another" : "Write it"}</Button>
+          <Button size="sm" kind="ghost" class="tg-other" onClick={() => setOther(true)}>{up ? "Choose another" : "Write it"}</Button>
         </>
       )}
       {other && (
