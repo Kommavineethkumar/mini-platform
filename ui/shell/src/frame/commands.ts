@@ -78,6 +78,7 @@ import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as lay
 
 import { PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
+import { stepPane } from "../state/gesturesModel";
 import { announce } from "../state/announce";
 import { focusView } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
@@ -91,6 +92,15 @@ import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntent
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
+
+/** Put the keyboard in the pane beside the one in focus, going round at the end. Does nothing with one pane. */
+function focusPaneBeside(delta: 1 | -1): void {
+  const l = layout.value;
+  const id = stepPane(columnSlots(l, l.mode).flatMap((c) => (c ? [c.id] : [])), focused.value?.id ?? null, delta);
+  if (!id) return;
+  focusView(id);
+  focusFrontView();
+}
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
 function focusPaneAt(i: number): void {
@@ -216,6 +226,8 @@ export const COMMANDS: Record<string, () => void> = {
   editShortcuts: () => { paletteOpen.value = false; navigate("settings/shortcuts"); },
   // Focus pane N (the Hyper layer's digits, state/shortcutsModel.ts): the Nth column on screen, if there is one.
   ...Object.fromEntries(Array.from({ length: PANE_KEYS }, (_, i) => [paneFocusCommand(i + 1), () => focusPaneAt(i)])),
+  "pane.focusNext": () => focusPaneBeside(1),
+  "pane.focusPrevious": () => focusPaneBeside(-1),
   toggleTheme: () => switchTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
   "layoutColumns.1": () => setMode(1),
   "layoutColumns.2": () => setMode(2),

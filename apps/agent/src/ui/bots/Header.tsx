@@ -14,6 +14,7 @@ import { toast, toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { Confirm } from "./Confirm";
 import { PackExport } from "./Fleet";
+import { CallButton } from "../voiceCall";
 import { BotWho, botName } from "./Thread";
 import { duplicateBot, errText } from "./actions";
 
@@ -59,6 +60,7 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
           <span class="bot-presence-state">{botStateLine(botStanding(s, conv))}</span>
         </span>
       </BotWho>
+      <CallButton c={c} who={{ id: conv.id, title: botName(conv), kind: "bot" }} />
       <IconButton icon="more" label={`More for ${name}`} haspopup="menu" expanded={!!menu}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();

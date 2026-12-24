@@ -102,5 +102,8 @@
   "sunmoon": "sun-moon",
   "image": "image",
   "present": "screen-share",
-  "chat": "message-circle"
+  "chat": "message-circle",
+  "phone": "phone",
+  "hangup": "phone-off",
+  "voicemail": "voicemail"
 }

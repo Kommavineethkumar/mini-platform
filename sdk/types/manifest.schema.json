@@ -698,6 +698,45 @@
       ],
       "type": "object"
     },
+    "requires": {
+      "description": "The app's own capabilities it cannot do its job without, for example host.pty. Each one is also listed in capabilities. The Library says so before an install when this computer does not offer one.",
+      "items": {
+        "enum": [
+          "storage.kv",
+          "storage.docs",
+          "storage.person",
+          "host.fs",
+          "host.git",
+          "host.pty",
+          "host.process",
+          "net.fetch",
+          "host.webview",
+          "vault",
+          "model",
+          "condense",
+          "actions.invoke",
+          "notify",
+          "portal.api",
+          "shell.views",
+          "activity.read",
+          "browser.data",
+          "schedule",
+          "speech",
+          "device.microphone",
+          "shell.sidebar",
+          "host.service",
+          "host.metrics",
+          "system.read",
+          "collab.messages",
+          "channels.read",
+          "channels.send",
+          "host.desktop",
+          "skills.write"
+        ]
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
     "retention": {
       "items": {
         "properties": {

@@ -81,7 +81,7 @@ Limits and rates are in `LINK_LIMITS` (`sdk/js/src/link.ts`); the broker also ca
 * **Activities** are registered in the shell (one registry, pure code in `@mini/sdk/activities`): at most 3 visible, ordered by priority, running before ended, then the earliest start; the rest sit behind a count. The host only validates and routes (`notify/activity` → the app-scoped event `island.activity`), so a restarted host loses nothing the shell does not also hold, and a restarted shell is refilled by the apps that start again.
 * **The top-bar takeover** (the whole bar, or the full stage) is a capability of the **Island** app, not Voice. Voice is the provider of the *voice activity*; Island decides how to show it. The shell honours `island.mode` from `dev.mini.island` (and, until the migration is done, `dev.mini.voice-island`).
 * **Audio level** flows Voice → shell → Island as a `signal` of one number. See "Level signal" below.
-* **Input** flows the other way as `link.call`: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say`, `keep` (the closing countdown's Keep listening). Voice stays the only party that touches the microphone and the model.
+* **Input** flows the other way as `link.call`: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say`, `keep` (the closing countdown's Keep listening). `start` with `{call: {id, title, kind}}` calls a bot or a chat, and `{call: {}}` the main Agent (feature `calls`; an older Voice starts an ordinary session). Voice stays the only party that touches the microphone and the model.
 
 ### Level signal
 
@@ -311,7 +311,11 @@ else (at most once a second).
 each at most 60 characters, words only, none twice; refused whole otherwise, never cut) and answers like `build`. Creative sends it
 only from the bench person's device, on that person's own press of Finish, and only when the provider's features (the link's
 `peer.features`) include `credit`: Creative's range stays `^1.0.0`, and a 1.0 Builder simply gets no credit. Builder keeps the
-names with the app the session built there last (on that device), and says them in one line on the app's working screen.
+names with the app that turn built (on that device), and says them in one line on the app's working screen.
+Builder keeps, on its device, which app each session builds (by the session's title, at most 12 sessions), so a change from one
+session never goes into another session's app; a session it does not know gets a new app. While the person at Builder has a yes to
+give, `doing` says "Waiting for a yes in Builder". A turn that was going when Builder closed or loaded again is published once as
+`stopped`, 15 seconds after it was last seen going, so the session does not wait on it.
 
 ## Adding an integration
 
