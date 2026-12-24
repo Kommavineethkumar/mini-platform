@@ -32,6 +32,8 @@ import { SessionStore, toSession } from "./session";
 import { useFileShown } from "./motion";
 import { type RecentFile, RecentStore } from "./recent";
 import { type LeftAt, LeftStore } from "./leftAt";
+import { askMark, LastWorkStore } from "./lastWork";
+import { spotNow, spotOf } from "./sameLine";
 import { WelcomeFiles } from "./WelcomeFiles";
 import { COMMENT_KEY, useComments } from "./comments/useComments";
 import type { FindMemory } from "./findMemory";
@@ -41,6 +43,8 @@ import { ChangeCount, ChangesCard } from "./changes/ChangesCard";
 import { useChanges } from "./changes/useChanges";
 import { useGitChanges } from "./gitchanges/useGitChanges";
 import { type ChangedFile, lineNow, nextFile } from "./gitchanges/model";
+import { askedPaths, changesToShow } from "./gitchanges/showChanges";
+import { MoreRows } from "./gitchanges/MoreRows";
 import { TextMarkButtons } from "./TextMarkButtons";
 import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
@@ -80,7 +84,12 @@ import { FileMenu, useFileMenu } from "./twofiles/FileMenu";
 import { useTwoFiles } from "./twofiles/useTwoFiles";
 import { ProblemCount } from "./problems/ProblemCount";
 import { useProblems } from "./problems/useProblems";
+import { useScripts } from "./scripts/useScripts";
+import { LastRunStatus } from "./runerrors/LastRunStatus";
+import { useRunErrors } from "./runerrors/useRunErrors";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
+import { backKey, forwardKey, useTrail } from "./trail/useTrail";
+import { useLeftOff } from "./leftoff/useLeftOff";
 import type { Indent } from "./indent/detect";
 import { useGuides } from "./guides/useGuides";
 import { useIndent } from "./indent/useIndent";
@@ -99,6 +108,8 @@ const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.R
 /** Changes since your last commit (Labs, ./gitchanges): the panel, and the file against that commit under Diff. */
 const LazyChangedFiles = lazyModule(() => import("./gitchanges/ChangedFiles").then((m) => m.ChangedFiles));
 const LazyCommitDiff = lazyModule(() => import("./gitchanges/CommitDiff").then((m) => m.CommitDiff));
+const LazyReviewPane = lazyModule(() => import("./gitchanges/ReviewPane").then((m) => m.ReviewPane));
+const LazyEarlierVersions = lazyModule(() => import("./gitchanges/EarlierVersions").then((m) => m.EarlierVersions));
 /** Write beside the preview (Labs, ./beside): loads the first time Both shows. */
 const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) => m.BesidePane));
 /** Comments on a line (Labs, ./comments): loads with its switch, in a team workspace or project. */
@@ -114,6 +125,8 @@ const LazyChangesView = lazyModule(() => import("./commit/ChangesView").then((m)
 /** Run and fix (Labs, ./run): the list to pick from and the results load with the first press. */
 const LazyRunPicker = lazyModule(() => import("./run/RunPicker").then((m) => m.RunPicker));
 const LazyRunResults = lazyModule(() => import("./run/RunViews").then((m) => m.RunResults));
+/** Where you left off in the code (Labs, ./leftoff): loads when there is something to say. */
+const LazyLeftOff = lazyModule(() => import("./leftoff/LeftOffCard").then((m) => m.LeftOffCard));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
 const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; stain?: readonly StainMark[] }>(() => import("./markdown").then((m) => function Markdown({ text, onLink, stain }) {
   const link = useRef(onLink);
@@ -179,7 +192,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
 
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
-type Pos = { line?: number; column?: number; top?: number };
+type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
 /** What the file's place shows: a mode, or the grid of a .csv or .tsv in place of Edit (Labs, grid/link.ts). */
 type Shown = Mode | "table";
@@ -367,7 +380,11 @@ export function App() {
   const textShows = useRef(false);
   /** Changes since your last commit (Labs, ./gitchanges): what git says of the folder, only read, and the texts the marks count from. */
   const frontFile = tabs.find((t) => t.path === active && t.kind === "text" && !t.draft && !t.unavailable)?.path ?? null;
-  const git = useGitChanges({ front: frontFile, files: tabs, taken: folderGone, other: quick || find !== null || parts !== null || lines.open, onShow: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); lines.close(); } });
+  /** The file whose earlier versions are listed. */
+  const [versions, setVersions] = useState<string | null>(null);
+  const git = useGitChanges({ front: frontFile, files: tabs, taken: folderGone, other: quick || find !== null || parts !== null || versions !== null || lines.open, onShow: () => { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); lines.close(); leaveChanges.current(); } });
+  const leaveReview = git.look.leave, closeChanged = git.close;
+  useEffect(() => setVersions((v) => (v === active ? v : null)), [active]);
   const changes = useChanges(view, activeRef, active, textShows, git.bases);
   /**
    * Counts each time the folder was taken back or put back. A read begun under one count (Quick Open's index, Find in Files, a
@@ -396,6 +413,10 @@ export function App() {
   const recentFiles = useMemo(() => new RecentStore(mini.kv), []);
   /** Where each file was left (leftAt.ts), and until when a file just shown is still being scrolled to its place. */
   const left = useMemo(() => new LeftStore(mini.kv), []), settling = useRef(0);
+  /** Files that changed since they were left: the line the person was at then, and where that line is now. */
+  const shifted = useRef(new Map<string, { was: number; now: number }>());
+  /** The line edited last and when the Editor was last used here (lastWork.ts), for the project widget and "Where you left off". */
+  const lastWork = useMemo(() => new LastWorkStore(mini.kv, () => !takenRef.current.includes(STORAGE_CAP)), []);
   /** The newest few recent files, for the welcome screen while no tab is open; tagged with the workspace they were read for. */
   const [recentShown, setRecentShown] = useState<{ ws: string; files: RecentFile[] } | null>(null);
   const [restored, setRestored] = useState(0);
@@ -421,10 +442,17 @@ export function App() {
   const autoFailed = useRef(new Set<string>());
   const autosaver = useMemo(() => new Autosaver((path) => { void save(false, path); }, AUTOSAVE_PAUSE_MS), []);
 
+  /** Back and forward (./trail): the places the person was before each jump. */
+  const trail = useTrail({
+    view, front: activeRef, shows: (p) => states.current.has(p), usable: (p) => !p.startsWith("draft:") || tabsRef.current.some((t) => t.path === p),
+    open: (p, at) => openFile(p, at), moved: () => namesRef.current.moved(),
+  });
+
   // ------------------------------------------------------------------ editor view
   const cbs = useRef({
+    onJump: (from: { line: number; column: number; text: string }) => { if (modeRef.current === "edit") trail.jumped(from); },
     onEdits: (_v: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text) => {
-      const p = activeRef.current; if (p) seamFollow.current.edited(p, edits, from, to);
+      const p = activeRef.current; if (p) { seamFollow.current.edited(p, edits, from, to); trail.edited(p, edits, from, to); }
       // A drawn rewind follows edits to its file: the field carries the marks along with their lines at once, and a moment
       // after the last edit they are worked out again from the new text (`redrawGhost`).
       const g = ghostRef.current;
@@ -439,6 +467,7 @@ export function App() {
       const t = tabsRef.current.find((x) => x.path === p);
       if (t && t.dirty !== dirty) patchTab(p, { dirty });
       const ws = wsRef.current;
+      if (dirty) lastWork.edited(p, spotOf(p, v.state.doc, v.state.selection.main.head));
       saver.schedule(ws, p, () => draftSource(ws, p));
       if (autosaveOn()) autosaver.touch(p);
       cursor.total(v.state.doc.lines);
@@ -474,6 +503,8 @@ export function App() {
   /** Keep a second file in view (Labs, ./twofiles): a file beside the one being edited, read only. */
   const two = useTwoFiles({ area: bodyRef, tabs, taken: folderGone, view, active: activeRef, docOf: (p) => stateOf(p)?.doc });
   const neighbours = useNeighbours();
+  /** The scripts a package.json, a Makefile or a file like them names, each one press from Terminal's prompt (./scripts). */
+  const scripts = useScripts(view, activeRef, frontFile, neighbours, !folderGone);
   const fileMenu = useFileMenu(neighbours.look);
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
@@ -506,9 +537,10 @@ export function App() {
   const keepPlace = () => {
     const path = activeRef.current, v = view.current;
     if (!path || !v || !states.current.has(path)) return;
-    const { head } = v.state.selection.main, line = v.state.doc.lineAt(head), box = v.scrollDOM;
+    const { head } = v.state.selection.main, box = v.scrollDOM;
     const top = box.clientHeight > 0 && Date.now() > settling.current ? v.state.doc.lineAt(v.lineBlockAtHeight(box.getBoundingClientRect().top - v.documentTop).from).number : undefined;
-    left.keep(wsRef.current, path, { line: line.number, column: head - line.from + 1, top }, !takenRef.current.includes(STORAGE_CAP));
+    left.keep(wsRef.current, path, { ...spotOf(path, v.state.doc, head), top }, !takenRef.current.includes(STORAGE_CAP));
+    lastWork.use();
   };
   const placeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** The cursor or the scroll moved: noted once it rests, so a window that goes away without a word loses little. */
@@ -549,7 +581,7 @@ export function App() {
     el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
   }, [active, tabs.length]);
   useScrollEdges(tabStrip, tabs.length, "x");
-  useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); clearTimeout(placeTimer.current); keepPlace(); void left.flush(); stash(); view.current?.destroy(); view.current = null; }, []);
+  useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); clearTimeout(placeTimer.current); keepPlace(); void left.flush(); lastWork.flush(); stash(); view.current?.destroy(); view.current = null; }, []);
 
   /** Review and commit (Labs, ./commit): asking for a file puts the Changes view away. Set where the feature is, below. */
   const leaveChanges = useRef<() => void>(() => {});
@@ -557,7 +589,7 @@ export function App() {
   const activate = useCallback((path: string | null, at?: Pos, late = false) => {
     if (!mounted.current) return;
     keepPlace();
-    if (!late) { picks.current++; leaveChanges.current(); }
+    if (!late) { picks.current++; leaveChanges.current(); trail.leaving(path, at); }
     if (view.current) loadedEditorCore()?.putCardsAway(view.current);
     stash();
     activeRef.current = path; setActive(path); setSel(null); setParts(null);
@@ -583,7 +615,7 @@ export function App() {
           const ln = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines));
           const head = Math.min(ln.to, ln.from + Math.max(0, (column ?? 1) - 1));
           const first = at.top ? v.state.doc.line(Math.min(at.top, v.state.doc.lines)).from : null;
-          v.dispatch({ selection: core.EditorSelection.cursor(head), effects: first === null ? core.EditorView.scrollIntoView(head, { y: "center" }) : core.EditorView.scrollIntoView(first, { y: "start", yMargin: 0 }) });
+          trail.quietly(() => v.dispatch({ selection: core.EditorSelection.cursor(head), effects: first === null ? core.EditorView.scrollIntoView(head, { y: "center" }) : core.EditorView.scrollIntoView(first, { y: "start", yMargin: 0 }) }));
           v.focus();
         };
         // A jump to a line always lands in the editor; when another mode was showing, wait until the editor is laid out again.
@@ -715,7 +747,10 @@ export function App() {
     await places;
     checkContext();
     if (tabsRef.current.some((t) => t.path === path)) return null;
-    const s = cursorAt(newState(core, restore ? restore.text : text, lang, path), left.of(path));
+    const made = newState(core, restore ? restore.text : text, lang, path), was = left.of(path), at = was && spotNow(was, made.doc);
+    // The file changed since: its place goes with the line it was at (sameLine.ts).
+    if (was && at && at.line !== was.line) { shifted.current.set(path, { was: was.line, now: at.line }); left.keep(ws, path, at, !takenRef.current.includes(STORAGE_CAP)); } else shifted.current.delete(path);
+    const s = cursorAt(made, at);
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
     const dirty = !s.doc.eq(disk);
     states.current.set(path, s); saved.current.set(path, disk); noteEnding(path, text); changes.begin(path, disk);
@@ -748,7 +783,7 @@ export function App() {
     const seq = contextSeq.current;
     let path: string;
     try { path = isFullPath(input) ? await openPath(input, (p) => mini.fs.stat(p)) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
-    setQuick(false); setFind(null);
+    setQuick(false); setFind(null); setVersions(null); leaveReview();
     // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
     const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
     if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); noteOpened(); return path; }
@@ -785,10 +820,12 @@ export function App() {
     const canActivate = () => !activeRef.current || picks.current === pick;
     // A file that cannot be read is skipped; an editor that cannot be loaded is not a reason to forget the file.
     /** The front file's cursor as the tabs remember it, with the lines that were on screen when they were kept for that same line. */
-    const frontAt = (path: string, s: Pos): Pos => { const kept = left.of(path); return { line: s.line, column: s.column, top: kept?.line === s.line ? kept?.top : undefined }; };
+    const frontAt = (path: string, s: Pos): Pos => { const kept = left.of(path), moved = shifted.current.get(path), line = moved && moved.was === s.line ? moved.now : s.line; return { line, column: s.column, top: kept?.line === line ? kept?.top : undefined }; };
     const skip = (e: unknown): null => { if (e instanceof EditorCoreError) throw e; return null; };
     try {
-      const s = await openTabs.load(wsRef.current, mini.settings?.["general.reopenWindowsAndTabs"] !== false); // host kv: async, may fail (then nothing is restored)
+      const kept = openTabs.load(wsRef.current, mini.settings?.["general.reopenWindowsAndTabs"] !== false);
+      void lastWork.open(wsRef.current, kept);
+      const s = await kept; // host kv: async, may fail (then nothing is restored)
       if (!s || !live(seq)) return;
       const seen = new Set<string>();
       const orderedPaths = s.paths.map((p) => { try { return relPath(p); } catch { return ""; } }).filter((p) => { if (!p || seen.has(p)) return false; seen.add(p); return true; });
@@ -846,6 +883,17 @@ export function App() {
       if (live(seq)) { restoreOwed.current = true; setError(explain(e)); }
     } finally { if (live(seq) && !restoreOwed.current) { restoring.current = false; setRestored((n) => n + 1); } }
   }, [activate, loadTabRecord, openTabs, revealInTree]);
+
+  /** Where you left off in the code (Labs, ./leftoff): after a break, where the person stopped, once. */
+  const launched = useRef<Promise<boolean>>(Promise.resolve(false));
+  const leftOff = useLeftOff({
+    work: lastWork, launched: () => launched.current, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, docOf: (p) => stateOf(p)?.doc,
+    go: async (path, line) => {
+      await openFile(path);
+      const doc = stateOf(path)?.doc;
+      if (line && doc && activeRef.current === path) activate(path, line(doc));
+    },
+  });
 
   // Remember the open files, the one in front and its cursor, per workspace (session.ts: debounced, written to host kv).
   // `restored` re-runs this once the restore is over, so tabs opened while the read was out are remembered too.
@@ -1256,6 +1304,7 @@ export function App() {
     });
     moveKeys(states.current, from, to); moveKeys(saved.current, from, to);
     closed.current.moved(from, to);
+    trail.renamed((p) => movedPath(p, from, to) ?? p);
     tabsRef.current = next; setTabs(next);
     const front = activeRef.current === null ? null : movedPath(activeRef.current, from, to);
     if (front !== null) {
@@ -1282,6 +1331,7 @@ export function App() {
     refreshTree();
     void recentFiles.moved(ws, from, to);
     left.moved(from, to);
+    lastWork.moved(from, to);
     void followMove({ workspace: ws, from, to }).then(() => act.current.refreshPlaces()).catch(() => {});
   };
 
@@ -1372,7 +1422,7 @@ export function App() {
         const clean = current.doc.eq(state.doc);
         store.created(wsRef.current, path);
         states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc); changes.begin(path, state.doc);
-        seamFollow.current.rename(draftPath, path); two.renamed(draftPath, path); names.renamed(draftPath, path);
+        seamFollow.current.rename(draftPath, path); two.renamed(draftPath, path); trail.renamed((p) => (p === draftPath ? path : p));
         tabsRef.current = tabsRef.current.map((t) => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t);
         setTabs(tabsRef.current);
         if (activeRef.current === draftPath) { activeRef.current = path; setActive(path); }
@@ -1415,6 +1465,13 @@ export function App() {
     void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) })
       .then((path) => { if (source && live(seq) && openedFrom.current.note(path, source) && pinsRef.current.has(path)) void act.current.refreshPlaces(); })
       .catch(() => {});
+  };
+
+  /** `show.changes`: the changes since the last commit, these files first (./gitchanges). */
+  const showChanges = async (data: unknown) => {
+    const { paths, title } = changesToShow(data), seq = contextSeq.current;
+    const asked = await askedPaths(paths, (p) => mini.fs.stat(p));
+    if (live(seq)) git.showAsked(asked, title);
   };
 
   /** A change the Agent proposed (review.ts): shown read-only, once per id; refused for another workspace or project. */
@@ -1499,6 +1556,7 @@ export function App() {
   const openParts = (): boolean => {
     const path = activeRef.current;
     if (!partsOn.current || !path || !view.current || modeRef.current === "preview" || modeRef.current === "diff" || !tabsRef.current.some((t) => t.path === path && t.kind === "text")) return false;
+    if (parts === null) trail.hold();
     setQuick(false); setFind(null); setAskMenu(null); setMoreMenu(null); setParts(path);
     return true;
   };
@@ -1554,6 +1612,9 @@ export function App() {
   });
   leaveChanges.current = commits.leave;
   useEffect(() => { if (commits.open && compactRef.current) setShowTree(false); }, [commits.open]);
+  useEffect(() => { if (commits.open) { closeChanged(); leaveReview(); setVersions(null); } }, [commits.open]);
+  /** From the review on to the commit, where the Changes view is on. */
+  const goCommit = commits.on ? () => { closeChanged(); leaveReview(); commits.show(); } : undefined;
 
   /** Go to where a name is defined (Labs, ./names): its keys and presses, the places jumped from, and the list that is open. */
   const names = useNames({
@@ -1561,6 +1622,7 @@ export function App() {
     editing: () => modeRef.current === "edit" && !!tabsRef.current.some((t) => t.path === activeRef.current && t.kind === "text"), replaceOn: !!replaceFiles,
     find: (text, next) => { if (next !== undefined && replaceFiles) { replaceFiles.memory.open = true; replaceFiles.memory.text = next; } setQuick(false); setParts(null); setFind(text); },
     clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); },
+    back: () => { void trail.go(-1); }, before: () => { const s = trail.next(-1); return s && { ...s, name: tabsRef.current.find((t) => t.path === s.path)?.name ?? basename(s.path) }; },
   });
   const namesRef = useRef(names); namesRef.current = names;
 
@@ -1614,6 +1676,7 @@ export function App() {
    */
   const followMove = (move: KinMove): Promise<void> => {
     const kv = mini.kv, seq = contextSeq.current, ws = wsRef.current;
+    if (move.workspace === ws) trail.renamed((p) => (tabsRef.current.some((t) => t.path === p) ? p : movedPath(p, move.from, move.to) ?? p));
     if (!kv || move.workspace !== ws) return Promise.resolve();
     return inTurn(async () => {
       if (!live(seq)) return;
@@ -1917,11 +1980,13 @@ export function App() {
     view, front: activeRef, tabs: tabsRef, states, saved, shows: textShows, save: (path) => save(false, path, true), open: openFile, ask: (s) => { void askAbout("fix", s); },
     refusal: () => (noWorkspace ? "There is no workspace folder yet, so there is nothing to run." : folderTaken() ? "The Editor can't save or read this folder until access comes back, so nothing was run." : null),
   }, active, quick || find !== null || parts !== null);
+  /** Errors from your last run, in the code (Labs, ./runerrors): what the last command in Terminal named, marked in the files. One that Run and fix started is its own to show. */
+  const runErrors = useRunErrors({ view, active: activeRef, front: active, files: tabs, desk: run.desk, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, open: (p, at) => openFile(p, at) });
   runSaved.current = run.saved;
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename });
-  act.current = { openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename };
+  const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename });
+  act.current = { openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -2128,7 +2193,17 @@ export function App() {
     const draft = !!(launch as { draft?: unknown } | null | undefined)?.draft;
     if (draft) act.current.openParams(launch);
     const tabsBack = loadDir("").then(() => act.current.restoreTabs(draft)).catch(() => {});
-    void tabsBack.then(() => { if (!draft) act.current.openParams(launch); }).finally(() => void act.current.refreshPlaces());
+    // Mini keeps what a view was opened for and says it again after a restart. The Editor went there then; now the person goes
+    // back to where they were in the file since (leftAt.ts), unless tabs do not come back at all.
+    const instance = () => { try { return mini.view.instance; } catch { return undefined; } }, mark = askMark(instance(), launch);
+    launched.current = tabsBack.then(async () => {
+      if (draft) return true;
+      if (mark && mini.settings?.["general.reopenWindowsAndTabs"] !== false && await lastWork.askedBefore(mark)) return false;
+      lastWork.asksFor(mark);
+      act.current.openParams(launch);
+      return !!mark;
+    });
+    void launched.current.finally(() => void act.current.refreshPlaces());
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
     // Open files are always probed on show (a change made while parked must show); the folder listings only when it was parked long enough for them to have moved.
@@ -2143,7 +2218,7 @@ export function App() {
       if (parked >= RELIST_AFTER_PARKED_MS) reloadTree(false);
     });
     const onFocus = () => { if (!hidden) void checkExternal(); };
-    const onHide = () => { gridLink.commit(); saver.flush(); openTabs.flush(); keepPlace(); void left.flush(); };
+    const onHide = () => { gridLink.commit(); saver.flush(); openTabs.flush(); keepPlace(); void left.flush(); lastWork.flush(); };
     // A parked frame can be the only copy of an unsaved edit. Acknowledge only after
     // the host has stored the exact document revisions we saw when asked.
     const offCheckpoint = mini.handle("view.checkpoint.v1", async () => {
@@ -2166,7 +2241,7 @@ export function App() {
       gridLink.commit(); grid.clear();
       saver.flush(); // drafts of the workspace being left, under its own key
       autosaver.clear(); autoFailed.current.clear(); // a wait started in the workspace being left must not save in the next
-      keepPlace(); void left.flush();
+      keepPlace(); void left.flush(); lastWork.flush();
       openTabs.flush(); // its open tabs too, still addressed to it (expectedWorkspace) before wsRef moves on
       restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
       restoreOwed.current = false; owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
@@ -2177,11 +2252,11 @@ export function App() {
       if (nextWs !== wsRef.current) { setTaken([]); setHeld(null); }
       wsRef.current = nextWs;
       askSeq.current++;
-      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); indents.now()?.clear(); closed.current.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); indents.now()?.clear(); closed.current.clear(); trail.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null; namesRef.current.clear();
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
-      setFind(null); setQuick(false); setParts(null); setAskMenu(null); setMoreMenu(null); setAddOnMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
+      setFind(null); setQuick(false); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); setAddOnMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
@@ -2196,13 +2271,18 @@ export function App() {
     const offIntent = mini.on("intent", (i) => {
       if (i.intent === "open.url") void tabsBack.then(() => act.current.openFileUrl((i.data as { url?: unknown }).url));
       else if (i.intent === "open.file") void tabsBack.then(() => act.current.openParams({ ...i, ...fileToOpen(i.data) })); // `i` itself says who sent it (Kin)
+      else if (i.intent === "show.changes") void tabsBack.then(() => act.current.showChanges(i.data));
       else if (i.intent === "share.text") act.current.openDraft(i.data);
     });
     // New params for a view that is already open (the shell's search, another app's "open at line").
     const offCmd = mini.on("command", (c) => {
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === BRING_BACK && dropped.current !== null) void act.current.reopenClosed(dropped.current);
-      if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params ?? c.args);
+      if (c.name === "view.params") {
+        const params = (c.args as { params?: unknown } | undefined)?.params ?? c.args;
+        lastWork.asksFor(askMark(instance(), params));
+        act.current.openParams(params);
+      }
     });
     const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number; review?: unknown }) => {
       if (input.review !== undefined) return act.current.showReview(input.review);
@@ -2244,7 +2324,7 @@ export function App() {
   // Edits made elsewhere (the agent, a terminal) show up as they happen: the host reports changes in the folders of the open
   // files, the workspace root and the expanded tree folders, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
   // have to trigger by switching away and back.
-  const followedFolders = useMemo(() => JSON.stringify([...new Set([...followSet([...tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), ...two.folder], expanded), ...commits.folders])]), [tabs, expanded, two.folder, commits.folders]);
+  const followedFolders = useMemo(() => JSON.stringify([...new Set([...followSet([...tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), ...two.folder, ...(git.look.file ? [dirname(git.look.file.path)] : [])], expanded), ...commits.folders])]), [tabs, expanded, two.folder, commits.folders, git.look.file?.path]);
   const liveWatches = useRef<ReturnType<typeof watchFolders> | null>(null);
   /** `listingMoved`: a file appeared or went in a watched folder, so the tree and the file index are stale too. */
   const onWatched = useRef<(listingMoved: boolean) => void>(() => {});
@@ -2328,6 +2408,7 @@ export function App() {
   const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain;
   if (shown === "table") modeRef.current = "table";
   const showEditor = isText && shown === "edit";
+  const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
   const { desk: comments, open: commentsOpen } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
   /** The last commit is a choice only where there is one. */
   const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
@@ -2345,6 +2426,8 @@ export function App() {
     else if (shown === "table") gridLink.focus(true);
     else (row ?? near(".welcome .btn.primary") ?? near('.phead button[aria-label="More"]'))?.focus();
   });
+  const placeBack = moreMenu ? trail.next(-1) : null, placeAhead = moreMenu ? trail.next(1) : null;
+  const placeWords = (s: { path: string; line: number }) => `${tabs.find((t) => t.path === s.path)?.name ?? basename(s.path)}, line ${s.line}`;
   const lastClosed = moreMenu ? closed.current.last(tabs.map((t) => t.path)) : undefined;
   const pinnedNow = !!tab && pins.has(tab.path);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.
@@ -2419,10 +2502,10 @@ export function App() {
   }, [shown, diffBase, active, tab?.mtime, checkpointAttempt]);
 
   /** Open a file that changed since the last commit, at its first change; a new folder opens in Files. */
-  const openChanged = async (f: ChangedFile) => {
+  const openChanged = async (f: ChangedFile, at?: number) => {
     git.close();
     if (f.kind === "folder") { mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: f.path.replace(/\/$/, "") } }); return; }
-    const seq = contextSeq.current, pick = picks.current, line = await git.placeOf(f);
+    const seq = contextSeq.current, pick = picks.current, line = at ?? await git.placeOf(f);
     if (!live(seq) || pick !== picks.current) return; // something else was opened meanwhile
     const now = stateOf(f.path)?.doc, disk = saved.current.get(f.path);
     await openFile(f.path, line ? { line: now && disk && !now.eq(disk) ? lineNow(disk.toString(), now.toString(), line) : line } : undefined).catch(() => {});
@@ -2535,6 +2618,15 @@ export function App() {
   if (stainHere && !review) notices.push(
     <p key="stain" class="ed-stain-here" role="note" title={isMd ? "The Agent wrote these here from web pages. Switch to Preview to see each one." : "The Agent wrote these here from web pages."}>{stainHere}</p>,
   );
+  // Rows of More that other places offer as well (a shortcut, the status bar, the file list). With the rows about git there they wait behind one row, so the menu stays short.
+  const rare = moreMenu ? {
+    steps: showEditor && changes.on && changes.count.now() > 0 && <>
+      <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
+      <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
+    </>,
+    create: <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>,
+    keys: showEditor && <MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem>,
+  } : {};
   // "N more notices" opens the rest for this file only; another file starts calm again.
   const noticesOpen = allNoticesFor !== undefined && allNoticesFor === (tab?.path ?? null);
 
@@ -2570,7 +2662,7 @@ export function App() {
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 330), y: r.bottom + 6 })); }} />}
           <IconButton icon="search" label="Quick open" shortcut="Mod+P" onClick={() => void openQuick()} />
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
-            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); if (moreMenu) setMoreMenu(null); else openMore({ x: Math.max(8, r.right - 248), y: r.bottom + 6 }); }} />
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); if (moreMenu) setMoreMenu(null); else openMore({ x: Math.max(8, r.right - 272), y: r.bottom + 6 }); }} />
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
@@ -2631,9 +2723,10 @@ export function App() {
                   <Button kind="primary" icon="plus" onClick={openNewFile}>New file</Button>
                 </div>
               </> : <>
+                {!tabs.length && leftOff.about && <LazyLeftOff left={leftOff} allChanges={git.offered ? git.show : undefined} />}
                 <p class="welcome-s">{showTree ? <>Pick a file from the sidebar, or press {formatShortcut("Mod+Shift+F")} to find text in files.</> : <>Press {formatShortcut("Mod+Shift+F")} to find text in files.</>}</p>
                 <div class="welcome-a">
-                  <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
+                  <Button kind={!tabs.length && leftOff.about?.edit ? undefined : "primary"} icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
                 {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
                   <WelcomeFiles recent={recentShown.files.map((f) => f.path)} onOpen={(path) => void openFile(path).catch(() => {})} />
@@ -2642,6 +2735,7 @@ export function App() {
             </div></div>
           )}
 
+          {tab && leftOff.about && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
           {tab && shown === "preview" && (
             <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
@@ -2655,7 +2749,7 @@ export function App() {
 
           {tab && shown === "diff" && (
             <div class="ed-pane">
-              <div class="pane-bar">
+              <div class="pane-bar diff-bar">
                 <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }, ...(git.ready && frontFile ? [{ value: "commit" as const, label: "Last commit" }] : [])]} value={diffBase} onChange={setDiffBase} />
                 <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "commit" ? `Last commit → saved file${dirtyTab ? ", without your unsaved edits" : ""}` : diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
                 <span class="grow" />
@@ -2678,7 +2772,7 @@ export function App() {
             </div>
           )}
 
-          {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => setParts(null)} />}
+          {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
           {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
           {showEditor && sel && !lines.open && !quick && !parts && find === null && !names.panel && (
             <Toolbar roving={false} surface role="toolbar" label={tab && isMarkdownPath(tab.path) ? "Selection" : comments ? "Selected lines" : "Ask Agent about the selection"} class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
@@ -2694,7 +2788,9 @@ export function App() {
           {run.picker && <LazyRunPicker run={run} desk={run.desk} held={viewsHeld} onLibrary={openLibrary} />}
           {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
           <NamesPanel names={names} front={active} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
-          {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onOpen={(f) => void openChanged(f)} />}
+          {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onCommit={goCommit} onOpen={(f) => void openChanged(f)} />}
+          {versions !== null && versions === active && view.current && <LazyEarlierVersions key={versions} path={versions} view={view.current} unsaved={!!dirtyTab} onClose={() => setVersions(null)}
+            onUsed={(when) => { setVersions(null); setMode("edit"); mini.ui.toast(`The version from ${when} is in the editor${autosaveOn() ? "" : ", not saved yet"}`); requestAnimationFrame(() => view.current?.focus()); }} />}
           {find !== null && <LazyFindInFiles initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
@@ -2705,11 +2801,14 @@ export function App() {
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
           {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          <LastRunStatus runs={runErrors} />
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
+          {git.look.paused !== null && !git.look.on && !git.shown && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
           <RunStatus run={run} />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
+        {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
       </main>
       {comments && commentsOpen && <LazyCommentsPanel desk={comments} compact={compact} />}
 
@@ -2722,12 +2821,16 @@ export function App() {
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
         </Popover>
       )}
-      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={openRename} onCloseTab={closeTab} onClose={fileMenu.close} />}
+      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={(path, folder) => openRename(path, folder, !fileMenu.at?.tab)} onCloseTab={closeTab} onClose={fileMenu.close} />}
       {moreMenu && (
-        <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
+        <Popover x={moreMenu.x} y={moreMenu.y} width={272} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}
+          {git.ready && frontFile && view.current && <MenuItem icon="clock" onClick={() => { setMoreMenu(null); setVersions(frontFile); }}>Earlier versions</MenuItem>}
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
+          {placeBack && <MenuItem icon="left" shortcut={formatShortcut(backKey())} sub={placeWords(placeBack)} onClick={() => { setMoreMenu(null); void trail.go(-1); }}>Back</MenuItem>}
+          {placeAhead && <MenuItem icon="right" shortcut={formatShortcut(forwardKey())} sub={placeWords(placeAhead)} onClick={() => { setMoreMenu(null); void trail.go(1); }}>Forward</MenuItem>}
+          {scriptHere && <MenuItem icon="term" sub={`${scriptHere.command}, to run with Enter`} onClick={() => { setMoreMenu(null); scripts.put(scriptHere); }}>Put this script in Terminal</MenuItem>}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
@@ -2735,15 +2838,14 @@ export function App() {
           {lines.on && showEditor && isText && <MenuItem onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}
           {run.on && <MenuItem icon="play" shortcut={formatShortcut("Shift+F9")} onClick={() => { setMoreMenu(null); run.openPicker(); }}>Run…</MenuItem>}
           {showEditor && changes.on && changes.count.now() > 0 && <>
-            <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
-            <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
+            {!git.ready && rare.steps}
             {!changes.fromCommit() && <MenuItem onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>}
           </>}
           {comments && showEditor && <MenuItem icon="chat" shortcut={formatShortcut(COMMENT_KEY)} onClick={() => { setMoreMenu(null); comments.compose(); }}>Comment on this line</MenuItem>}
           {comments && <MenuItem check={commentsOpen} onClick={() => { setMoreMenu(null); comments.togglePanel(); }}>Comments</MenuItem>}
           {two.on && tab && two.path !== tab.path && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.keep(tab.path); view.current?.focus(); }}>Keep this file beside</MenuItem>}
           {two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>}
-          <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
+          {!git.ready && rare.create}
           {lastClosed && <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} onClick={() => { setMoreMenu(null); void reopenClosed(lastClosed.id); }}>Reopen {lastClosed.name}</MenuItem>}
           {tab && !tab.draft && !tab.unavailable && <MenuItem icon="edit" shortcut="F2" onClick={() => { setMoreMenu(null); openRename(tab.path); }}>Rename file</MenuItem>}
           {tab && !tab.draft && <PathRows path={tab.path} to={neighbours} run={(fn) => () => { setMoreMenu(null); fn(); }}
@@ -2752,7 +2854,8 @@ export function App() {
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
           </>}
-          {showEditor && <MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem>}
+          {!git.ready && rare.keys}
+          {git.ready && <MoreRows>{rare.steps}{rare.create}{rare.keys}</MoreRows>}
           {runnable.length > 0 && <MenuSep />}
           {runnable.length > ROWS_INLINE
             ? <MenuItem icon="plus" sub={String(runnable.length)} onClick={() => { setAddOnMenu(moreMenu); setMoreMenu(null); }}>Commands from add-ons…</MenuItem>

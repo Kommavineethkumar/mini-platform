@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1199,6 +1199,10 @@
             "maxLength": 40,
             "minLength": 1,
             "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "due": {
+            "type": "boolean",
+            "description": "Mini's own window sends this at the moment a countdown ends, so the reminder is shown and taken off. Before that moment nothing happens."
           }
         },
         "required": [
