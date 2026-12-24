@@ -1,4 +1,7 @@
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
 import type { ComponentChildren } from "preact";
@@ -28,7 +31,7 @@ const CHOOSE_FROM = 5;
 /** As much of a search as stands on the button that adds it. */
 const UNKNOWN_MAX = 60;
 
-type Open = { kind: "add"; /** What a search did not find, to begin with. */ text?: string } | { kind: "import" | "export" | "deleted" } | { kind: "edit"; row: Row };
+type Open = { kind: "add"; /** What a search did not find, to begin with. */ text?: string } | { kind: "export" | "deleted" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "edit"; row: Row };
 type Tab = "open" | "finished";
 
 const titleOf = (params: unknown): string | null => { const id = (params as { title?: unknown } | null | undefined)?.title; return typeof id === "string" && id ? id : null; };
@@ -86,6 +89,12 @@ export function App() {
   const none = !!list && !rows.length;
   useEffect(() => { if (none) focusFirst(); }, [none]);
   useEffect(() => onStartWith(mini, "first", () => { focusFirst(); }), []);
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (!list) return false;
+    if (dialog?.kind !== "import" && (dialog || windowOpen())) return "Finish what is open in Watch and read first.";
+    setDialog({ kind: "import", brought: files });
+    return undefined;
+  });
   useEffect(() => mini.on("params", (p) => { const id = titleOf(p); if (id) setOpenId(id); }), []);
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, rows.length ? list.summary : undefined); }, [list]);
   useEffect(() => setPicked(null), [key]);
@@ -225,7 +234,7 @@ export function App() {
         dialog.kind === "add" ? <AddDialog {...adding} start={dialog.text} onClose={close} />
         : dialog.kind === "edit" ? <EditDialog row={dialog.row} usual={usual} today={today} onSave={(f) => edit(dialog.row, f)} onClose={close} />
         // An import that was taken back takes the older line that offers its Undo along.
-        : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
+        : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} brought={dialog.brought} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
         : dialog.kind === "export" ? <ExportDialog rows={rows} today={today} onSay={say} onClose={close} />
         : <DeletedDialog onRestore={async (id) => { await watchread.call("watchread.restore.v1", { ids: [id] }); setToasts([]); await reload(); }} onClose={close} />
       )}

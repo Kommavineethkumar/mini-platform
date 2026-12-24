@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Exercise } from "../src/exercises";
-import { LINE_MAX, readLine } from "../src/line";
+import { exampleIn, LINE_MAX, readLine } from "../src/line";
 import { setsText } from "../src/sets";
 
 const KG = { weight: "kg", distance: "km" } as const, TODAY = "2026-12-23";
@@ -69,6 +69,19 @@ describe("the line", () => {
     "yoga 40m": "Yoga: 40 min",
     "sun salutations 10 min": "Sun salutations*: 10 min",
   }));
+  it("reads a time in words", () => all({
+    "went swimming for half an hour": "Swim: 30 min",
+    "walked an hour": "Walk: 1 h",
+    "yoga for an hour and a half": "Yoga: 1 h 30 min",
+    "cycled an hour and 10 min": "Cycle: 1 h 10 min",
+    "rowed for a quarter of an hour": "Rowing machine: 15 min",
+    "ran 8 km in three quarters of an hour": "Run: 8 km in 45 min",
+  }));
+  it("gives its examples in the person's own units", () => {
+    const LB = { weight: "lb", distance: "mi" } as const;
+    expect(say("leg day", [], LB)).toBe("? Add how much, like bench press 135 lb 3x8 or ran 3 miles in 28 min.");
+    expect(say(exampleIn(LB), [], LB)).toBe("Run: 3 mi in 28 min");
+  });
   it("takes several exercises, and keeps other words as a note", () => all({
     "ran 5 km in 28 min and bench 60 3x8 on monday": "Run: 5 km in 28 min | Bench press: 60 kg × 8, 8, 8 | 2026-12-21",
     "squat 3x8, bench 60 3x8, plank 1 min 30": "Squat: 8, 8, 8 reps | Bench press: 60 kg × 8, 8, 8 | Plank: 1 min 30 s",
