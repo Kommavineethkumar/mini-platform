@@ -1408,7 +1408,10 @@ export type BridgeMessage =
   // App → shell: the app's own navigation bar for the top band (`./toolbar`, docs/design/browser-chrome-in-topbar.md). `state: null` takes it back;
   // `toolbar.omnibox` asks the band to open its address field. The shell answers nothing; it sends `command`s named `toolbar.*` for presses.
   | { mini: 1; type: "toolbar.state"; state: ToolbarState | null }
+  // `toolbar.page` (`focus`): a menu, a dialog or Find closed, so the page this view shows gets the keyboard back; `button`: the band
+  // button that was pressed by key to open it does. `shown`: a page came up, which gets it only when no control has it.
   | { mini: 1; type: "toolbar.omnibox"; op: "focus" }
+  | { mini: 1; type: "toolbar.page"; op: "focus" | "button" | "shown" }
   // App → shell: a context menu at `x`,`y` (iframe coordinates, default 24,24). With an `id` the shell answers `commandResult {re: id, output: {selected: <item id> | null}}`.
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result. `place` (Living seams, labs) is where in

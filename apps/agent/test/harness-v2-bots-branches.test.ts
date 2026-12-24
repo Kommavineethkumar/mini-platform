@@ -301,7 +301,7 @@ describe("idempotency and runs per hour", () => {
     let admitted = 0;
     for (let i = 0; i < MAX_IDEMPOTENCY_ENTRIES + 20; i++) {
       const c = await claimTriggerIdempotency(kv, "bot", `n${i}`, t + i);
-      if (c.claimed) (admitted++, await recordTriggerIdempotency(kv, "bot", `n${i}`, t + i, { fired: true, conversationId: "bot" }));
+      if (c.claimed) { admitted++; await recordTriggerIdempotency(kv, "bot", `n${i}`, t + i, { fired: true, conversationId: "bot" }); }
       else expect(c).toEqual({ claimed: false, full: true });
     }
     expect(admitted).toBe(MAX_IDEMPOTENCY_ENTRIES);

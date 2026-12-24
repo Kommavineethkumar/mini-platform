@@ -20,7 +20,7 @@ export function headingsToAddUnder(text: string): Heading[] {
  * stays the last line, where Stream (the Agent app) reads it. Null when there is nothing to join.
  */
 export function joinedText(current: string, c: Capture, mode: CaptureMode, line: string): string | null {
-  if (mode !== "clip" || c.quoted || cleanLine(line)) return null;
+  if (mode !== "clip" || c.quoted || c.code || cleanLine(line)) return null;
   const cite = c.doc ? docCitation(c) : provenanceLine(citation(c)), text = current.trimEnd();
   if (!cite || !text.endsWith(`\n${cite}`)) return null;
   const n = text.split("\n").length - 1, own = citesOf(text).find((k) => k.form === "source" && k.line === n)?.quotes.at(-1);

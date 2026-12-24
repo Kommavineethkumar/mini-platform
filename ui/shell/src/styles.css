@@ -75,12 +75,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead.tb-crumb:has(.ttl) .app { color: var(--muted); font-weight: var(--fw-regular); }
 /* One type scale on the band: the title in --fs-body medium, the crumb before it and the subtitle after it in --fs-body regular and muted. */
 .phead.tb-crumb .ttl { font-weight: var(--fw-medium); }
-.phead.tb-crumb .sub { font-size: var(--fs-body); font-weight: var(--fw-regular); }
-/* A long title must give way inside its band slot (.tb-title.solo is capped above), not run past it under the island: the crumb shrinks, so the title (.ttl) and subtitle end in an ellipsis. */
-.tb-title.solo > .phead.tb-crumb { flex: 0 1 auto; max-width: 100%; }
 /* Where there is little room the detail gives way first, then the title, and the app's name last: each so much sooner than the next
    that the next does not lose the part of a pixel that already draws an ellipsis. */
 .phead .sub { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 99999999 auto; }
+.phead.tb-crumb .sub { font-size: var(--fs-body); font-weight: var(--fw-regular); }
+/* A long title must give way inside its band slot (.tb-title.solo is capped above), not run past it under the island: the crumb shrinks, so the title (.ttl) and subtitle end in an ellipsis. */
+.tb-title.solo > .phead.tb-crumb { flex: 0 1 auto; max-width: 100%; }
 /* The pane's state word ("Working", "Needs you"): the same meta step as the subtitle, agent ink when it asks for you. */
 .phead .ph-state { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .phead .ph-state[data-kind="needs"] { color: var(--agent-ink); }
@@ -154,16 +154,17 @@ a.btn { text-decoration: none; }
    title is cut short instead of the pill covering the sidebar button and the bell. Never below a readable 120 px. */
 .island-wrap[data-presenter="builtin"] { max-width: max(120px, var(--tb-room-w, 100vw)); }
 /* Beside the Browser's address it says less, so that the address says more than its first letters. */
-.topband:has(.bb-left) .island { max-width: min(320px, 40vw); }
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
 .island-wrap .island { box-shadow: none; background: transparent; color: var(--ink2); }
+.topband:has(.bb-left) .island { max-width: min(320px, 40vw); }
 .island-wrap .island:hover, .island-wrap .island:focus-visible { color: var(--ink); }
 .island-wrap .island .isl-idle-t { font-weight: var(--fw-medium); }
 /* An idle island (Island.tsx marks it data-idle) is not a pill: no fill and no shadow, only a 6 px dot where the pill was. It stays
    the same button in the same place (the way into the activity list and Voice); the dot darkens under the pointer or the keyboard.
    A live microphone keeps its pill, because then the island carries the banner. */
 .island-wrap:has(> .island[data-idle]):not(:has(> .mic-live)) { background: transparent; box-shadow: none; }
+.island-wrap .voice::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 .island-wrap:has(> .island[data-idle]) .voice::before { display: none; }
 .island-wrap > .island[data-idle]:not(.rest) > svg { display: none; }
 .island-wrap > .island[data-idle]:not(.rest)::before { content: ""; inline-size: 6px; block-size: 6px; flex: none; border-radius: var(--r-round); background: var(--faint); transition: background-color var(--dur-fast) var(--ease); }
@@ -171,7 +172,6 @@ a.btn { text-decoration: none; }
 /* Voice beside Mini or an activity: uses the same --ink2 → --ink contrast so Mini and Voice read as one pill. */
 .island-wrap .voice { position: relative; min-height: var(--isl-h, 30px); min-width: var(--isl-h, 30px); border: 0; background: transparent; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 11px 0 var(--sp-25); color: var(--ink2); font-weight: var(--fw-medium); font-size: var(--fs-sm); border-radius: 0 var(--r-pill) var(--r-pill) 0; -webkit-app-region: no-drag; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .island-wrap .voice:hover, .island-wrap .voice:focus-visible { color: var(--ink); background: var(--hover); }
-.island-wrap .voice::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 /* The live microphone chip: one look for the built-in island's (.mic-live) and the shell's own over the island app (.vi-mic, voice/voice.css). */
 .mic-live, .vi-mic { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); box-sizing: border-box; border: 0; color: var(--danger-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap; cursor: default; -webkit-app-region: no-drag; }
 .mic-live .rec, .vi-mic .rec { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--danger); flex: none; animation: mic-rec 1.4s ease-in-out infinite; }
@@ -571,8 +571,8 @@ a.btn { text-decoration: none; }
 @container (min-width: 760px) { .set-layout > nav { min-width: calc(204px * var(--text-scale)); } }
 .set-layout > nav:has(.set-hits) > .mini-subnav-items { display: none; }
 .set-layout > nav:has(.set-hits) .set-search { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.set-search-f { position: relative; display: flex; align-items: center; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
-.set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
 .set-layout > nav .sec { letter-spacing: .01em; }
 .set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--c-row-hov-c, var(--hover)) !important; }
@@ -583,11 +583,11 @@ a.btn { text-decoration: none; }
 .set-layout > nav .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .set-title { margin: 0; padding: 25px var(--sp-35) var(--sp-3); font-weight: var(--fw-semibold); font-size: var(--fs-title); letter-spacing: var(--track-title); }
 .set-search { padding: 0 var(--sp-2) var(--sp-2); }
-.set-search-f { position: relative; display: flex; align-items: center; }
 .set-search-f > svg { position: absolute; left: 8px; color: var(--faint); pointer-events: none; }
 .set-search-f .inp { height: calc(var(--field-h) - 2px); padding-left: 26px; font-size: var(--field-fs); width: 100%; box-sizing: border-box; }
 .set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
 .set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); max-height: 320px; overflow-y: auto; }
+.set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
 .set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .set-hit > svg { color: var(--muted); flex: none; }
 .set-hit:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
@@ -729,7 +729,6 @@ body { overscroll-behavior: none; }
    `.panes` itself stays transparent so empty split slots and pane headers let the continuous shell plane shine through. */
 .pane { background: var(--ground); border-radius: var(--pane-r); }
 .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: var(--pane-r) 0 var(--stage-r) var(--stage-r); }
-.shell.nosb .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: 0 0 var(--stage-r) var(--stage-r); }
 .pane > .pbody { background: var(--ground); }
 .panes:not([data-cols="1"]), .panes[data-dock] { background: transparent; border-radius: var(--pane-r); }
 /* A drop zone that fills a slot (data-pos set by Panes.tsx) wears the corners of the pane under it. */
@@ -740,6 +739,7 @@ body { overscroll-behavior: none; }
 .panes[data-dock="all"] > .pane:not([data-dock]),
 .panes[data-dock="first"] > .pane[data-pos="first"],
 .panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.shell.nosb .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: 0 0 var(--stage-r) var(--stage-r); }
 .panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
 .panes:not([data-cols="1"]) > .pane:not([data-focus="1"]), .panes[data-dock] > .pane:not([data-focus="1"]) { box-shadow: none; }
 /* The Agent panel as the rightmost column sits on the plane, not on a card (design brief D5). frame/agentPlane.ts sets `data-plane` on

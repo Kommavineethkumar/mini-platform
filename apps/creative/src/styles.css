@@ -199,7 +199,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-open:focus-visible, .creative-app .vote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .session-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .creative-app .session-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.creative-app .session-meta { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+/* In a narrow pane what does not fit goes to a second line: a time cut to "Started here …" says nothing. */
+.creative-app .session-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .session-meta .when { overflow: hidden; text-overflow: ellipsis; }
 /* Starting within the hour: its words ("In 12 min") stand out from the later ones without a colour of their own. */
 .creative-app .session-meta .when.soon { color: var(--ink); font-weight: var(--fw-semibold); }
@@ -527,6 +528,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Dragging a card (mouse or pen): it can be picked up from anywhere but its buttons. The card left behind dims; lanes
    that can take it show the drop wash, and the one under the pointer gets a dashed edge and the words "Drop here". */
 .creative-app .card[draggable="true"] { cursor: grab; }
+/* Pressed, and maybe about to be dragged (pressWords.ts): no words are picked out on the way. */
+.creative-app .card[data-pressed] { -webkit-user-select: none; user-select: none; }
 /* The card picked up is drawn lifted for the picture under the pointer (a little larger, the hover shadow, slightly see-
    through); the place it left keeps its size as a faint dashed outline, so neither lane jumps. Called off, it settles
    back in. The lane under the pointer draws a line where the card will go, gliding (transform only) if that moves. */

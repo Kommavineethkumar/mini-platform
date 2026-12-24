@@ -139,6 +139,23 @@
           "name": {
             "type": "string",
             "description": "The saved code's name"
+          },
+          "kind": {
+            "type": "string",
+            "description": "For a saved code: what it is for",
+            "enum": [
+              "text",
+              "wifi",
+              "contact",
+              "phone",
+              "email",
+              "sms",
+              "upi"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "description": "For a saved code: what was filled in, by the names this action takes"
           }
         },
         "required": [
@@ -311,6 +328,174 @@
       }
     },
     {
+      "id": "qrcodes.change.v1",
+      "title": "Change a saved QR code",
+      "description": "Changes a saved QR code, such as a new Wi-Fi password or another name, and keeps the rest as it was. For a day it can be put back. A picture already printed or sent still holds what it held before: say so.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The code's id, from the list of saved codes"
+          },
+          "name": {
+            "type": "string",
+            "description": "A new name; it keeps the one it has when left out",
+            "maxLength": 80
+          },
+          "kind": {
+            "type": "string",
+            "description": "What the code is for, when that changes: then give everything that goes in it",
+            "enum": [
+              "text",
+              "wifi",
+              "contact",
+              "phone",
+              "email",
+              "sms",
+              "upi"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "For text: the link or text itself. A link starts with https://"
+          },
+          "network": {
+            "type": "string",
+            "description": "For wifi: the network's name"
+          },
+          "password": {
+            "type": "string",
+            "description": "For wifi: its password, exactly as it is"
+          },
+          "security": {
+            "type": "string",
+            "description": "For wifi: “wpa” for nearly every network (when left out), “none” for one without a password",
+            "enum": [
+              "wpa",
+              "wep",
+              "none"
+            ]
+          },
+          "person": {
+            "type": "string",
+            "description": "For contact: the person's name"
+          },
+          "company": {
+            "type": "string",
+            "description": "For contact: where they work"
+          },
+          "website": {
+            "type": "string",
+            "description": "For contact: their website"
+          },
+          "phone": {
+            "type": "string",
+            "description": "For contact, phone and sms: the number, best with its country code"
+          },
+          "email": {
+            "type": "string",
+            "description": "For contact and email: the address"
+          },
+          "subject": {
+            "type": "string",
+            "description": "For email: the subject"
+          },
+          "message": {
+            "type": "string",
+            "description": "For email and sms: the message to begin with"
+          },
+          "upi": {
+            "type": "string",
+            "description": "For upi: the UPI ID that gets the money, like asha@okbank"
+          },
+          "payee": {
+            "type": "string",
+            "description": "For upi: the name of who gets the money"
+          },
+          "amount": {
+            "type": "string",
+            "description": "For upi: rupees, like 250 or 99.50. The payer chooses when it is left out"
+          },
+          "note": {
+            "type": "string",
+            "description": "For upi: what the payment is for"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "wifi",
+                  "contact",
+                  "phone",
+                  "email",
+                  "sms",
+                  "upi"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "description": "Like “Wi-Fi · Home”. A Wi-Fi password is never in it"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "detail"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes a saved QR code"
+      }
+    },
+    {
       "id": "qrcodes.list.v1",
       "title": "List saved QR codes",
       "description": "Lists the QR codes the person saved, newest first. Use this when they ask which codes they have, or to find the id of one.",
@@ -434,14 +619,14 @@
     },
     {
       "id": "qrcodes.restore.v1",
-      "title": "Bring back a deleted QR code",
-      "description": "Brings back a QR code deleted within the last day.",
+      "title": "Bring back a QR code",
+      "description": "Brings back a QR code deleted within the last day, or puts one back as it was before its last change.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "Its id, from the answer of the delete"
+            "description": "Its id, from the answer of the delete or the change"
           }
         },
         "required": [
@@ -493,7 +678,7 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Brings back the deleted QR code"
+        "template": "Brings back the QR code as it was"
       }
     },
     {

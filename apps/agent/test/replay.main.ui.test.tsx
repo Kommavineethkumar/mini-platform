@@ -175,7 +175,6 @@ describe("Replay · apps", () => {
 });
 
 describe("Replay · capital", () => {
-  type Handler = (input: Record<string, unknown>, ctx: unknown) => Promise<unknown>;
   type Answer = Record<string, unknown> & { hour?: { id: string; updatedAt: string } };
 
   // The real Capital worker, loaded at run time from its own app (not compiled with this app's settings).
@@ -348,7 +347,6 @@ describe("Replay · capital", () => {
     });
   });
 
-  function must<T>(v: T | null | undefined): T { if (v == null) throw new Error("missing value"); return v; }
 });
 
 describe("Replay · ghost", () => {

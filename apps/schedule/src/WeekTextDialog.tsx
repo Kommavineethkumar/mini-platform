@@ -2,7 +2,7 @@
 // sent or saved. In a shared schedule the person's Only me events start out unticked: they were kept from others on purpose.
 import { Button, Checkbox, Dialog, Select } from "@mini/kit";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { addDays, type Occurrence, type Span } from "./model";
 import { weekOption } from "./repeatWeek";
 import { lineWhen, linesOf, weekText, type WeekLine } from "./weekText";

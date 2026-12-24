@@ -10,7 +10,7 @@ import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
 import { DINNERS, dinnerProblem, type DinnersValue } from "./dinners";
 import { entryProblem, ROOM, type SharedValue } from "./shared";
 import { shoppingWidget } from "./shoppingWidget";
-import { type Copy, readCopies, readHere } from "./teamCopy";
+import { type Copy, readCopies, readHere } from "@mini/sdk/teamCopy";
 import { clockNow, remind } from "./remind";
 import { TEAM_DISHES, teamDishProblem, type TeamValue } from "./teamDishes";
 import { type TeamAnswer, teamAnswer, teamDates, teamSection, teamToBuy, teamTonight } from "./teamGlance";

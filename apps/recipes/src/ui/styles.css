@@ -497,6 +497,13 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .pk-t { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .pk-d { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Ready-made ones for a watched page (ui/PagePicks.tsx): what each would write may take two lines. */
+.pk-ready { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-bottom: var(--sp-3); }
+.pk-ready > p { margin: 0; padding: 0 var(--sp-05); }
+.pk-d.pk-say { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.pk-row.pk-gone, .pk-row.pk-gone:hover { box-sizing: border-box; background: none; box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.pk-gone .pk-d { white-space: normal; }
+
 .pk-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .pk-one { margin: 0; padding: var(--sp-1) 0 0 var(--sp-4); overflow-wrap: anywhere; }
 .pk-one b { font-weight: var(--fw-medium); color: var(--ink2); }
@@ -802,6 +809,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rc-step-t { align-self: end; padding-bottom: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 @media (forced-colors: active) { .rq-opt[data-on] { outline: 1px solid Highlight; outline-offset: -1px; } .rq-ask { border: 1px solid CanvasText; } }
 
+.rc-none-acts > .rc-sub { flex: 1 1 100%; overflow-wrap: anywhere; }
 /* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
 .rc-before .grow > .rc-sub { display: block; }
 /* A switch to turn on in another app (ui/AskToRead.tsx): its name is long, so on a narrow sheet the button stands under it. */
@@ -824,7 +832,6 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 /* No recipe holds every word: what comes close, then the ways on. */
 .rc-none { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .rc-none-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.rc-none-acts > .rc-sub { flex: 1 1 100%; overflow-wrap: anywhere; }
 
 /* A run's own line: its state, what came of it and when. */
 .rc-result-h { display: flex; align-items: center; gap: var(--sp-1) var(--sp-2); }

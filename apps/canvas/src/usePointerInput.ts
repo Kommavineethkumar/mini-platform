@@ -30,7 +30,8 @@ import type { SnapKeys } from "./Tidy";
 import { DEFAULT_SIZE, handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { checkAt, finishedList, tickWords, toggled } from "./checklist";
 import { apply as through, invert, turnOf } from "./transform";
-import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
+import { pictureOf } from "./pictures";
+import { aimCaret, fontOf, grownFor, grows, heightFor, measureFor, shapeHeightFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
 import { restAtActual } from "./wheelZoom";
@@ -126,7 +127,7 @@ export interface PointerHost {
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
-  commitText?(id: ShapeId, patch: { text: string; h?: number; labelAt?: number | undefined }, extend: boolean): void;
+  commitText?(id: ShapeId, patch: { text: string; y?: number; h?: number; labelAt?: number | undefined }, extend: boolean): void;
   create(kind: BoxKind, rect: Rect): void;
   moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
   /** A drag with Alt held is over: put a copy this far from the shapes (leaveCopy.ts), none for no distance. */
@@ -517,15 +518,17 @@ export function usePointerInput(host: PointerHost): PointerApi {
         // A sticky or text box keeps the height it grew to while typed into (textFit.ts), and never gets shorter.
         const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px) : 0;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
-        const saveText = (patch: { text: string; h?: number; labelAt?: number | undefined }, extend = false) => {
+        const saveText = (patch: { text: string; y?: number; h?: number; labelAt?: number | undefined }, extend = false) => {
           if (commitText) commitText(id, patch, extend);
           else commit([{ op: "update", id, patch }], extend);
         };
         if (s.kind !== "text") {
           const h = s.kind === "sticky" ? tall() : 0;
+          // Any other shape makes room over and under alike, so what is joined to its middle stays straight.
+          const round = isBox(s) && !grows(s.kind) && s.kind !== "frame" && pictureOf(s) === null ? shapeHeightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px) : 0;
           // A line's label stands where it was asked for; taken off the line, the next one starts in the middle again.
           const label = !isConnector(s) ? {} : !text.trim() ? (s.labelAt === undefined ? {} : { labelAt: undefined }) : labelAim(id) === undefined ? {} : { labelAt: labelAim(id) };
-          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text, ...label });
+          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : isBox(s) && round > s.h ? { text, y: s.y - (round - s.h) / 2, h: round } : { text, ...label });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
         else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * px * LINE) + 8, tall()) }, fresh.current === id);

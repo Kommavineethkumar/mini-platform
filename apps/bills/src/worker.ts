@@ -22,7 +22,7 @@ import { paymentsBetween, type PaymentsOut, rangeProblem } from "./payments";
 import type { Look } from "./pricePage";
 import { APP, remind } from "./remind";
 import { questionsFor } from "./asking";
-import { readCopies, readHere } from "./teamCopy";
+import { readCopies, readHere } from "@mini/sdk/teamCopy";
 import { type TeamCopy, teamList, type TeamSubs } from "./teamGlance";
 import { entryProblem, ROOM, type Value, waiting } from "./teamSubs";
 import { readWas, stepFor, turned, withStep } from "./steps";
@@ -374,7 +374,7 @@ export default defineWorker<Actions>({
     const sent = await remind(ctx, async (day) => {
       // What the team's list says must not keep the person from hearing about their own bills.
       const [{ bills, cash, decided }, teams] = await Promise.all([readAll(ctx), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
-      return reminderText(overview(bills, cash, decided, day), teams.flatMap((t) => waiting(t.entries, t.me, day)), teams.reduce((n, t) => n + questionsFor(t.entries, { id: t.me, looks: t.looks }, day), 0));
+      return reminderText(overview(bills, cash, decided, day), teams.flatMap((t) => waiting(t.entries, t.me, day)), teams.reduce((n, t) => n + questionsFor(t.entries, { id: t.me, looks: t.looks === true }, day), 0));
     });
     // The payments that go into Spending by themselves go now too. What fails here is tried again when Bills is opened.
     const { bills, cash } = await readAll(ctx);
