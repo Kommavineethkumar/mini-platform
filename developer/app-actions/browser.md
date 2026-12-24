@@ -31,6 +31,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Pause a page watch](#pause-a-page-watch) | Stops checking a page until it is asked to go on (paused: false). | Changes |
 | [Stop watching a page](#stop-watching-a-page) | Stops checking a page and forgets what was kept of it. | Changes |
 | [Check the watched pages that are due](#check-the-watched-pages-that-are-due) | Checks the watched pages whose time has come. | Changes |
+| [Snooze a link](#snooze-a-link) | Puts a web page away until a time, from its address, without opening it. | Changes |
 | [Open a new tab](#open-a-new-tab) | Opens a new tab with the start page and puts the cursor in the address bar. | Changes |
 | [Toggle reader mode](#toggle-reader-mode) | Shows the current page as a plain article, or goes back to the page. | Changes |
 | [Record a page check](#record-a-page-check) | Starts recording what the person does on the page in the front tab, to run again later as a check. | Changes |
@@ -844,6 +845,35 @@ It takes nothing.
 | `checked` | number |  |
 | `matched` | number |  |
 | `waiting` | number |  |
+
+## Snooze a link
+
+`browser.page.snooze.v1`
+
+Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.page.snooze.v1", { url: "https://example.com", until: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `url` (needed) | string | Web address, starting with http or https. At most 2000 characters. |
+| `until` (needed) | string | When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. At most 40 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `tabId` | string |  |
+| `url` | string |  |
+| `until` | string |  |
+| `created` | boolean | False when the page was snoozed already and only its time changed. |
+| `undo` | object | The action that takes this back. |
 
 ## Open a new tab
 
