@@ -3,7 +3,7 @@
 // The list is the same one "/" shows. Edit opens a skill's description and steps in two boxes; on a starter skill Save makes the
 // person's own copy and Reset to original removes it (`Controller.openSkillEdit`, `controllerSkillEdit.ts`). Add a skill (or a
 // drop anywhere on the list) reads a skill file and shows it to review before it is saved (`controllerSkillAdd.ts`).
-import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, textPx, useFieldId } from "@mini/kit";
+import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, textPx, useFieldId, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { editOrigin, sourceLabel, usable } from "../core/skills";
 import { runbookWords } from "../core/skillSteps";
@@ -156,6 +156,8 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
   const q = filter.trim().replace(/^\//, "").toLowerCase();
   const found = q ? skills.filter((k) => k.name.toLowerCase().includes(q) || (k.description ?? "").toLowerCase().includes(q)) : skills;
   const shown = all || q || skills.length <= FIRST_ROWS ? found : found.slice(0, FIRST_ROWS);
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, shown.map((k) => k.id), { view: q, layout: `${sheet.edit?.name ?? ""}|${sheet.reset?.name ?? ""}` });
   // The kit's sheet hears Escape before anything inside it, so Escape asks this first: it backs out of an open editor or
   // reset question, and only then closes the sheet. While a save is running it does nothing.
   // It reads the live state: the kit keeps the handler it was first given.
@@ -196,13 +198,13 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
       ) : !found.length ? (
         <Empty icon="wand" title="No skill matches" sub="Try another word." />
       ) : (
-        <ul class="skill-list">
+        <ul ref={list} class="skill-list">
           {shown.map((k) => {
             const origin = sheet.canEdit ? editOrigin(s.skills ?? [], k) : undefined;
             const editing = sheet.edit?.name === k.name ? sheet.edit : undefined;
             const resetting = sheet.reset?.name === k.name ? sheet.reset : undefined;
             return (
-              <li key={k.id}>
+              <li key={k.id} data-flip-key={k.id}>
                 <div class="skill-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div class="skill-name">/{k.name}</div>

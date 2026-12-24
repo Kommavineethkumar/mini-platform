@@ -1,7 +1,7 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useScrollEdges, textPx, Waiting } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
@@ -21,6 +21,7 @@ import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { MessageMenu } from "./MessageMenu";
+import { justSent, useSentMotion, useThreadSettle } from "./motion";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
 import { messageBox, useDrawerKeys, useRovingRows } from "./keyFocus";
@@ -118,6 +119,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   useEffect(() => { if (!canEdit && !busy) setEditing(false); }, [canEdit, busy]);
   // Cancel and Escape take the box away: the keyboard goes back to the pencil that opened it. A resend goes on in the message box.
   const shown = useRef<HTMLDivElement>(null);
+  useSentMotion(shown, it.at);
   const wasEditing = useRef(false);
   useLayoutEffect(() => {
     const closed = wasEditing.current && !editing;
@@ -491,7 +493,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   const branchCount = (current ? s.conv?.branches?.length : undefined) ?? cv.branchCount ?? 0;
   const renaming = c.state.renaming === cv.id;
   return (
-    <div ref={row} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
+    <div ref={row} data-flip-key={cv.id} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
@@ -647,10 +649,13 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     clearTimeout(timer.current);
     void c.runSearch(query, eligible);
   };
+  // A chat pinned, archived or deleted: its row travels or goes, and the rest close up. Another filter is another list.
+  const listed = query || composing || listRead || missingProject ? [] : [...bots, ...pinned, ...groups.flatMap((g) => g.list), ...(s.showArchived ? archived : [])];
+  useListMotion(chatRows, listed.map((x) => x.id), { view: `${filter}|${project}|${query}` });
   const section = (title: string, list: ConversationSummary[]) =>
     list.length > 0 && (
       <>
-        <div class="list-head">{title}</div>
+        <div class="list-head" data-flip-key={`head:${title}`}>{title}</div>
         {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} />)}
       </>
     );
@@ -730,7 +735,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             {section("Bots", bots)}
             {groups.map((g) => section(g.list[0]?.project || g.list[0]?.projectId || "Chats", g.list))}
             {archived.length > 0 && (
-              <button type="button" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
+              <button type="button" data-flip-key="head:archived" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
                 <Icon name={s.showArchived ? "down" : "right"} size={10} />Archived ({archived.length})
               </button>
             )}
@@ -929,6 +934,7 @@ export function Chat({ c }: { c: Controller }) {
     if (delta > 0) el.scrollTop = a.top + delta;
   }, [start, scroll]);
   useScrollEdges(scroll, tick);
+  useThreadSettle(scroll, page === "chat" ? convId : page, () => !!items?.some((x) => x.kind === "user" && justSent(x.at)));
   // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
   const [paneRoom, setPaneRoom] = useState(true);
   useEffect(() => {
