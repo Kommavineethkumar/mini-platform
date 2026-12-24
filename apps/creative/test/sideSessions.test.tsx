@@ -28,6 +28,11 @@ describe("the sessions' rows", () => {
     const byId = (l: SessionList) => sessionRows(l, null, "v1").sort((a, b) => a.id.localeCompare(b.id));
     expect(byId(later)).toEqual(byId(list));
   });
+  it("carry what each came to, when that is known", () => {
+    const rows = sessionRows(list, null, "v1", (id) => (id === "c" ? { line: "1 decided", points: ["Blue"] } : null));
+    expect(rows.map((r) => r.about)).toEqual([undefined, undefined, { line: "1 decided", points: ["Blue"] }]);
+    expect(rows[2]?.subtitle).toBe("Brainstorm");
+  });
   it("keep the open session however old it is", () => {
     const many: SessionList = { now: [], next: [], earlier: Array.from({ length: MAX_ROWS + 5 }, (_, i) => s(`s${i}`, 100 - i)) };
     const rows = sessionRows(many, `s${MAX_ROWS + 4}`, "v1");
@@ -41,7 +46,7 @@ describe("in Mini", () => {
   beforeEach(() => { vi.useFakeTimers(); bar.rows = null; bar.scope = "w1"; onOpen.mockClear(); onHome.mockClear(); root = document.body.appendChild(document.createElement("div")); });
   afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers(); });
   const onOpen = vi.fn(), onHome = vi.fn();
-  function Rows(p: { list: SessionList | null; open: string | null; elsewhere?: object | null }) { useSideSessions({ ...p, onOpen, onHome }); return null; }
+  function Rows(p: { list: SessionList | null; open: string | null; elsewhere?: object | null; scope?: string | null }) { useSideSessions({ ...p, scope: p.scope === null ? undefined : p.scope ?? "w1", onOpen, onHome }); return null; }
   const show = async (l: SessionList | null, open: string | null, elsewhere: object | null = null) => {
     await act(async () => { render(<Rows list={l} open={open} elsewhere={elsewhere} />, root); });
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
@@ -61,6 +66,14 @@ describe("in Mini", () => {
     await show(list, "a");
     bar.on.get("activate")?.({ id: "a" });
     expect(onOpen).not.toHaveBeenCalled(); // it is there already
+  });
+
+  it("sends nothing before what is kept on this device is here", async () => {
+    await act(async () => { render(<Rows list={list} open={null} scope={null} />, root); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(bar.rows).toBeNull();
+    await show(list, null);
+    expect(bar.rows).toHaveLength(3);
   });
 
   describe("a press before the list is read", () => {

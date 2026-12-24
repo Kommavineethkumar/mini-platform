@@ -12,6 +12,7 @@
 // sent anywhere, and nothing here is shown to anyone but the host. Hidden votes stay hidden here too.
 import type { Card, CardReaction, Entry, Item, Kind, Person, Stack, Vote } from "./model";
 import { LANES } from "./model";
+import { onDevice } from "./kept";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const HOST_NOTES_SETTING = "labsHostNotes";
@@ -143,11 +144,11 @@ export function addSeen(seen: readonly Person[], people: readonly Person[]): rea
 const seenKey = (session: string): string => `creative.hostnotes.seen.${session}`;
 /** Who this device saw here while the host ran `session`. */
 export function loadSeen(session: string): Person[] {
-  try { return readSeen(localStorage.getItem(seenKey(session))); } catch { return []; }
+  try { return readSeen(onDevice.getItem(seenKey(session))); } catch { return []; }
 }
 /** Keeps who was here, on this device only. */
 export function saveSeen(session: string, seen: readonly Person[]): void {
-  try { localStorage.setItem(seenKey(session), JSON.stringify(seen.slice(0, SEEN_MAX))); } catch { /* no storage: the notes count who added something */ }
+  try { onDevice.setItem(seenKey(session), JSON.stringify(seen.slice(0, SEEN_MAX))); } catch { /* no storage: the notes count who added something */ }
 }
 
 /** The notes for a session that ran from `startedAt` to `endedAt`. Only what happened while it ran is read. */

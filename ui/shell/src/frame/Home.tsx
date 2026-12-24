@@ -14,7 +14,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn, listedAbove } from "../state/deskHourStore";
-import { glanceRequest } from "../state/glanceSafe";
+import { glanceRequest, shields } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
 import { showHomeRequests } from "../state/homeShown";
@@ -36,6 +36,7 @@ import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
 import { ComingCard } from "./ComingCard";
+import { CoverCard } from "./CoverCard";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstStepsCard } from "./FirstStepsCard";
 import { FinishedCard, ReadyCard } from "./FinishedCard";
@@ -195,6 +196,10 @@ function RightNow({ rows, onMenu }: { rows: readonly NowRow[]; onMenu: OnMenu })
   );
 }
 
+/** The second line: where it is, what it came to unless somebody else may be looking, and how long ago. */
+const recentLine = (row: Extract<RecentRow, { kind: "entry" }>): string =>
+  [row.where, shields(glanceAudience.value) ? "" : row.came, row.at ? ago(row.at, now.value) : ""].filter(Boolean).join(" · ");
+
 function RecentItem({ row, column, onMenu }: { row: RecentRow; column: number; onMenu: OnMenu }) {
   return (
     <li>
@@ -206,7 +211,7 @@ function RecentItem({ row, column, onMenu }: { row: RecentRow; column: number; o
         </span>
         <span class="home-row-text">
           <span class="home-row-title">{row.title}</span>
-          <span class="home-row-sub">{row.kind === "entry" ? [row.where, row.at ? ago(row.at, now.value) : ""].filter(Boolean).join(" · ") : openList.value.some((o) => o.appId === row.view.appId) ? "Still open" : "Closed lately"}</span>
+          <span class="home-row-sub">{row.kind === "entry" ? recentLine(row) : openList.value.some((o) => o.appId === row.view.appId) ? "Still open" : "Closed lately"}</span>
         </span>
       </button>
     </li>
@@ -328,6 +333,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         {note}
         <AskLine column={column} />
         <NewHereCard quiet={quiet === true} />
+        <CoverCard quiet={quiet === true} />
         <HandedWorkCard quiet={quiet === true} />
         <FinishedCard quiet={quiet === true} />
         <FirstStepsCard quiet={quiet === true} />
