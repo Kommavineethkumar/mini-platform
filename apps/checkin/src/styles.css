@@ -43,6 +43,14 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .body p { margin: 0; }
 .body { white-space: pre-wrap; margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink2, var(--ink)); }
 
+/* Blockers of your own latest check-in: the words, and "Make a task" at the end of their row. */
+.blocker-lines { display: flex; flex-direction: column; gap: var(--sp-05); white-space: normal; }
+.blocker-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.blocker-line > p { flex: 1; min-width: 0; white-space: pre-wrap; }
+.blocker-line > .btn { flex: none; }
+.blocker-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
+.body .blocker-problem { color: var(--danger-ink); }
+
 /* Release gates: crisp flat readiness chips */
 .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .checks li {

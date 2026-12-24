@@ -42,6 +42,22 @@ Rules that follow from it:
 - **Each version has a number,** so "go back to version 2" means something in the chat, the header and Publish.
 - **On a narrow window, one thing at a time:** the app or the chat, full height, with the box to ask always there.
 
+## Start in pictures
+
+Start said what you could make in six cards of words, which all looked alike. It now shows them: each starter is its app drawn
+small (`ui/StarterPictures.tsx`), a timeline, a list with states, a month, a checklist, a board and cards, over its icon and name.
+A person who does not know what to ask for picks by look, and sees that an app here has screens and records in it. Pressing one
+still only fills the box.
+
+- **The box comes first.** A larger question, one line, and the box raised off the page. The pictures are under it and never louder.
+- **A gentle fan where there is room for six, a straight grid of three or two where there is not.** Each card lies a little over
+  the one before it, so every title shows. The card in hand comes to the front, lifts and straightens; with reduced motion it only
+  comes to the front.
+- **Drawn, not captured.** The pictures use the kit's colours, so they are right in light, in dark and in a theme pack, load
+  nothing, and are hidden from a screen reader, which hears the name and what the app gives.
+- **A soft tint behind the top of Start,** mixed from the kit's hues. Only Start has it: everywhere else in Builder the ground is
+  plain, so the app is the only thing with colour. Liquid Glass and contrast themes go without.
+
 ## Edit mode
 
 The ways to change an app by hand came one at a time, each with a switch in Labs. The no-code view brings them together
@@ -78,7 +94,7 @@ Each part merges alone.
 
 1. **The working screen:** header, chat, the build and failed states, narrow windows.
 2. **About this app and Publish:** the app's details without the studio.
-3. **Start:** starters for work, and app cards that can be read.
+3. **Start:** starters for work, shown as pictures, and app cards that can be read.
 4. **Change it by hand:** the no-code view gathers its Labs tools into one Edit mode.
 5. **Room for a big app:** long histories, the app's screens and what it keeps.
 

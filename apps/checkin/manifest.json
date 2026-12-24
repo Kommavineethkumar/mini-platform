@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -402,7 +402,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, Agent runs, Focus sessions and notes to draft check-ins, and add a task to the Board when you make one from a blocker"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker to the Board, or take it back, only when you press"
     },
     {
       "id": "shell.views",
