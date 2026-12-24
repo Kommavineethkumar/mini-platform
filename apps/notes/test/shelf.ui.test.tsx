@@ -147,7 +147,7 @@ describe("the Agent's memory inside Notes", () => {
     expect(entry(MEM)?.getAttribute("aria-current")).toBe("page");
     expect(texts(".shelf-title")).toEqual(["Memory3"]);
     expect(texts(".shelf-where")[0]).toMatch(/Kept in Agent\. Only you can read this/);
-    expect(texts(".shelf-rows h3.sec")).toEqual(["Follows you everywhere", "This project"]);
+    expect(texts(".shelf-rows h2.sec")).toEqual(["Follows you everywhere", "This project"]);
     expect(texts('.shelf-rows [aria-label="Filter by kind"] button')).toEqual(["All", "Preference1", "How-to1", "Fact1"]);
     await click([...root.querySelectorAll('.shelf-rows [aria-label="Filter by kind"] button')].find((b) => b.textContent?.startsWith("Fact")));
     expect(texts(".kept-row .title")).toEqual(["The staging server is called Orion"]);

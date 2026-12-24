@@ -4,7 +4,7 @@
 // which note it last showed, so another note settles into place).
 import type { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
@@ -69,6 +69,27 @@ function selKey(sel: Sel): string {
   return sel.kind === "note" || sel.kind === "trash" ? `${sel.kind}:${sel.id}` : sel.kind;
 }
 
+/**
+ * What a screen reader hears about saving. Notes saves at every pause in typing, so "Saved" is said for the first save of a
+ * note and for the one that follows a failure; a failure is always said (`err` empty: a card on screen already says it).
+ */
+function useSaveWords(note: string, save: SaveState, err: string): string {
+  const [words, setWords] = useState("");
+  const heard = useRef({ note, saved: false });
+  useEffect(() => {
+    const was = heard.current;
+    // A new note gets its id on its first save: it is the same note.
+    if (was.note !== note) {
+      heard.current = { note, saved: was.note === "new" && was.saved };
+      if (was.note !== "new") setWords("");
+    }
+    if (save === "saved" && !heard.current.saved) { heard.current.saved = true; setWords("Saved"); }
+    else if (save === "stored") setWords("Stored text matches your draft");
+    else if (save === "error") { heard.current.saved = false; setWords(err); }
+  }, [note, save, err]);
+  return words;
+}
+
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
@@ -93,6 +114,7 @@ export function NoteEditor({
     shown.current = { key, visit: shown.current.visit + (moved ? 1 : 0) };
   }
   useSettle(editor, shown.current.visit, SETTLE_SM);
+  const saveWords = useSaveWords(key, save, failCard ? "" : checkSavedNote ? saveErr ?? "" : `Not saved: ${saveErr}`);
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -202,7 +224,9 @@ export function NoteEditor({
                   : undefined} />
             </div>
           )}
-          <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
+          {/* The words and the save state change with every pause in typing, so the bar is read when asked for and the line under it speaks. */}
+          <span class="sr-only" role="status">{saveWords}</span>
+          <div class="foot" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
             {save === "saving" && <><Spinner /> Saving…</>}
             {save === "saved" && <><Icon name="check" size={11} /> Saved</>}
             {save === "error" && (failCard ? <span class="err">Not saved</span>

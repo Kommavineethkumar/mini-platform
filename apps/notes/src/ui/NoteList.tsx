@@ -141,7 +141,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
-        <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
+        <div class="skel" role="status" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
       ) : inTrash && shown.length === 0 ? (
         <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
       ) : !inTrash && room?.status === "offline" && notes?.length === 0 && !error && !listError ? (
@@ -159,10 +159,13 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : (
         sections.map((s) => (
           <div key={s.label || "all"}>
-            {s.label && <div class="sec">{s.label}</div>}
-            {s.items.map((n) => (
-              <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
-            ))}
+            {s.label && <h2 class="sec">{s.label}</h2>}
+            {/* The role is written out: WebKit drops a list's own role when its markers are styled away. */}
+            <ul class="rows" role="list" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
+              {s.items.map((n) => (
+                <li key={n.id}><NoteRow note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} /></li>
+              ))}
+            </ul>
           </div>
         ))
       )}
