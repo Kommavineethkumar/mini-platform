@@ -46,7 +46,8 @@ it("off, nothing of the player loads; the switch is followed", async () => {
   expect(playerOn.value).toBe(false);
 });
 it("is a Browser switch, off by default, and found in Settings", () => {
-  const lab = LABS.find((l) => l.id === "player")!;
+  const lab = LABS.find((l) => l.id === "player");
+  if (!lab) throw new Error("no player lab");
   expect(lab).toMatchObject({ name: "Controls for what's playing", switch: { kind: "app", app: BROWSER_APP, key: "labsPlayer" } });
   expect(lab.defaultOn).toBeUndefined();
   expect(labNeeds(lab, new Set())).toBe("Browser");

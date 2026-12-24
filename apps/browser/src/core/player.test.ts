@@ -43,7 +43,7 @@ describe("what a page answers is checked", () => {
     expect(words(" a\n\u202eb\t c ")).toBe("a b c");
   });
   it("offers speed for a video or something long, never a song or a live stream", () => {
-    const may = (o: object) => mayChangeSpeed(readPlayer({ ...ok, ...o })!);
+    const may = (o: object) => { const r = readPlayer({ ...ok, ...o }); return r && mayChangeSpeed(r); };
     expect([may({}), may({ length: LONG_S }), may({ video: true }), may({ video: true, length: -1 })]).toEqual([false, true, true, false]);
   });
 });

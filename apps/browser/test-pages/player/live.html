@@ -4,7 +4,7 @@
 <title>Harbour camera</title>
 <style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }</style>
 <h1>Harbour camera</h1>
-<video id="v" controls width="480" height="270"></video><p><button id="go">Start</button></p>
+<video id="v" controls width="480" height="270"><track kind="captions"></video><p><button type="button" id="go">Start</button></p>
 <canvas id="c" width="480" height="270" hidden></canvas>
 <script>
   const c = document.getElementById("c"), g = c.getContext("2d"), v = document.getElementById("v");

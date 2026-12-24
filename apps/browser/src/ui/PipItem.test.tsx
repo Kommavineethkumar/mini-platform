@@ -31,7 +31,7 @@ it("no row where the page can't", async () => {
 it("opens it, and says Leave while it is open", async () => {
   await draw();
   expect(row()?.textContent).toBe("Picture in picture");
-  await act(async () => { row()!.click(); await new Promise((r) => setTimeout(r, 10)); });
+  await act(async () => { row()?.click(); await new Promise((r) => setTimeout(r, 10)); });
   expect([done.mock.calls.length, toggle.mock.calls[0]]).toEqual([1, ["t1", true]]);
   act(() => render(null, root));
   offer.mockResolvedValue("on");

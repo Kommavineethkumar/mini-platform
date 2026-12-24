@@ -31,7 +31,7 @@ document.body.appendChild(root);
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const pill = () => root.querySelector<HTMLElement>('[data-testid="player-pill"]');
 const button = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => name.test(b.getAttribute("aria-label") ?? b.textContent ?? ""));
-const click = async (name: RegExp) => { const b = button(name); expect(b, String(name)).toBeTruthy(); act(() => b!.click()); await wait(5); };
+const click = async (name: RegExp) => { const b = button(name); expect(b, String(name)).toBeTruthy(); act(() => b?.click()); await wait(5); };
 const asked = () => each.mock.calls.map((c) => c[1] as Record<string, unknown>);
 const start = async (...players: object[]) => { answer = { players }; act(() => { rows(true, ...players.map((p) => (p as { id: string }).id)); playerOn.value = true; startPlayer(); }); await wait(5); };
 const inFront = (...ids: string[]) => { (appViewsNow as { value: unknown }).value = new Map([[APP, { count: 1, sure: true, by: new Map(ids.map((i) => [i, "v1"])) }]]); };
@@ -141,7 +141,8 @@ describe("presses", () => {
   it("the panel has the rest: place in words, back, forward, speed, mute", async () => {
     await start(item());
     await click(/^More controls$/);
-    const slider = document.querySelector<HTMLInputElement>('input[type="range"]')!;
+    const slider = document.querySelector<HTMLInputElement>('input[type="range"]');
+    if (!slider) throw new Error("no slider");
     expect([slider.getAttribute("aria-label"), slider.getAttribute("aria-valuetext")]).toEqual(["Position", "4 minutes 10 seconds of 32 minutes"]);
     await click(/^Back 10 s$/);
     expect(asked().at(-1)).toMatchObject({ do: "skip", to: -10 });
@@ -186,10 +187,10 @@ describe("presses", () => {
   });
   it("closes on Escape and gives focus back", async () => {
     await start(item());
-    button(/^More controls$/)!.focus();
+    button(/^More controls$/)?.focus();
     await click(/^More controls$/);
     expect(document.querySelector('[role="dialog"][aria-label="What\'s playing"]')).toBeTruthy();
-    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await wait(300);
     expect(playerOpen.value).toBe(false);
   });

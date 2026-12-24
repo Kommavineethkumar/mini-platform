@@ -56,6 +56,7 @@ const G = await import("./playerGate");
 const tab = (id: string, extra: Partial<Tab> = {}): Tab => ({ id, url: `https://${id}.example/ep`, title: id, ...extra } as Tab);
 const setTabs = (...list: Tab[]) => { tabs.value = { ...tabs.value, tabs: list, activeId: "front" }; };
 const load = (id: string, n = 1) => { (pages as { value: unknown }).value = { ...pages.value, [id]: { wvId: `wv_${id}`, loadStart: n, loading: false, adapter: "native" } }; };
+const pageOf = (id: string): Page => { const p = world.get(id); if (!p) throw new Error(`no page ${id}`); return p; };
 const long = (o: Partial<Page> = {}): Page => ({ on: true, at: 300, length: 1920, rate: 1, title: "The harbour", ...o });
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const list = async (plain = false) => ((await G.playerAnswer({ action: "player:list", plain })).players ?? null) as PlayerItem[] | null;
@@ -107,7 +108,7 @@ describe("what the shell is told", () => {
   });
   it("stays a minute after the page stops, then leaves and is not read again", async () => {
     await heard();
-    world.get("t1")!.on = false;
+    pageOf("t1").on = false;
     expect(await list()).toEqual([expect.objectContaining({ playing: false })]);
     expect(A.audible.value.has("t1")).toBe(false);
     await wait(61_000);
@@ -158,9 +159,9 @@ describe("what the shell is told", () => {
     await heard();
     expect((await press("t1", "close")).players).toEqual([]);
     expect(await list()).toEqual([]);
-    world.get("t1")!.on = false;
+    pageOf("t1").on = false;
     await list(); await wait(20_000); await list();
-    world.get("t1")!.on = true;
+    pageOf("t1").on = true;
     expect(await list()).toHaveLength(1);
   });
   it("a page paused here is kept awake for that minute, and no longer", async () => {
@@ -188,13 +189,13 @@ describe("a press", () => {
     expect([r.players[0]?.rate, r.note]).toEqual([1.5, undefined]);
   });
   it("says so when the page puts its speed or its place back", async () => {
-    Object.assign(world.get("t1")!, { keepsRate: true, keepsPlace: true });
+    Object.assign(pageOf("t1"), { keepsRate: true, keepsPlace: true });
     expect((await press("t1", "rate", 2)).note).toBe("This page keeps its own speed.");
     expect((await press("t1", "seek", 900)).note).toBe("This page didn't let Mini move to another place.");
   });
   it("a live stream has no place, and is refused gently", async () => {
-    Object.assign(world.get("t1")!, { length: -1 });
-    const [p] = (await list())!;
+    Object.assign(pageOf("t1"), { length: -1 });
+    const p = (await list())?.[0];
     expect(p).not.toHaveProperty("length");
     expect(p?.reach).toBe(true);
     expect((await press("t1", "seek", 9)).note).toBe("This page didn't let Mini move to another place.");
@@ -222,10 +223,10 @@ describe("a press", () => {
 describe("picture in picture", () => {
   it("is offered only where the page says so, on an engine that draws a window here", async () => {
     world.set("t1", long({ video: true, pip: "can" }));
-    expect((await heard())![0]?.pip).toBe("can");
+    expect((await heard())?.[0]?.pip).toBe("can");
     expect(await P.pipOffer("t1")).toBe("can");
     (pages as { value: unknown }).value = { ...pages.value, t1: { ...pages.value.t1, adapter: "offscreen" } };
-    expect((await list())![0]?.pip).toBeUndefined();
+    expect((await list())?.[0]?.pip).toBeUndefined();
     expect(await P.pipOffer("t1")).toBeUndefined();
   });
 });
@@ -256,17 +257,17 @@ describe("the person's own voice", () => {
 
 describe("continue at", () => {
   it("offers the place once after a reload, in the page itself when it is in front", async () => {
-    world.get("t1")!.at = 1450;
+    pageOf("t1").at = 1450;
     await heard();
-    load("t1", 2); world.get("t1")!.at = 3;
-    expect((await heard())![0]?.continueAt).toBe(1450);
+    load("t1", 2); pageOf("t1").at = 3;
+    expect((await heard())?.[0]?.continueAt).toBe(1450);
     expect(toast).not.toHaveBeenCalled();
     const r = await press("t1", "continue");
     expect(r.players[0]).toMatchObject({ at: 1450 });
     expect(r.players[0]).not.toHaveProperty("continueAt");
     tabs.value = { ...tabs.value, activeId: "t1" };
     await list();
-    load("t1", 3); world.get("t1")!.at = 3;
+    load("t1", 3); pageOf("t1").at = 3;
     await wait(20_000); // nobody asked: the page in front is looked at by itself, a few times
     expect(toast).toHaveBeenCalledTimes(1);
     expect(toast.mock.calls[0]?.[1]).toBe("Continue at 24:10");
@@ -285,14 +286,14 @@ describe("as the Browser goes behind another app", () => {
   it("asks once more what sounds, and hears the page the person left begin a little later", async () => {
     vi.mocked(pollAudible).mockClear();
     A.audible.value = new Set();
-    world.get("t1")!.on = false;
+    pageOf("t1").on = false;
     tabs.value = { ...tabs.value, activeId: "t1" };
     P.startPlayer();
     show(false);
     expect(pollAudible).toHaveBeenCalledTimes(1);
     await wait(5000);
     expect(A.audible.value.has("t1")).toBe(false);
-    world.get("t1")!.on = true;
+    pageOf("t1").on = true;
     await wait(6000);
     expect(A.audible.value.has("t1")).toBe(true);
     scripts.length = 0;

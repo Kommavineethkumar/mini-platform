@@ -73,7 +73,7 @@ function Panel({ p, others }: { p: Playing; others: readonly Playing[] }) {
       {!p.seek && p.at !== undefined && p.length !== undefined && <div class="pl-times num"><span>{clock(p.at)}</span><span>{clock(p.length)}</span></div>}
       <div class="pl-row pl-main">
         {p.seek && <Button size="sm" onClick={() => void press(p, "skip", -BACK_S)}>Back {BACK_S} s</Button>}
-        {/* biome-ignore lint/a11y/noAutofocus: a small dialog opened by the person: the main control takes focus, not the slider before it */}
+        {/* The main control takes focus, not the slider before it. */}
         <button type="button" class="btn primary sm" autofocus aria-label={main.label} onClick={main.run}><Icon name={main.icon} size={13} />{main.label}</button>
         {p.seek && <Button size="sm" onClick={() => void press(p, "skip", FORWARD_S)}>Forward {FORWARD_S} s</Button>}
       </div>

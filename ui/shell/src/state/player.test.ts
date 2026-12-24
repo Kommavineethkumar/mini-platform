@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASK_FRONT_MS, ASK_MS, ASK_OPEN_MS, ASK_PIP_MS, askIn, cameBack, orderPlaying, placeSaid, plainName, readPlaying, said, unnamed, type Playing } from "./player";
 
 const raw = { id: "t1", kind: "page", playing: true, since: 10, reach: true, title: "The harbour", by: "Tide tables", at: 250, length: 1920, seek: true, speed: true, rate: 1 };
-const one = (o: object = {}) => readPlaying({ players: [{ ...raw, ...o }] }, "v1")![0]!;
+const one = (o: object = {}): Playing => { const p = readPlaying({ players: [{ ...raw, ...o }] }, "v1")?.[0]; if (!p) throw new Error("dropped"); return p; };
 
 describe("the Browser's answer is checked again", () => {
   it("is null when the switch is off there or it is no answer", () => {

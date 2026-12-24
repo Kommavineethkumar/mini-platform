@@ -15,7 +15,7 @@ function media(tag: "video" | "audio", o: Media = {}): HTMLMediaElement {
   document.body.appendChild(e);
   return e;
 }
-const run = (op: PlayerDo = { do: "read" }) => readPlayer(JSON.parse(JSON.stringify((0, eval)(playerScript(op)))));
+const run = (op: PlayerDo = { do: "read" }) => readPlayer(JSON.parse(JSON.stringify(new Function(`return ${playerScript(op)}`)())));
 const says = (metadata: unknown) => Object.defineProperty(navigator, "mediaSession", { value: { metadata }, configurable: true });
 
 beforeEach(() => { document.body.textContent = ""; says(null); });

@@ -13,7 +13,7 @@ import { HOLD_MAX_MS, LINGER_MS, REST_MS, clock, continueAt, mayChangeSpeed, rea
 import { SYSTEM } from "./engines/model";
 import { mini } from "./mini";
 import { MediaError, controlTabMedia } from "./media";
-import { audible, authoritativeAudio, mediaPaused, muteSettled, noteSound } from "./pageAudio";
+import { audible, authoritativeAudio, mediaPaused, noteSound } from "./pageAudio";
 import { answersScripts, engineOfTab, evalIn, pages, pollAudible, setTabMuted, visible } from "./pages";
 import { restUntil } from "./playerGate";
 import { activeTab, settings, tabs } from "./state";
@@ -25,7 +25,7 @@ const READ_MS = 1100;
 export const SETTLE_MS = 450;
 const NEAR_S = 6;
 
-interface Track { wvId: string; load: string; life: Life; read?: PlayerRead; continueAt?: number }
+interface Track { load: string; life: Life; read?: PlayerRead; continueAt?: number }
 const tracks = new Map<string, Track>();
 const spots = new Map<string, Spot>();
 /** Paused for the person's voice: the load it was paused on, and when. */
@@ -81,7 +81,7 @@ async function look(id: string, now = Date.now()): Promise<Track | undefined> {
   const life = stepLife(from, heard, now, held.has(id));
   if (heard) held.delete(id);
   if (!life || (read?.ended && life.pausedAt !== undefined && now - life.pausedAt >= REST_MS)) { forget(id); return undefined; }
-  const track: Track = { wvId: page.wvId, load, life, read, continueAt: was?.continueAt };
+  const track: Track = { load, life, read, continueAt: was?.continueAt };
   tracks.set(id, track);
   restUntil(id, life.pausedAt === undefined ? undefined : held.has(id) ? now + HOLD_MAX_MS : life.pausedAt + LINGER_MS);
   if (answered && read && plainTab(t)) remember(t, track);
