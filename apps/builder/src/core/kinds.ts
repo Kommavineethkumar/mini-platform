@@ -19,9 +19,9 @@ export interface KindInfo {
 
 /** The four kinds, in the vision's order. */
 export const KINDS: readonly KindInfo[] = [
-  { id: "app", title: "App", sub: "A pane people open", made: "builder" },
+  { id: "app", title: "App", sub: "Something people open and use", made: "builder" },
   { id: "addon", title: "Add-on", sub: "Adds a panel to another app", made: "terminal" },
-  { id: "theme", title: "Theme", sub: "Colours and rail", made: "settings" },
+  { id: "theme", title: "Theme", sub: "Colours and look", made: "settings" },
   { id: "widget", title: "Widget", sub: "A tile for the Dashboard", made: "builder" },
 ];
 
@@ -53,6 +53,9 @@ export function starterFor(kind: "app" | "widget", current: string): string {
   if (BLUEPRINTS.some((b) => b.id === current) && offers(current, need)) return current;
   return kind === "app" ? "focus" : "live";
 }
+
+/** The templates an App or a Widget can begin from, in the order Set up your app lists them. */
+export const startersFor = (kind: "app" | "widget") => BLUEPRINTS.filter((b) => b.offers.includes(kind === "app" ? "main" : "widget"));
 
 /** Builder's plan for a kind and a name: an app keeps its starter's surfaces (with a view); a widget is the widget alone. */
 export function kindPlan(kind: "app" | "widget", name: string, current: string): Plan {
