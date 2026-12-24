@@ -10,15 +10,18 @@
 //
 // ADDING A SHAPE KIND: write one `ShapeWriter` and add it to `SHAPE_WRITERS` under the kind's name. That is all for a
 // shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
+import { CAPTION_H, CAPTION_SIZE, pictureOf, pictureRect } from "./pictures";
 import { cableOf, cableMarkup, cardMarkup, cardOf, ringMarkup } from "./cards";
 import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
 import { isSourceLine } from "./fromLine";
 import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
-import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
+import { capOf, LINE_DASH, lineWeight, nameWithin, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { FRAME_LABEL, LINE, labelPad, wrapLines, type TextMeasure } from "./textLayout";
+import { thingMarkup, type ThingsNow } from "./thingDraw";
+import { thingKey, thingOf } from "./things";
 import { isTranslation } from "./transform";
 
 export interface SvgOptions {
@@ -29,6 +32,8 @@ export interface SvgOptions {
   background?: boolean;
   /** The room around the shapes, in canvas units (exportScope.ts `EXPORT_PAD` when left out). */
   pad?: number;
+  /** How the things of other apps are now (things.ts), for a picture of the board as the person sees it. Left out, their cards show what the board holds. */
+  things?: ThingsNow | null;
 }
 
 /** What a shape writer is given besides the shape. */
@@ -39,6 +44,7 @@ export interface SvgContext {
   text: TextMeasure;
   /** An id no other element of this document has, for a `clipPath` or a `marker`. */
   uid: (prefix: string) => string;
+  things?: ThingsNow | null | undefined;
 }
 
 /**
@@ -160,6 +166,19 @@ function labelled(body: ShapeWriter): ShapeWriter {
   };
 }
 
+/** A picture (pictures.ts): its box, the small copy itself, which no address has to be fetched for, and the caption under it. */
+const withPicture = (write: ShapeWriter): ShapeWriter => (s, box, cx, id) => {
+  const picture = pictureOf(s);
+  if (!picture) return write(s, box, cx, id);
+  const r = pictureRect(picture, box, !!s.text);
+  const out = [...rect(s, box, cx, id), `<image ${boxAttrs({ x: box.x + r.x, y: box.y + r.y, w: r.w, h: r.h })} href="${xmlAttr(picture.src)}"/>`];
+  if (s.text && box.h > CAPTION_H * 2) {
+    const words = nameWithin(s.text.replace(/\s+/g, " "), Math.max(1, box.w - 16), (t) => cx.text.width(t, CAPTION_SIZE));
+    out.push(`<text text-anchor="middle" x="${num(box.x + box.w / 2)}" y="${num(box.y + box.h - CAPTION_H / 2 + (cx.text.ascent - 0.5) * CAPTION_SIZE)}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${CAPTION_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${xmlText(words)}</text>`);
+  }
+  return out;
+};
+
 /** A text shape: its box, then its text wrapped to the box's width, each line placed as the canvas places it, clipped to the box. */
 const text: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
@@ -190,7 +209,7 @@ const frame: ShapeWriter = (s, box, cx, id) => {
  * compile; a kind this build has never heard of (a newer teammate's shape) has no entry and is skipped.
  */
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
-  rect: labelled(rect), ellipse: labelled(ellipse), text, frame,
+  rect: withPicture(labelled(rect)), ellipse: labelled(ellipse), text, frame,
   diamond: labelled(diamond), pill: labelled(pill), hexagon: labelled(hexagon), cylinder: labelled(cylinder), sticky: labelled(rect),
 };
 
@@ -228,8 +247,9 @@ function shapeSvg(id: ShapeId, cx: SvgContext): string {
   if (s && isConnector(s)) return connectorSvg(s, id, cx);
   const m = cx.layout.transform(id), write = s && writerOf(s.kind);
   if (!s || !isBox(s) || !m || !write || !m.every(Number.isFinite)) return "";
-  const plain = isTranslation(m), card = cardOf(s);
-  if (card) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${cardMarkup(card, s, cx)}\n</g>`;
+  const plain = isTranslation(m), card = cardOf(s), thing = card ? null : thingOf(s, cx.things?.shared === true);
+  const drawn = card ? cardMarkup(card, s, cx) : thing ? thingMarkup(thing, cx.things?.states.get(thingKey(thing)), s, cx, cx.things?.offered) : "";
+  if (drawn) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${drawn}\n</g>`;
   const parts = write(s, { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h }, cx, id);
   if (!parts.length) return "";
   if (plain) return parts.join("\n");
@@ -240,7 +260,7 @@ function shapeSvg(id: ShapeId, cx: SvgContext): string {
 export function sceneSvg(scene: ExportScene, opts: SvgOptions): string {
   const { layout, bounds: b } = scene;
   let n = 0;
-  const cx: SvgContext = { layout, palette: opts.palette, text: opts.text, uid: (prefix) => `${prefix.replace(/[^a-z]/gi, "") || "id"}${++n}` };
+  const cx: SvgContext = { layout, palette: opts.palette, text: opts.text, things: opts.things, uid: (prefix) => `${prefix.replace(/[^a-z]/gi, "") || "id"}${++n}` };
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${num(b.w)}" height="${num(b.h)}" viewBox="${num(b.x)} ${num(b.y)} ${num(b.w)} ${num(b.h)}">`];
   if (opts.background && shown(opts.palette.ground)) out.push(`<rect ${boxAttrs(b)} ${paint("fill", opts.palette.ground)}/>`);
   // What a clipping frame holds is written inside a group cut to the frame's box, one group inside another for a

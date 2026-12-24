@@ -8,16 +8,17 @@ import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { HostError, api, explain } from "../api/client";
 import { scopeFor } from "./collabScope";
+import type { Cover } from "./cover";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { bareId, eventIn } from "./itemDiscussions";
-import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { peopleHere } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
 import { contexts, eventTaps } from "./store";
 import { reachable } from "./teamShelf";
-import { cleanStatus, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
+import { cleanStatus, isAway, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
 import { visibleInterval } from "./visibleInterval";
 
 const enc = encodeURIComponent;
@@ -25,6 +26,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /** The form in "Here now" is open. */
 export const statusForm = signal(false);
+/** "Before you go" (frame/BeforeYouGo.tsx) is offered under the person's own row: for the place in front when they said that they are away. `up`: it has something to show. */
+export const beforeGo = signal<{ scope: CollabScope; up: boolean } | null>(null);
 
 // ---------------------------------------------------------------- where
 
@@ -35,7 +38,7 @@ const workspaceScope = (workspace: string | undefined): CollabScope | null => {
   return s && s.kind !== "personal" ? s : null;
 };
 /** The team workspace in front, or the one the project in front is in. Null in a personal workspace. */
-export const statusScope = computed<CollabScope | null>(() => workspaceScope(contexts.value?.active.workspace));
+export const statusScope = computed<CollabScope | null>(() => workspaceScope(contexts.value?.active?.workspace));
 export const canSay = computed(() => !!statusScope.value?.self && statusScope.value.capabilities.canWrite);
 
 /** Workspaces a status goes to at most, the one in front among them. */
@@ -62,11 +65,16 @@ const current = computed<ReadonlyMap<string, TeamStatus>>(() => new Map([...(roo
 /** What a teammate in the workspace in front says of themselves now. */
 export const statusOf = (userId: string): TeamStatus | undefined => current.value.get(userId);
 export const myStatus = computed<TeamStatus | undefined>(() => { const me = statusScope.value?.self?.id; return me ? current.value.get(me) : undefined; });
+/** The person says that they are away. Undefined while nobody can tell. */
+export const amAway = computed<boolean | undefined>(() => (room.value?.status !== "ready" ? undefined : !!myStatus.value && isAway(myStatus.value)));
+const statusIn = (scope: CollabScope | undefined, id: string): TeamStatus | undefined => { const at = room.value?.scope; return !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)) ? statusOf(id) : undefined; };
 /** "Leo says: Back on Monday", for a choice about a person in `scope`; "" when they say nothing, or it is another workspace's. */
 export function statusHint(scope: CollabScope | undefined, person: { id: string; name: string }): string {
-  const at = room.value?.scope, s = !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)) ? statusOf(person.id) : undefined;
+  const s = statusIn(scope, person.id);
   return s ? statusSays(person.name, s, clock.value) : "";
 }
+/** Who looks after their work now, for a choice about them; nobody when that is the person who chooses. */
+export const coverFor = (scope: CollabScope, id: string): Cover | undefined => { const c = statusIn(scope, id)?.cover; return c && c.id !== scope.self?.id ? c : undefined; };
 
 const parse = (e: Parameters<typeof parseStatus>[0]) => parseStatus(e, Date.now());
 function put(scope: CollabScope, change: Partial<Room>): void {
@@ -80,15 +88,20 @@ function load(scope: CollabScope): Promise<void> {
   const under = reads.get(scope.key);
   if (under) return under;
   const read = (async () => {
-    const have = room.peek(), whole = have?.status !== "ready";
+    const have = room.peek(), whole = have?.status !== "ready", since = whole ? 0 : have.head;
+    const lost = () => { const now = room.peek(); return now?.scope.key === scope.key && startedOver(since, now); };
+    let again = false;
     try {
-      const doc = await readCoreRoom(scope, "status", whole ? 0 : have.head), cur = room.peek();
-      if (!doc || cur?.scope.key !== scope.key) return;
+      const doc = await readCoreRoom(scope, "status", since), cur = room.peek();
+      again = lost();
+      if (again || !doc || cur?.scope.key !== scope.key) return;
       put(scope, { status: "ready", head: whole ? doc.head : Math.max(cur.head, doc.head), entries: patchEntries(whole ? new Map() : cur.entries, doc, parse) });
     } catch (e) {
+      again = lost();
+      if (again) return;
       const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
       put(scope, { status: "failed", ...(closed ? { entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await load(scope); }
   })();
   reads.set(scope.key, read);
   return read;
@@ -110,6 +123,13 @@ export const awayWithStatus = computed<Away[]>(() => {
     .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
 });
 
+/** Teammates this person covers for now, whether they are online or not, whoever is back first at the top. */
+export const coveringFor = computed<Away[]>(() => {
+  const me = statusScope.value?.self?.id, of = names.value.key === room.value?.scope.key ? names.value.of : null;
+  return [...current.value.values()].flatMap((status) => { const name = of?.get(status.who); return name && me && status.cover?.id === me ? [{ id: status.who, name, status }] : []; })
+    .sort((a, b) => (a.status.until ?? Infinity) - (b.status.until ?? Infinity) || a.name.localeCompare(b.name));
+});
+
 const members = (raw: unknown): [string, string][] => (isObj(raw) && Array.isArray(raw.members) ? raw.members : []).flatMap((m): [string, string][] =>
   (isObj(m) && typeof m.userId === "string" && typeof m.name === "string" && m.name.trim() ? [[m.userId, m.name.trim()]] : []));
 
@@ -127,7 +147,7 @@ async function learnNames(scope: CollabScope, ids: string[]): Promise<void> {
 // ---------------------------------------------------------------- saying it
 
 const session = `status-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
-type Said = { text: string; at: number } & End;
+type Said = { text: string; at: number; cover?: Cover } & End;
 const opFor = (me: string, s: Said | null): CoreOp => (s && !isOver(s, Date.now()) ? { op: "set", id: statusEntryId(me), value: statusValue(s) } : { op: "del", id: statusEntryId(me) });
 
 function whyNot(e: unknown): string {
@@ -154,14 +174,17 @@ async function tell(said: Said | null, at: number): Promise<string | null> {
       put(scope, { entries });
     }
   } catch (e) { return whyNot(e); }
-  keepTodo(todoKey(scope), rest.length ? { at, said, places: rest, account: scope.account as string } : null);
+  // Who covers is about the work in this workspace.
+  const { cover: _here, ...everywhere } = said ?? { text: "", at };
+  keepTodo(todoKey(scope), rest.length ? { at, said: said && everywhere, places: rest, account: scope.account as string } : null);
   freshAt = at;
   void tellOthers();
   return null;
 }
-export function sayStatus(text: string, end: End): Promise<string | null> {
-  const at = Date.now(), clean = cleanStatus(text);
-  return clean ? tell({ text: clean, at, ...end }, at) : Promise.resolve("Write a few words first.");
+/** `cover`: who looks after their work until then. Left out, whoever covers now does so for as long as the end stays the same; null is nobody. */
+export function sayStatus(text: string, end: End, cover?: Cover | null): Promise<string | null> {
+  const at = Date.now(), clean = cleanStatus(text), was = myStatus.peek(), who = cover === undefined && was && was.until === end.until ? was.cover : cover;
+  return clean ? tell({ text: clean, at, ...end, ...(who ? { cover: who } : {}) }, at) : Promise.resolve("Write a few words first.");
 }
 export const clearStatus = (): Promise<string | null> => tell(null, Date.now());
 
@@ -256,7 +279,7 @@ export function wireStatus(): void {
         untracked(() => {
           const r = room.peek();
           if (key !== was) {
-            was = key; tidied = 0; asked = new Set(); statusForm.value = false;
+            was = key; tidied = 0; asked = new Set(); statusForm.value = false; beforeGo.value = null;
             room.value = scope && { scope, head: 0, status: "loading", entries: new Map() };
             if (scope) void load(scope);
             if (now) void tellOthers();
@@ -288,5 +311,5 @@ export function wireStatus(): void {
 export function resetStatusForTests(): void {
   for (const stop of stops ?? []) stop();
   stops = null; asked = new Set(); freshAt = 0; reads.clear();
-  batch(() => { room.value = null; names.value = { key: "", of: new Map() }; statusForm.value = false; clock.value = Date.now(); });
+  batch(() => { room.value = null; names.value = { key: "", of: new Map() }; statusForm.value = false; beforeGo.value = null; clock.value = Date.now(); });
 }

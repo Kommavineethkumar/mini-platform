@@ -7,7 +7,7 @@ export const TOOLBAR_ITEMS_PREFIX = "toolbar.items.";
 /** Core setting: keep the address bar in the band while several panes are open (follows the focused Browser). */
 export const TOOLBAR_MULTIPANE_KEY = "toolbar.multipane";
 
-export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 60, suggestions: 12, id: 80, color: 64 } as const;
+export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 64, suggestions: 12, id: 80, color: 64 } as const;
 
 /** A page colour the app may hand over: hex or rgb()/hsl() only, no names, no `var()`, no `url()`. Anything else is dropped. */
 const TOOLBAR_COLOR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([0-9a-z.,%\s/+-]{1,48}\))$/i;
@@ -45,6 +45,8 @@ export interface ToolbarMenuEntry {
   sub?: string;
   disabled?: boolean;
   danger?: boolean;
+  /** A row that is on or off, and is on: drawn with a tick. */
+  check?: boolean;
   /** `sep`: a separator; `title`: a small heading; `zoom`: the zoom row (value in `sub`, presses `zoom:out`, `zoom:reset`, `zoom:in`). */
   kind?: "sep" | "title" | "zoom";
 }
@@ -207,6 +209,7 @@ function parseEntry(raw: unknown): ToolbarMenuEntry | null {
   const sub = str(r.sub, TOOLBAR_LIMITS.text); if (sub) e.sub = sub;
   if (r.disabled === true) e.disabled = true;
   if (r.danger === true) e.danger = true;
+  if (r.check === true) e.check = true;
   if (!e.kind && !e.label) return null;
   return e;
 }

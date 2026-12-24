@@ -71,6 +71,11 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     expect(withoutHandoff("dev.mini.editor", changes)).toBeUndefined();
     expect(restingParams("dev.mini.editor", { ...changes, path: "b.ts" })).toEqual({ path: "b.ts" });
   });
+  it("puts a commit message in the box once, not again when the pane starts again", () => {
+    const message = { intent: "commit.message", data: { text: "Fix the total" }, from: "dev.mini.agent" };
+    expect(withoutHandoff("dev.mini.editor", message)).toBeUndefined();
+    expect(restingParams("dev.mini.editor", message)).toBeUndefined();
+  });
   it("hands a table over once: Tables keeps it itself, and a reload must not make another", () => {
     const table = { intent: "open.table", data: { name: "Prices", columns: ["a"], rows: [["1"]] }, from: "dev.mini.browser" };
     expect(withoutHandoff("dev.mini.tables", table)).toBeUndefined();
@@ -87,6 +92,7 @@ describe("someone's details sent to People are used once", () => {
   const PEOPLE = "dev.mini.people", text = { intent: "share.text", data: { text: "Asha Rao, asha@example.com" }, from: "dev.mini.browser" };
   it("leaves the pane once its frame has them, and is not kept in anything saved", () => {
     expect(withoutHandoff(PEOPLE, text)).toBeUndefined();
+    expect(withoutHandoff("dev.mini.canvas", { go: "1", intent: "share.file", data: { name: "a.jpg", mime: "image/jpeg", base64: "QQ==" }, from: "dev.mini.files" })).toEqual({ go: "1" });
     expect(withoutHandoff(PEOPLE, { intent: "share.file", data: { name: "a.vcf", mime: "text/vcard", base64: "QQ==" }, from: "dev.mini.files" })).toBeUndefined();
     const l = toLayout({ mode: 1, items: [{ id: "a", appId: PEOPLE, viewId: "main", slot: "pane", params: text }] });
     expect(fromLayout(l).items[0]?.params).toBeUndefined();

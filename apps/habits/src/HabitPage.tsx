@@ -51,7 +51,7 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
                 <th scope="row">{first === undefined ? "" : shortMonth(first)}</th>
                 {week.map((d, i) => {
                   const words = dayWords(d, habit, today), n = parseDate(d.date) ?? 0;
-                  return <td key={d.date}><button type="button" class="cell num" data-state={d.state} data-today={n === today ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" tabIndex={w * 7 + i === at ? 0 : -1} onFocus={() => setStop(d.date)} onClick={open(d)}>{dateOfMonth(n)}</button></td>;
+                  return <td key={d.date}><button type="button" class="cell num" data-state={d.state} data-today={n === today ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" aria-expanded={false} tabIndex={w * 7 + i === at ? 0 : -1} onFocus={() => setStop(d.date)} onClick={open(d)}>{dateOfMonth(n)}</button></td>;
                 })}
               </tr>
             );
@@ -63,7 +63,7 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
   );
 }
 
-export function HabitPage({ habit, version, today, onBack, onTick, onDay, onCommand, together, away, children }: { habit: HabitView; version: number; today: number; together?: "can" | "is"; away?: boolean; /** Who it is kept with. */ children?: ComponentChildren; onBack: () => void; onTick: OnTick; onDay: OnDay; onCommand: OnCommand }) {
+export function HabitPage({ habit, version, today, onBack, onTick, onDay, onCommand, together, away, aims, children }: { habit: HabitView; version: number; today: number; together?: "can" | "is"; away?: boolean; aims?: { goal: boolean; end: boolean }; /** Who it is kept with. */ children?: ComponentChildren; onBack: () => void; onTick: OnTick; onDay: OnDay; onCommand: OnCommand }) {
   const [weeks, setWeeks] = useState(WEEKS), [history, setHistory] = useState<HistoryView | null>(null), [error, setError] = useState("");
   // Read again after every change, here or elsewhere: an old day put right may change none of the habit's own numbers.
   useEffect(() => {
@@ -82,7 +82,7 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
         <span class="head-acts">
           {stopped || status === "paused" ? <Button kind="primary" onClick={() => onCommand(habit, stopped ? "restart" : "resume")}>Start again</Button> : status === "active" && <Button title="Pause until I start again" onClick={() => onCommand(habit, "pause")}>Pause</Button>}
           {!stopped && <Button onClick={() => onCommand(habit, "edit")}>Edit</Button>}
-          <HabitMenu page habit={habit} onCommand={onCommand} together={together} away={away} />
+          <HabitMenu page habit={habit} onCommand={onCommand} together={together} away={away} aims={aims} />
         </span>
       </header>
       <div class="now card">
@@ -102,7 +102,8 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
           {history ? <>
             {history.more && <Button kind="ghost" size="sm" onClick={() => setWeeks(weeks + WEEKS)}>Show earlier weeks</Button>}
             <Calendar history={history} habit={history.habit} today={today} onDay={onDay} />
-            <ul class="legend">{LEGEND.filter(([s]) => seen.has(s)).map(([s, plain]) => [s, s === "off" && habit.every === "week" ? "Not done" : plain] as const).map(([s, words]) => <li key={s}><span class="cell num" data-state={s} aria-hidden="true">7</span>{words}</li>)}</ul>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul class="legend" role="list">{LEGEND.filter(([s]) => seen.has(s)).map(([s, plain]) => [s, s === "off" && habit.every === "week" ? "Not done" : plain] as const).map(([s, words]) => <li key={s}><span class="cell num" data-state={s} aria-hidden="true">7</span>{words}</li>)}</ul>
           </> : slow && <Skeleton height={240} radius={10} />}
         </section>
       </div>

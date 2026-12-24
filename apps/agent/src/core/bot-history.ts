@@ -7,7 +7,7 @@
 // What it does not hold: the picture (it has its own key and its own actions), schedules, triggers and handoffs (putting
 // those back would create and delete schedules on the host, which is more than "restore" promises), mail and work
 // rules, and anything a run writes. History does not travel in packs.
-import { portableBotIdentity } from "./bot-limits";
+import { type HeldPicture, portableBotIdentity } from "./bot-limits";
 import { K, updateKv } from "./store";
 import type { BotIdentity, Conversation, KvStore } from "./types";
 
@@ -85,7 +85,7 @@ export function botVersionOf(conv: Conversation, at: number): BotVersion {
 const identityParts = (i: BotIdentity | undefined) => ({
   tagline: i?.tagline ?? "",
   about: i?.about ?? "",
-  look: [i?.look?.seed ?? "", i?.look?.hue ?? "", i?.look?.glyph ?? ""],
+  look: [i?.look?.seed ?? "", i?.look?.hue ?? "", i?.look?.glyph ?? "", i?.look?.icon ?? ""],
   first: [i?.greeting ?? "", i?.starters ?? []],
 });
 
@@ -133,6 +133,7 @@ const one = (v: string | undefined): string[] => (v?.trim() ? [v] : []);
 const lookLines = (look: BotIdentity["look"]): string[] => [
   ...(look?.glyph ? [`Drawn as “${look.glyph}”`] : []),
   ...(typeof look?.hue === "number" ? [`Colour ${look.hue}°`] : []),
+  ...(look?.icon ? [`The ${look.icon} icon`] : []),
   ...(look?.seed ? ["A shuffled pattern"] : []),
 ];
 function partLines(v: BotVersion): [label: string, lines: string[]][] {
@@ -262,7 +263,7 @@ export async function recordBotVersion(kv: KvStore, convId: string, before: Conv
  * clears what the bot did not have then. The picture is not history's to change, so `hasPicture` says what the bot's
  * record says now.
  */
-export function restorePatch(v: BotVersion, hasPicture: boolean): BotRestorePatch {
+export function restorePatch(v: BotVersion, hasPicture: HeldPicture): BotRestorePatch {
   const out: Record<string, unknown> = { title: v.title, titleSet: true };
   for (const k of BOT_VERSION_FIELDS) out[k] = v.settings[k] === undefined ? undefined : copy(v.settings[k]);
   out.botIdentity = portableBotIdentity(v.settings.botIdentity ?? {}, hasPicture);

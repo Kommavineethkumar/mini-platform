@@ -71,7 +71,7 @@ it("the band's menu lists what it is told, after Save page to Notes, with the sa
     canSnooze: true, snoozed: [], hasPrivateTabs: false, hosted: true, hostedTabs: false,
   };
   const after = (i: ToolbarInput) => { const l = toolbarMenu(i).map((m) => m.label); const at = l.indexOf("Save page to Notes"); return l.slice(at + 1, at + 3); };
-  expect(after({ ...input, followSite: true })).toEqual([FOLLOW, "Run a recipe on this page…"]);
-  expect(after(input)).toEqual(["Run a recipe on this page…", "Notes about this page"]);
+  expect(after({ ...input, followSite: true })).toEqual([FOLLOW, "Read this page aloud"]);
+  expect(after(input)).toEqual(["Read this page aloud", "Run a recipe on this page…"]);
   expect(toolbarMenu({ ...input, web: false, followSite: true }).some((m) => m.label === FOLLOW)).toBe(false);
 });

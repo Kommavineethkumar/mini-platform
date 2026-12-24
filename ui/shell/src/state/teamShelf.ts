@@ -7,11 +7,12 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { collabScopeKey, type CollabScope, type ContextsTree, type MiniEvent } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { DID_SHELF } from "@mini/types/teamActivity";
 import { HostError, explain } from "../api/client";
 import { announce } from "./announce";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, openItemOf } from "./itemDiscussions";
-import { afterRead, missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
@@ -94,26 +95,30 @@ function put(scope: CollabScope, change: Partial<Shelf>): void {
 const reads = new Map<string, Promise<void>>();
 /** Read what the shelf holds since it was last read; the whole of it the first time and after a failure. One read at a time. */
 export function loadShelf(scope: CollabScope): Promise<void> {
-  const under = reads.get(scope.key);
-  if (under) return under;
-  const have = shelves.peek().get(scope.key), whole = have?.status !== "ready";
+  const under = reads.get(scope.key), have = shelves.peek().get(scope.key), whole = have?.status !== "ready";
+  // Also when a read from before the person left and came back is under way: its answer needs a shelf to go to.
   if (!have) put(scope, { status: "loading", entries: lastSeen(scope) });
-  else if (whole && !have.entries.size) put(scope, { status: "loading" });
+  if (under) return under;
+  if (have && whole && !have.entries.size) put(scope, { status: "loading" });
+  const since = whole ? 0 : have.head, lost = () => startedOver(since, shelves.peek().get(scope.key));
   const read = (async () => {
+    let again = false;
     try {
-      const since = whole ? 0 : have.head, doc = await readCoreRoom(scope, "shelf", since);
+      const doc = await readCoreRoom(scope, "shelf", since);
       const cur = shelves.peek().get(scope.key);
-      if (!doc || !cur) return;
+      again = lost();
+      if (again || !doc || !cur) return;
       // What was known from before a failure or from this computer is older than any whole read, whatever its numbers say.
       put(scope, { status: "ready", ...afterRead(whole ? { head: 0, entries: new Map() } : cur, since, doc, parseShelfEntry) });
     } catch (e) {
       const cur = shelves.peek().get(scope.key);
-      if (!cur) return;
+      again = lost();
+      if (again || !cur) return;
       // No longer this person's to see. Anything else is a Portal that did not answer: what is known stays.
       const closed = roomClosed(e);
       if (closed) remember(scope, null);
       put(scope, { status: "failed", ...(closed ? { entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await loadShelf(scope); }
   })();
   reads.set(scope.key, read);
   return read;
@@ -198,7 +203,7 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
       return { set: [{ id, app: v.appId, view: v.viewId, key: v.key, title: v.title, by, at, pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
     });
   } catch (e) { refused("Not kept.", e); return false; }
-  if (!there) itemDid(v, "put it on the team shelf");
+  if (!there) itemDid(v, DID_SHELF);
   toast(there ? "It is on the team shelf already" : `${v.title} is on the team shelf`, shelfSheet.peek() ? {} : { action: "Show shelf", onAction: () => openShelf(v.scope) });
   return true;
 }
@@ -293,11 +298,15 @@ export interface ShelfRow {
   open: () => boolean;
 }
 
+/** Why an item of this app cannot be opened here, as a sentence; undefined when it can. */
+export const blockedWords = (app: { enabled: boolean; manifest: { name: string } } | undefined): string | undefined =>
+  !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : undefined;
+
 /** Until the shelf was asked for, what this computer saw last, so that a page drawn at the start has it from its first paint. */
 export function rowsOf(scope: CollabScope): ShelfRow[] {
   return shelfOrder((shelfOf(scope)?.entries ?? lastSeen(scope)).values()).map((e) => {
     const app = appById.value.get(e.app), title = shownTitle(scope, e);
-    const blocked = !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : undefined;
+    const blocked = blockedWords(app);
     return {
       id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
       by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),

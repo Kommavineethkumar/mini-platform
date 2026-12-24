@@ -16,7 +16,7 @@ describe("Chat, Work and Vibe are presets over the two settings a chat has", () 
   it("lets Chat change nothing and never lets a preset past Make changes in Mini", () => {
     expect(CHAT_PRESETS.chat.mode).toBe("read");
     expect(CHAT_PRESETS.vibe.mode).toBe("full");
-    expect(CHAT_MODE_INFO.vibe.sub).toContain("Still asks");
+    expect(CHAT_MODE_INFO.vibe.sub).toBe("Makes changes in Mini as it goes. Still asks before anything leaves Mini or is deleted");
   });
   it("goes round, and from outside the presets to Work", () => {
     expect([nextChatMode("chat"), nextChatMode("work"), nextChatMode("vibe"), nextChatMode(undefined)]).toEqual(["work", "vibe", "chat", "work"]);

@@ -15,7 +15,7 @@ import type { AppDraft, CapDraft, Draft, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
 import { type AppHeader, documentOf, type DrawAsk, joinReply, namingLines, parseReply } from "./format";
-import { commit, MAX_PLAN_CHARS, MAX_SOURCE_BYTES, withApp } from "./history";
+import { commit, MAX_PLAN_CHARS, withApp } from "./history";
 import { ACCENT_COLOURS, applyStyle, DEFAULT_STYLE, fitAccent, isHex, readStyle, type Style } from "./look";
 import { QUIET_MS, triesMade } from "./noAnswer";
 import { appSites, deriveCaps } from "./permissions";
@@ -37,7 +37,7 @@ import { hasStyle, planFocus, rulesOf, styleOf, type TryStep, tryLines } from ".
 import { armTries } from "./tries";
 import { type Accent, drawIcon, drawPicture } from "../draw/draw";
 import { type Art, applyArt, artIn, artWanted, EMPTY_ART, withoutArt } from "../draw/pictureArt";
-import { hueOf } from "../draw/tones";
+import { ACCESS_CODES, hueOf } from "@mini/draw";
 import { splitPointed } from "../point";
 import { type AskedUse, type CatalogAction, addedUses as addedCrossApp, catalogText, useProblems } from "./crossApp";
 import {
@@ -60,6 +60,7 @@ import {
   type Repair,
   type RepairProblem,
   repairMessages,
+  sourceLimit,
   reviewTrace,
   SMALL_MEMORY_NOTE,
   SMALL_MEMORY_SOURCE_BYTES,
@@ -70,6 +71,8 @@ import { STEPS_ASK_CHANGE, STEPS_ASK_NEW, type StepsRead, stepReader, stripSteps
 import { approvalAsks } from "./reach";
 import { sanitize } from "./sanitize";
 import { sendProblems, sendsText } from "./sends";
+import { showProblems, showsText } from "./shows";
+import { watchText } from "./watch";
 import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
 
 /** Options for one model request. `temperature` is `REQUEST_OPTIONS`; `thinking` is on for planning turns only. */
@@ -155,6 +158,8 @@ export interface TurnRequest {
    * false: a new app may not call it. An app that calls it already keeps it, and a change to it is told how it is called.
    */
   sends?: boolean;
+  /** Open things in their own app (Labs, `labsOpens`; core/app/shows.ts): the same for `mini.show`. */
+  shows?: boolean;
   /**
    * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
    * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
@@ -208,7 +213,7 @@ export class ModelAccessError extends Error {
 }
 
 /** Error codes from `complete()` that mean the person must change a setting, not retry (plan-review 10). */
-export const ACCESS_CODES: ReadonlySet<string> = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule"]);
+export { ACCESS_CODES };
 
 export const PROGRESS = {
   reading: "Reading your request…",
@@ -219,6 +224,7 @@ export const PROGRESS = {
   writing: "Writing the app…",
   polishing: "Tidying the layout…",
   drawing: "Drawing the icon and the pictures…",
+  shorter: "Making room in the app's file…",
   editMiss: "Fixing an edit that didn't fit…",
   done: "Done",
 } as const;
@@ -344,6 +350,9 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           { code: "html.size", message: `${SMALL_MEMORY_NOTE} This app is over ${SMALL_MEMORY_SOURCE_BYTES / 1024} KB, so choose a larger model to change it.` },
         ]);
       }
+    } else if (app && bytes(app.html) > sourceLimit(request.contextWindow)) {
+      // Made with a model that takes in more at once.
+      return unchanged("failed", [{ code: "model.window", message: "This app is larger than your AI model can take in at once. Choose a model with a larger memory to change it. Your app is unchanged." }]);
     }
 
     const current = app?.html ?? "";
@@ -373,9 +382,10 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
-    const others = app ? otherApps(request) : sendsText(request.sends);
+    const others = app ? otherApps(request) : [watchText(brief), sendsText(request.sends), showsText(request.shows)].filter(Boolean).join("\n\n");
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
+          limit: sourceLimit(request.contextWindow),
           ...(brief ? { brief } : {}),
           ...(others ? { others } : {}),
           ...(changePlan ? { change: changePlan } : {}),
@@ -417,7 +427,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     let problems = await findProblems(request, candidate);
     let unused: string | undefined;
     for (let round = 0; problems.length > 0 && round < MAX_PROBLEM_REPAIRS; round += 1) {
-      request.emit(fixingProblem(problems[0].message));
+      request.emit(problems[0].code === "html.size" ? PROGRESS.shorter : fixingProblem(problems[0].message));
       // The line numbers are the checked file's, which is not the reply the model wrote, so each problem quotes its line.
       sent = repairMessages(sent, reply, { kind: "problems", problems: withSource(problems, candidate.html), ...(unused ? { unused } : {}) });
       reply = await stream(request, sent, candidate.html, { onText: watched() });
@@ -593,7 +603,8 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
 /** What a planner or a change is told of the person's other apps: what may be read (for a change, only what its words name), and how to add to them. */
 function otherApps(request: TurnRequest): string {
   const app = request.draft.app;
-  return [catalogText(request.actions, request.ask, Boolean(app)), sendsText(request.sends, app?.html)].filter(Boolean).join("\n\n");
+  const reads = catalogText(request.actions, request.ask, Boolean(app), !app);
+  return [reads || watchText(app?.html), sendsText(request.sends, app?.html), showsText(request.shows, app?.html)].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -792,7 +803,7 @@ async function goOn(
 ): Promise<{ reply: string; read: Interpreted } | undefined> {
   let reply = cut;
   for (let round = 0; round < MAX_CONTINUATIONS; round += 1) {
-    const room = MAX_SOURCE_BYTES - bytes(documentOf(reply));
+    const room = sourceLimit(request.contextWindow) - bytes(documentOf(reply));
     const messages = room >= MIN_CONTINUE_BYTES ? continueMessages(sent, reply, room) : null;
     if (!messages) return undefined;
     const prompt = messages.reduce((n, m) => n + estimateTokens(m.content), 0);
@@ -930,10 +941,11 @@ async function inspect(request: TurnRequest, candidate: Candidate): Promise<Insp
 }
 
 async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<Inspection> {
-  const checked = checkApp(candidate.html, candidate.header, candidate.fixes);
+  const checked = checkApp(candidate.html, candidate.header, candidate.fixes, sourceLimit(request.contextWindow));
   const errors: RepairProblem[] = checked.filter((problem) => problem.severity === "error").map(({ severity: _severity, ...problem }) => problem);
   errors.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
   errors.push(...sendProblems(candidate.html, request.sends, request.draft.app?.html));
+  errors.push(...showProblems(candidate.html, request.shows, request.draft.app?.html));
   errors.push(...checkUses(candidate.html, candidate.header.uses, candidate.useProblems));
   const warnings = (keep: (code: string) => boolean) =>
     checked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);

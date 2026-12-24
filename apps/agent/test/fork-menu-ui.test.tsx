@@ -115,7 +115,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(msgMenus[0]?.getAttribute("aria-haspopup")).toBe("menu");
     await click(msgMenus[0]);
     expect(msgMenus[0]?.getAttribute("aria-expanded")).toBe("true");
-    expect(menuItems()).toEqual(["Copy", "Quote in reply", "Save as a prompt", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy", "Quote in reply", "Save as a prompt", "Go back to before this…", "Fork from here"]);
     expect(document.querySelector('[role="menu"]')?.textContent).not.toMatch(/delete/i);
     await key("Escape");
     expect(document.querySelector('[role="menu"]')).toBeNull();
@@ -128,7 +128,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     await click(ansMenus[1]);
     // The answer's copy icon is always in view under it, so its menu does not offer Copy a second time: it offers Copy as plain text.
     // (The chat's last answer also has Regenerate: test/regenerate.test.tsx.)
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Send to…", "Regenerate", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Send to…", "Read aloud", "Regenerate", "Fork from here"]);
     expect(root.querySelectorAll('[aria-label="Copy reply"]')).toHaveLength(2);
     expect([...document.querySelectorAll('[role="menu"] .s')].at(-1)?.textContent).toBe("New chat with the history up to this answer");
   });
@@ -148,7 +148,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     await key("Escape");
     await key("Escape");
     await click(answers[1]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Send to…", "Regenerate", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Send to…", "Read aloud", "Regenerate", "Fork from here"]);
     expect(await sendTo()).toContain("Save as slides");
     await click(sendRow("slides"));
     await vi.waitFor(() => expect(saved).toEqual(["Q3 review.pptx"]));

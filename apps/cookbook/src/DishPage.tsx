@@ -1,10 +1,10 @@
 // One dish: what it needs, for as many people as asked, and how it is made.
 import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton, useDelayed } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import { call, copyText, type Desk, linesOf, words } from "./api";
 import { dishText, LIMITS, minutesText } from "./dish";
-import { More, Top, useEscape, Words } from "./parts";
+import { Dots, More, Top, useEscape, Words } from "./parts";
 
 /** A web address without what every one begins with. */
 const shortLink = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
@@ -23,7 +23,7 @@ export function About({ dish, copy }: { dish: DishOut; copy: (text: string, done
   if (!dish.minutes && !dish.tags.length && !dish.source) return null;
   return (
     <div class="about muted">
-      {(dish.minutes || dish.tags.length > 0) && <p>{[dish.minutes ? minutesText(dish.minutes) : "", dish.tags.join(", ")].filter(Boolean).join(" · ")}</p>}
+      {(dish.minutes || dish.tags.length > 0) && <p><Dots text={[dish.minutes ? minutesText(dish.minutes) : "", dish.tags.join(", ")].filter(Boolean).join(" · ")} /></p>}
       {dish.source && (
         <p class="from"><span>From</span> <a href={dish.source} target="_blank" rel="noopener noreferrer" title={dish.source}>{shortLink(dish.source)}</a>
           <IconButton icon="copy" size={14} label="Copy the link" onClick={() => void copy(dish.source ?? "", "Copied the link.")} /></p>
@@ -32,7 +32,15 @@ export function About({ dish, copy }: { dish: DishOut; copy: (text: string, done
   );
 }
 
-export const Steps = ({ steps }: { steps: readonly string[] }) => <ol class="steps">{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>;
+/** Says for how many the amounts are now, once the person changed it: the list is another one without the focus moving. */
+export function NewAmounts({ servings }: { servings: number }) {
+  const [said, setSaid] = useState(""), was = useRef(servings);
+  useEffect(() => { if (was.current !== servings) setSaid(`Ingredients are for ${servings} now`); was.current = servings; }, [servings]);
+  return <p class="sr-only" role="status">{said}</p>;
+}
+
+// biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+export const Steps = ({ steps }: { steps: readonly string[] }) => <ol role="list" class="steps">{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>;
 /** A dish as text to paste somewhere. */
 export const textOfDish = (dish: DishOut): string => dishText({ v: 1, id: dish.id, name: dish.name, serves: dish.servings, ingredients: linesOf(dish), steps: dish.steps, tags: [], at: 0, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.notes ? { notes: dish.notes } : {}), ...(dish.source ? { source: dish.source } : {}) });
 export const copying = (desk: Desk) => async (text: string, done: string): Promise<void> => { if (await copyText(text)) desk.tell(done); else desk.fail(new Error("This window could not copy it.")); };
@@ -68,9 +76,10 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
         <Button onClick={() => desk.planDish({ id, name: dish.name, serves: dish.servings })}>Plan</Button>
         <More label="More" items={[
           { label: "Add to shopping", icon: "plus", sub: other ? `For ${dish.servings}` : undefined, onSelect: () => void desk.shopFor(dish, valid) },
-          ...(desk.shareDish ? [{ label: "Share with the team", icon: "users" as const, onSelect: () => desk.shareDish?.(dish) }] : []),
+          ...(desk.shareDish ? [{ label: "Share with the team", icon: "share" as const, onSelect: () => desk.shareDish?.(dish) }] : []),
           { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
           { label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) },
+          { label: "Export", icon: "download", onSelect: () => desk.takeOut({ id, name: dish.name }) },
           { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(dish) },
         ]} />
       </Top>
@@ -82,6 +91,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
             <NumberField label="Serves" value={asked ?? dish.serves} min={1} max={LIMITS.serves} steppers onInput={setAsked} />
             {other && <LinkButton onClick={() => setAsked(null)}>{`Back to ${dish.serves}`}</LinkButton>}
           </div>
+          <NewAmounts servings={dish.servings} />
           {dish.ingredients.length > 0 ? <Ingredients dish={dish} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
           {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
         </section>

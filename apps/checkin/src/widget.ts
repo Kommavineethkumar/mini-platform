@@ -1,6 +1,7 @@
 // The Check-ins widget (CONTRACT § 3.7): what waits for this person first, then the newest check-ins with what was said in them.
 // Pure: the worker reads, this draws. Your own check-ins stay on this device, so one line may be written here. A check-in to a
 // project is read by everyone in it and cannot be taken back, so that is written in the app, where its health is chosen too.
+import type { Need } from "./askHelp";
 import { type Update, bare, healthLabel, type Context } from "./core";
 import { answersIn, isAutomatic, newestFirst, parseCheckin } from "./checkinBody";
 import { localDay } from "./days";
@@ -11,7 +12,7 @@ const POST = "checkin.post.v1";
 const DAY = 86_400_000;
 /** Check-ins listed; what waits and the release come on top of these. */
 const LISTED = 4;
-const TITLE_MAX = 120;
+const TITLE_MAX = 120, GLANCE_MAX = 24;
 
 type Tint = "ok" | "warn" | "danger";
 interface Open { app: string; view: string }
@@ -26,7 +27,7 @@ export interface CheckinWidget {
 }
 export interface Weekly { check: ProjectCheck; runs: CheckRun[] }
 export interface Release { id: string; title: string; words: string }
-export interface WidgetInput { feed: readonly Update[]; /** The list is a project's, read by everyone in it. */ shared: boolean; weekly?: readonly Weekly[]; release?: Release; now: number }
+export interface WidgetInput { feed: readonly Update[]; /** The list is a project's, read by everyone in it. */ shared: boolean; /** Blockers a teammate asked this person about. */ needs?: readonly Need[]; weekly?: readonly Weekly[]; release?: Release; now: number }
 
 const open: Open = { app: APP_ID, view: "main" };
 const TINT: Record<Update["health"], Tint> = { on_track: "ok", at_risk: "warn", off_track: "danger" };
@@ -40,6 +41,14 @@ export function gist(u: Update): string {
   const said = [...order, answersIn(u.body).flatMap((a) => a.entries)].find((p) => p.length) ?? [];
   const [first] = said;
   return first ? oneLine(`${first.text}${said.length > 1 ? `, and ${said.length - 1} more` : ""}`) : "";
+}
+
+/** What teammates wait for from this person. Answering is done in the app: it says who else was asked, and what others said. */
+const asked = (needs: readonly Need[]): Item[] => needs.slice(0, LISTED).map(({ b, at }) => ({ id: `need:${b.key}`, title: oneLine(`${b.name} needs you`), subtitle: oneLine(b.text), icon: "user", tint: "warn", time: at, open }));
+/** "Rico needs you", or how many when it is more than one or the name is long. */
+function askedGlance(needs: readonly Need[]): string {
+  const [first] = needs, one = first && needs.length === 1 ? `${first.b.name} needs you` : "";
+  return one && one.length <= GLANCE_MAX ? one : needs.length ? `${needs.length} ${needs.length === 1 ? "blocker needs" : "blockers need"} you` : "";
 }
 
 /** Weekly checks of the place the person is in whose newest run waits for them: to approve it, or to try it again. */
@@ -61,7 +70,7 @@ function waiting(weekly: readonly Weekly[]): Item[] {
 export const checkIsHere = (check: ProjectCheck, c: Context): boolean =>
   bare(check.scope.workspace) === bare(c.workspace) && (!c.project || bare(check.scope.project) === bare(c.project));
 
-export function checkinWidget({ feed, shared, weekly = [], release, now }: WidgetInput): CheckinWidget {
+export function checkinWidget({ feed, shared, needs = [], weekly = [], release, now }: WidgetInput): CheckinWidget {
   const posts = newestFirst(feed);
   const base = {
     title: "Check-ins", updatedAt: now,
@@ -77,14 +86,14 @@ export function checkinWidget({ feed, shared, weekly = [], release, now }: Widge
     };
   };
   const items = [
-    ...waiting(weekly), ...posts.slice(0, LISTED).map(row),
+    ...asked(needs), ...waiting(weekly), ...posts.slice(0, LISTED).map(row),
     ...(release ? [{ id: `release:${release.id}`, title: release.title, subtitle: release.words, icon: "flag", open }] : []),
   ];
   if (!items.length) return { ...base, kind: "empty", empty: { text: shared ? "No check-ins in this project yet." : "No check-ins yet. What you write stays on this device." } };
   const week = posts.filter((u) => now - u.createdAt < 7 * DAY && !isAutomatic(u));
   const off = week.filter((u) => u.health !== "on_track").length;
   // For your own list the question is whether today has one; for a project's, whether something is off.
-  const text = shared ? (off ? `${off} not on track` : `${week.length} this week`)
-    : posts.some((u) => localDay(u.createdAt) === localDay(now)) ? "Checked in today" : "No check-in yet today";
-  return { ...base, kind: "list", value: week.length, subtitle: `this week${shared && off ? `, ${off} not on track` : ""}`, items, glance: { text: text.slice(0, 24), icon: "check" } };
+  const text = askedGlance(needs) || (shared ? (off ? `${off} not on track` : `${week.length} this week`)
+    : posts.some((u) => localDay(u.createdAt) === localDay(now)) ? "Checked in today" : "No check-in yet today");
+  return { ...base, kind: "list", value: week.length, subtitle: `this week${shared && off ? `, ${off} not on track` : ""}`, items, glance: { text: text.slice(0, GLANCE_MAX), icon: needs.length ? "user" : "check" } };
 }

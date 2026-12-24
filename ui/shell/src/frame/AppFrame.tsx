@@ -15,12 +15,15 @@ import { stampSender } from "../state/intents";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
 import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
-import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
+import { expectBesideOpen } from "../state/besideOpen";
+import { isHere, sayNoRoomBeside } from "../state/otherWorkspace";
+import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, isRuntimeWindow, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
+import { hostQuiet } from "../state/hostQuiet";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
 import { sourceChanged } from "../state/seamTake";
@@ -50,6 +53,7 @@ import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
+import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
@@ -276,6 +280,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const lastStop = useRef<LastStop | undefined>(undefined);
   // Apps that never say hello (no SDK) still lose the boot placeholder a moment after their page loaded.
   const [loaded, setLoaded] = useState(false);
+  // ...and one still without a word is most often an app whose page broke as it started, so that is said over what the page shows.
+  const [silent, setSilent] = useState(false);
   const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views.find(v => !isTeamFrameReader(app.id, v.id));
   const src = view ? frameSrc(app, view.id, item.id) : null;
   // Fixed for this document: a theme change reaches an open frame as messages, and must not navigate it.
@@ -340,6 +346,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     if (!win || !view || !src) return;
     setPhase("loading");
     setLoaded(false);
+    setSilent(false);
     const timer = startFrameTimer(app.id, item.id, !!live.current.hidden);
     openTimer.current = timer;
     let rectOn = false;
@@ -353,8 +360,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       clearTimeout(loadTimer);
       // The document's load counts even when its handshake beat it here.
       if (opened) timer.loaded();
-      if (!opened || reg.ctx.ready) return;
-      loadTimer = setTimeout(() => setLoaded(true), 1500);
+      if (!opened || reg.ctx.ready || handoffDoc) return; // one that said hello keeps the placeholder: it waits for its `init`
+      loadTimer = setTimeout(() => { setLoaded(true); loadTimer = setTimeout(() => setSilent(true), SILENT_MS); }, 1500);
     };
     iframe.addEventListener("load", onLoad);
     const tokenView = { id: view.id, instance: item.id, surface, install: { scope: app.scope, sha256: app.sha256, installedAt: app.installedAt } };
@@ -614,6 +621,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const repeat = msg.doc !== undefined && handoffDoc?.doc === msg.doc;
           if (!repeat) handoffDoc = { doc: msg.doc };
           const thisDoc = handoffDoc!;
+          clearTimeout(loadTimer); setLoaded(false); setSilent(false);
           // Until this document has its init, the old document's `ready` no longer holds.
           if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); faultQuiet.current = false; setFault(null); setOldUnsaved(null); markUnsaved(it.id, false); }
           try {
@@ -716,7 +724,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
         case "shared.did": // also from a view just put aside: its save can end after that
-          sharedDid(it.id, msg.words);
+          sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
@@ -751,8 +759,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const params = stampSender(stampKinSource(msg.params, a.id), a.id);
           // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
           // `arrive`: a pane this adds arrives with the light (state/glowOpen.ts).
+          // `beside`: a view in another place in a pane beside, and the window stays (state/otherWorkspace.ts `openAppBeside`).
           const open = (asked: Parameters<typeof openView>[0]) => {
-            const req = msg.arrive ? { ...asked, arrive: msg.arrive } : asked;
+            const req = { ...asked, ...(msg.arrive ? { arrive: msg.arrive } : {}), ...(msg.beside ? { beside: true } : {}) };
             return msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req);
           };
           // "Only if open" (CONTRACT § 5): new params for a view that is open, never an open or a focus change. Nothing open: nothing.
@@ -784,11 +793,17 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           else {
             const appId = msg.app;
             // The host's own `view.open` does not say how the pane arrives, so the ask waits for it here.
-            const unasked = msg.arrive ? expectGlowOpen(appId, msg.view) : undefined;
-            void tokenR.then((initial) => {
-              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
-              unasked?.();
-            }).catch((e) => { unasked?.(); failToast(e); });
+            const ask = (besideIn?: Context) => {
+              const unasked = [msg.arrive ? expectGlowOpen(appId, msg.view) : undefined, besideIn ? expectBesideOpen(appId, msg.view, besideIn) : undefined];
+              const unask = () => { for (const f of unasked) f?.(); };
+              void tokenR.then((initial) => {
+                if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
+                unask();
+              }).catch((e) => { unask(); failToast(e); });
+            };
+            // A window of its own never shows another place, and the main window, which opens it, does not know it was to go beside.
+            if (msg.beside && isRuntimeWindow && !isHere(msg.context)) sayNoRoomBeside(() => ask());
+            else ask(msg.beside ? msg.context : undefined);
           }
           break;
         }
@@ -1028,7 +1043,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         sharedSent = "";
         return;
       }
-      const info = { key: view.key, ...sharedInfoOf(view) };
+      const here = peopleOnItems.value.get(item.id)?.length;
+      const info = { key: view.key, ...sharedInfoOf(view), ...(here ? { here } : {}) };
       const wire = JSON.stringify(info);
       if (wire === sharedSent) return;
       sharedSent = wire;
@@ -1141,6 +1157,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote key={attempt} app={app} onRetry={() => setAttempt((n) => n + 1)} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
+      {phase === "loading" && layered && !hidden && silent && (
+        <div class="mini-toast frame-fault" role="status">
+          <span class="ti"><Icon name="warn" size={15} /></span>
+          <span class="tt">{slowWords(app.manifest.name)}</span>
+          <span class="ta"><Button size="sm" icon="refresh" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></span>
+          <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => setSilent(false)}><Icon name="x" size={13} /></button>
+        </div>
+      )}
       {phase === "ready" && oldUnsaved && !fault?.blank && (
         <div class="mini-toast frame-fault" role="alert">
           <span class="ti"><Icon name="warn" size={15} /></span>
@@ -1155,8 +1179,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         <div class="mini-toast frame-fault" role="status">
           <span class="ti"><Icon name="warn" size={15} /></span>
           {labPremended.value
-            ? <span class="tt" title={fault.message || undefined}>{faultNote(app.manifest.name).head}<span class="ts">{faultNote(app.manifest.name).line}</span></span>
-            : <span class="tt" title={fault.message || undefined}>{app.manifest.name} ran into a problem<span class="ts">Reload if something looks wrong.</span></span>}
+            ? <span class="tt" title={fault.message || undefined}><span class="tl">{faultNote(app.manifest.name).head}</span><span class="ts">{faultNote(app.manifest.name).line}</span></span>
+            : <span class="tt" title={fault.message || undefined}><span class="tl">{app.manifest.name} ran into a problem</span><span class="ts">Reload if something looks wrong.</span></span>}
           <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>
           <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => { faultQuiet.current = true; setFault(null); }}><Icon name="x" size={13} /></button>
         </div>
@@ -1207,6 +1231,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
 
 /** An app that is still not up after this long says so in words, with a way to start it again. */
 const SLOW_BOOT_MS = 6000;
+/** A page that loaded and never said a word to Mini gets the same words this long after its placeholder went. */
+const SILENT_MS = 2500;
+const slowWords = (name: string) =>
+  connection.value === "online" && !hostQuiet.value ? `${name} is taking longer than usual to open.` : `Mini is not answering. ${name} opens once it does.`;
 
 /** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). Both fade off the
  *  app's first picture (kit exit.ts), each from as much of it as had come in, so a quick start shows no icon at all. */
@@ -1219,7 +1247,7 @@ function BootNote({ app, onRetry }: { app: ShellApp; onRetry: () => void }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSlow(true), SLOW_BOOT_MS); return () => clearTimeout(t); }, []);
   const name = app.manifest.name;
-  const words = slow ? (connection.value === "online" ? `${name} is taking longer than usual to open.` : `Mini is not answering. ${name} opens once it does.`) : "";
+  const words = slow ? slowWords(name) : "";
   return (
     <>
       <div ref={ground} class="fl-boot" role="status" aria-label={slow ? undefined : `Opening ${name}`}>{slow && <span class="sr-only">{words}</span>}</div>

@@ -1,5 +1,5 @@
 // The one shape of every form here: what is typed stays when something is wrong, and the reason is said beside it.
-import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, TextArea, TimeField } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, TextArea, TimeField, useFieldId } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Gift, Note, Talk } from "./core";
@@ -13,10 +13,12 @@ export function Asked({ on = true, children }: { on?: boolean; children: Compone
   return <div ref={box}>{children}</div>;
 }
 
-interface FormDialogProps { title: string; sub?: string; width?: number; save: string; onSave: () => Promise<void>; onRemove?: () => Promise<void>; onClose: () => void; children: ComponentChildren }
-export function FormDialog({ title, sub, width = 400, save, onSave, onRemove, onClose, children }: FormDialogProps) {
+/** For a field that is empty when saving says so: the reason under the form is its reason. */
+export interface Wrong { invalid: boolean; describedBy: string }
+interface FormDialogProps { title: string; sub?: string; width?: number; save: string; /** What the form holds now, for the question before it is lost (the kit's Dialog). */ typed: readonly unknown[]; onSave: () => Promise<void>; onRemove?: () => Promise<void>; onClose: () => void; children: ComponentChildren | ((wrong: Wrong) => ComponentChildren) }
+export function FormDialog({ title, sub, width = 400, save, typed, onSave, onRemove, onClose, children }: FormDialogProps) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""), errorId = useFieldId("kt-error");
   async function run(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setError("");
@@ -24,15 +26,15 @@ export function FormDialog({ title, sub, width = 400, save, onSave, onRemove, on
   }
   const submit = () => void run(onSave);
   return (
-    <Dialog title={title} sub={sub} width={width} onClose={onClose} canEscape={() => !document.activeElement?.closest("[data-own-escape]")} footer={<>
+    <Dialog title={title} sub={sub} width={width} typed={typed} onClose={onClose} canEscape={() => !document.activeElement?.closest("[data-own-escape]")} footer={<>
       {onRemove && <span class="kt-foot-start"><Button kind="danger" disabled={busy} onClick={() => void run(onRemove)}>Remove</Button></span>}
       <Button onClick={onClose}>Cancel</Button>
       <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={submit}>{save}</BusyButton>
     </>}>
       {/* Enter in any box saves, the number and date boxes too. */}
       <form class="kt-form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && !e.isComposing && !e.repeat) { e.preventDefault(); submit(); } }}>
-        {children}
-        <ErrorNote error={error} />
+        {typeof children === "function" ? children({ invalid: !!error, describedBy: errorId }) : children}
+        <ErrorNote id={errorId} error={error} />
       </form>
     </Dialog>
   );
@@ -44,7 +46,7 @@ export function TalkDialog({ name, talk, today, onSave, ...rest }: Entry<{ date:
   const [date, setDate] = useState(talk?.date ?? addDays(today, -1));
   const [note, setNote] = useState(talk?.note ?? "");
   return (
-    <FormDialog title={talk ? "Change this talk" : "Talked on another day"} sub={name} save={talk ? "Save changes" : "Save talk"} onSave={() => onSave({ date, note })} {...rest}>
+    <FormDialog title={talk ? "Change this talk" : "Talked on another day"} sub={name} save={talk ? "Save changes" : "Save talk"} typed={[date, note]} onSave={() => onSave({ date, note })} {...rest}>
       <DateField label="Day you talked" value={date} max={today} onInput={setDate} width={170} />
       <Field label="What was said (optional)" value={note} onInput={setNote} placeholder="The new job starts in March" />
     </FormDialog>
@@ -54,21 +56,23 @@ export function TalkDialog({ name, talk, today, onSave, ...rest }: Entry<{ date:
 /** What was said in the talk that was noted a moment ago. */
 export function SaidDialog({ name, onSave, onClose }: Pick<Entry<string>, "name" | "onSave" | "onClose">) {
   const [note, setNote] = useState("");
-  return <FormDialog title="What was said" sub={name} save="Save" onSave={() => onSave(note)} onClose={onClose}><Field ariaLabel="What was said" value={note} onInput={setNote} placeholder="The new job starts in March" autoFocus /></FormDialog>;
+  return <FormDialog title="What was said" sub={name} save="Save" typed={[note]} onSave={() => onSave(note)} onClose={onClose}><Field ariaLabel="What was said" value={note} onInput={setNote} placeholder="The new job starts in March" autoFocus /></FormDialog>;
 }
 
 export function NoteDialog({ name, note, onSave, today: _today, ...rest }: Entry<string> & { note: Note }) {
   const [text, setText] = useState(note.text);
-  return <FormDialog title="Change this note" sub={name} save="Save changes" onSave={() => onSave(text)} {...rest}><TextArea label="Worth remembering" value={text} onInput={setText} rows={4} /></FormDialog>;
+  return <FormDialog title="Change this note" sub={name} save="Save changes" typed={[text]} onSave={() => onSave(text)} {...rest}>{(wrong) => <TextArea label="Worth remembering" {...wrong} invalid={wrong.invalid && !text.trim()} value={text} onInput={setText} rows={4} />}</FormDialog>;
 }
 
 export function GiftDialog({ name, gift, today, onSave, ...rest }: Entry<{ idea: string; given: string }> & { gift: Gift }) {
   const [idea, setIdea] = useState(gift.idea);
   const [given, setGiven] = useState(gift.given ?? "");
   return (
-    <FormDialog title="Change this gift idea" sub={name} save="Save changes" onSave={() => onSave({ idea, given })} {...rest}>
-      <Field label="Gift idea" value={idea} onInput={setIdea} />
-      <DateField label="Given on (optional)" value={given} max={today} onInput={setGiven} width={170} />
+    <FormDialog title="Change this gift idea" sub={name} save="Save changes" typed={[idea, given]} onSave={() => onSave({ idea, given })} {...rest}>
+      {(wrong) => <>
+        <Field label="Gift idea" {...wrong} invalid={wrong.invalid && !idea.trim()} value={idea} onInput={setIdea} />
+        <DateField label="Given on (optional)" value={given} max={today} onInput={setGiven} width={170} />
+      </>}
     </FormDialog>
   );
 }
@@ -83,7 +87,7 @@ export function PlanDialog({ name, today, onSave, onClose }: Entry<{ date: strin
     await onSave({ date, time, minutes: TALK_MINUTES });
   };
   return (
-    <FormDialog title="Plan a time to talk" sub={name} save="Add to Schedule" onSave={save} onClose={onClose}>
+    <FormDialog title="Plan a time to talk" sub={name} save="Add to Schedule" typed={[date, time]} onSave={save} onClose={onClose}>
       <div class="kt-two"><DateField label="Day" value={date} min={today} onInput={setDate} /><TimeField label="Time" value={time} onInput={setTime} /></div>
       <p class="hint">{`Adds “Talk to ${name}” to your Schedule, for ${TALK_MINUTES} minutes. Only you see it.`}</p>
     </FormDialog>

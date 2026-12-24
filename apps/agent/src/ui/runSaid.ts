@@ -2,12 +2,13 @@
 // waits for the person, it answered, finished, failed, stopped. The reply itself is never spoken as it is written, only
 // whether it is there (a short one is said whole once it is complete). Pure: `RunAnnouncer` decides when to say it.
 import type { Run, Step } from "../core/types";
-import { childAskLine, childRequest, shownRunStatus } from "./childRequests";
+import { childAskLine, shownRunStatus } from "./childRequests";
 import type { FamilyView } from "./agents/family";
 import { haltedSummary } from "./halted";
-import { plainTextOf } from "./MessageMenu";
+import { plainTextOf } from "./plainText";
 import { shownMasked, stepTitleMasked } from "./numbersShown";
 import { numbersMasked } from "../core/stain-number";
+import { askedOf } from "./waitingCard";
 
 export interface RunSaid {
   /** Names the event: the same key is never said twice in a row. */
@@ -15,6 +16,8 @@ export interface RunSaid {
   text: string;
   /** "step": may be skipped when steps come fast. "live": said also when a chat is opened on it. "end": only when it was seen to happen. */
   kind: "step" | "live" | "end";
+  /** The step whose card answers it, when the run waits on the person. */
+  step?: string;
 }
 
 /** A finished reply up to this length is said whole; a longer one is only said to be there. */
@@ -45,9 +48,8 @@ export function runSaid(view: FamilyView, run: Run | undefined, name = "The agen
   const id = run.id;
   const status = shownRunStatus(view, run, now) ?? run.status;
   if (status === "waiting") {
-    const own = run.steps.find((x) => x.kind === "tool" && x.status === "waiting");
-    const req = own ? { name, step: own } : childRequest(view, run, now);
-    return { key: `${id}:waiting:${req?.step.id ?? ""}`, text: req ? waitSaid(req) : `${name} is waiting for you.`, kind: "live" };
+    const req = askedOf(view, run, name, now);
+    return { key: `${id}:waiting:${req?.step.id ?? ""}`, text: req ? waitSaid(req) : `${name} is waiting for you.`, kind: "live", ...(req ? { step: req.step.id } : {}) };
   }
   if (status === "running") {
     if (run.paused) return { key: `${id}:paused`, text: `${name} is paused.`, kind: "live" };

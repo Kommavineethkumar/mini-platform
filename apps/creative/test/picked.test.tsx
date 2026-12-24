@@ -6,8 +6,9 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOLD_PICK_MS } from "../src/holdPick";
-import { boardOf, voteId, type Item } from "../src/model";
-import { NO_PICKS, pickedCards, pickedStay, pickedText, pickRange, togglePick } from "../src/picked";
+import { boardOf, RULES_ID, voteId, type Item } from "../src/model";
+import { nextFold } from "../src/PickedBar";
+import { NO_PICKS, pickedCards, pickedStay, pickedText, pickNext, pickRange, togglePick, tooFewVotes } from "../src/picked";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
@@ -83,6 +84,33 @@ describe("a selected card's look", () => {
   });
 });
 
+describe("a bar too narrow for its steps", () => {
+  it("folds two first, since More takes one place itself, then one at a time, and keeps the first in sight", () => {
+    expect(nextFold(0, 6, false)).toBe(0);
+    expect([0, 2, 3, 4, 5].map((f) => nextFold(f, 6, true))).toEqual([2, 3, 4, 5, 5]);
+    expect(nextFold(0, 1, true)).toBe(0);
+  });
+
+  it("puts what does not fit into one More on the same line, with the same words", async () => {
+    // Each button is 90 wide, and the bar has room for four beside its count.
+    const wide = vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) { return this.classList.contains("picked-bar") ? this.querySelectorAll(":scope > button").length * 90 : 0; });
+    const room = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("picked-bar") ? 360 : 0; });
+    try {
+      const r = await open([card("a", 1), card("b", 2)]);
+      await press("a", { ctrlKey: true });
+      await press("b", { ctrlKey: true });
+      const inIt = () => [...(bar()?.querySelectorAll<HTMLElement>(":scope > button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+      await vi.waitFor(() => expect(inIt()).toEqual(["Move to", "Label", "More for the selected cards", "Clear the selection"]));
+      await inBar("More for the selected cards");
+      const rows = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((i) => i.textContent?.trim());
+      expect(rows()).toEqual(["Make tasks", "Vote", "Copy", "Delete"]);
+      await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === "Delete"));
+      expect(r.get("a")).toBeUndefined();
+      expect(undoText()).toContain("2 cards deleted");
+    } finally { wide.mockRestore(); room.mockRestore(); }
+  });
+});
+
 describe("which cards are picked", () => {
   const board = boardOf([card("a", 1), card("b", 2), card("c", 3), card("d", 4, "decided")], "brainstorm", "me");
   it("goes by one press, and by Shift between two cards of a lane", () => {
@@ -92,6 +120,15 @@ describe("which cards are picked", () => {
     expect([...pickRange(pickRange(a, "c", board.lanes), "b", board.lanes).ids]).toEqual(["a", "b", "c"]);
     expect([...pickRange(a, "d", board.lanes).ids]).toEqual(["a", "d"]);
     expect(togglePick(a, "a")).toBe(NO_PICKS);
+  });
+  it("grows and shrinks card by card with Shift and an arrow, on either side of where it began", () => {
+    const lanes = board.lanes, b = pickNext(NO_PICKS, "b", "c", lanes);
+    expect([...b.ids]).toEqual(["b", "c"]);
+    const back = pickNext(b, "c", "b", lanes);
+    expect([...back.ids]).toEqual(["b"]);
+    expect([...pickNext(back, "b", "a", lanes).ids]).toEqual(["a", "b"]);
+    // At the end of the lane it keeps what is there; what was selected in another lane stays.
+    expect([...pickNext(togglePick(NO_PICKS, "d"), "c", "c", lanes).ids]).toEqual(["d", "c"]);
   });
   it("reads them in the order of the board, without the ones that are gone, as a list", () => {
     const p = { ids: new Set(["d", "gone", "b"]), from: null };
@@ -136,6 +173,51 @@ describe("several cards on the board", () => {
     expect(e.defaultPrevented).toBe(false);
   });
 
+  it("takes the selection on with Shift and an arrow, and the keyboard with it", async () => {
+    await open(rows(), true);
+    await key("a", "ArrowDown", { shiftKey: true });
+    await key("b", "ArrowDown", { shiftKey: true });
+    expect(picked()).toEqual(["a", "b", "c"]);
+    expect(document.activeElement).toBe(el("c"));
+    await key("c", "ArrowDown", { shiftKey: true });
+    expect(picked()).toEqual(["a", "b", "c"]);
+    await key("c", "ArrowUp", { shiftKey: true });
+    expect(picked()).toEqual(["a", "b"]);
+    // Without Shift the arrows only move.
+    await key("b", "ArrowDown");
+    expect(picked()).toEqual(["a", "b"]);
+  });
+
+  it("votes for them in one step within the votes left, says when there are too few, and Undo takes only those back", async () => {
+    const mine = { id: voteId("a", "me"), value: { t: "vote" as const, card: "a", by, at: 9 } };
+    const all: Row[] = [...rows(), mine, { id: voteId("b", "amy"), value: { t: "vote", card: "b", by: amy, at: 9 } }, { id: RULES_ID, value: { t: "rules", votes: 3, hidden: false, by, at: 1 } as Item }];
+    await open(all);
+    const count = () => ["a", "b", "c", "d"].map((id) => el(id).querySelector(".vote-n")?.textContent);
+    for (const id of ["a", "b", "c", "d"]) await key(id, "x");
+    // Two votes left, three cards without one: none is given.
+    await inBar("Vote");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(tooFewVotes(2, 3));
+    expect(count()).toEqual(["1", "1", "0", "0"]);
+    await key("d", "x");
+    await inBar("Vote");
+    expect(count()).toEqual(["1", "2", "1", "0"]);
+    expect(undoText()).toContain("Voted for 2 cards");
+    expect(named("Voted", bar() ?? undefined)?.getAttribute("aria-pressed")).toBe("true");
+    await undo();
+    expect(count()).toEqual(["1", "1", "0", "0"]);
+    // V on a selected card does the same, and again takes the votes back.
+    await key("a", "x");
+    await key("b", "v");
+    await flush();
+    expect(count()).toEqual(["1", "2", "1", "0"]);
+    await key("b", "v");
+    await flush();
+    expect(count()).toEqual(["1", "1", "0", "0"]);
+    expect(undoText()).toContain("Votes taken back from 2 cards");
+    await undo();
+    expect(count()).toEqual(["1", "2", "1", "0"]);
+  });
+
   it("undoes with Ctrl+Z while the notice shows, never from a field", async () => {
     await open(rows());
     const z = async (on: Element, o: KeyboardEventInit = {}) => {
@@ -169,6 +251,23 @@ describe("several cards on the board", () => {
     await undo();
     expect(["a", "b", "c", "d"].map(lane)).toEqual(["Ideas", "Ideas", "Ideas", "Decided"]);
     expect(root.querySelector(".creative-undo")).toBeNull();
+  });
+
+  it("offers only the lanes some of them can go to, each with its own mark", async () => {
+    await open(rows());
+    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
+    await key("a", "x");
+    await key("b", "x");
+    await inBar("Move to");
+    expect(items().map((i) => i.textContent)).toEqual(["Shortlist", "Decided"]);
+    const marks = items().map((i) => i.querySelector("svg")?.innerHTML);
+    expect(new Set(marks).size).toBe(2);
+    // The same mark stands before the lane's name on the board.
+    expect(root.querySelector('section.lane[aria-label="Decided"] h2 svg')?.innerHTML).toBe(marks[1]);
+    await inBar("Move to");
+    await key("d", "x");
+    await inBar("Move to");
+    expect(items().map((i) => i.textContent)).toEqual(["Ideas", "Shortlist", "Decided"]);
   });
 
   it("leaves a card someone else has moved since, and says so", async () => {
@@ -233,6 +332,25 @@ describe("several cards on the board", () => {
     expect(picked()).toEqual(["b"]);
     await press("c");
     expect(picked()).toEqual(["b", "c"]);
+  });
+
+  it("offers what acts on all of them in the menu of a card selected with others, and says how many", async () => {
+    await open([...rows(), { id: voteId("b", "amy"), value: { t: "vote" as const, card: "b", by: amy, at: 9 } }]);
+    for (const id of ["a", "b"]) await key(id, "x");
+    await click(named("More for Card b"));
+    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].map((i) => i.textContent);
+    expect(items()).toEqual(["2 cards selected", expect.stringMatching(/^Copy/), expect.stringMatching(/^Unselect/), "Label", "Move to Shortlist", "Move to Decided", "Delete 2 cards"]);
+    await click(named("Move to Decided"));
+    expect(["a", "b", "c"].map(lane)).toEqual(["Decided", "Decided", "Ideas"]);
+    await click(named("More for Card b"));
+    await click(named("Delete 2 cards"));
+    expect(root.querySelector('[data-card="a"], [data-card="b"]')).toBeNull();
+    // One card alone keeps its own menu.
+    await key("c", "x");
+    await click(named("More for Card c"));
+    expect(items()).toContain("Edit");
+    expect(items()).toContain("Delete");
+    expect(items().length).toBeLessThanOrEqual(10);
   });
 
   it("selects a card a finger rests on, not one it scrolls over or a button, and letting go is not a second press", async () => {

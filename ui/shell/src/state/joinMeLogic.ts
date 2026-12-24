@@ -7,7 +7,7 @@ import type { Context } from "@mini/types";
 import { parseSharedItem, type SharedItem } from "@mini/types/sharedItem";
 import { bare, type PresenceEvent } from "./inboxLogic";
 import { CORE } from "./layout";
-import { PEOPLE_TARGET, type Person } from "./peopleHereLogic";
+import { PEOPLE_TARGET, isAt, type Person } from "./peopleHereLogic";
 
 /** How long an ask stands, and how long an answer is shown. */
 export const ASK_MS = 60_000;
@@ -51,7 +51,6 @@ export const pruneAsked = (book: AskedBook, now: number): AskedBook => {
 };
 
 const sameItem = (a: { appId: string; key: string }, b: { appId: string; key: string }): boolean => a.appId === b.appId && a.key === b.key;
-const isAt = (p: Person, item: JoinItem): boolean => !!p.app && !!p.item && sameItem({ appId: p.app.id, key: p.item.key }, item);
 
 /** Who may be asked to `item` now: here in this very place, not at it already, and not asked a moment ago or answered just now. */
 export function askable(people: readonly Person[], reached: ReadonlySet<string>, item: JoinItem | null, book: AskedBook, now: number): Person[] {

@@ -27,15 +27,16 @@
 }
 .intent-start button {
   color: inherit;
-  background: var(--wash);
-  border: 1px solid var(--hair2);
+  background: var(--c-card-c, var(--raised));
+  border: 0;
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   border-radius: var(--c-card-r, var(--r-2xl));
-  padding: var(--sp-4);
+  padding: calc(var(--sp-4) + 1px);
   text-align: left;
   cursor: pointer;
 }
 .intent-start button[aria-pressed="true"] {
-  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
   background: var(--sel);
 }
 .intent-start small {
@@ -47,7 +48,8 @@
   display: grid;
   grid-template-columns: 190px minmax(300px, 1fr) 240px;
   min-height: 590px;
-  border: 1px solid var(--hair2);
+  border: 0;
+  box-shadow: var(--canvas-shadow);
   border-radius: var(--r-3xl);
   overflow: hidden;
 }
@@ -110,14 +112,15 @@
   cursor: pointer;
 }
 .studio-panes :is(.studio-left, .studio-inspector) > h3:first-child { margin-top: 0; }
-.intent-start button:hover:not([aria-pressed="true"]),
-.block-grid button:hover,
-.studio-layer:hover,
 .layer-tree button:hover:not([aria-pressed="true"]) { background: var(--hover); }
 .block-grid button {
   border-radius: var(--c-btn-r, 7px);
 }
-.block-grid > button { padding-inline: var(--sp-1); }
+/* A template or a block to add is a small button, drawn as the kit's; a way in is a card, so pointing at either lifts it. */
+.studio-left :is(.studio-layer, .block-grid button) { border: 0; padding: calc(var(--sp-2) + 1px); background: var(--btn-sheen), var(--pill); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
+.studio-left :is(.studio-layer, .block-grid button):hover { background: linear-gradient(var(--hover) 0 0), var(--pill); box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
+.intent-start button:hover:not([aria-pressed="true"]) { background: linear-gradient(var(--hover) 0 0) var(--raised); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.studio-left .block-grid > button { padding-inline: var(--sp-1); }
 .studio-layer,
 .layer-tree button {
   border-radius: var(--c-row-r, 7px);
@@ -131,6 +134,7 @@
   margin: 3px 0;
 }
 .layer-tree {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -140,6 +144,8 @@
 .studio-center {
   min-width: 0;
 }
+/* The Add pill (Labs) rests at the top of this column; the toolbar starts under it, so it covers none of its buttons. */
+.studio-center.pour-host { padding-top: var(--sp-10); }
 .canvas-toolbar {
   gap: var(--sp-15);
   padding: var(--sp-25);
@@ -251,6 +257,8 @@
   padding: 0;
 }
 .flow-canvas .canvas-block {
+  /* The wires are drawn for steps 128 px apart: the height with its padding, then the gap. */
+  box-sizing: border-box;
   height: 96px;
   margin-bottom: var(--sp-8);
   background: var(--ground);
@@ -262,6 +270,7 @@
   inset: 0;
   pointer-events: none;
 }
+.flow-wires path { stroke: color-mix(in srgb, var(--accent) 55%, transparent); stroke-width: 2; }
 .mini-chart {
   display: flex;
   height: 100px;
@@ -349,7 +358,7 @@
 .ws { padding: 0 0 var(--sp-6); max-width: 880px; }
 .ws-head { padding: 0 var(--sp-1); display: flex; gap: var(--sp-3); align-items: baseline; flex-wrap: wrap; }
 /* Each part of the workshop is a panel of its own, with its title over what it holds. */
-.ws-block { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-panel)); background: var(--c-card-c, var(--raised)); }
+.ws-block { display: flex; flex-direction: column; gap: var(--sp-25); padding: calc(var(--sp-3) + 1px) calc(var(--sp-35) + 1px); border: 0; box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-panel)); background: var(--c-card-c, var(--raised)); }
 .ws-block .cap-t { color: var(--ink); font-size: var(--fs-body); }
 .ws-list:empty { display: none; }
 .ws-list, .ws-steps, .ws-caps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -367,6 +376,9 @@
 .ws-review { gap: var(--sp-25); }
 
 /* ---- First look (Labs): the note editor and a preview of the card the shell draws over the app's pane (ui/shell frame/firstLook.css) ---- */
+/* In the export panel its words start where the panel's own do. */
+.panel .flk-edit { padding: var(--sp-1) var(--sp-25); }
+.flk-edit .cap-t { padding: 0; }
 .flk-lab { padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); }
 .flk-cols { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 @media (max-width: 899px) { .flk-cols { grid-template-columns: minmax(0, 1fr); } }
@@ -390,16 +402,29 @@ p.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 .flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent-fill); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
 .flk-btn:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 2px; }
 /* Forced colours drop the wash that says which way in and which layer is chosen. */
-@media (forced-colors: active) { .intent-start button[aria-pressed="true"], .layer-tree button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+@media (forced-colors: active) { .studio-panes { border: 1px solid CanvasText; } .intent-start button[aria-pressed="true"], .layer-tree button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 @media (forced-colors: active) { .flk-card { border: 1px solid CanvasText; } .flk-arrow { display: none; } }
 .ws-intro { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .ws-intro-notes { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* BLD-06: the generated code under the canvas */
-.studio-code { display: grid; gap: var(--sp-15); min-width: 0; }
+.studio-code { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-25); border-top: 1px solid var(--hair2); }
 .studio-code-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-width: 0; }
 .studio-code textarea { box-sizing: border-box; width: 100%; height: 280px; resize: vertical; overflow: auto; margin: 0; white-space: pre; }
 
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .ws-block, .intent-start button, .studio-left :is(.studio-layer, .block-grid button) { border: 1px solid CanvasText; } }
 /* The studio's pages are longer than the window and scroll as a whole, so a sheet is held to the window: placed on the page, it left with
    it when the page scrolled, title and first field first. */
 :root .mini-sheet, :root .mini-sheet-scrim { position: fixed; }
+
+/* A finger gets a comfortable target: what Builder draws itself grows with the kit's controls beside it. */
+:root[data-pointer="coarse"] :is(
+  button.bd-work-name, .bd-notes-line, .bd-turn-plan > summary, .bd-earlier-head, .bd-earlier-row, .bd-app-ways-btn, .bd-size-name, .bd-compare-tag,
+  button.bd-say-part, .bd-start-card-name, .fo-chip, .fo-tab, .fo-head, .sa-part, .km-set, .block-grid button, .studio-layer, .layer-tree button,
+  :is(.calls, .more, .bd-last, .sa-try, .km-more) > summary
+) { min-height: var(--hit-sm); }
+:root[data-pointer="coarse"] .fo-icon { width: var(--hit-sm); height: var(--hit-sm); }
+:root[data-pointer="coarse"] .bd-look-swatch { width: var(--sp-8); height: var(--sp-8); }
+:root[data-pointer="coarse"] .bd-name-grid { grid-template-columns: repeat(auto-fill, minmax(var(--hit-sm), 1fr)); }
+:root[data-pointer="coarse"] .bd-look-swatches { justify-content: flex-start; gap: var(--sp-2); }

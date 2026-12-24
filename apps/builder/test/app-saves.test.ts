@@ -159,11 +159,13 @@ describe("the page of an installed app", () => {
   let toShell: Array<Record<string, unknown>>;
   let sent: Array<{ op: string; keepalive?: boolean }>;
   let message: string;
+  /** What Mini waits for before it gives what was saved. */
+  let slow: Promise<void> | null;
   const shell = { postMessage: (m: Record<string, unknown>) => void toShell.push(m) };
   beforeEach(() => {
     win = new Window({ url: "http://127.0.0.1:7561/apps/com.acme.visits/ui/index.html" });
     Object.defineProperty(win, "parent", { value: shell });
-    mode = 200; kv = new Map(); toShell = []; sent = []; message = "Mini said no.";
+    mode = 200; kv = new Map(); toShell = []; sent = []; message = "Mini said no."; slow = null;
     vi.useFakeTimers();
   });
   afterEach(async () => { vi.useRealTimers(); await win.happyDOM.close(); });
@@ -180,6 +182,7 @@ describe("the page of an installed app", () => {
       sent.push({ op, ...(init.keepalive ? { keepalive: true } : {}) });
       if (mode === "away") throw new TypeError("Failed to fetch");
       if (mode !== 200) return answer(mode, { error: { message } });
+      if (op === "getPrefix" && slow) await slow;
       if (op === "getPrefix") return answer(200, { entries: [...kv].filter(([k]) => k.startsWith(a.prefix)).map(([key, value]) => ({ key, value })) });
       if (op === "setMany") for (const [k, v] of Object.entries(a.entries)) kv.set(k, v);
       if (op === "deleteMany") for (const k of a.keys) kv.delete(k);
@@ -328,6 +331,34 @@ describe("the page of an installed app", () => {
     say({ type: "lifecycle", state: "discarding" });
     await vi.advanceTimersByTimeAsync(0);
     expect(kv.get("ls:app:notes")).toBe("told to go");
+  });
+
+  it("a large import on its way holds the page open, without a word, until it is stored", async () => {
+    await start();
+    const closing = () => { const e = new win.Event("beforeunload", { cancelable: true }); win.dispatchEvent(e); return e.defaultPrevented; };
+    add("One");
+    expect(closing()).toBe(false);
+    for (let i = 0; i < 300; i++) add(`Visit ${i}`);
+    expect([closing(), said()]).toEqual([true, ""]);
+    expect(toShell.filter((m) => m.type === "unsaved")).toEqual([{ mini: 1, type: "unsaved", on: true }]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([closing(), visits().length]).toEqual([false, 301]);
+    expect(toShell.filter((m) => m.type === "unsaved").at(-1)).toMatchObject({ on: false });
+  });
+
+  it("says that it is opening when what was saved takes a while to read, and then no more", async () => {
+    boot();
+    let go = () => {};
+    slow = new Promise((r) => { go = r; });
+    init();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(line()).toBeNull();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(said()).toBe("Opening what you saved…");
+    expect(line()?.querySelector("section")?.getAttribute("role")).toBe("status");
+    go();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(line()).toBeNull();
   });
 
   it("can be put aside, and stays in reach; it moves into a dialog that opens", async () => {

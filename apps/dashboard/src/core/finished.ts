@@ -68,7 +68,8 @@ export function finishedLines({ now, board, wasOpen, focus, ticked, runs }: Fini
     return { id: `task:${t.id}`, text: t.title, ...(note ? { note } : {}), open: { app: BOARD_APP, view: "main", params: { task: t.id } } };
   };
   const lines = [...done.filter((t) => wasOpen.has(t.id)).map((t) => task(t, true)), ...done.filter((t) => !wasOpen.has(t.id)).map((t) => task(t, false))];
-  ticked.forEach((t, i) => { lines.push({ id: `todo:${i}:${t.id}`, text: t.text, note: t.note ? `to-do in ${t.note}` : "to-do", open: { app: "dev.mini.notes", view: "main", params: { noteId: t.id } } }); });
+  // A block started for a to-do carries its words, so what was focused on and then ticked is one line.
+  ticked.forEach((t, i) => { lines.push({ id: `todo:${i}:${t.id}`, text: t.text, note: [t.note ? `to-do in ${t.note}` : "to-do", timeOn("", t.text)].filter(Boolean).join(", "), open: { app: "dev.mini.notes", view: "main", params: { noteId: t.id } } }); });
   focus.forEach((f, i) => { if (!used.has(f)) lines.push({ id: `focus:${i}`, text: f.title || "Focus block", note: f.minutes >= 1 ? `${lengthWords(f.minutes)} of focus` : "focus block", open: { app: "dev.mini.focus", view: "main" } }); });
   if (runs.count) lines.push({ id: "runs", text: `${runs.least ? "At least " : ""}${runs.count} agent ${runs.count === 1 ? "run" : "runs"} finished`, open: { app: "dev.mini.agent", view: "main" } });
   return lines;

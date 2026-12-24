@@ -11,11 +11,13 @@ import type { CanvasRoom } from "./collab";
 import { commands, type CommandContext } from "./commands";
 import { KIND_NAME } from "./kinds";
 import type { Doc, Rect, ShapeId } from "./model";
+import { besideBoard } from "./teamBoards";
 import type { Viewport } from "./tools";
 import {
   boardNow, canBeTask, CREATE_TASK, linkProblem, linksOf, LIST_PEOPLE, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
   type LinkRoom, type LinkValue, type NewTask, type Outcome, type ShapeTask,
 } from "./boardTasks";
+import { thingOf } from "./things";
 import { shownTasks, TaskMarks } from "./TaskMark";
 import "./taskMark.css";
 
@@ -113,7 +115,7 @@ function useTaskRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null):
   useEffect(() => {
     if (!collab || !canvas) return;
     let live = true, opened: TaskRoom | null = null;
-    collab.room<LinkValue, never>(TASKS_ROOM, { validate: linkProblem, presenceMs: 0, notifySetConfirmation: true }).then((r) => {
+    collab.room<LinkValue, never>(besideBoard(TASKS_ROOM, canvas.name), { validate: linkProblem, presenceMs: 0, notifySetConfirmation: true }).then((r) => {
       if (live && r.scope.key === canvas.scope.key) { opened = r; setState({ canvas, room: r }); } else r.close();
     }, () => { /* the board works without its links */ });
     return () => { live = false; opened?.close(); };
@@ -127,6 +129,8 @@ const CREATE_MS = MAKING_MS - 30_000;
 export interface BoardTasks {
   /** The row of the shape's menu: make its task, or open the one it has. Null when neither applies. */
   row: ContextRow | null;
+  /** The shapes that show a mark, for what else stands under them (PlanTime.tsx). */
+  marked: ReadonlySet<ShapeId>;
   marks: preact.ComponentChild;
   dialog: preact.ComponentChild;
 }
@@ -215,10 +219,11 @@ export function useBoardTasks(o: {
   // Marks that are there when the board opens do not move: they wait for the first look at the Board, and arrive only after it.
   const looked = useRef<TaskRoom | null>(null);
   if (ready && doc.size > 0 && wanted.every(reads.tried)) looked.current = room;
-  const tasks = ready && looked.current === room ? shownTasks(links, (id) => doc.has(id), (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
+  const tasks = ready && looked.current === room ? shownTasks(links, (id) => doc.has(id) && !thingOf(doc.get(id), false), (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
   const askingHere = asking && asking.canvas === canvas ? asking : null;
   return {
     row,
+    marked: new Set((tasks ?? []).map((t) => t.shape)),
     marks: <TaskMarks tasks={tasks} layer={o.layer} place={o.place} stage={o.stage} vp={o.vp} bounds={o.bounds} open={(t) => open(t.task)} />,
     dialog: askingHere && place && <MakeTaskDialog key={askingHere.shape} from={askingHere.from} start={askingHere.start} me={me}
       where={scope?.label.project ?? scope?.label.workspace ?? "this workspace"} taken={taskOf(askingHere.shape)} gone={!doc.has(askingHere.shape)}

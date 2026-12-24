@@ -38,13 +38,14 @@
   font-feature-settings: var(--font-features);
   text-rendering: auto;
   font-optical-sizing: auto;
-  letter-spacing: var(--track-body);
+  /* No letter-spacing here: the body's is the same and is inherited. Said again, WebKit takes the font for a new one each time it looks
+     at the sidebar, and works out the style of every row again. */
   color: var(--sb-label);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* The root says these about the top band, the page card and the toasts, and says them anew as apps and pages change. Nothing in the
-     sidebar reads them, so they stop here: passed on, each change made the browser work out the style of every row again. */
-  --tb-right-w: initial; --card-strip: initial; --card-ink: initial; --card-ink-muted: initial; --card-right: initial; --toast-lift: initial;
+  /* The shell says these about the top band and the page card, and says them anew as apps and pages change. Nothing in the sidebar
+     reads them, so they stop here: passed on, each change made the browser work out the style of every row again. */
+  --tb-right-w: initial; --card-strip: initial; --card-ink: initial; --card-ink-muted: initial; --card-right: initial;
 }
 .dark .sidebar {
   --sb-label: var(--ink, rgba(255, 255, 255, .94));
@@ -157,6 +158,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .app-btn.sb-pin[aria-pressed="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 .app-btn .dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--sb-ring); }
 .sb-apps { display: flex; gap: var(--sp-05); padding: var(--sp-1) var(--sp-25) 0; flex: none; flex-wrap: wrap; }
+/* Eight to the row give up to 4 px each in a narrower sidebar, so "All apps" does not drop to a line of its own. */
+.sb-apps > :is(.app-wrap, .app-btn) { flex: 1 1 calc(var(--hit, 28px) - 4px); max-width: var(--hit, 28px); }
+.sb-apps > .app-wrap > .app-btn { width: 100%; }
 
 /* the list */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); contain: layout style; }
@@ -179,12 +183,17 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* Pressed, for the sidebar's buttons with no pressed state of their own: one more wash over whatever fill hover gave. Under the
    wash the search pill's quiet label would fall just short of 4.5:1, so it takes the full label colour; Tidy's tint is already as
    deep as its ink allows, so it takes a line instead. */
-.sidebar :is(.ctx-btn, .sb-ib, .search-pill, .sb-allapps, .sw-add, .acct-btn, .th-card, .th-cell, .th-lens [role="radio"], .sb-loose button.t, .sb-inbox-done, .sb-inbox-later):active:not(:disabled) { background-image: linear-gradient(var(--sb-fill2), var(--sb-fill2)); }
+.sidebar :is(.ctx-btn, .sb-ib, .search-pill, .sb-allapps, .sw-add, .acct-btn, .th-card, .th-cell, .th-lens [role="radio"], .sb-loose button.t, .sb-inbox-done, .sb-inbox-later,
+  .app-btn:not(.sb-pin), .sb-x, .sb-lay-go, .sb-pilerow, .sb-scope, .sb-curtab, .sb-filter-x, .th-reset, .th-pill, .rm-ghost, .rm-add, .rm-all, .rm-order-b, .rm-kin-item, .rm-kin-beside,
+  .pj-link, .pj-chip, .pj-back, .pj-name, .pj-env, .pj-app, .jr-ib, .jr-tgl, .jr-chip, .jr-b, .tp-ib, .tp-chip):active:not(:disabled) { background-image: linear-gradient(var(--sb-fill2), var(--sb-fill2)); }
+.sidebar :is(.rm-save, .pj-go):active { filter: brightness(.94); } /* the filled ones, which hover brightens */
 .sidebar .search-pill:active :is(.t, .kbd) { color: var(--sb-label); }
 .sidebar .sb-tidy:active { box-shadow: inset 0 0 0 var(--bw) var(--agent-line); }
 .sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 var(--sp-1) 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: var(--sp-3); text-align: left; border-radius: var(--r-md); color: inherit; }
 /* Row title: 14px at about 62% ink, one line, clipped with a soft right-edge fade in place of an ellipsis; the selected row reads at full ink. */
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; unicode-bidi: plaintext; font-size: var(--fs-body); font-weight: var(--fw-regular); color: color-mix(in srgb, var(--sb-label) 62%, transparent); -webkit-mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); }
+/* A right-to-left title starts at the right edge, so its end, the part that fades, is on the left. */
+.sb-r .t:dir(rtl) { -webkit-mask-image: linear-gradient(to left, var(--ink, black) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to left, var(--ink, black) calc(100% - var(--sp-5)), transparent); }
 .sb-r .sb-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-size: var(--fs-meta); }
 /* Agent presence (TAB-22, state/agentRow.ts): a live line under the title with the step the run is on, and a "Needs you" ring
    while the run waits on the person. Kit tokens only; the ring's ping stops under reduced motion. */
@@ -198,7 +207,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 :root[data-motion="reduced"] .sb-item.needs .sb-fw::after { animation: none; opacity: .6; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
 .sb-item.dim .sb-fw { opacity: .8; }
-.sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; visibility: var(--sb-meta-visibility, inherit); }
+.sb-right { min-width: var(--sb-right-min, 0); display: flex; align-items: center; gap: var(--sp-15); flex: none; visibility: var(--sb-meta-visibility, inherit); }
 .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); flex: none; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .sb-gly { color: var(--sb-label3); display: flex; flex: none; }
 .sb-gly.acc { color: var(--sb-accent); }
@@ -216,7 +225,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-item:hover, .sb-item:has(:focus-visible) { --sb-actions-opacity: 1; --sb-actions-pointer: auto; }
 .sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: flex; gap: 0; opacity: var(--sb-actions-opacity, 0); pointer-events: var(--sb-actions-pointer, none); }
 .sb-item[data-kind="tab"]:is(:hover, :focus-within) .sb-right { display: none; }
-.sb-item:has(.sb-hov > button):is(:hover, :has(:focus-visible)) { --sb-meta-visibility: hidden; }
+/* Snooze and Close stand where the count was; a count of one figure is narrower than they are, so the title gives them the rest. */
+.sb-item:has(.sb-hov > button):is(:hover, :has(:focus-visible)) { --sb-meta-visibility: hidden; --sb-right-min: var(--hit-sm, 24px); }
+.sb-item:has(.sb-hov > button + button):is(:hover, :has(:focus-visible)) { --sb-right-min: calc(2 * var(--hit-sm, 24px)); }
 .sb-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
 /* Keep actions in the row flow so long titles cannot run under the close target. The selected row keeps them there at rest only
    where they stay drawn (no fine pointer, frame/quiet.css); with a mouse they are unseen, so its title has that room. */
@@ -249,12 +260,15 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* section headers */
 .sb-secrow { flex: none; }
 .sb-sechead { width: 100%; display: flex; align-items: center; gap: var(--sp-1); min-height: max(30px, var(--hit-sm, 24px)); padding: var(--sp-2) var(--sp-4) 0; border: 0; background: transparent; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--sb-dim); text-align: left; }
+/* A section can be headed by an app's name: a long one is cut, not run on over four lines or out of the sidebar. */
+.sb-sechead > .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-sechead > svg { flex: none; }
 .sb-sechead > svg:not(:first-child) { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .sb-sechead:hover > svg, .sb-sechead:focus-visible > svg { opacity: 1; }
 .sb-sechead[aria-expanded="false"] > svg:last-of-type { opacity: 1; }
 .sb-sechead.static { cursor: default; }
 .sb-sechead.static > svg { opacity: 1; }
-.sb-mh { min-height: 22px; padding: 0 var(--sp-2); display: flex; align-items: center; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--faint); gap: var(--sp-15); }
+.sb-mh { min-height: 22px; padding: 0 var(--sp-2); display: flex; align-items: center; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); gap: var(--sp-15); }
 
 /* Day (06) */
 .sb-dayh { padding: 0 var(--sp-15) var(--sp-25); }
@@ -286,6 +300,8 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-pilerow .sub { font-size: var(--fs-meta); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-pile { position: relative; width: 46px; height: 38px; flex: none; perspective: 120px; }
 .sb-th { --i: 0; position: absolute; width: 34px; height: 26px; border-radius: var(--r-xs); background: var(--ground); box-shadow: 0 0 0 .5px var(--hair3), 0 2px 5px color-mix(in srgb, var(--ink, #000) 10%, transparent); overflow: hidden; top: 6px; left: calc(var(--i) * 5px); transform: rotateY(22deg) scale(calc(.86 + var(--i) * .07)); transform-origin: left center; transition: transform var(--dur-layout) var(--ease), left var(--dur-layout) var(--ease); }
+/* One of the group colours is near black: on the dark sidebar every dot and swatch wears a thin line of the label colour, or that one is not seen. */
+.dark .sidebar :is(.th-dot, .rm-dot, .rm-pile .dot, .sb-gdot) { box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--sb-label) 45%, transparent); }
 .dark .sb-th { box-shadow: var(--card-lift); background: var(--raised2); }
 .sb-th:not(.img)::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--c); }
 .sb-th:not(.img)::after { content: ""; position: absolute; left: 5px; right: 7px; top: 11px; height: 9px; background: repeating-linear-gradient(var(--sb-fill3) 0 1.5px, transparent 1.5px 4px); }
@@ -365,6 +381,8 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* The slide-over sheet hides what is beneath it: the collapsed rail's icons and status ("This Mac / connecting…") must
    not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
 .sidebar.rail[data-covered] > * { visibility: hidden; }
+/* The sheet takes focus itself when it opens; nothing on it is pressed there, so it wears no ring (as the kit's sheets and dialogs). */
+.sidebar.sheet:focus-visible { outline: none; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
 .sidebar.sheet[data-edge="right"] { left: auto; right: calc(8px + var(--safe-right, 0px)); animation-name: sb-in-end; }
 @keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
@@ -411,6 +429,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 }
 .sidebar.rail .app-row { flex-direction: column; align-items: center; gap: var(--sp-05); }
 .sidebar.rail .app-btn { width: max(44px, var(--hit-lg, 34px)); height: max(36px, var(--hit, 28px)); border-radius: var(--r-lg); }
+/* The rail's buttons are wider than their icons: a mark sits on the icon's corner, not out at the button's. */
+.sidebar.rail .app-btn .dot { right: 9px; top: 5px; }
+.sidebar.rail .app-btn .cnt { right: 1px; bottom: -1px; background: linear-gradient(var(--sb-fill2), var(--sb-fill2)), var(--sb-ring); }
+.sidebar.rail .app-btn > .sb-meta { position: absolute; right: 4px; bottom: 5px; display: flex; }
 .sidebar.rail .app-btn[aria-pressed="true"], .sidebar.rail .app-btn[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 /* The app in front still answers the pointer. After the rules above, which set the whole background. */
 .app-btn[aria-pressed="true"]:hover, .sidebar .app-btn[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
@@ -497,6 +519,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sidebar .sb-inbox-open { gap: 9px; height: 100%; border-radius: var(--r-md); }
 .sidebar .sb-inbox-text small { font-size: var(--fs-meta); margin-top: 1px; }
 .sidebar .sb-inbox-later { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border-radius: var(--r-sm); display: grid; place-items: center; opacity: 0; }
+/* At rest it takes no room, so a count stands at the row's end and the title has the space. Beside Done it keeps its place: Done must not
+   slide away from a pointer on its way to it. */
+@media (hover: hover) { .sidebar .sb-inbox-row:not(:hover, :focus-within, :has(> .sb-inbox-done)) .sb-inbox-later { position: absolute; right: var(--sp-15); pointer-events: none; } }
 .sidebar .sb-inbox-row:hover .sb-inbox-later, .sidebar .sb-inbox-row:focus-within .sb-inbox-later { opacity: 1; }
 @media (hover: none) { .sidebar .sb-inbox-later { opacity: 1; } } /* a finger has no hover to bring it out */
 /* Done answers the pointer the way Snooze beside it does. */

@@ -89,6 +89,10 @@ export async function shareFile(desk: Desk, file: Bytes, why: string, onPart?: (
   try {
     must(desk);
     if (checkFile(id, value) !== null) throw new ShelfProblem("This file can't be shared.");
+    // Noted first: once it is on the list Files may be closed at any moment, and without this it could never be updated from here.
+    // What the device could not note is not worth calling it a failure.
+    // Words sent from another app have no file of the person's own behind them.
+    if (file.path) await desk.device.change("mine", (all) => { all[id] = { path: file.path, size: file.bytes.length, mtime: file.mtime }; }).catch(() => {});
     let stored = false;
     await desk.list.batch([{ op: "set", id, value }], { onApplied: () => { stored = true; } });
     if (!stored) {
@@ -96,9 +100,13 @@ export async function shareFile(desk: Desk, file: Bytes, why: string, onPart?: (
       await desk.list.batch([{ op: "del", id }]).catch(() => {});
       throw new ShelfProblem(OFFLINE);
     }
-  } catch (e) { await abandon(desk, copy); throw e; }
-  // It is shared from here on. What the device could not note is not worth calling it a failure.
-  await desk.device.change("mine", (all) => { all[id] = { path: file.path, size: file.bytes.length, mtime: file.mtime }; }).catch(() => {});
+  } catch (e) {
+    // A list that closed meanwhile can't say whether it arrived. A note about nothing does no harm.
+    if (file.path && desk.list.status !== "closed") await desk.device.change("mine", (all) => { delete all[id]; }).catch(() => {});
+    await abandon(desk, copy);
+    throw e;
+  }
+  // It is shared from here on.
   await settled(desk, [copyRoom(copy)]).catch(() => {});
   await desk.device.forget(copyRoom(copy)).catch(() => {});
   return value;

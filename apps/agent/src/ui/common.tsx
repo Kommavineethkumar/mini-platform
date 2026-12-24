@@ -299,9 +299,9 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
         <Icon name="check" size={12} />
         <b>Checklist</b>
         <span class="muted">{p.done} of {p.total} done</span>
-        {p.blocked > 0 && <span class="todo-blocked-count"><Icon name="warn" size={11} />{p.blocked} blocked</span>}
+        {p.blocked > 0 && <span class="todo-blocked-count"><Icon name="warn" size={12} />{p.blocked} blocked</span>}
         {!open && p.active ? <span class="todo-now muted" title={p.active.text}>{p.active.text}</span> : <span style={{ flex: 1 }} />}
-        <Icon name={open ? "down" : "up"} size={11} />
+        <Icon name={open ? "down" : "up"} size={12} />
       </button>
       {open && (
         <ul>
@@ -310,7 +310,7 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
               <span class="box" aria-hidden="true">{i.status === "done" ? <Icon name="check" size={10} /> : i.status === "in_progress" ? <span class="dot" /> : i.status === "blocked" ? <Icon name="warn" size={10} /> : null}</span>
               <span class="todo-main">
                 <span class="t">{i.text}</span>
-                {i.owner && <span class="todo-owner" title={`Owner: ${i.owner}`}><Icon name="user" size={10} />{i.owner}</span>}
+                {i.owner && <span class="todo-owner" title={`Owner: ${i.owner}`}><Icon name="user" size={12} />{i.owner}</span>}
                 {i.status === "blocked" && <span class="todo-reason"><Pill kind="warn">Blocked</Pill>{i.blockedReason && <span class="r">{i.blockedReason}</span>}</span>}
                 {i.note && <span class="todo-note">{i.note}</span>}
               </span>

@@ -51,19 +51,24 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one hands everything over, the other fi
 
     // Ben hands her a discussion; she and Cal look after a topic each.
     scope = await be(ben);
+    const poster = { appId: "dev.mini.canvas", key: "board-2", title: "Poster" };
     await handItem({ appId: "dev.mini.canvas", key: "board-1", title: "Launch map", scope }, who(asha, "Asha"), newClientId());
+    await handItem({ ...poster, scope }, who(asha, "Asha"), newClientId());
     scope = await be(asha);
     await keepAsk(scope, [{ id: "a", topic: "Billing", who: who(asha, "Asha") }, { id: "b", topic: "Access", who: who(cal, "Cal") }], null);
 
-    // All of it to Ben. A task she gave to Cal while the dialog was open stays with Cal, and is named.
+    // All of it to Ben. A task and a discussion that went to Cal while the dialog was open stay with Cal, and are named.
     let work = await readWork(scope);
     expect(work.people.map((p) => p.name)).toEqual(["Ben", "Cal"]);
     expect(work.gone).toEqual([]);
     const pieces = mine(work, asha.id);
-    expect(countWords(countOf(pieces))).toBe("2 tasks, 1 discussion and 1 topic");
+    expect(countWords(countOf(pieces))).toBe("2 tasks, 2 discussions and 1 topic");
     await cal.call("PATCH", `/portal/${cal.account}/tasks/${demo}`, { assignee: `user:${cal.id}` });
+    scope = await be(ben);
+    await handItem({ ...poster, scope }, who(cal, "Cal"), newClientId());
+    scope = await be(asha);
     const gave = await handWork(scope, who(asha, "Asha"), who(ben, "Ben"), pieces, "The plan is half done.\nAsk Cal about the demo.");
-    expect(gave.stayed).toEqual([{ title: "Book the demo", why: "moved" }]);
+    expect(gave.stayed).toEqual([{ title: "Book the demo", why: "moved" }, { title: "Poster", why: "moved" }]);
     expect(gave).toMatchObject({ tasks: [{ id: plan }], topics: { titles: ["Billing"] }, told: { was: null } });
 
     // Ben finds it on Home, and it is really with him.
