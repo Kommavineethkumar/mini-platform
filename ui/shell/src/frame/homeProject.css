@@ -1,0 +1,44 @@
+/* The home page while the window is in a project (frame/HomeProject.tsx). Its rows are home.css's `.home-row`, closer together. One
+   accent: the band at the top of a card, in the app's colour, as long as that app's part of the project. */
+.home[data-in-project]::before { flex: 0 1 10%; } /* one height, as with lists on the page */
+.home-head.home-project { flex-flow: row wrap; align-items: flex-start; gap: var(--sp-2) var(--sp-4); }
+.home-project > .home-hello { flex: 1 1 calc(var(--sp-12) * 4); } /* too narrow for that beside the button: the button goes under it */
+.home-project > .btn { flex: none; }
+.home-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.home-start { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.home-none { margin: 0; padding: var(--sp-5) var(--sp-4); border-radius: var(--r-xl); background: var(--fill); color: var(--muted); font-size: var(--fs-body); line-height: 1.5; text-align: center; }
+
+.home-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.home-card { min-width: 0; display: flex; flex-direction: column; padding-bottom: var(--sp-2); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); overflow: hidden; }
+.home-card::before { content: ""; flex: none; width: max(var(--sp-3), var(--share)); height: var(--bw-heavy); background: var(--app); }
+.home-card-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4) var(--sp-2); }
+.home-card-name { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-card-n { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.home-card-rows { list-style: none; margin: 0; padding: 0; }
+.home-card .home-row { gap: var(--sp-25); min-height: var(--hit); padding: var(--sp-1) var(--sp-4); }
+.home-card .home-row-title { flex: 1; min-width: 0; font-weight: var(--fw-regular); }
+.home-card .home-row-sub { flex: none; }
+.home-card .btn.home-card-more { align-self: flex-start; margin: var(--sp-1) var(--sp-2) 0; }
+
+/* Two columns: with an odd number of cards the largest takes the first line, so none stands beside a gap. */
+@container home (min-width: 560px) {
+  .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-card[data-wide]:nth-last-child(odd) { grid-column: span 2; }
+}
+/* Three: the largest takes two, and two lines when that closes the last one; or the last card takes two. */
+@container home (min-width: 880px) {
+  .home[data-in-project] > .home-col { width: min(100%, 1040px); }
+  .home-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-card[data-wide] { grid-column: span 2; }
+  .home-card[data-wide]:nth-last-child(3n) { grid-row: span 2; }
+  .home-card[data-wide]:nth-last-child(3n + 1) ~ .home-card:last-child { grid-column: span 2; }
+  .home-card[data-wide]:only-child { grid-column: 1 / -1; }
+}
+:root[data-density="compact"][data-pointer="fine"] .home-card-head { padding-block: var(--sp-2) var(--sp-1); }
+
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .home-cards { animation: none; } }
+:root[data-motion="reduced"] .home-cards { animation: none; }
+@media (forced-colors: active) {
+  .home-card, .home-none { border: var(--bw) solid ButtonText; }
+  .home-card::before { background: ButtonText; }
+}
