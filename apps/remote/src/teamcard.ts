@@ -6,7 +6,7 @@
 // else. The phone sends back which of an entry's own buttons was pressed, as `focus_app {appId: "core", viewId: "team",
 // openIfClosed: false, params}`: the host marks it as from a paired phone and refuses it from one that may only read. The only
 // words a phone sends are a reply the person wrote there (`answer`).
-import { plain } from "./runcard";
+import { plain, written } from "./runcard";
 
 export const TEAM_STATUS = "core.team";
 export const TEAM_VIEW = "team";
@@ -60,8 +60,6 @@ const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const id = (v: unknown): v is string => typeof v === "string" && ID.test(v);
 const PRESSES: readonly unknown[] = ["open", "reply", "later", "take", "look", "answer"];
 const KINDS: readonly unknown[] = ["handed", "join", "said"];
-/** A reply keeps its lines. */
-const reply = (v: unknown): string => (typeof v === "string" ? Array.from(v.split("\n").map((l) => plain(l, TEAM_REPLY_MAX)).join("\n").trim()).slice(0, TEAM_REPLY_MAX).join("") : "");
 
 export const teamCommand = (params: TeamWire) => ({ op: "focus_app" as const, appId: "core", viewId: TEAM_VIEW, openIfClosed: false, target: "host" as const, params });
 
@@ -70,7 +68,7 @@ export function parseTeamWire(raw: unknown): TeamWire | null {
   if (!isObj(raw) || raw.team !== 1 || !id(raw.item) || !id(raw.cmd) || !PRESSES.includes(raw.press)) return null;
   const wire: TeamWire = { team: 1, item: raw.item, press: raw.press as TeamPress, cmd: raw.cmd };
   if (raw.press !== "answer") return wire;
-  const text = reply(raw.text);
+  const text = written(raw.text, TEAM_REPLY_MAX);
   return text ? { ...wire, text } : null;
 }
 

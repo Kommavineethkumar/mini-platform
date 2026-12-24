@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.20.0",
+  "version": "1.22.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -91,7 +91,7 @@
         "properties": {
           "board": {
             "type": "object",
-            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it",
+            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?, finishOnBoard?}; doneColumn only on a board with a review, readOnly when you may not change it, finishOnBoard when only the person can move a task to the last column, on the board itself",
             "properties": {
               "columns": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}}}
             }
@@ -538,6 +538,10 @@
           "fields": {
             "type": "object",
             "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields. Pass null for a field to clear it."
+          },
+          "project": {
+            "type": "string",
+            "description": "Project id (from teamboard.projects.list.v1) of the board the task is on, when it is not the current one. Organisation boards only."
           }
         },
         "required": [
@@ -798,6 +802,50 @@
         },
         "required": [
           "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.widget.boards.v1",
+      "title": "Boards a widget can show",
+      "description": "The boards of the projects in this workspace, to choose from for a Board widget. For other uses, use teamboard.projects.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.widget.labels.v1",
+      "title": "Labels a widget can show",
+      "description": "The labels on the open tasks of a board, to choose from for a Board widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
         ]
       },
       "sideEffect": "none",
@@ -1137,6 +1185,40 @@
         "sidebar",
         "dashboard"
       ],
+      "options": [
+        {
+          "id": "project",
+          "label": "Board",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "This board"
+            }
+          ],
+          "from": "teamboard.widget.boards.v1"
+        },
+        {
+          "id": "label",
+          "label": "Label",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Any label"
+            }
+          ],
+          "from": "teamboard.widget.labels.v1"
+        },
+        {
+          "id": "days",
+          "label": "Days ahead",
+          "kind": "number",
+          "default": 7,
+          "min": 1,
+          "max": 60
+        }
+      ],
       "preview": {
         "kind": "list",
         "title": "Due soon",
@@ -1211,6 +1293,32 @@
         "sidebar",
         "menubar",
         "dashboard"
+      ],
+      "options": [
+        {
+          "id": "project",
+          "label": "Board",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "This board"
+            }
+          ],
+          "from": "teamboard.widget.boards.v1"
+        },
+        {
+          "id": "label",
+          "label": "Label",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Any label"
+            }
+          ],
+          "from": "teamboard.widget.labels.v1"
+        }
       ],
       "preview": {
         "kind": "list",
@@ -1398,6 +1506,13 @@
       "default": false
     },
     {
+      "key": "labsEverywhere",
+      "type": "boolean",
+      "title": "Labs: My tasks everywhere",
+      "description": "My tasks in the sidebar can show your open tasks from every workspace you have in one list: what is assigned to you in each organisation, on every account, and what is open on your personal boards. Here shows this workspace and Everywhere shows them all, by day, each with a dot and the name of its workspace. Press a workspace's name to see only its tasks, once three or more have some. A task in another workspace opens there, and this window moves to that workspace. An organisation that cannot be read says so and holds up nothing else. An organisation's tasks are never stored. For personal boards, Board keeps a short list of the open tasks (title, column, date) on this device where only Board can read it, up to 200 for each board; a board joins once you have opened it with this on, and with this off the lists are removed when a personal board next opens. While Mini is locked or you are presenting, only the workspace you are in shows. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsHereAlready",
       "type": "boolean",
       "title": "Labs: Is it here already?",
@@ -1529,6 +1644,10 @@
     {
       "id": "storage.kv",
       "reason": "Keep your personal board tasks on this device when working outside an organisation, and what you pick for today"
+    },
+    {
+      "id": "storage.person",
+      "reason": "With its Labs switch on, list your workspaces and keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
     },
     {
       "id": "shell.views",
