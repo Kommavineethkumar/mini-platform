@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fast, incremental, cross-worktree content-hashed Vitest runner for Mini's JS/TS packages.
 //
-//   node tools/test-js.mjs [--force] [--quiet] [--isolate] [--filter <pkg>]
+//   node tools/test-js.mjs [--force] [--quiet] [--isolate] [--coverage] [--coverage-dir <dir>] [--filter <pkg>]
 //
 // Why this is dramatically faster and lighter than `pnpm -r --workspace-concurrency=1 test`:
 // 1. Cross-worktree content-hashed pass cache: unchanged packages skip in <1ms (0 CPU, 0 RAM).
@@ -119,10 +119,22 @@ function runVitest(vitestBin, pkgDir, extraArgs, { timeoutMs = 300_000, quietMs 
   });
 }
 
-export async function runPackageTests(vitestBin, pkg, { maxWorkers, forceIsolate = false, quietMs = 180_000 }) {
+export function coverageArgs(coverageDir) {
+  if (!coverageDir) return [];
+  return [
+    "--coverage",
+    "--coverage.provider=v8",
+    "--coverage.reporter=json-summary",
+    "--coverage.reporter=text-summary",
+    `--coverage.reportsDirectory=${coverageDir}`,
+  ];
+}
+
+export async function runPackageTests(vitestBin, pkg, { maxWorkers, forceIsolate = false, quietMs = 180_000, coverageDir = "" }) {
+  const covArgs = coverageArgs(coverageDir);
   const baseArgs = ["--pool=threads", `--maxWorkers=${maxWorkers}`];
   if (forceIsolate) {
-    return runVitest(vitestBin, pkg.dir, ["--pool=forks", `--maxWorkers=${maxWorkers}`], { timeoutMs: packageTimeoutMs(countTestFiles(pkg.dir)) });
+    return runVitest(vitestBin, pkg.dir, ["--pool=forks", `--maxWorkers=${maxWorkers}`, ...covArgs], { timeoutMs: packageTimeoutMs(countTestFiles(pkg.dir)) });
   }
 
   const reportFile = join(tmpdir(), `mini-vitest-${pkg.slug}-${process.pid}-${Date.now()}.json`);
@@ -130,6 +142,7 @@ export async function runPackageTests(vitestBin, pkg, { maxWorkers, forceIsolate
     const fast = await runVitest(vitestBin, pkg.dir, [
       "--no-isolate",
       ...baseArgs,
+      ...covArgs,
       "--reporter=basic",
       "--reporter=json",
       `--outputFile.json=${reportFile}`,
@@ -171,13 +184,17 @@ export async function runPackageTests(vitestBin, pkg, { maxWorkers, forceIsolate
 }
 
 export async function runJsTests(argv = process.argv.slice(2), root = REPO_ROOT) {
-  const force = argv.includes("--force") || argv.includes("--no-cache") || process.env.MINI_NO_CACHE === "1";
+  const coverage = argv.includes("--coverage");
+  const force = coverage || argv.includes("--force") || argv.includes("--no-cache") || process.env.MINI_NO_CACHE === "1";
   const quiet = argv.includes("--quiet") || argv.includes("-q");
   const forceIsolate = argv.includes("--isolate");
+  let coverageRoot = join(root, "coverage");
   const filters = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--filter" && argv[i + 1]) {
       filters.push(argv[++i]);
+    } else if (argv[i] === "--coverage-dir" && argv[i + 1]) {
+      coverageRoot = resolve(root, argv[++i]);
     }
   }
 
@@ -219,12 +236,22 @@ export async function runJsTests(argv = process.argv.slice(2), root = REPO_ROOT)
     const failures = [];
 
     for (const item of toRun) {
-      const res = await runPackageTests(vitestBin, item.pkg, { maxWorkers, forceIsolate });
+      const coverageDir = coverage ? join(coverageRoot, item.pkg.slug) : "";
+      const res = await runPackageTests(vitestBin, item.pkg, { maxWorkers, forceIsolate, coverageDir });
       if (res.ok) {
-        try { writeFileSync(item.marker, `${Date.now()}\n`); } catch {}
+        if (!coverage) {
+          try { writeFileSync(item.marker, `${Date.now()}\n`); } catch {}
+        }
         if (!quiet) {
           const retryNote = res.retriedIsolated ? ` (+${res.retriedIsolated} isolated)` : "";
-          console.log(`  ok    ${item.pkg.relDir.padEnd(24)} ${formatDuration(res.ms).padStart(7)}${retryNote}`);
+          let covNote = "";
+          if (coverageDir) {
+            try {
+              const summary = JSON.parse(readFileSync(join(coverageDir, "coverage-summary.json"), "utf8")).total;
+              if (summary?.lines) covNote = `  lines=${summary.lines.pct}% branches=${summary.branches?.pct ?? 0}%`;
+            } catch {}
+          }
+          console.log(`  ok    ${item.pkg.relDir.padEnd(24)} ${formatDuration(res.ms).padStart(7)}${retryNote}${covNote}`);
         }
       } else {
         failures.push({ pkg: item.pkg, res });

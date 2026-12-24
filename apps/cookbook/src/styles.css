@@ -70,6 +70,7 @@ body { background: var(--ground); color: var(--ink); }
 
 /* ---------------------------------------------------------------- cooking */
 .cook { display: grid; gap: var(--sp-4); }
+.cook-side { display: grid; gap: var(--sp-2); min-width: 0; }
 .cook .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .ticks li:not(.ingredient-head) { border-top: var(--bw) solid var(--hair-0); }
 .ticks li:first-child { border-top: 0; }
@@ -85,6 +86,7 @@ body { background: var(--ground); color: var(--ink); }
 .cook-all li:not(:only-child)::before { content: counter(step); color: var(--muted); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .cook-all li:only-child { display: block; }
 .cook-nav { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); }
+.cook-nav[data-one] { grid-template-columns: 1fr; }
 .cook-nav .btn { min-height: 48px; font-size: var(--fs-title); }
 
 /* ---------------------------------------------------------------- writing one down */
@@ -158,6 +160,8 @@ body { background: var(--ground); color: var(--ink); }
 .add-line { display: flex; gap: var(--sp-2); }
 .add-line > :first-child { flex: 1; min-width: 0; }
 .add-line > .inp { min-height: var(--hit-lg); height: auto; }
+.add-line > textarea { padding-block: var(--sp-2); line-height: var(--lh); resize: none; }
+.add-line:has(> textarea) { align-items: flex-end; }
 .groups { display: grid; gap: var(--sp-5); }
 .groups:empty { display: none; }
 .group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); padding-bottom: var(--sp-1); border-bottom: var(--bw) solid var(--hair-0); font-size: var(--fs-sm); }
