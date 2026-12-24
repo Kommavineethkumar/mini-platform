@@ -462,6 +462,7 @@ export type LabId =
   | "darkpages"
   | "filldetails"
   | "typedkept"
+  | "pagewords"
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
@@ -3749,6 +3750,15 @@ export const LABS: readonly Lab[] = [
     sentence: "A long reply, review or application isn't lost when a page reloads, a session ends or a tab closes. What you type in larger text boxes is kept on this device, sealed, for 14 days. Come back and Mini offers to put your words back, copy them or delete them. Never kept: passwords, card and ID numbers, codes, sign-in and payment forms, private tabs and the Agent's tabs. Turning this off deletes what was kept.",
     where: "Browser, beside the address when you come back to a page; Browser menu: \"Things you typed…\"; Site information, for one site",
     switch: { kind: "app", app: BROWSER_APP, key: "labsTyped" },
+  },
+  // Find pages by what they said (docs/design/find-by-words.md): the Browser's own setting (apps/browser pageWordsLab.ts, pageWords.ts,
+  // core/pageWords*, ui/PageWords*.tsx). Off by default: it keeps the text of pages. Turning it off deletes what it kept.
+  {
+    id: "pagewords",
+    name: "Find pages by what they said",
+    sentence: "Search History for a phrase you remember, and Mini finds the page that said it, shows the sentence and opens the page there. If the page has changed or is gone, you see Mini's copy from that day. The words of pages you read are kept on this device, sealed, and go when their history goes or when you turn this off. Never from private tabs, the Agent's tabs, sign-in, mail, bank or health pages, sites you signed in to, or sites you exclude. No Agent or other app can read them.",
+    where: "Browser: History's search, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" },
   },
   {
     id: "pagemarkup",

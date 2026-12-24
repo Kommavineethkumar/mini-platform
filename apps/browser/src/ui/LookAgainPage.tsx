@@ -8,6 +8,7 @@ import { Button } from "@mini/kit";
 import { mayKeep, normalisePageUrl, siteOf } from "../core/lookAgain";
 import { FORGET_PAGE_PROBLEM, FORGOT_PAGE_TEXT, NEVER_SITE_PROBLEM, forgetPageQuestion, keptPageFacts, keptPageLine, type KeptPageFacts } from "../core/lookAgainForgetPage";
 import { forgetKeptPage, keptPages, lookAgainOn, neverHosts, neverKeepSite, snapshots } from "../lookAgain";
+import { pageWordsOn } from "../pageWordsLab";
 import { tabs } from "../state";
 
 type PanelTab = { id: string; url: string; private: boolean; agent: boolean; profile?: string };
@@ -160,7 +161,8 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
                 setNote("");
                 setAsked(review);
               }}>Forget this page</Button>
-            {site && <Button size="sm" kind="ghost" icon="eyeoff" disabled={busy}
+            {/* Find pages by what they said (Labs) has the same choice just above, for the same list. */}
+            {site && !pageWordsOn.value && <Button size="sm" kind="ghost" icon="eyeoff" disabled={busy}
               title={`Mini stops keeping the text of pages from ${site} and forgets what it kept`}
               onClick={() => void never()}>Never keep this site</Button>}
           </span>)}

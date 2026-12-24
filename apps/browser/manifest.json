@@ -4325,6 +4325,13 @@
       "title": "Labs: Keep what you type",
       "description": "Longer texts you type on pages, like a reply, a review or an application, are kept on this device, sealed. When you come back and the box is empty, Mini offers to put your words back, copy or delete them. Passwords, card and ID numbers, codes, sign-in and payment forms, private tabs and the Agent's tabs are never kept. Texts are deleted after 14 days, an hour after they are sent, and when you turn this off. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsPageWords",
+      "type": "boolean",
+      "title": "Labs: Find pages by what they said",
+      "description": "Mini keeps the words of pages you read, sealed on this device, so History's search finds a page by any words in it and opens it at that sentence. A page counts as read after about ten seconds in front of you, or once you scroll. Never from private tabs, the Agent's tabs, sign-in, mail, bank, health and account pages, sites you signed in to, your own network, or sites you exclude in Site information. They go when their history goes. No Agent or other app can read them. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "retention": [

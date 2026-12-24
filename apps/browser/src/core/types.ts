@@ -192,6 +192,8 @@ export interface Settings {
   labsPageLinks: boolean;
   /** Labs, Keep what you type (typedGate.ts, typed.ts): longer texts typed on pages are kept on this device for a while and offered back. Off by default. */
   labsTyped: boolean;
+  /** Labs, Find pages by what they said (pageWordsLab.ts, pageWords.ts): the words of pages read are kept on this device, for History's search. Off by default. */
+  labsPageWords: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -238,6 +240,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDetails: false,
   labsPageLinks: false,
   labsTyped: false,
+  labsPageWords: false,
 };
 
 export const KV = {

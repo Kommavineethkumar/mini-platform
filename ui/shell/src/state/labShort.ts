@@ -48,6 +48,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
   typedkept: "Offers back what you typed on a page after it reloads or closes.",
+  pagewords: "Search History for words you remember, and find the page that said them.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",
