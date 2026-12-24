@@ -13,12 +13,12 @@ import { labMise } from "./labs";
 import type { ShellLayout } from "./layout";
 import type { LayoutHistory } from "./layoutHistory";
 import {
-  MISE_KEY, PUT_BACK_MS, SCHEDULE_APP, allowMise, emptyMise, eventsFromWidget, neverMise, parseMise, proposeMise, pruneMise, snoozeMise,
+  MISE_KEY, PUT_BACK_MS, SCHEDULE_APP, allowMise, emptyMise, eventsFromWidget, neverMise, isPersonalWorkspace, nameableEvents, parseMise, proposeMise, pruneMise, snoozeMise, unsnoozeMise,
   type MiseEvent, type MiseProposal, type MiseRoom, type MiseState,
 } from "./mise";
 import { currentRoomId, enterRoom, leaveRoom, roomsState } from "./roomsStore";
 import { bundleEnv, bundleLayout, matchesSaved } from "./savedLayouts";
-import { activeWorkspaceId, appById, layout, layoutHistory, maxPanes, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, contexts, layout, layoutHistory, maxPanes, replaceLayout, toast, undoLayout } from "./store";
 import { visibleInterval } from "./visibleInterval";
 
 /** How often the proposals look at the clock and at Schedule while the lab is on. */
@@ -33,6 +33,10 @@ export const miseState = signal<MiseState>(read());
 export const miseEvents = signal<MiseEvent[]>([]);
 /** The minute clock proposals are made against. */
 export const miseClock = signal(Date.now());
+/** Only this person sees this workspace's schedule (state/mise.ts `nameableEvents`). */
+export const personalWorkspace = computed(() => isPersonalWorkspace(contexts.value?.active));
+/** When a desk was last turned away here, this session: The next thing then waits its own short quiet before it steps in. */
+export const miseTurnedAwayAt = signal(0);
 /** The last desk set up, for Put it back (10 minutes). */
 interface MiseSet { at: number; name: string; sig: string; roomId?: string; workspace: string; mark: LayoutHistory | null }
 export const miseLastSet = signal<MiseSet | null>(null);
@@ -56,7 +60,7 @@ export const miseProposals = computed<MiseProposal[]>(() => {
   const env = bundleEnv();
   const rooms: MiseRoom[] = roomsState.value.rooms.map((r) => ({ id: r.id, name: r.name, layout: r.layout, visits: r.visits }));
   return proposeMise({
-    now, events: miseEvents.value, rooms, state: miseState.value, maxCols, time: clock,
+    now, events: nameableEvents(miseEvents.value, personalWorkspace.value), rooms, state: miseState.value, maxCols, time: clock,
     available: env.available,
     onScreen: (s) => matchesSaved(l, s, maxCols),
   });
@@ -151,16 +155,25 @@ export function putBackMise(): boolean {
   return ok;
 }
 
-/** "Not now": not for this moment. */
+/** A desk was turned away; the returned function takes that back, unless another has been turned away since. */
+function turnAway(): () => void {
+  const at = Date.now();
+  miseTurnedAwayAt.value = at;
+  return () => { if (miseTurnedAwayAt.peek() === at) miseTurnedAwayAt.value = 0; };
+}
+
+/** "Not now": not for this moment (with Undo). */
 export function notNowMise(p: MiseProposal): void {
   commit(snoozeMise(miseState.peek(), p, Date.now()));
-  announce(`Not now. The desk for ${p.name} will not be offered again for this.`);
+  const back = turnAway();
+  toast("Not now. Mini remembers that on this device.", { icon: "info", action: "Undo", onAction: () => { commit(unsnoozeMise(miseState.peek(), p)); back(); } });
 }
 
 /** "Never for this": never offer this event's or this room's desk again (with Undo). */
 export function neverForMise(p: MiseProposal): void {
   commit(neverMise(miseState.peek(), p.rule));
-  toast(`Mini won't offer the desk for ${p.name} again.`, { icon: "info", action: "Undo", onAction: () => commit(allowMise(miseState.peek(), p.rule)) });
+  const back = turnAway();
+  toast(`Mini won't offer the desk for ${p.name} again.`, { icon: "info", action: "Undo", onAction: () => { commit(allowMise(miseState.peek(), p.rule)); back(); } });
 }
 
 let wired = false;
@@ -192,5 +205,6 @@ export function __resetMiseForTests(): void {
   miseState.value = emptyMise();
   miseEvents.value = [];
   miseLastSet.value = null;
+  miseTurnedAwayAt.value = 0;
   miseClock.value = Date.now();
 }

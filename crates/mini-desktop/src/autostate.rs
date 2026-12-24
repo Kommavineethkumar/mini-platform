@@ -397,8 +397,8 @@ pub const PAGE_RUN_KEYS: [&str; 12] =
 
 /// The shell shortcuts a native page may hand to the shell, in the shell's shortcut-table spelling: `SHELL_KEYS` and
 /// `LAB_KEYS` of `sdk/types/shellKeys.ts`. A page names one of these and nothing else, so no other keystroke leaves it.
-pub const PAGE_SHELL_KEYS: [&str; 10] =
-    ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H"];
+pub const PAGE_SHELL_KEYS: [&str; 11] =
+    ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H", "Mod+Shift+D"];
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
 /// anything to the handler, so nothing here is trusted beyond being data.

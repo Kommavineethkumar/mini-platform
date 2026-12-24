@@ -157,3 +157,22 @@ test('Peek takes trusted Shift-clicks on web links only and leaves Escape availa
   assert.deepEqual(posts.slice(1), [{ n: 'n1', b: [{ k: 'peekDismiss' }] }]);
   w.happyDOM.abort();
 });
+
+test('a page names the shell\'s lab keys by the physical key with Ctrl and Shift, and keeps a key it took', () => {
+  const { w, posts } = page();
+  w.eval(fs.readFileSync(path.join(here, '..', 'page-peek.js'), 'utf8').replace('__MINI_NONCE__', 'n1'));
+  const press = (code, mods = {}) => {
+    const e = new w.KeyboardEvent('keydown', { key: code.slice(3), code, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true, ...mods });
+    Object.defineProperty(e, 'isTrusted', { value: true });
+    w.document.body.dispatchEvent(e);
+  };
+  for (const code of ['KeyG', 'KeyH', 'KeyD']) press(code);
+  const named = ['Mod+Shift+G', 'Mod+Shift+H', 'Mod+Shift+D'];
+  assert.deepEqual(posts, named.map((combo) => ({ n: 'n1', b: [{ k: 'shellKey', combo }] })));
+  // Ctrl+D, AltGr, the Windows key, a held key and a key the page took are the page's own.
+  for (const mods of [{ shiftKey: false }, { altKey: true }, { metaKey: true }, { repeat: true }]) press('KeyD', mods);
+  w.document.body.addEventListener('keydown', (e) => e.preventDefault());
+  press('KeyD');
+  assert.equal(posts.length, named.length);
+  w.happyDOM.abort();
+});

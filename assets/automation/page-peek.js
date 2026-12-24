@@ -40,6 +40,7 @@
     if (e.metaKey || !e.shiftKey) return null;
     if (e.code === 'KeyG') return 'Mod+Shift+G';
     if (e.code === 'KeyH') return 'Mod+Shift+H';
+    if (e.code === 'KeyD') return 'Mod+Shift+D';
     return null;
   };
   window.addEventListener('keydown', (e) => {

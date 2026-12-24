@@ -3,8 +3,7 @@
 // only opens or arranges. When Mise en place has a desk to offer, its card stands alone, so the page never shows two.
 import { Button } from "@mini/kit";
 import { doWords, opensWords } from "../state/nextThing";
-import { doNextThing, notNowNextThing, theNextThing } from "../state/nextThingStore";
-import { miseTop } from "../state/miseStore";
+import { doNextThing, notNowNextThing, shownNextThing } from "../state/nextThingStore";
 import { appName } from "../state/sidebar";
 import "./nextThing.css";
 
@@ -15,8 +14,8 @@ const keepFocus = () => setTimeout(() => {
 }, 0);
 
 export function NextThingCard() {
-  const t = theNextThing.value;
-  if (!t || miseTop.value) return null;
+  const t = shownNextThing.value;
+  if (!t) return null;
   return (
     <section class="next-thing" aria-labelledby="next-thing-title" aria-describedby="next-thing-because" data-next={t.kind}>
       <p class="next-thing-label">The next thing</p>
