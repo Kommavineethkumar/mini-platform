@@ -5547,7 +5547,7 @@ impl SqliteTx<'_> {
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
              n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state, \
              CASE WHEN c.kind='dm' THEN 'direct' WHEN EXISTS(SELECT 1 FROM messages m JOIN messages p ON p.id=m.reply_to \
-               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END \
+               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END, t.due \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
@@ -5581,6 +5581,9 @@ impl SqliteTx<'_> {
                     v["workspaceId"] = r.get::<_, Option<String>>(7)?.into();
                     v["projectId"] = r.get::<_, Option<String>>(8)?.into();
                     v["title"] = r.get::<_, Option<String>>(9)?.into();
+                    if let Some(due) = r.get::<_, Option<String>>(20)? {
+                        v["due"] = due.into();
+                    }
                 } else {
                     let scope_kind = r.get::<_, Option<String>>(12)?;
                     let scope_id = r.get::<_, Option<String>>(13)?;
