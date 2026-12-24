@@ -57,6 +57,33 @@ describe("the voice activity", () => {
 });
 
 describe("SessionProvider", () => {
+  it("starts a call when asked to, and refuses one it cannot place", async () => {
+    const r = rig();
+    const called = vi.fn(async () => {});
+    Object.assign(r.ctl, { call: called });
+    await r.call("start", { source: "agent", call: { id: "b1", title: "Scout", kind: "bot" } });
+    expect(called).toHaveBeenCalledWith({ id: "b1", title: "Scout", kind: "bot" }, "agent");
+    await expect(Promise.resolve().then(() => r.call("start", { call: { id: "b1", kind: "door" } }))).rejects.toMatchObject({ code: "invalid_input" });
+    expect(called).toHaveBeenCalledTimes(1);
+    await r.call("start", { source: "island" });
+    expect(r.calls).toEqual(["start:island"]);
+  });
+  it("gives each turn of a call a row of its own, and names the call in the state", () => {
+    const r = rig();
+    const turn = (text: string, reply: string) => {
+      r.ctl.dispatch({ type: "listening", engine: "server", mode: "toggle" });
+      r.ctl.dispatch({ type: "heard", text });
+      r.ctl.dispatch({ type: "answer", text: reply, kind: "reply" });
+    };
+    r.ctl.dispatch({ type: "open", source: "t", call: { id: "b1", title: "Scout", kind: "bot" } });
+    r.ctl.dispatch({ type: "picked", at: 4000 });
+    turn("What changed?", "Two notes.");
+    turn("Which ones?", "Plan and Budget.");
+    const last = r.published.at(-1);
+    expect(last.call).toEqual({ title: "Scout", kind: "bot", since: 4000 });
+    expect(last.history.map((h: { text: string; reply: string }) => [h.text, h.reply])).toEqual([["Which ones?", "Plan and Budget."], ["What changed?", "Two notes."]]);
+    expect(new Set(last.history.map((h: { id: string }) => h.id)).size).toBe(2);
+  });
   it("publishes the state when the session changes, and not when nothing changed", async () => {
     const r = rig();
     const n0 = r.published.length;

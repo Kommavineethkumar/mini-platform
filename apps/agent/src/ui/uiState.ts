@@ -12,7 +12,9 @@ import type { IssueView } from "../core/run-health-view";
 import type { DigestDropped } from "../core/background-digest";
 import type { NoModelReason } from "../core/background-model";
 import type { BackgroundModelView } from "./backgroundWords";
+import type { Setup } from "../core/setups";
 import type { SkillDraft } from "../core/skillDraft";
+import type { SkillInput } from "../core/skillSteps";
 import type { BotRoutine, BotStatus } from "./bot";
 import { OWNER_TIMEOUT_MS } from "../core/resume";
 
@@ -61,6 +63,17 @@ export interface BackgroundViewState {
   options: BackgroundModelView[];
   preview?: BackgroundPreview;
   failed?: "save";
+}
+
+/**
+ * The card above the composer that asks for a skill's values before it starts. The message itself stays in the box, unsent:
+ * `how` is the choice it was sent with (steer or queue), kept for when the values are in.
+ */
+export interface SkillAsk {
+  convId?: string;
+  name: string;
+  inputs: SkillInput[];
+  how?: "queue" | "steer";
 }
 
 /**
@@ -292,8 +305,24 @@ export interface SkillsSheetState {
   edit?: SkillEditState;
   /** A starter skill's copy being put back: asked first, then `working`. */
   reset?: { name: string; phase: "confirm" | "working" };
-  /** What the last Save or Reset did, in a line. */
+  /** A skill being added from a file: read, then shown for review (`controllerSkillAdd.ts`). */
+  add?: SkillAddState;
+  /** The skill a file just added, listed first so it can be tried at once. */
+  added?: string;
+  /** What the last Save, Reset or Add did, in a line. */
   notice?: string;
+}
+
+/** A skill read from a file and not saved yet. `clash` is a name of the person's own skill that Save would write over. */
+export interface SkillAddState {
+  phase: "reading" | "preview" | "saving";
+  draft?: SkillDraft;
+  /** Header lines the file had that Mini does not use. */
+  ignored?: string[];
+  /** Its folder held other files: only the instructions are taken. */
+  others?: boolean;
+  clash?: string | undefined;
+  error?: string | undefined;
 }
 
 /** The editor of one skill in the Skills sheet: `loading` while its steps are read, `saving` while the host writes. */
@@ -303,6 +332,8 @@ export interface SkillEditState {
   phase: "loading" | "editing" | "saving";
   description: string;
   steps: string;
+  /** The most characters Save takes, for a skill that was already longer than one written here may be. */
+  max?: number;
   error?: string;
 }
 
@@ -446,9 +477,15 @@ export interface UiState {
   budgetAsk?: BudgetQuestion;
   /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
   skillOffer?: SkillOfferUi;
+  /** A skill run by name that asks for values before it starts (`{{client}}` in its text, core/skillSteps.ts). */
+  skillAsk?: SkillAsk;
   memory: MemorySheetState;
   /** The Skills sheet (command bar "Browse skills", the Agent's ⌘K): the skills to try, and the page a Try would hand over. */
   skillsSheet: SkillsSheetState;
+  /** The saved setups (core/setups.ts), the one the open chat has, and the sheet that lists them. */
+  setups: Setup[];
+  setup?: Setup;
+  setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop

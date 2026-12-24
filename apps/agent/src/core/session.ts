@@ -3,6 +3,7 @@
 import { Control, remoteSteerKey, type RemoteSteer, type RunSlots, type Steer } from "./control";
 import type { ContextReview } from "./context-review";
 import type { LiveBoardOptions } from "./liveboard/types";
+import type { Setup } from "./setups";
 import type { ReviewedEdit } from "./reviewed-edit";
 import { stricterMode } from "./guard";
 import { roleFromBot } from "./roles";
@@ -68,6 +69,8 @@ export interface Queued {
   how?: FollowUp;
   /** The mode captured when the message was sent, if provided by the session. */
   interactionMode?: InteractionMode;
+  /** The setup the chat was on when the message was sent, for a chat that did not exist yet. */
+  setup?: Setup;
   /** Explicitly addressed modes always start a separate turn. */
   explicitInteractionMode?: boolean;
   /** A bot that answers this message (with its instructions and limits) instead of the chat's own agent. */
@@ -92,6 +95,8 @@ export interface SendOptions {
   id?: string;
   /** Mode captured before an asynchronous send was journaled, without forcing a separate turn. */
   snapshotInteractionMode?: InteractionMode;
+  /** The setup a new chat was on when its message was sent (core/setups.ts): moving to another chat before it starts changes nothing. */
+  setup?: Setup;
   interactionMode?: InteractionMode;
   targetBotId?: string;
   /** The context the person reviewed before launching (Prompt 35). A reviewed message always starts a run of its own. */
@@ -233,6 +238,7 @@ export class AgentSession {
       attachments,
       how,
       ...(interactionMode ? { interactionMode } : {}),
+      ...(o.setup ? { setup: o.setup } : {}),
       ...(o.interactionMode ? { explicitInteractionMode: true } : {}),
       ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
       ...(o.contextReview ? { contextReview: o.contextReview } : {}),
@@ -474,7 +480,9 @@ export class AgentSession {
 
   /** The run options for one message: the session's, with the message's own mode and, for a bot, that bot's role. */
   private async optionsFor(q: Queued): Promise<RunOptions> {
-    const base = this.options(q.reviewedModelRoute);
+    // The setup on screen now can be another new chat's: only the one this message was sent with counts.
+    const { setup: _onScreen, ...now } = this.options(q.reviewedModelRoute);
+    const base: RunOptions = q.setup ? { ...now, setup: q.setup } : now;
     let o: RunOptions = q.interactionMode ? { ...base, interactionMode: q.interactionMode } : base;
     if (q.liveBoard) o = { ...o, liveBoard: q.liveBoard };
     // a message to a bot runs under that bot's role and actions, so it is not the person's own work

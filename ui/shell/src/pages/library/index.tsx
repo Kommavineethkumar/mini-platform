@@ -633,7 +633,7 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
           <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t"><Hit text={engine?.label ?? e.name} query={query} /></span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
-        {showUpdate && !updateButton && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} />}
+        {showUpdate && !updateButton && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} quiet="failure" />}
         {block ? <>
           <Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill>
           {block.update && <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>}

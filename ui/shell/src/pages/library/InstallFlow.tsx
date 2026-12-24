@@ -20,6 +20,7 @@ import { reviewCells, type ReviewCells } from "./reviewCells";
 import { addedLines, confirmCopy } from "./installSteps";
 import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
 import { elsewhereHeading } from "./incomingWords";
+import { TurnOnBackground } from "./TurnOnBackground";
 import "../../frame/approvalCard.css";
 
 export interface InstallTarget {
@@ -77,11 +78,13 @@ export function InstallFlow(props: {
     props.toast(target.updating ? `${target.name} updated` : `${target.name} installed`);
     if (target.updating && target.appId) noteUpdated(target.appId, app?.version || review?.r.app.version || target.updateOffer?.version, target.updating.version);
     if (target.local && !target.updating) { setLocal(app); return; }
-    if (labTouch.value && !target.updating) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
+    // A service from outside Mini does nothing until it is turned on: the ready screen says so and offers it.
+    const offers = review?.r.background?.needsEnable ?? (Boolean(app?.manifest?.background) && (app as { firstParty?: boolean }).firstParty !== true);
+    if ((labTouch.value || offers) && !target.updating) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
     props.onDone(app);
   };
 
-  const start = (replace = false, final = false) => { setInstalling(final); return act.run(async () => {
+  const start = (replace = false, final = false) => { setInstalling(final || Boolean(target.updating)); return act.run(async () => {
     const scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
     let res: Awaited<ReturnType<typeof api.install>> | Awaited<ReturnType<typeof api.updateApp>>;
     try { res = target.updating && target.appId ? await api.updateApp(target.appId, { scope, ...target.updateOffer }) : await api.install(target.source, scope, replace); }
@@ -107,7 +110,7 @@ export function InstallFlow(props: {
   const pickedScope: Scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
   const where = scopeLabel(pickedScope, tree);
   // The Installing step (LIB-03): the host sends no progress for an install, so the bar runs without a value.
-  if ((installing && act.busy) || (review && confirmation.busy)) {
+  if ((installing && act.busy && !review) || (review && confirmation.busy)) {
     return <InstallingDialog name={review?.r.app.name ?? target.name} version={review?.r.app.version ?? target.version} where={review ? scopeLabel({ kind: review.r.scope.kind as Scope["kind"], id: review.r.scope.id }, tree) : where} updating={Boolean(target.updating)} />;
   }
 
@@ -460,6 +463,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
           <span class="muted">{openable ? "Open it here or from the launcher. " : ""}You can take any of it back on its Library page.</span>
         </div>
       </div>
+      {app?.id && <TurnOnBackground appId={app.id} />}
       {added.length > 0 && (
         <div data-testid="install-added">
           <div class="cap">What it added</div>
@@ -481,6 +485,7 @@ export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone
         <span style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="progress">Installed locally</Pill><Pill kind="warn">Not signed</Pill></span>
         <span>{LOCAL_BUILD.note}</span>
         <span class="muted">{LOCAL_BUILD.next}</span>
+        {props.app?.id && <TurnOnBackground appId={props.app.id} />}
       </div>
     </Dialog>
   );
@@ -496,7 +501,7 @@ export function InstallingDialog(props: { name: string; version?: string; where:
     <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed" : "For"} ${props.where}`} width={440} onClose={() => {}}>
       <div data-testid="install-progress" aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <ProgressLine label={`${verb} ${props.name}`} color="var(--progress)" />
-        <span class="muted" style={{ fontSize: textPx(12.5) }}>{props.updating ? "Mini is putting the new version in place." : "Mini is getting it ready."} This takes a moment.</span>
+        <span class="muted" style={{ fontSize: textPx(12.5) }}>{props.updating ? "Mini is fetching the new version, and asks you first if it wants more access." : "Mini is getting it ready."} This takes a moment.</span>
       </div>
     </Dialog>
   );
