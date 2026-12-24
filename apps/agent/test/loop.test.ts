@@ -320,9 +320,20 @@ describe("runTurn", () => {
     expect(r.run.segments.some((s) => s.type === "notice")).toBe(true);
   });
 
-  it("does not retry once a tool call has started streaming", async () => {
+  it("asks again when a reply breaks off inside a tool call, and never runs the call it did not finish", async () => {
+    const p = new FakePlatform({ actions: [action("notes.create.v1", "local")], script: [
+      [text("par"), tool("t", "notes__create__v1", { text: "half" }), { type: "error", error: { code: "overloaded", message: "529 overloaded" } }],
+      [tool("t2", "notes__create__v1", { text: "whole" }), done("tool_use")],
+      [text("Done"), done("end_turn")],
+    ] });
+    const r = await runTurn(p, { text: "x", options: opts() });
+    expect(r.run.status).toBe("done");
+    expect(p.invocations.map((i) => i.input)).toEqual([{ text: "whole" }]);
+  });
+
+  it("does not ask again once an outside agent has reported work of its own", async () => {
     const p = new FakePlatform({ script: [
-      [text("par"), tool("t", "nope__x__v1", {}), { type: "error", error: { code: "overloaded", message: "529 overloaded" } }],
+      [{ type: "agent_tool", id: "a", title: "Edit a file", status: "completed" }, { type: "error", error: { code: "overloaded", message: "529 overloaded" } }],
       [text("again"), done("end_turn")],
     ] });
     const r = await runTurn(p, { text: "x", options: opts({ fallbackModel: "backup-model" }) });

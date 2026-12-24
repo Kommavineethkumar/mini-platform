@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.37.0",
-    "sha256": "2ae1ad45f4297772264cbadc909bbf7a26e7929b776af58c936f7a0f7cb81120",
-    "size": 1965105,
+    "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
+    "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -5776,8 +5776,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.2.0",
-    "sha256": "16e99e2ff7d260d9e53e0bfddd112f27c3d8673f2014371ef3da4fe0218b1e36",
-    "size": 309327,
+    "sha256": "1eefcb899daeb812e7f4f4e0c4e68434b770fa2333db970fa757d30dc6a05607",
+    "size": 309260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7604,8 +7604,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.7.0",
-    "sha256": "2186da2bff09d5e647997fd7434ec8876dbc7a0fd50d5cd4d529f547d7b5fce2",
-    "size": 252150,
+    "sha256": "88e4192e3b6ce992dd914d242befcdc8e995087cc8b23d906de4359ff47b1866",
+    "size": 251919,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -10285,9 +10285,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "belongings.launcher.find.v1"
-        },
         "commands": [
           {
             "id": "find",
@@ -10453,14 +10450,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.6.0",
-    "sha256": "c904d6a0d98408ebb3158a5d16655d8bfaa1024bbc4eda57c2faee42174619d4",
-    "size": 257083,
+    "version": "0.5.0",
+    "sha256": "abee095dd840bc26b5b06d4ca312fefddedd7989d203090cdcf0410cc876d633",
+    "size": 256711,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.6.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13540,39 +13537,9 @@
           },
           "sideEffect": "none",
           "handler": "worker"
-        },
-        {
-          "id": "bills.launcher.find.v1",
-          "title": "Find a bill in the launcher",
-          "description": "The bills as a screen of Mini's launcher, opened first and marked paid second. To read them, use bills.list.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": {
-                "type": "string",
-                "description": "What the person typed."
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "screen": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "screen"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
         }
       ],
       "launcher": {
-        "search": {
-          "action": "bills.launcher.find.v1"
-        },
         "commands": [
           {
             "id": "upcoming",
@@ -13733,14 +13700,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.34.0",
-    "sha256": "c1921d57b6dc73fc58ef6c8dbb2a79f414e98969dcc65f7c97f3a709b6069e41",
-    "size": 1097944,
+    "version": "1.33.0",
+    "sha256": "d5dde32c3c757ecd493e036bd93a304b17d2688991ac68adb18829b1995ae46b",
+    "size": 1092089,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.34.0",
+      "version": "1.33.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18264,8 +18231,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.8.0",
-    "sha256": "5c240980620f957d6fb38daf35deefe9a866f7536a6721cc6b9b5f37f46f7015",
-    "size": 1002922,
+    "sha256": "9293173591c7900e931a0d80715c20fbedc4339129dc6c039558f0f08c5f9d32",
+    "size": 990517,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -19173,8 +19140,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.14.0",
-    "sha256": "1c7b0f0bb048cf5ba034b8eebece8ff8001ff62693661f481c289e24f434da6c",
-    "size": 744140,
+    "sha256": "c20277de15a9987a565d6ac252016a472e075d2b00c06091a83cc66390232ef9",
+    "size": 744071,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -20857,8 +20824,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.8.0",
-    "sha256": "64937d4b59636b0bb0765494cc063574a30b962c3cee8232d29af1de90febba9",
-    "size": 235859,
+    "sha256": "a3b83ddb0e71eb760cc1a27e4cfbc1448d0059f398d292372e8162da937b700c",
+    "size": 235799,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -21891,8 +21858,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.15.0",
-    "sha256": "75b236babc8f890546abc9bfb1790935874e47592c940fb3b25423b0c37cd98a",
-    "size": 284736,
+    "sha256": "ac3960c12de248ff361f14fbd49789649c5d48eb1a207c993c1a2126e5517e76",
+    "size": 284607,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -22390,14 +22357,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.6.0",
-    "sha256": "1a35dab2699a26c26f800c4e1f96bc93e486eced276c7c0de1947a8bd568b544",
-    "size": 232935,
+    "version": "0.5.0",
+    "sha256": "90e25d17f1a7302f6e8a5c1378bd383c01d6177d3c0092af9f1de8eaebabfaa2",
+    "size": 232543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.6.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24324,39 +24291,9 @@
           },
           "sideEffect": "none",
           "handler": "worker"
-        },
-        {
-          "id": "chores.launcher.find.v1",
-          "title": "Find a chore in the launcher",
-          "description": "The chores as a screen of Mini's launcher, opened first and marked done second. To read them, use chores.list.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": {
-                "type": "string",
-                "description": "What the person typed."
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "screen": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "screen"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
         }
       ],
       "launcher": {
-        "search": {
-          "action": "chores.launcher.find.v1"
-        },
         "commands": [
           {
             "id": "done",
@@ -24592,14 +24529,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.7.0",
-    "sha256": "c7fe22d308b80956f190ce9cebdfb538f4876c118f28a2f12643c0a2a15f4370",
-    "size": 273510,
+    "version": "0.6.0",
+    "sha256": "f8afa39ecbbb5ad08a46af61d15c6052f85210aa698298eb4ce5c57b9473fb08",
+    "size": 273353,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.7.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27066,9 +27003,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "cookbook.launcher.dishes.v1"
-        },
         "commands": [
           {
             "id": "dish",
@@ -27105,8 +27039,7 @@
                 "title": "2 onions",
                 "required": true
               }
-            ],
-            "fallback": true
+            ]
           }
         ]
       },
@@ -27320,14 +27253,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.16.0",
-    "sha256": "d5224abec4912bb6f638b9053070efd45b0901f80d9eef27d86a3334869d4dc9",
-    "size": 420211,
+    "version": "0.17.0",
+    "sha256": "ff6e15e8726dc681456f292ce496f8edbd8e3b81ab743ed0ce409ef1d001284d",
+    "size": 419845,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27598,19 +27531,19 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.19.0",
-    "sha256": "b2ba3efc4c1a85bc86828c80639883467a467377d972f85be715494f9b45c575",
-    "size": 408526,
+    "version": "1.18.0",
+    "sha256": "c6a36d7fe8313552589312b9a6e849899c69917291492836b0cbde50450636a7",
+    "size": 392967,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.19.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together, put up a notice for everyone and ask a quick question with answers to choose from.",
+      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, put up a notice for everyone and ask a quick question with answers to choose from.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -28082,8 +28015,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.13.0",
-    "sha256": "66774c98b1dd800f82ff8787dcd557d1cf584c8fe1ce2d0ba59af185c7a2b1da",
-    "size": 1087326,
+    "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
+    "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -29044,13 +28977,6 @@
           "default": false
         },
         {
-          "key": "labsTogether",
-          "type": "boolean",
-          "title": "Labs: Edit together",
-          "description": "In a team workspace or project, choose Edit together in More to let teammates open the text you have in front and type in it with you, with everyone's place shown in their colour and by name. They get the file's name and all of its text until you stop, and nobody starts it but you. Only you save the file; the others can save a copy. Files meant for keys, such as .env, are left out, and you are warned about a line that looks like a password. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsGuides",
           "type": "boolean",
           "title": "Labs: See how code is nested",
@@ -29116,8 +29042,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "60acbf242a957489cb9ef63cdff120713c01b0cf30bb7d446ac14d6f0048008d",
-    "size": 170796,
+    "sha256": "7f6f07d1a2fe29bc18d7e3390787ad9d0fc0c8c87c0a0e95941708c167bb64b5",
+    "size": 170731,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -29209,8 +29135,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.13.0",
-    "sha256": "f9abeb2cdcc1cacf671ede0475326b0e9c79413b235089d88e1f89f57278247b",
-    "size": 530301,
+    "sha256": "9af812c797eceb546207cbd8b2495cb309babcbb3a28a5c519e5c9624ec265a9",
+    "size": 530239,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -31374,14 +31300,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.9.0",
-    "sha256": "ccc4dde41e5d4237d6acd63f13ad4c4f976002925cea5bb1cda08fad93402e76",
-    "size": 237768,
+    "version": "0.8.0",
+    "sha256": "fd455bc8ddb4264cf945925788c0ab202055f8aebd5db0f9477abf7af51ddd85",
+    "size": 237148,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.9.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33772,39 +33698,9 @@
           },
           "sideEffect": "none",
           "handler": "worker"
-        },
-        {
-          "id": "flashcards.launcher.find.v1",
-          "title": "Find a flashcard in the launcher",
-          "description": "Decks and cards that have the words, as a screen of Mini's launcher. To read them, use flashcards.cards.search.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": {
-                "type": "string",
-                "description": "What the person typed."
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "screen": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "screen"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
         }
       ],
       "launcher": {
-        "search": {
-          "action": "flashcards.launcher.find.v1"
-        },
         "commands": [
           {
             "id": "review",
@@ -33932,8 +33828,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.16.0",
-    "sha256": "1c053967460dbb6de0a72b670b4eaf553a3a687cd49f4c405359f0bb3aa65f52",
-    "size": 261745,
+    "sha256": "ab7fca094d9cb73a74bd0a03dc79c54a73f603ff3d3f60a7457993c9bbe3bfa2",
+    "size": 261658,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -34730,14 +34626,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.5.0",
-    "sha256": "9fa3cf279409e0cc2df5e41b3c5feb999faecf51b8688e0b097002f5fdd5c0f4",
-    "size": 225486,
+    "version": "0.4.0",
+    "sha256": "ce81a482a396181cb903754c337ddb9ef1f139fa1d0e9a7dfd93b33727b74551",
+    "size": 223610,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.5.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -34856,10 +34752,6 @@
                     "howOften": {
                       "type": "string",
                       "description": "How often, in words"
-                    },
-                    "pausedUntil": {
-                      "type": "string",
-                      "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
                     },
                     "status": {
                       "type": "string",
@@ -35062,10 +34954,6 @@
                     "howOften": {
                       "type": "string",
                       "description": "How often, in words"
-                    },
-                    "pausedUntil": {
-                      "type": "string",
-                      "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
                     },
                     "status": {
                       "type": "string",
@@ -35296,10 +35184,6 @@
                       "type": "string",
                       "description": "How often, in words"
                     },
-                    "pausedUntil": {
-                      "type": "string",
-                      "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
-                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -35504,10 +35388,6 @@
                     "howOften": {
                       "type": "string",
                       "description": "How often, in words"
-                    },
-                    "pausedUntil": {
-                      "type": "string",
-                      "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
                     },
                     "status": {
                       "type": "string",
@@ -35745,10 +35625,6 @@
                   "howOften": {
                     "type": "string",
                     "description": "How often, in words"
-                  },
-                  "pausedUntil": {
-                    "type": "string",
-                    "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
                   },
                   "status": {
                     "type": "string",
@@ -36097,10 +35973,6 @@
                     "type": "string",
                     "description": "How often, in words"
                   },
-                  "pausedUntil": {
-                    "type": "string",
-                    "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
-                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -36334,10 +36206,6 @@
                 "type": "boolean",
                 "description": "true pauses it until it is started again; false starts it again. A pause never ends a run."
               },
-              "pausedUntil": {
-                "type": "string",
-                "description": "Pauses it up to this day, the first one it counts again, as YYYY-MM-DD"
-              },
               "stopped": {
                 "type": "boolean",
                 "description": "true stops tracking it and keeps its history; false takes it up again."
@@ -36394,10 +36262,6 @@
                   "howOften": {
                     "type": "string",
                     "description": "How often, in words"
-                  },
-                  "pausedUntil": {
-                    "type": "string",
-                    "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
                   },
                   "status": {
                     "type": "string",
@@ -36650,10 +36514,6 @@
                     "type": "string",
                     "description": "How often, in words"
                   },
-                  "pausedUntil": {
-                    "type": "string",
-                    "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
-                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -36892,10 +36752,6 @@
                   "howOften": {
                     "type": "string",
                     "description": "How often, in words"
-                  },
-                  "pausedUntil": {
-                    "type": "string",
-                    "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
                   },
                   "status": {
                     "type": "string",
@@ -37240,10 +37096,6 @@
                     "type": "string",
                     "description": "How often, in words"
                   },
-                  "pausedUntil": {
-                    "type": "string",
-                    "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"
-                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -37475,39 +37327,9 @@
           },
           "sideEffect": "none",
           "handler": "worker"
-        },
-        {
-          "id": "habits.launcher.find.v1",
-          "title": "Find a habit in the launcher",
-          "description": "The habits as a screen of Mini's launcher, opened first and ticked second. To read them, use habits.list.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": {
-                "type": "string",
-                "description": "What the person typed."
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "screen": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "screen"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
         }
       ],
       "launcher": {
-        "search": {
-          "action": "habits.launcher.find.v1"
-        },
         "commands": [
           {
             "id": "tick",
@@ -37663,8 +37485,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.2.0",
-    "sha256": "00a42cfacbdc68b95cd36e4220c84322b2a7cd04013390e25ffc3f35137b6ed9",
-    "size": 187738,
+    "sha256": "a1d4e3291166109ffeaa4e2395647e53497b2905d1e71b4b77977c6447984e8b",
+    "size": 187677,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -37754,14 +37576,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.3.0",
-    "sha256": "8b165481f2a577ced283c170a06fb053e6cd71c84db7ad7e68aa1d4f1b5c24ca",
-    "size": 230328,
+    "version": "0.2.1",
+    "sha256": "e690d667a5121e9da4aef5b11725b003fb3189074c4e43147d1c0aaf61df8af9",
+    "size": 230254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.3.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -40630,9 +40452,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "keepintouch.launcher.find.v1"
-        },
         "commands": [
           {
             "id": "find",
@@ -40802,14 +40621,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.16.0",
-    "sha256": "2006decc16be36658747c8de5f5f3446c70e1957b7f25e1aeb4e1d333e693c4c",
-    "size": 334501,
+    "version": "0.15.0",
+    "sha256": "38362985db78152df71ad3bf0f088f940fc112a640df5135fa4397e088b00569",
+    "size": 326992,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.16.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41439,8 +41258,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.32.0",
-    "sha256": "b6bbcef523c51fdc46291c135c1a24e9646d3149f57be43431d69d3fa8b8e56b",
-    "size": 653390,
+    "sha256": "b439cb86823b084737f22bb3e5db0f9f5913d11fd54e40d5d49b1d2e43be5ddf",
+    "size": 652857,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -44020,8 +43839,7 @@
                 "title": "Note",
                 "required": true
               }
-            ],
-            "fallback": true
+            ]
           },
           {
             "id": "ask",
@@ -44296,8 +44114,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.4.0",
-    "sha256": "70077104298912fcabdb7948d9756fa1744c6fce2d5c5a04eb5c55c0e2b01c1b",
-    "size": 293776,
+    "sha256": "13ac42c166bcb70d83eea4a11d8fa2d4944e8da7cdc7a88281a82420fd804dbd",
+    "size": 293710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -44932,19 +44750,19 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.11.0",
-    "sha256": "190bb5012192ed0da5673cb2e8ffbf280a976690ec487739f32a640c4c16e1f0",
-    "size": 39862,
+    "version": "1.10.0",
+    "sha256": "e6e55de05deadbeadf38d6312e908cd54d32cd20aa7c4b2bfa8d4514d317462a",
+    "size": 38594,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.11.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Lets your agents use what Mini itself can do: fetch a web address, run a program, look at git, keep small values, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. Every use goes through Mini's rules, and you are asked first where it matters.",
+      "description": "Lets your agents use what Mini itself can do: fetch a web address, run a program, look at git, keep small values, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders and arrange your launcher. Every use goes through Mini's rules, and you are asked first where it matters.",
       "icon": "icon.svg",
       "category": "admin",
       "entry": {
@@ -45771,7 +45589,7 @@
         {
           "id": "platform.launcher.update.v1",
           "title": "Change the launcher",
-          "description": "Changes the person's launcher: give a row an alias, hide or show it, pin or unpin it, add or change one of the person's own commands, or remove one. Every change in the list is made, or none. A command does one thing: ask (sends a prompt to the agent), run (runs one app action with a fixed input), open (opens an app or one of its views) or link (opens a web or mail address). Or it does steps (2 to 8 of those, in order; only the last may be ask), for \"start my day\" and the like: it stops at the first step that fails. {input} in a prompt or an address becomes what the person types beside the command; steps share that one text. Nothing runs now: the first time the person uses a command you made or changed, Mini shows what it will do and asks them, so tell them that. Do only what they asked for.",
+          "description": "Changes the person's launcher: give a row an alias, hide or show it, pin or unpin it, add or change one of the person's own commands, or remove one. Every change in the list is made, or none. A command does one of four things: ask (sends a prompt to the agent), run (runs one app action with a fixed input), open (opens an app or one of its views) or link (opens a web or mail address). {input} in a prompt or an address becomes what the person types beside the command. Nothing runs now: the first time the person uses a command you made or changed, Mini shows what it will do and asks them, so tell them that. Do only what they asked for.",
           "input": {
             "type": "object",
             "properties": {
@@ -45869,10 +45687,9 @@
                             "ask",
                             "run",
                             "open",
-                            "link",
-                            "steps"
+                            "link"
                           ],
-                          "description": "ask needs prompt. run needs action, and may have input. open needs app, and may have view and params. link needs url. steps needs steps."
+                          "description": "ask needs prompt. run needs action, and may have input. open needs app, and may have view and params. link needs url."
                         },
                         "prompt": {
                           "type": "string",
@@ -45907,65 +45724,6 @@
                           "type": "string",
                           "maxLength": 2048,
                           "description": "link: an address that starts with https://, http:// or mailto:. {input} becomes what the person types."
-                        },
-                        "steps": {
-                          "type": "array",
-                          "minItems": 2,
-                          "maxItems": 8,
-                          "description": "steps: what to do, in order. Each is written like a command, without id and title. Actions that send or delete ask the person before the first step runs.",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "do"
-                            ],
-                            "additionalProperties": false,
-                            "properties": {
-                              "do": {
-                                "type": "string",
-                                "enum": [
-                                  "ask",
-                                  "run",
-                                  "open",
-                                  "link"
-                                ],
-                                "description": "The same as for a command. ask only as the last step."
-                              },
-                              "prompt": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 4000,
-                                "description": "ask: what to ask the agent. {input} becomes what the person types."
-                              },
-                              "action": {
-                                "type": "string",
-                                "maxLength": 120,
-                                "description": "run: the action's id, such as notes.create.v1, exactly as Mini lists it."
-                              },
-                              "input": {
-                                "type": "object",
-                                "description": "run: the action's input."
-                              },
-                              "app": {
-                                "type": "string",
-                                "maxLength": 120,
-                                "description": "open: the app's id, such as dev.mini.notes."
-                              },
-                              "view": {
-                                "type": "string",
-                                "maxLength": 80,
-                                "description": "open: one of the app's views. Without it, its main view."
-                              },
-                              "params": {
-                                "type": "object",
-                                "description": "open: what to hand the view."
-                              },
-                              "url": {
-                                "type": "string",
-                                "maxLength": 2048,
-                                "description": "link: an address that starts with https://, http:// or mailto:. {input} becomes what the person types."
-                              }
-                            }
-                          }
                         }
                       }
                     }
@@ -46013,212 +45771,6 @@
               }
             },
             "additionalProperties": false
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "shown": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "shown"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "platform.launcher.show.v1",
-          "title": "Show a list to pick from",
-          "description": "Shows the person a list in their launcher and lets them pick, for \"give me three options\" and other answers they will act on. Each item has a title and one command: what happens when they press it. Nothing runs until they do. copy, and open without params, happen at once; anything else first shows them in full what it does. The list is not saved, and you are not told what they pick: they can keep a row as a command of their own. It comes up in front of them, so use it only when they asked for a choice, and say in your answer that the list is in the launcher. For a list only to read, answer in words.",
-          "input": {
-            "type": "object",
-            "required": [
-              "title",
-              "items"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "title": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 60,
-                "description": "What the list is, on one line: Three ways to start."
-              },
-              "note": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 300,
-                "description": "One line under the title, if it needs one."
-              },
-              "items": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": 50,
-                "description": "The rows, best first.",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "title",
-                    "command"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "title": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120,
-                      "description": "The choice, on one line."
-                    },
-                    "subtitle": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 200,
-                      "description": "One more line that helps them choose."
-                    },
-                    "icon": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9-]{1,40}$",
-                      "description": "An icon name such as calendar, search, plus or link."
-                    },
-                    "section": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 60,
-                      "description": "A heading. Rows with the same one stand together."
-                    },
-                    "detail": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4000,
-                      "description": "Text shown beside the list while the row is selected. Plain text; line breaks are kept."
-                    },
-                    "command": {
-                      "type": "object",
-                      "required": [
-                        "do"
-                      ],
-                      "additionalProperties": false,
-                      "description": "What a press does. Written like one of the person's own commands, without id and title.",
-                      "properties": {
-                        "do": {
-                          "type": "string",
-                          "enum": [
-                            "ask",
-                            "run",
-                            "open",
-                            "link",
-                            "steps",
-                            "copy"
-                          ],
-                          "description": "ask needs prompt. run needs action, and may have input. open needs app, and may have view and params. link needs url. steps needs steps. copy needs text."
-                        },
-                        "prompt": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 4000,
-                          "description": "ask: what to ask the agent. {input} becomes what the person types."
-                        },
-                        "action": {
-                          "type": "string",
-                          "maxLength": 120,
-                          "description": "run: the action's id, such as notes.create.v1, exactly as Mini lists it."
-                        },
-                        "input": {
-                          "type": "object",
-                          "description": "run: the action's input."
-                        },
-                        "app": {
-                          "type": "string",
-                          "maxLength": 120,
-                          "description": "open: the app's id, such as dev.mini.notes."
-                        },
-                        "view": {
-                          "type": "string",
-                          "maxLength": 80,
-                          "description": "open: one of the app's views. Without it, its main view."
-                        },
-                        "params": {
-                          "type": "object",
-                          "description": "open: what to hand the view."
-                        },
-                        "url": {
-                          "type": "string",
-                          "maxLength": 2048,
-                          "description": "link: an address that starts with https://, http:// or mailto:. {input} becomes what the person types."
-                        },
-                        "steps": {
-                          "type": "array",
-                          "minItems": 2,
-                          "maxItems": 8,
-                          "description": "steps: what to do, in order. Each is written like a command, without id and title. Actions that send or delete ask the person before the first step runs.",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "do"
-                            ],
-                            "additionalProperties": false,
-                            "properties": {
-                              "do": {
-                                "type": "string",
-                                "enum": [
-                                  "ask",
-                                  "run",
-                                  "open",
-                                  "link"
-                                ],
-                                "description": "The same as for a command. ask only as the last step."
-                              },
-                              "prompt": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 4000,
-                                "description": "ask: what to ask the agent. {input} becomes what the person types."
-                              },
-                              "action": {
-                                "type": "string",
-                                "maxLength": 120,
-                                "description": "run: the action's id, such as notes.create.v1, exactly as Mini lists it."
-                              },
-                              "input": {
-                                "type": "object",
-                                "description": "run: the action's input."
-                              },
-                              "app": {
-                                "type": "string",
-                                "maxLength": 120,
-                                "description": "open: the app's id, such as dev.mini.notes."
-                              },
-                              "view": {
-                                "type": "string",
-                                "maxLength": 80,
-                                "description": "open: one of the app's views. Without it, its main view."
-                              },
-                              "params": {
-                                "type": "object",
-                                "description": "open: what to hand the view."
-                              },
-                              "url": {
-                                "type": "string",
-                                "maxLength": 2048,
-                                "description": "link: an address that starts with https://, http:// or mailto:. {input} becomes what the person types."
-                              }
-                            }
-                          }
-                        },
-                        "text": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 20000,
-                          "description": "copy: the text to copy."
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
           },
           "output": {
             "type": "object",
@@ -47629,7 +47181,7 @@
         },
         {
           "id": "shell.launcher",
-          "reason": "Add a command to your launcher, pin, hide or rename things there, open it, and show you a list to pick from, when you ask an agent to"
+          "reason": "Add a command to your launcher, pin, hide or rename things there, and open it, when you ask an agent to"
         },
         {
           "id": "portal.api",
@@ -47658,8 +47210,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.12.0",
-    "sha256": "0636763b7ff8d275244c19223f029417d714f4babc85393d67201e1b197a543c",
-    "size": 785375,
+    "sha256": "a98da02f4a9a1d41678c0f48a9b781d0a83f417d326eb973509ba7a756b4dfbc",
+    "size": 781049,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -48034,7 +47586,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule or a note to your Notes from a message when you ask"
+          "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule from a message when you ask"
         },
         {
           "id": "collab.messages",
@@ -48276,8 +47828,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.8.0",
-    "sha256": "dde26c1c66aa2658691b6ee579d5cd2476f109da456b90a3f2f84668094e35bf",
-    "size": 940050,
+    "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
+    "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -49164,19 +48716,19 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.16.0",
-    "sha256": "5f8790fe842316b7229244eb7e02cf8eb9049af7876825c59142259bb7e04e07",
-    "size": 399617,
+    "version": "1.15.0",
+    "sha256": "0bf05f3c5dddbb7c8818a309c1a04b304ad80a9788f7928d302c968ba2e1a24b",
+    "size": 396057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.16.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’ suggest changes to theirs and share what a run made.",
+      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’ and suggest changes to theirs.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -51205,14 +50757,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.7.0",
-    "sha256": "33fc3d71f20d6c8d834af924ce6274df9c966972ed8a945da85980be6ffd754b",
-    "size": 348406,
+    "version": "1.8.0",
+    "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
+    "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51537,8 +51089,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.21.0",
-    "sha256": "f321af490d38b5ac1c756939ed09ca6a5b00df83b6a44ccc3ae3cb927a6d86a9",
-    "size": 379815,
+    "sha256": "eabfda749ff093df44bbe73e67194d4ad55f823850d36a56b9bea6dad1f1180e",
+    "size": 364319,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -52170,7 +51722,6 @@
             "properties": {
               "line": {
                 "type": "string",
-                "title": "Event",
                 "description": "What and when, like \"Lunch with Sam tomorrow 1pm\"."
               }
             },
@@ -52954,14 +52505,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.5.0",
-    "sha256": "1fdb953fcedfbd33dede78d57edfafd5a400855b876650cbdc0675fb02153dfe",
-    "size": 266169,
+    "version": "0.4.0",
+    "sha256": "fcb69ac40300739df9339cce018a3a1e295ab25c4f859ac659966b14bb20e03f",
+    "size": 264195,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.5.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -53198,10 +52749,6 @@
                         "by",
                         "mine"
                       ]
-                    },
-                    "toConfirm": {
-                      "type": "integer",
-                      "description": "Payments to the person that they have not confirmed, in a shared group"
                     }
                   },
                   "required": [
@@ -53692,10 +53239,6 @@
                     "addedBy": {
                       "type": "string",
                       "description": "The teammate who wrote it down, when that was not the person"
-                    },
-                    "confirmed": {
-                      "type": "boolean",
-                      "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
                     }
                   },
                   "required": [
@@ -54157,10 +53700,6 @@
                   "addedBy": {
                     "type": "string",
                     "description": "The teammate who wrote it down, when that was not the person"
-                  },
-                  "confirmed": {
-                    "type": "boolean",
-                    "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
                   }
                 },
                 "required": [
@@ -54251,10 +53790,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -54537,10 +54072,6 @@
                   "addedBy": {
                     "type": "string",
                     "description": "The teammate who wrote it down, when that was not the person"
-                  },
-                  "confirmed": {
-                    "type": "boolean",
-                    "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
                   }
                 },
                 "required": [
@@ -54631,10 +54162,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -54839,10 +54366,6 @@
                   "addedBy": {
                     "type": "string",
                     "description": "The teammate who wrote it down, when that was not the person"
-                  },
-                  "confirmed": {
-                    "type": "boolean",
-                    "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
                   }
                 },
                 "required": [
@@ -54933,10 +54456,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -55140,10 +54659,6 @@
                   "addedBy": {
                     "type": "string",
                     "description": "The teammate who wrote it down, when that was not the person"
-                  },
-                  "confirmed": {
-                    "type": "boolean",
-                    "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
                   }
                 },
                 "required": [
@@ -55234,10 +54749,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -55295,288 +54806,6 @@
           "preview": {
             "kind": "text",
             "template": "Changes a payment"
-          }
-        },
-        {
-          "id": "sharedcosts.payment.confirm.v1",
-          "title": "Confirm a payment",
-          "description": "In a shared group: the person says that a payment to them came, or takes that back. Only for payments to them, and only in the open app. It changes no balance.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "The payment's id, from sharedcosts.costs.list.v1."
-              },
-              "came": {
-                "type": "boolean",
-                "description": "False takes the confirmation back. Without it, true."
-              }
-            },
-            "required": [
-              "id"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "entry": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "kind": {
-                    "type": "string",
-                    "description": "cost or payment"
-                  },
-                  "date": {
-                    "type": "string",
-                    "description": "The day, like 2026-12-03"
-                  },
-                  "what": {
-                    "type": "string"
-                  },
-                  "about": {
-                    "type": "string",
-                    "description": "Who paid and for whom, in words"
-                  },
-                  "amount": {
-                    "type": "number",
-                    "description": "As it was paid, in the currency beside it"
-                  },
-                  "currency": {
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "number",
-                    "description": "In the group's currency"
-                  },
-                  "paid": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "person": {
-                          "type": "string"
-                        },
-                        "amount": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "person",
-                        "amount"
-                      ]
-                    }
-                  },
-                  "split": {
-                    "type": "string",
-                    "description": "equally, parts, amounts or percent"
-                  },
-                  "shares": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "person": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": "number",
-                          "description": "What was given: parts, an exact amount or percent"
-                        },
-                        "part": {
-                          "type": "number",
-                          "description": "The person's part in the group's currency"
-                        }
-                      },
-                      "required": [
-                        "person",
-                        "value",
-                        "part"
-                      ]
-                    }
-                  },
-                  "rate": {
-                    "type": "string"
-                  },
-                  "rateOtherWay": {
-                    "type": "boolean"
-                  },
-                  "from": {
-                    "type": "string",
-                    "description": "Who paid, for a payment"
-                  },
-                  "to": {
-                    "type": "string",
-                    "description": "Who got it, for a payment"
-                  },
-                  "note": {
-                    "type": "string"
-                  },
-                  "inSpending": {
-                    "type": "boolean",
-                    "description": "True when the person's share was written into the Spending app"
-                  },
-                  "addedBy": {
-                    "type": "string",
-                    "description": "The teammate who wrote it down, when that was not the person"
-                  },
-                  "confirmed": {
-                    "type": "boolean",
-                    "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
-                  }
-                },
-                "required": [
-                  "id",
-                  "kind",
-                  "date",
-                  "what",
-                  "about",
-                  "amount",
-                  "currency",
-                  "value"
-                ]
-              },
-              "group": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "currency": {
-                    "type": "string",
-                    "description": "ISO 4217 code"
-                  },
-                  "people": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "archived": {
-                    "type": "boolean"
-                  },
-                  "state": {
-                    "type": "string",
-                    "description": "Like “3 payments to settle” or “Everyone is even”"
-                  },
-                  "payments": {
-                    "type": "integer",
-                    "description": "Payments left to settle"
-                  },
-                  "costs": {
-                    "type": "integer"
-                  },
-                  "total": {
-                    "type": "number",
-                    "description": "All costs together"
-                  },
-                  "myBalance": {
-                    "type": "number",
-                    "description": "The person's own balance: above 0 they get money back, below 0 they owe"
-                  },
-                  "mine": {
-                    "type": "string",
-                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
-                  },
-                  "intoSpending": {
-                    "type": "string",
-                    "description": "The person's shares are written into the Spending app, for costs from this day on"
-                  },
-                  "trip": {
-                    "type": "string",
-                    "description": "The id of the trip in the Trips app that these costs are for"
-                  },
-                  "shared": {
-                    "type": "object",
-                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
-                    "properties": {
-                      "with": {
-                        "type": "string"
-                      },
-                      "by": {
-                        "type": "string"
-                      },
-                      "mine": {
-                        "type": "boolean",
-                        "description": "The person shared it themselves"
-                      },
-                      "notRead": {
-                        "type": "boolean",
-                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
-                      }
-                    },
-                    "required": [
-                      "with",
-                      "by",
-                      "mine"
-                    ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "currency",
-                  "people",
-                  "archived",
-                  "state",
-                  "payments",
-                  "costs",
-                  "total",
-                  "myBalance",
-                  "mine"
-                ]
-              },
-              "message": {
-                "type": "string",
-                "description": "What was done, as a sentence"
-              },
-              "undo": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string"
-                  },
-                  "input": {
-                    "type": "object"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "action",
-                  "input",
-                  "title"
-                ],
-                "description": "How to take this change back: one of this app's own actions and its input."
-              },
-              "spending": {
-                "type": "string",
-                "description": "What became of the person's share in Spending, when the change touched it"
-              }
-            },
-            "required": [
-              "entry",
-              "group",
-              "message",
-              "undo"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Confirms that a payment came"
           }
         },
         {
@@ -55700,10 +54929,6 @@
                   "addedBy": {
                     "type": "string",
                     "description": "The teammate who wrote it down, when that was not the person"
-                  },
-                  "confirmed": {
-                    "type": "boolean",
-                    "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
                   }
                 },
                 "required": [
@@ -55794,10 +55019,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -55978,10 +55199,6 @@
                   "addedBy": {
                     "type": "string",
                     "description": "The teammate who wrote it down, when that was not the person"
-                  },
-                  "confirmed": {
-                    "type": "boolean",
-                    "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
                   }
                 },
                 "required": [
@@ -56072,10 +55289,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -56249,10 +55462,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -56425,10 +55634,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -56582,10 +55787,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -56739,10 +55940,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -56906,10 +56103,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -57068,10 +56261,6 @@
                       "by",
                       "mine"
                     ]
-                  },
-                  "toConfirm": {
-                    "type": "integer",
-                    "description": "Payments to the person that they have not confirmed, in a shared group"
                   }
                 },
                 "required": [
@@ -57349,14 +56538,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.3.0",
-    "sha256": "042b804bb1c517ba9ed57edb7501eeea588be34f9896b64af1125f6b1e4cd0f1",
-    "size": 238928,
+    "version": "0.2.1",
+    "sha256": "d5194be2ae87eee0e1eef362ffb1da3aba37bb0cd4627bce55396cbb49ce0d28",
+    "size": 238625,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.3.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58925,40 +58114,9 @@
           },
           "sideEffect": "none",
           "handler": "worker"
-        },
-        {
-          "id": "spending.launcher.find.v1",
-          "title": "Find spending in the launcher",
-          "description": "Entries that have the words, as a screen of Mini's launcher. To read them, use spending.search.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": {
-                "type": "string",
-                "description": "What the person typed."
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "screen": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "screen"
-            ],
-            "additionalProperties": true
-          },
-          "sideEffect": "none",
-          "handler": "worker"
         }
       ],
       "launcher": {
-        "search": {
-          "action": "spending.launcher.find.v1"
-        },
         "commands": [
           {
             "id": "add",
@@ -59050,8 +58208,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "790b98f8c0e7508ae5b28bcac566fa3fbbdcdf2a2bea52ea0fac29e8b030c59f",
-    "size": 249211,
+    "sha256": "ba0f9295a33bbbf789730bd636dc21f8aa48e68470aefdf5ae9363aef86794ac",
+    "size": 249147,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -59518,8 +58676,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.3.0",
-    "sha256": "a83c7ea6a45674001e2a0536af151cec08823ae92dc8120c8b95f0ed15623958",
-    "size": 308743,
+    "sha256": "b75235f002e4053ba30eb3e6ea92d9360252bb8062ab02b923939725ba84b866",
+    "size": 308683,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -59762,8 +58920,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.16.0",
-    "sha256": "34a2b2708940e54aa2104051a04ce686c1d6b339ab3d8344fdac532575da0967",
-    "size": 584234,
+    "sha256": "bed12d99d14823b2822f51d060a7ab46c2b3994815dea7ecc30b105d868847d4",
+    "size": 571595,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -60980,10 +60138,6 @@
               "mine": {
                 "type": "boolean",
                 "description": "Only open tasks assigned to you"
-              },
-              "filter": {
-                "type": "string",
-                "description": "What was chosen in the screen's filter: all, or column: and a column's id"
               }
             }
           },
@@ -61078,8 +60232,7 @@
                   }
                 ]
               }
-            ],
-            "fallback": true
+            ]
           }
         ]
       },
@@ -61469,13 +60622,6 @@
           "default": false
         },
         {
-          "key": "labsWeekBoard",
-          "type": "boolean",
-          "title": "Labs: The week on the board",
-          "description": "Adds Week to the board's views, beside Board, Table and Timeline: your tasks by the day they are due, Monday to Friday, with Saturday and Sunday when they hold something or when you ask for them. Tasks past their date stand first, under Slipped, and tasks with no date or a later one wait in a drawer at the end. Drag a card to a day to give it that date, press Alt with the left or right arrow to move it by a day, or press the calendar on the card and pick a day. Every move has an undo, goes through the board's own save, and leaves a change a teammate just made as it is. Each day says how many tasks it has, how long they take when Plan today knows it, and which day is clearly fuller than the others. With Schedule installed it also says how much of the working day, 8 AM to 6 PM, your events take; it reads only their times. Spread over this week shows a day for each task that slipped, the soonest and lightest days first and never a day that is over: change any of them, then move them all with one press and one undo. On a team's board it spreads only your tasks and those nobody has. The search and the filters work as on the board. The comma and full stop keys go a week back and on. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsInboxBrief",
           "type": "boolean",
           "title": "Labs: Conversations as briefs",
@@ -61614,19 +60760,19 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.22.0",
-    "sha256": "2a64403f97d490d5d55caebb5609aa001fcdf5d0fa0d15ab027a3afe38234641",
-    "size": 586946,
+    "version": "1.21.0",
+    "sha256": "3df3e5c7297b863033eaf85339eed32907329f6d645257db8ef98b35f80b7998",
+    "size": 579042,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.22.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
+      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, or one of your snippets for everyone to use; nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
       "icon": "icon.svg",
       "category": "developer",
       "entry": {
@@ -63206,8 +62352,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.0.0",
-    "sha256": "1a2bf7c19775d38d89f0d17d2eb35574e989299d3082ec32a62b191eacf617e1",
-    "size": 259718,
+    "sha256": "699b0e0cb5d1cd069376b3c4b7689ca498b645ddf4f4c805677595c64da346d9",
+    "size": 259655,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -63715,14 +62861,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.7.0",
-    "sha256": "6d909f9074af7b88fbaed935ce6f830214ef2a4b413fee38ebc6aa9fe17d68d4",
-    "size": 266340,
+    "version": "0.6.0",
+    "sha256": "6ecbacc90e758b7173556fb63afeae621bf3f9b1e2a594e1d77f24c7865ba101",
+    "size": 266264,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.7.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -63748,9 +62894,6 @@
         }
       ],
       "launcher": {
-        "search": {
-          "action": "trips.launcher.open.v1"
-        },
         "commands": [
           {
             "id": "open",
@@ -67025,8 +66168,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.9.0",
-    "sha256": "53bf36ac90b938734b8d66c72ef7d4df312dbd5ae432e715aa40c46e1af92b33",
-    "size": 217875,
+    "sha256": "9f57b29dc664ffbc18fe190013160393019c64aeb0d2c33cb279e65fe9ea1a55",
+    "size": 217809,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -67195,14 +66338,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.10.0",
-    "sha256": "06739db8d1746f340939ff91294e7c7fbd99987d17112b47c6a78dd20a70d465",
-    "size": 290553,
+    "version": "2.9.0",
+    "sha256": "4cec9bdb7a43b4eaf212e9acd270275d090abe180ee823979f26815a4c7acc1e",
+    "size": 289173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.10.0",
+      "version": "2.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -67539,7 +66682,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take or say are done. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
         },
         {
           "id": "actions.invoke",
