@@ -131,6 +131,7 @@ const FATE: Record<PracticeFate, { word: string; icon: string }> = {
   failed: { word: "Would stop here", icon: "warn" },
   held: { word: "Not done yet", icon: "edit" },
   asks: { word: "Asks you first", icon: "hand" },
+  question: { word: "Asks you", icon: "hand" },
   waits: { word: "Not known yet", icon: "clock" },
   screen: { word: "Not done yet", icon: "eye" },
   skipped: { word: "Would be skipped", icon: "minus" },
@@ -140,7 +141,7 @@ const FATE: Record<PracticeFate, { word: string; icon: string }> = {
   reading: { word: "Reading", icon: "clock" },
   todo: { word: "Next", icon: "clock" },
 };
-const SENDS: ReadonlySet<PracticeFate> = new Set(["held", "asks", "waits", "screen"]);
+const SENDS: ReadonlySet<PracticeFate> = new Set(["held", "asks", "question", "waits", "screen"]);
 /** These say nothing the row does not already: the reason is with the step's details. */
 const PLAIN: ReadonlySet<PracticeFate> = new Set(["held", "reading", "todo"]);
 const isEmpty = (v: unknown) => typeof v !== "object" || v === null || Object.keys(v).length === 0;
@@ -155,12 +156,13 @@ function Would({ input, names }: { input: unknown; names?: Readonly<Record<strin
 }
 
 /** What a step found, as it reads; the whole answer is with its details. */
-function Found({ output, asked }: { output: unknown; asked?: unknown }) {
+export function Found({ output, asked, bare }: { output: unknown; asked?: unknown; /** Under a heading that says so already. */ bare?: boolean }) {
   const f = whatFound(output, asked);
+  const cap = bare ? null : <div class="pr-cap">What it found</div>;
   if (f.list) return f.list.length ? <><div class="pr-cap">Found {f.list.length.toLocaleString("en-US")}</div><ReadableValue value={f.list} /></> : <span class="rc-sub">Found nothing.</span>;
-  if (f.text === undefined && isEmpty(f.facts)) return <><div class="pr-cap">What it found</div><ReadableValue value={output} /></>;
+  if (f.text === undefined && isEmpty(f.facts)) return <>{cap}<ReadableValue value={output} /></>;
   return <>
-    <div class="pr-cap">What it found</div>
+    {cap}
     {!isEmpty(f.facts) && <ReadableValue value={f.facts} />}
     {f.text !== undefined && <div class="pv-paper"><ReadableValue value={f.text} /></div>}
   </>;

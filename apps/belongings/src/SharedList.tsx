@@ -1,13 +1,13 @@
 // What the team shares: what waits for this person, what they have now, and everything there is. A row opens its thing; where one press
 // is all it needs, the press is in the row.
-import { Button, EmptyPanel, Field, IconButton, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Field, IconButton, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type Check, checkText, lookText, lostText, tally, tallyText } from "./check";
 import { faultText, has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
 import { keepers, mayLookAfter, offerText } from "./keeper";
 import { useOpensRest } from "./motion";
-import { Dots, moveRows } from "./ThingList";
+import { Dots, Rows } from "./ThingList";
 import type { Equipment } from "./useEquipment";
 
 const SEARCH_FROM = 8;
@@ -49,7 +49,6 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
   const { rows, me, can, state, team } = shared;
   const [query, setQuery] = useState(""), [allWaiting, setAllWaiting] = useState(false), [left, setLeft] = useState(false), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const groups = useRef<HTMLDivElement>(null);
-  useKeepFocus(groups);
   // Only what nobody has looked for yet, or looked for in vain.
   const onlyLeft = left && !!shared.check;
   const shown = useMemo(() => search(onlyLeft ? rows.filter((r) => r.look || r.last?.not) : rows, query), [rows, query, onlyLeft]);
@@ -114,15 +113,14 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     {/* Nothing found is said by the panel below. */}
     <p class="sr-only" role="status">{looking && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
     {shown.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={onlyLeft && !query.trim() ? "All of it was found" : "Nothing fits"} action={{ label: "Show all things", onClick: () => { setQuery(""); setLeft(false); } }} />
-      // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
-      : <div ref={groups} class="bl-groups" onKeyDown={moveRows}>
+      : <Rows box={groups}>
         {waiting.length > 0 && <section aria-labelledby="bl-s-wait"><h2 id="bl-s-wait" class="bl-group" data-first>For you</h2>{list(allWaiting ? waiting : waiting.slice(0, SHOWN), "waiting")}
           {!allWaiting && waiting.length > SHOWN && <Button size="sm" kind="ghost" class="bl-more" onClick={() => setAllWaiting(true)}>{`Show all ${waiting.length}`}</Button>}</section>}
         {withMe.length > 0 && <section aria-labelledby="bl-s-mine"><h2 id="bl-s-mine" class="bl-group">You have</h2>{list(withMe, "mine")}</section>}
         {toKeep.length > 0 && <section aria-labelledby="bl-s-keep"><h2 id="bl-s-keep" class="bl-group">{toKeep.length === 1 ? "Needs someone to look after it" : "Need someone to look after them"}</h2>{list(toKeep, "keep")}</section>}
         <section aria-labelledby="bl-s-all"><h2 id="bl-s-all" class={waiting.length + withMe.length + toKeep.length ? "bl-group" : "sr-only"}>Everything shared</h2>{list(shown.slice(0, chunk.shown), "all")}
           {chunk.hasMore && <div ref={chunk.sentinelRef} class="bl-sentinel" aria-hidden="true" />}</section>
-      </div>}
+      </Rows>}
     {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
       {me.manages && !shared.check && <MenuItem icon="eye" onClick={pick(onCheck)}>Check what is where</MenuItem>}
       {keepers(rows, me).length > 0 && <MenuItem icon="users" onClick={pick(onStepBack)}>{me.manages ? "Find someone to look after things" : "Find someone to look after yours"}</MenuItem>}
