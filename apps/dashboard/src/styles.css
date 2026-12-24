@@ -129,7 +129,7 @@ body { overflow: hidden; background: var(--ground); }
 .grid.editing .wg-body, .grid.editing .wg-glass, .grid.editing .wg-solid { pointer-events: none; user-select: none; -webkit-user-select: none; }
 .w.dragging { cursor: grabbing; transition: none !important; z-index: 20; will-change: transform; }
 .w.dragging > .wg { box-shadow: var(--pop-shadow); }
-.grid.editing .w.bare > .wg { box-shadow: inset 0 0 0 1px var(--hair3); background-color: var(--wg-fill); }
+.grid.editing .w.bare > .wg { box-shadow: inset 0 0 0 1px var(--hair2); background-color: var(--wg-fill); }
 .w.resizing { transition: transform var(--dash-move) var(--dash-ease), width var(--dash-move) var(--dash-ease), height var(--dash-move) var(--dash-ease); }
 .grid.is-dragging .w:not(.dragging) { pointer-events: none; }
 .wc { transition: opacity var(--dash-hover) ease; }
@@ -578,7 +578,7 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .cat-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-05) var(--sp-1) var(--sp-2) var(--sp-05); margin: 0 -4px 0 -2px; scrollbar-width: thin; }
 .cat-card { flex: none; display: flex; flex-direction: column; gap: 7px; padding: var(--sp-25); border-radius: var(--c-card-r, 18px); background: color-mix(in srgb, var(--raised) 72%, transparent); box-shadow: var(--c-card-sh, var(--card-shadow)); outline: none; }
 .cat-card:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
-.cat-grab { position: relative; display: grid; place-items: center; padding: var(--sp-3) var(--sp-15); border-radius: 13px; background: var(--dash-canvas); box-shadow: inset 0 0 0 1px var(--hair-0); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cat-grab { position: relative; display: grid; place-items: center; padding: var(--sp-3) var(--sp-15); border-radius: 13px; background: var(--dash-canvas); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 /* No sample to draw (Catalog.tsx): the name itself is what is dragged. */
 .cat-plain { display: block; padding: 0; border-radius: var(--r-sm); background: none; box-shadow: none; }
 .cat-card[data-ok="no"] .cat-grab { opacity: .72; }
