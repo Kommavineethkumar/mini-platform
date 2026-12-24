@@ -17,7 +17,8 @@ const CHIPS = 8;
 /** Most rows the "Also came up" list draws: a run that read many pages passed hundreds of links. */
 const ALSO_ROWS = 40;
 
-const ICON = { document: "book", file: "image", note: "note", chat: "chat" } as const;
+const ICON = { document: "book", file: "file", note: "note", chat: "chat" } as const;
+const iconOf = (ref: NonNullable<Source["ref"]>) => (ref.kind === "file" && /\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?)$/i.test(ref.path) ? "image" : ICON[ref.kind]);
 
 /** Open a PDF at its page, a note or a chat. A page is a link and never comes here. */
 export function openSource(c: Pick<Controller, "mini"> | undefined, s: Source): void {
@@ -32,7 +33,7 @@ export function SourceLink({ s, c, class: cls, children }: { s: Source; c?: Pick
     : <a class={cls} href={s.url} target="_blank" rel="noopener noreferrer" title={s.title ?? s.url}>{children}</a>;
 }
 
-const lead = (s: Source) => (s.ref ? <Icon name={ICON[s.ref.kind]} size={12} /> : <SourceIcon url={s.url ?? ""} />);
+const lead = (s: Source) => (s.ref ? <Icon name={iconOf(s.ref)} size={12} /> : <SourceIcon url={s.url ?? ""} />);
 
 /** A name cut to fit a chip; a PDF keeps its page, which is what the chip goes to. */
 function chipName(s: Source): string {

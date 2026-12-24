@@ -76,6 +76,12 @@ function documentSource(kind: string, output: unknown, input: unknown): Source[]
   return ref?.kind === "document" ? [{ ref, ...titleOf(ref.title), how }] : [];
 }
 
+/** The files whose words a folder reading gave (`files.folder.read.v1`): a PDF opens in the Reader, any other file in Files. */
+const folderSources = (output: unknown): Source[] => (Array.isArray(rec(output)?.files) ? (rec(output)?.files as unknown[]) : []).flatMap((f): Source[] => {
+  const o = rec(f), ref = words(o?.text) ? parseSource({ kind: o?.kind === "pdf" ? "document" : "file", path: o?.path }) : null;
+  return ref && ref.kind !== "page" ? [{ ref, how: "read" }] : [];
+});
+
 /** How the page a Browser result is about was met: its words came back, or it was only opened. */
 function metAt(action: string, o: Record<string, unknown>): SourceHow {
   // The page of a search is the search site's list, not a source of the answer.
@@ -89,6 +95,7 @@ function metAt(action: string, o: Record<string, unknown>): SourceHow {
 export function extractSources(action: string, output: unknown, input?: unknown): Source[] {
   const reader = READER.exec(action)?.[1];
   if (reader) return documentSource(reader, output, input);
+  if (action === "files.folder.read.v1") return folderSources(output);
   const out: Source[] = [];
   const push = (url: unknown, title: unknown, how: SourceHow) => {
     if (isWeb(url) && !out.some((s) => s.url === url)) out.push({ url, ...titleOf(title), how });

@@ -38,6 +38,7 @@ const LOOKING_FOR: Record<string, string> = {
   "notes.delete.v1": "delete a note", "notes.list.v1": "list my notes",
   "files.list.v1": "list the files in a folder", "files.read.v1": "read a file", "files.move.v1": "move a file to another folder", "files.folder.create.v1": "make a folder",
   "files.trash.v1": "put a file in the trash", "files.write.v1": "write text to a file", "files.search.v1": "search files",
+  "files.folder.read.v1": "read all the documents in a folder", "tables.create.v1": "make a table", "tables.rows.add.v1": "add rows to a table",
   "schedule.events.list.v1": "what is on my calendar", "schedule.event.create.v1": "add an event to my calendar",
   "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month",
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",

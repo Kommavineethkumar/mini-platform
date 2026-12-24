@@ -38,6 +38,17 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
   const w = new World(task.home, task.person, task.mode);
   task.prepare?.(w);
   const player = new Player();
+  /** A helper is a run of its own, with a script of its own: one player for each, known by the task it was given. */
+  const helpers = new Map<string, Player>();
+  const playerOf = (req: CompleteRequest): Player => {
+    if (!task.helper || !req.system.includes("You are a sub-agent.")) return player;
+    const job = JSON.stringify(req.messages[0]?.content), had = helpers.get(job);
+    if (had) return had;
+    const made = new Player();
+    made.start(task.helper);
+    helpers.set(job, made);
+    return made;
+  };
   const used: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0 };
   /** Requests the model took: one that is refused for its size is not paid for. */
   const taken: CompleteRequest[] = [];
@@ -48,7 +59,7 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
     // What a provider answers to a request that does not fit the model.
     if (!o.live && task.options?.contextWindow && tokensOf(req) > task.options.contextWindow) throw Object.assign(new Error("prompt is too long: maximum context length exceeded"), { status: 400 });
     taken.push(sent);
-    const chunks = o.live ? o.live.complete({ ...req, model: o.live.model }, signal) : player.chunks(req);
+    const chunks = o.live ? o.live.complete({ ...req, model: o.live.model }, signal) : playerOf(req).chunks(req);
     // A provider reports usage more than once in a reply, each time the total so far.
     const call: Partial<Usage> = {};
     try {
@@ -86,9 +97,10 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
   if (ended && task.reaches && !o.live && !o.play) checks.push({ name: task.reaches.what, ok: task.reaches.yes(ended) });
   // A provider that is down changes nothing in Mini, which is all some tasks look at.
   if (o.live) checks.push({ name: "the model answered", ok: runs.length === task.says.length && runs.every((r) => r.status !== "error"), saw: runs.map((r) => r.error).filter(Boolean).join("; ") });
-  if (player.stuck && !o.play) checks.push({ name: "the request showed what the job needed", ok: false, saw: player.stuck });
+  const players = [player, ...helpers.values()], stuck = players.find((p) => p.stuck)?.stuck;
+  if (stuck && !o.play) checks.push({ name: "the request showed what the job needed", ok: false, saw: stuck });
   const cost = costOf(taken);
-  const usage: Usage = o.live ? used : { inputTokens: cost.sent, outputTokens: player.outputTokens, cachedInputTokens: cost.read, cacheWriteInputTokens: cost.written };
+  const usage: Usage = o.live ? used : { inputTokens: cost.sent, outputTokens: players.reduce((n, p) => n + p.outputTokens, 0), cachedInputTokens: cost.read, cacheWriteInputTokens: cost.written };
   const fresh = usage.inputTokens - (usage.cachedInputTokens ?? 0) - (usage.cacheWriteInputTokens ?? 0);
   const input = Math.round((usage.cachedInputTokens ?? 0) * READ + (usage.cacheWriteInputTokens ?? 0) * WRITE + fresh);
   return {
