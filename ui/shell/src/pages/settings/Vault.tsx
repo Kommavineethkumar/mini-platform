@@ -12,7 +12,7 @@ import "./settingsPages.css";
 import { makePassword } from "./passwordMaker";
 import { useSlashFind } from "./slashFind";
 import { copyFromVault } from "./vaultCopy";
-import { KINDS, emptyItem, filterItems, matchesElsewhere, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
+import { KINDS, countedPlural, emptyItem, filterItems, foundLine, itemBody, kindOf, searchItems, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
 
 export function Vault(props: PageProps) {
   const status = useLoad(() => api.vaultStatus(), []);
@@ -58,9 +58,17 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
   const findBox = useRef<HTMLDivElement>(null);
   useSlashFind(findBox, () => !!form || !!del);
   const all = items.data ?? [];
-  const shown = filterItems(all, kind, q);
-  const current = all.find((i) => i.id === sel) ?? shown[0];
-  const other = shown.length ? undefined : matchesElsewhere(all, kind, q)[0];
+  const searching = q.trim() !== "";
+  // A search looks through every kind, so the switch gives its place to what was found until the search is cleared.
+  const shown = searching ? searchItems(all, q) : filterItems(all, kind, "");
+  const current = (searching ? shown : all).find((i) => i.id === sel) ?? shown[0];
+  const search = (v: string) => {
+    setQ(v);
+    // Cleared with an item picked: its own kind shows, so the item stays in the list it was picked from.
+    const picked = v.trim() ? undefined : kindOf(all.find((i) => i.id === sel)?.kind ?? "");
+    if (picked) setKind(picked.value);
+  };
+  const clear = () => { search(""); findBox.current?.querySelector("input")?.focus(); };
   // One Tab stop for the items, the one shown (else the first); a deleted item leaves the keyboard on the next one's row.
   const stopId = shown.some((i) => i.id === current?.id) ? current?.id : shown[0]?.id;
   const list = useRef<HTMLDivElement>(null);
@@ -81,18 +89,24 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
     <div style={{ display: "flex", gap: "var(--sp-4)", alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-25) 0 var(--sp-35)" }}>
       <div style={{ flex: "1 1 260px", minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
         <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-          <div ref={findBox} style={{ flex: 1, minWidth: 0 }}>
-            <Field value={q} onInput={setQ} icon="search" placeholder="Search vault" width="100%"
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape in the field inside clears it, as in Settings search; the box itself is not a control */}
+          <div ref={findBox} style={{ flex: 1, minWidth: 0 }}
+            onKeyDown={(e) => { if (e.key === "Escape" && q && !e.isComposing && e.target instanceof HTMLInputElement) { e.preventDefault(); e.stopPropagation(); search(""); } }}>
+            <Field value={q} onInput={search} icon="search" placeholder="Search vault" width="100%"
               trailing={q ? undefined : <span class="muted" title="Press / to search" aria-hidden="true" style={{ display: "inline-flex", pointerEvents: "none" }}><Kbd>/</Kbd></span>} />
           </div>
           <Button icon="plus" label="New item" onClick={() => setForm({ init: emptyItem(kind) })}>New</Button>
         </div>
-        <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }} items={KINDS.map((k) => ({ value: k.value, label: k.plural }))} />
+        <div class="vault-switch">
+          {!searching && <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }}
+            items={KINDS.map((k) => ({ value: k.value, label: <VaultTab name={k.plural} count={filterItems(all, k.value, "").length} /> }))} />}
+          <div class="muted vault-found" role="status">{searching ? foundLine(shown) || <span class="sr-only">Nothing found.</span> : ""}</div>
+        </div>
         {items.error && !items.data ? <ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot list the vault’s items" safe="Nothing in the vault was changed." />
           : items.loading && !items.data ? <Loading rows={3} />
-          : shown.length === 0 ? <Empty icon="key" title={q ? `No match in ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()}` : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`}
-            sub={!q ? "Add one and Mini keeps it encrypted on this computer." : other ? `${other.count} ${other.count === 1 ? "match" : "matches"} in ${other.plural.toLowerCase()}.` : "Try another search."}
-            action={!q ? <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button> : other ? <Button onClick={() => { setKind(other.kind); setSel(undefined); }}>Show {other.plural.toLowerCase()}</Button> : <Button kind="ghost" onClick={() => setQ("")}>Clear search</Button>} />
+          : shown.length === 0 ? (searching
+            ? <Empty icon="search" title={`Nothing in the vault matches “${q.trim()}”`} sub="Try a shorter word. Search looks at names, sites and user names." action={<Button kind="ghost" onClick={clear}>Clear search</Button>} />
+            : <Empty icon="key" title={`No ${countedPlural(kind)} yet`} sub="Add one and Mini keeps it encrypted on this computer." action={<Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button>} />)
           // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the items' own buttons
           : <div ref={list} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }} onKeyDown={(e) => stepRows(e)}>{shown.map((i) => (
             <button type="button" class="row" key={i.id} data-flip-key={i.id} tabIndex={i.id === stopId ? 0 : -1} onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
@@ -100,7 +114,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
               <Avatar name={i.title} size={30} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.title}</span>
-                <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.username ?? i.site ?? i.provider ?? ""}</span>
+                <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[searching ? kindOf(i.kind)?.label : undefined, i.username ?? i.site ?? i.provider].filter(Boolean).join(" · ")}</span>
               </span>
             </button>
           ))}</div>}
@@ -109,7 +123,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
         {current ? <Detail key={current.id} item={current} toast={props.toast} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
           : <div style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
       </div>
-      {form && <ItemDialog id={form.id} init={form.init} toast={props.toast} onClose={() => setForm(undefined)} onSaved={(m) => { setForm(undefined); setSel(m?.id); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
+      {form && <ItemDialog id={form.id} init={form.init} toast={props.toast} onClose={() => setForm(undefined)} onSaved={(m) => { const made = kindOf(m?.kind ?? ""); setForm(undefined); setSel(m?.id); if (made) setKind(made.value); if (!form.id) setQ(""); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
       {del && (
         <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this computer." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
           onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { deleted.current = del.id; setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
@@ -119,6 +133,11 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
     </div>
     </SettingGroup>
   );
+}
+
+/** One kind on the switch, with how many there are of it. None says nothing: the empty list under it does. */
+function VaultTab({ name, count }: { name: string; count: number }) {
+  return <>{name}{count > 0 && <>{" "}<span class="num vault-n">{count}</span></>}</>;
 }
 
 async function copyAndSay(toast: PageProps["toast"], what: string, v: string): Promise<void> {
