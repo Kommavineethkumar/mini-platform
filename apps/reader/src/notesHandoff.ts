@@ -6,6 +6,8 @@
 // from ("> — Source: Title · papers/a.pdf, page 3") and Notes' "Kept about this" for that document finds it. A PDF picked from
 // the computer has no workspace path: it is cited by its title and page in the text, as before, and has no document to look up.
 // Nothing else leaves: no file bytes, no other pages, no reading position beyond the page, no review.
+import { parseSource, type SourceRef } from "@mini/sdk";
+
 export const NOTES_APP = "dev.mini.notes";
 /** Characters of a selection or a page's text handed over (Notes' sheet keeps at most 20 000 of a selection). */
 export const MAX_SHARED_TEXT = 20_000;
@@ -38,3 +40,10 @@ export function keptAboutView(d: OpenDoc): { app: string; view: "about"; slot: "
   if (!d.path) return null;
   return { app: NOTES_APP, view: "about", slot: "sidebar-panel", params: { path: d.path, page: d.page, title: d.title.slice(0, 200) } };
 }
+
+/**
+ * Where words handed to the Agent came from: this PDF at `page`, with the words when some were chosen, so the chat can open the
+ * PDF at them again (docs/design/sources.md). Null for a PDF picked from the computer, which has no path to open.
+ */
+export const passageSource = (d: { title: string; path: string }, page: number, quote = ""): SourceRef | null =>
+  (d.path ? parseSource({ kind: "document", path: d.path, page, title: d.title, quote }) : null);

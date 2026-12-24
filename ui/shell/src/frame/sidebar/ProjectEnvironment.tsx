@@ -6,7 +6,7 @@ import { Button, Dialog, Field, Icon, Segmented, TextArea } from "@mini/kit";
 import { ENV_KINDS, type EnvKind, envCommandProblem, parseCommands, parseVars, type ProjectEnv, varsText } from "@mini/types/projectEnv";
 import { envSheet, expectMade, openEnvSheet, projects, saveEnvironment, skipEnvironment } from "../../state/projectsStore";
 import { ENV_LABEL, isStarterGuide, likelyKind, starterEnv } from "../../state/projectEnv";
-import type { Project } from "../../state/projects";
+import { byId, type Project } from "../../state/projects";
 import { appById } from "../../state/store";
 import { sidebarCreate } from "./commands";
 import { canAskAboutProject, askAgentForEnvironment, startChat } from "./projectAsk";
@@ -100,6 +100,6 @@ function Sheet({ p, start, fromAgent }: { p: Project; start: ProjectEnv; fromAge
 
 export function EnvironmentSheetMount() {
   const s = envSheet.value;
-  const p = s && projects.value.find((x) => x.id === s.id);
+  const p = s && byId(projects.value, s.id);
   return s && p ? <Sheet key={s.at} p={p} start={s.env ?? p.env ?? starterEnv(likelyKind(p))} fromAgent={!!s.fromAgent} /> : null;
 }

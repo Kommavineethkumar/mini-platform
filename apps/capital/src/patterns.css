@@ -1,12 +1,11 @@
 /* 7-day patterns: category breakdown bars and the week strip. Tokens only. */
 .pt-cats { margin: 0; padding: 0; list-style: none; }
 .pt-cat-nums { display: inline-flex; align-items: baseline; gap: var(--sp-1); }
+.pt-rest { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .pt-unit { font-size: var(--fs-sm); color: var(--muted); }
 .pt-share {
   min-width: var(--sp-10);
   text-align: end;
-  font-family: var(--mono);
-  font-feature-settings: var(--mono-features);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-sm);
   color: var(--ink2);

@@ -73,7 +73,7 @@ export function taskInput(blocker: Pick<Blocker, "text" | "more">, who: string, 
 
 /** `at`: when it was written, to show. `sent`: when the room got it, to tell what is new. */
 export interface Reply { id: string; text: string; by: string; name: string; at: number; sent: number; mine: boolean; waiting: boolean }
-export type BlockerTask = { state: "made"; key: string; words: string; task: string; title: string } | { state: "making"; key: string; words: string; name: string; mine: boolean };
+export type BlockerTask = { state: "made"; key: string; words: string; task: string; title: string; /** When it was linked here. */ at: number } | { state: "making"; key: string; words: string; name: string; mine: boolean };
 export interface Thread { replies: Reply[]; tasks: BlockerTask[] }
 
 /** How long a blocker stays taken by someone whose task never came (they closed Mini in the middle of it). */
@@ -88,7 +88,7 @@ export function threads(entries: readonly TalkEntry[], me: string, nameOf: (id: 
     const v = e.value, thread = out.get(v.on) ?? { replies: [], tasks: [] };
     const mine = e.by === me, name = nameOf(e.by) || v.name || "Someone";
     if (v.kind === "reply") thread.replies.push({ id: e.id, text: v.text, by: e.by, name, mine, sent: e.at, at: v.at !== undefined && v.at < e.at ? v.at : e.at, waiting: e.pending === true });
-    else if (v.state === "made") thread.tasks.push({ state: "made", key: e.id, words: v.words, task: v.task, title: v.title });
+    else if (v.state === "made") thread.tasks.push({ state: "made", key: e.id, words: v.words, task: v.task, title: v.title, at: e.at });
     else if (!abandoned(e, now)) thread.tasks.push({ state: "making", key: e.id, words: v.words, name, mine });
     out.set(v.on, thread);
   }

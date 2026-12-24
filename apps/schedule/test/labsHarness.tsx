@@ -75,6 +75,9 @@ export const lab = {
   mine: new FakeRoom({}),
   replies: new RepliesFake({}),
   busy: new RepliesFake({}),
+  which: new RepliesFake({}),
+  /** Set to refuse the room of the times people ask about. */
+  whichError: undefined as Error | undefined,
   /** Set to refuse the busy times' room. */
   busyError: undefined as Error | undefined,
   /** Set to refuse the answers' room. */
@@ -132,6 +135,10 @@ export const sdkMock = (real: object) => ({
           if (lab.busyError) throw lab.busyError;
           return lab.busy;
         }
+        if (name === "schedule-which-time") {
+          if (lab.whichError) throw lab.whichError;
+          return lab.which;
+        }
         if (lab.privateError) throw lab.privateError;
         return lab.mine;
       },
@@ -180,7 +187,9 @@ export function setUp(now: number, width = 1200) {
   lab.mine = new FakeRoom({ key: "private", kind: "personal", label: { workspace: "Me" }, self: me });
   lab.replies = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.busy = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.which = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.repliesError = undefined;
+  lab.whichError = undefined;
   lab.busyError = undefined;
   lab.opened = [];
   lab.privateError = undefined;

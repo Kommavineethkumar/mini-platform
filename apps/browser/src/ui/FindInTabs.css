@@ -1,0 +1,34 @@
+/* Find in all tabs: the field and the notes stay put, the results scroll between them. Tokens only. */
+.mini-dialog.fit .db { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; }
+.fit-field { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--field-h); padding: 0 var(--sp-25); border-radius: min(var(--c-field-r, var(--r-sm)), 16px); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair2); color: var(--muted); } /* style-ok: a box that can grow is clamped so its corners never eat into it */
+.fit-field:focus-within { background: var(--ground); box-shadow: inset 0 0 0 1px var(--focus-ring); }
+.fit-inp { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); padding: var(--sp-1) 0; }
+.fit-line, .fit-about, .fit-skipped p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.fit-line { flex: none; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+.fit-list { flex: 0 1 auto; min-height: 0; max-height: min(56vh, 520px); overflow: auto; overscroll-behavior: contain; margin-inline: calc(var(--sp-2) * -1); }
+.fit-list:empty { display: none; }
+.fit-tab + .fit-tab { margin-top: var(--sp-1); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
+.fit-row { display: flex; flex-direction: column; gap: var(--sp-05); width: 100%; border: 0; background: transparent; font: inherit; color: var(--ink); text-align: start; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); cursor: default; }
+.fit-row:hover { background: var(--hover); }
+.fit-row[aria-selected="true"] { background: var(--sel); }
+.fit-row:active { background: var(--press); }
+.fit-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.fit-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.fit-meta { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); text-align: end; }
+/* Under the title, not under the site's icon. */
+.fit-text { padding-inline-start: calc(var(--sp-4) + var(--sp-2)); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.fit-text .found { color: var(--ink); font-weight: var(--fw-medium); }
+.fit-skipped { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.fit-about { flex: none; }
+@media (max-width: 520px) {
+  .fit-head { flex-wrap: wrap; row-gap: 0; }
+  .fit-title { flex: 1 1 60%; }
+  .fit-meta { flex: 1 1 100%; max-width: 100%; text-align: start; padding-inline-start: calc(var(--sp-4) + var(--sp-2)); }
+}
+/* The find bar with "In all tabs" in it: in a narrow pane its picture steps aside, and what still does not fit goes on a second line instead of out of sight. */
+@media (max-width: 420px) {
+  .br .find-bar { height: auto; min-height: 34px; padding-block: var(--sp-05); }
+  .find-bar > :first-child:not(input) { display: none; }
+  .find-bar > .find-all { padding-inline: var(--sp-1); }
+}
+@media (forced-colors: active) { .fit-row[aria-selected="true"] { outline: 1px solid CanvasText; outline-offset: -1px; } .fit-field { border: 1px solid CanvasText; } }
