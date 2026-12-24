@@ -28,6 +28,7 @@ import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { type RecentFile, RecentStore } from "./recent";
+import { WelcomeFiles } from "./WelcomeFiles";
 import { copyText } from "./clipboard";
 import { ChangeCount, ChangesCard } from "./changes/ChangesCard";
 import { useChanges } from "./changes/useChanges";
@@ -2284,15 +2285,8 @@ export function App() {
                 <div class="welcome-a">
                   <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
-                {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && recentShown.files.length > 0 && (
-                  <nav class="welcome-recent" aria-label="Recent files">
-                    <h3 class="welcome-rh">Recent</h3>
-                    {recentShown.files.map((f) => (
-                      <Button key={f.path} kind="ghost" size="sm" icon={fileIcon(basename(f.path))} class="welcome-rf" title={f.path} onClick={() => void openFile(f.path).catch(() => {})}>
-                        <span class="welcome-rn"><FileName name={basename(f.path)} /></span>{dirname(f.path) && <span class="welcome-rd">{dirname(f.path)}</span>}
-                      </Button>
-                    ))}
-                  </nav>
+                {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
+                  <WelcomeFiles recent={recentShown.files.map((f) => f.path)} onOpen={(path) => void openFile(path).catch(() => {})} />
                 )}
               </>}
             </div></div>
