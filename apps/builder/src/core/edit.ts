@@ -1,6 +1,6 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
 import { reviveIcon } from "./appIcon";
-import { readIcon } from "./draw/iconArt";
+import { readIcon } from "@mini/draw";
 import { reviveVisual } from "./visual";
 import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";

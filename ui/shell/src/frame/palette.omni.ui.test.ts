@@ -175,13 +175,13 @@ describe("omni-search in the palette", () => {
     await open("roadmap");
     // The row is there at once, drawn from its look; the picture has not come yet.
     expect(option("Roadmap bot").querySelector(".mini-bot-glyph")?.textContent).toBe("R");
-    expect(option("Roadmap bot").querySelector("img")).toBeNull();
+    expect(option("Roadmap bot").querySelector("img.mini-bot-pic")).toBeNull();
     release({ picture: PNG });
     await flush();
     expect(option("Roadmap bot").querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
     expect(option("Roadmap bot").querySelector(".mini-bot-glyph")).toBeNull();
     // A bot that says it has no picture is not asked and keeps its face.
-    expect(option("Roadmap nagger").querySelector("img")).toBeNull();
+    expect(option("Roadmap nagger").querySelector("img.mini-bot-pic")).toBeNull();
     expect(invoke.mock.calls.filter((c) => c[0].action === "agent.bot.picture.v1").map((c) => c[0].input)).toEqual([{ botId: "b1" }]);
     hover(option("Roadmap bot"));
     expect(root.querySelector(".pal-detail .mini-bot img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
@@ -189,12 +189,12 @@ describe("omni-search in the palette", () => {
   it("keeps the generated face when the picture cannot be read or is not a picture", async () => {
     pictureAnswer = async () => { throw new Error("down"); };
     await open("roadmap");
-    expect(option("Roadmap bot").querySelector("img")).toBeNull();
+    expect(option("Roadmap bot").querySelector("img.mini-bot-pic")).toBeNull();
     expect(option("Roadmap bot").querySelector(".mini-bot-glyph")?.textContent).toBe("R");
     act(() => render(null, root));
     pictureAnswer = async () => ({ picture: "https://example.com/a.png" });
     await open("roadmap");
-    expect(option("Roadmap bot").querySelector("img")).toBeNull();
+    expect(option("Roadmap bot").querySelector("img.mini-bot-pic")).toBeNull();
     expect(option("Roadmap bot").querySelector(".mini-bot-glyph")?.textContent).toBe("R");
   });
   it("asks for a picture once while the palette stays open, however much is typed", async () => {

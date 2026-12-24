@@ -9,7 +9,7 @@ import { MiniApiError, toMiniError } from "./errors";
 import { type FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, type WireLook, isRecord, parseAccentColor, parseContrast, parseDensity, parseLook, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
+import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, type WireLook, isRecord, parseAccentColor, parseContrast, parseDensity, parseIconPack, parseLook, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
 import { LOOK_PROPS } from "./themeLook";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
@@ -430,7 +430,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /**
    * Text size, density and Reduce transparency chosen in the shell (CONTRACT § 5 `appearance`): `textScale` is written as
    * `--text-scale` on the root (the kit's type tokens are multiples of it), `density: "compact"` as `data-density="compact"`
-   * and `transparency: "reduced"` or `"full"` as `data-transparency`, the attributes the kit reads; null removes each, so the
+   * and `transparency: "reduced"` or `"full"` as `data-transparency` and `iconPack: "classic"` as `data-icon-pack`, the attributes the kit reads; null removes each, so the
    * design size, comfortable density and the system's own transparency setting stand. A field that is absent or not one of
    * those values leaves what the root has.
    */
@@ -447,6 +447,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (d === "compact") root.setAttribute("data-density", "compact"); else if (d === null) root.removeAttribute("data-density");
     const t = parseTransparency(m.transparency);
     if (t === "reduced" || t === "full") root.setAttribute("data-transparency", t); else if (t === null) root.removeAttribute("data-transparency");
+    const icons = parseIconPack(m.iconPack);
+    if (icons === "classic") root.setAttribute("data-icon-pack", "classic"); else if (icons === null) root.removeAttribute("data-icon-pack");
   }
 
   /**
@@ -609,7 +611,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const hasContrast = "contrast" in m;
     const hasPack = "packTokens" in m;
     if (hasContrast) applyContrast(m, hasPack);
-    if ("textScale" in m || "density" in m || "transparency" in m) applyAppearance(m);
+    if ("textScale" in m || "density" in m || "transparency" in m || "iconPack" in m) applyAppearance(m);
     if (hasPack) applyPack({ ...m, tokens: m.packTokens, layout: m.packLayout, look: m.packLook }, false);
     // The kit reads these two attributes (`data-motion`, `data-frame-hidden`); it sets and clears them itself from `motion` and `visibility` messages.
     const root = getEnv().root;

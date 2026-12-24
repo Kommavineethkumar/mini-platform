@@ -377,7 +377,7 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   const hit = it.kind === "bot" ? (it.data as CrossHit | undefined) : undefined;
   // The name is on the row beside it, so the avatar carries no label of its own.
   // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
-  if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
+  if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} icon={hit.look.icon} drawn={hit.look.drawn} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
   // An app, or one of its views, is known by the app's own icon.
   const app = (it.kind === "app" || it.kind === "view") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
   if (app) return <span style={{ width: size, height: size, flex: "none", display: "grid", placeItems: "center" }}><AppIcon src={api.iconUrl(app)} size={size} fallback="box" /></span>;

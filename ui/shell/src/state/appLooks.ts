@@ -15,7 +15,8 @@
 // and the pack's accent in `accent` where the effective accent is the system's.
 import { effect, signal, type ReadonlySignal } from "@preact/signals";
 import { getTextSize, onTextSize, textScaleOf, type TextSize } from "@mini/kit";
-import { accentFor, accentPref, choose, contrastPref, densityPref, isAccent, isContrast, onAppearanceSync, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "./appearance";
+import { iconPack } from "./iconPacks";
+import { accentFor, accentPref, choose, contrastPref, densityPref, isAccent, isContrast, onAppearanceSync, transparencyPref, type Accent, type Contrast, type Density, type IconPack, type Transparency } from "./appearance";
 import { allFrames, onFrameReady, post, type FrameCtx } from "../frame/bridge";
 import { effectiveLook as glassLook } from "./glass";
 import { packAccent, packLook, packTokens, themePackPref, type ThemePack } from "./themePack";
@@ -173,15 +174,16 @@ onTextSize((s) => { appTextSize.value = s; });
 
 /**
  * The additive `appearance` message for every app frame (CONTRACT § 5): Text size as a multiplier (null at the design size),
- * Compact density and Reduce transparency (null for comfortable and for following the system; "full" is the person's Off).
+ * Compact density and Reduce transparency (null for comfortable and for following the system; "full" is the person's Off), and the
+ * icons bots are drawn with (null for Mini's own).
  */
 export function appearanceMessage(
-  size: TextSize = appTextSize.peek(), density: Density = densityPref.peek(), transparency: Transparency = transparencyPref.peek(),
-): { textScale: number | null; density: "compact" | null; transparency: "reduced" | "full" | null } {
+  size: TextSize = appTextSize.peek(), density: Density = densityPref.peek(), transparency: Transparency = transparencyPref.peek(), icons: IconPack = iconPack.peek(),
+): { textScale: number | null; density: "compact" | null; transparency: "reduced" | "full" | null; iconPack: "classic" | null } {
   const scale = textScaleOf(size);
-  return { textScale: scale === 1 ? null : scale, density: density === "compact" ? "compact" : null, transparency: transparency === "system" ? null : transparency };
+  return { textScale: scale === 1 ? null : scale, density: density === "compact" ? "compact" : null, transparency: transparency === "system" ? null : transparency, iconPack: icons === "classic" ? "classic" : null };
 }
-const APPEARANCE_BASELINE = JSON.stringify({ textScale: null, density: null, transparency: null });
+const APPEARANCE_BASELINE = JSON.stringify({ textScale: null, density: null, transparency: null, iconPack: null });
 
 let started = false;
 /**
@@ -207,7 +209,7 @@ export function startAppLookBridge(theme: ReadonlySignal<"light" | "dark">): voi
   effect(() => {
     // Subscribe to every input; the posts read them with peek.
     void accentPref.value; void contrastPref.value; void appLooks.value; void themePackPref.value; void packStrength.value; void glassLook.value;
-    void appTextSize.value; void densityPref.value; void transparencyPref.value;
+    void appTextSize.value; void densityPref.value; void transparencyPref.value; void iconPack.value;
     const t = theme.value;
     for (const ctx of allFrames()) if (ctx.ready) sendTo(ctx, t);
   });

@@ -2,12 +2,12 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, Tile, TimeField, Toggle, useFieldId, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, TimeField, Toggle, useFieldId, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
 import { parseModelKey } from "../core/tools";
-import { BotFace } from "./BotFace";
+import { BotFace, BotLookFace } from "./BotFace";
 import { deadLetterEvidence, heldKeyWitness, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
@@ -29,7 +29,7 @@ import { useChangeCheck } from "./bots/useChangeCheck";
 import { Confirm } from "./bots/Confirm";
 import { useKeepFocus } from "./keyFocus";
 import { LoadFailed } from "./bots/LoadFailed";
-import { BLANK_TEMPLATE } from "./bots/draft";
+import { BLANK_TEMPLATE, templateSeed } from "./bots/draft";
 import { FleetHome } from "./bots/Fleet";
 import { RunLedger } from "./bots/Ledger";
 import { MemoryInspector } from "./bots/Memory";
@@ -1216,7 +1216,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
         <div class="bs-templates" role="group" aria-labelledby="bs-tpl-lbl">
           {ALL_BLUEPRINTS.map((b) => (
             <button type="button" class="bs-tpl" data-tpl={b.id} aria-pressed={!botId && !home && bp === b.id} title={b.blurb} onClick={() => startNew(b.id)}>
-              <Tile icon={b.icon} size={22} radius={6} color={b.id === "custom" ? "var(--muted)" : "var(--agent)"} />
+              <BotLookFace look={{ seed: templateSeed(b.id) }} size="sm" />
               <span>{b.title}</span>
             </button>
           ))}
@@ -1235,10 +1235,10 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
 
 const STUDIO_WIDTH = 1040;
 
-/** "Bot settings": the Studio, opened on the chat's bot and its Behaviour tab. */
+/** "Bot settings": the Studio, opened on the chat's bot and its Profile tab: Edit profile leads here, and the bot's icon is changed there. */
 export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: UiState; conv: Conversation; onClose: () => void }) {
   const [botId, setBotId] = useState<string | undefined>(conv.id);
-  const [tab, setTab] = useState<BotStudioTab>("builder");
+  const [tab, setTab] = useState<BotStudioTab>("overview");
   return (
     <Sheet title="Bot settings" sub={conv.title} label="Bot settings" width={STUDIO_WIDTH} onClose={onClose} scrim footer={<Button onClick={onClose}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={botId} tab={tab} given={conv} onSelect={(id) => { setBotId(id); if (id) setTab("overview"); }} onTab={setTab} />

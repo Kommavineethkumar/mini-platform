@@ -3,7 +3,7 @@
 // the Builder's v1 packs (`mini.bot-pack/v1`) and single-bot v1 objects. Runtime state (health, dead letters, trigger
 // counters, chats) is never exported and never imported. Pure.
 import { BOT_PACK_FIELDS } from "./bot-fields";
-import { BOT_LIMITS, checkBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./bot-limits";
+import { BOT_LIMITS, checkBotBound, clampBotIdentity, heldPicture, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./bot-limits";
 import type { BotHandoffRule, BotIdentity, BotPackBotSpec, BotPackV2, BotTestCase, BotTrigger, Conversation, Mode, Thinking } from "./types";
 
 export const BOT_PACK_SCHEMA = "mini.bot-pack/v2" as const;
@@ -656,7 +656,7 @@ export function importBotPack(raw: unknown, opts: { existing: Conversation[]; ne
         });
       }
       // The pack's identity replaces the bot's whole, except the picture, which is the bot's own and is not in a pack.
-      if (b.identity) next.botIdentity = portableBotIdentity(b.identity, prior.botIdentity?.look?.picture === true);
+      if (b.identity) next.botIdentity = portableBotIdentity(b.identity, heldPicture(prior.botIdentity?.look));
       next.title = b.title;
       next.updatedAt = now;
       conversations.push(next);
@@ -687,7 +687,7 @@ export function applyImportedBot(cur: Conversation, planned: Conversation, entry
     else target[k] = source[k];
   }
   if (entry.identity) {
-    const identity = portableBotIdentity(planned.botIdentity, cur.botIdentity?.look?.picture === true);
+    const identity = portableBotIdentity(planned.botIdentity, heldPicture(cur.botIdentity?.look));
     if (identity) cur.botIdentity = identity;
     else delete cur.botIdentity;
   }

@@ -1,6 +1,6 @@
 // WidgetData arrives from other apps' actions: treat it as untrusted. `normalizeWidgetData` clamps sizes, drops unknown
 // fields and wrong types, and turns anything undrawable into an "empty" widget, so the renderers can trust their input.
-import { BOT_HUES, BOT_IDENTITY_LIMITS, firstGrapheme } from "@mini/types";
+import { BOT_HUES, BOT_IDENTITY_LIMITS, botIconName, firstGrapheme } from "@mini/types";
 import type { ActionRef, AddRef, Kind, OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
 import { KINDS, TINTS } from "./types";
 
@@ -56,6 +56,7 @@ function avatar(v: unknown): WidgetItem["avatar"] {
   if (typeof v.hue === "number" && Number.isFinite(v.hue)) out.hue = ((Math.floor(v.hue) % BOT_HUES) + BOT_HUES) % BOT_HUES;
   const glyph = typeof v.glyph === "string" ? firstGrapheme(v.glyph.trim()) : "";
   if (glyph) out.glyph = glyph;
+  const icon = botIconName(v.icon); if (icon) out.icon = icon;
   return out;
 }
 

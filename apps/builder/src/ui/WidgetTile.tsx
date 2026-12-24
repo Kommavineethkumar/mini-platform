@@ -11,7 +11,7 @@ const SIZE_NAME: Record<TileSize, string> = { s: "small", m: "medium", l: "large
 function rowFace(a: WidgetItem["avatar"]) {
   if (!a || typeof a !== "object" || typeof a.seed !== "string" || !a.seed) return null;
   const glyph = typeof a.glyph === "string" ? firstGrapheme(a.glyph) : "";
-  return <BotAvatar seed={a.seed} hue={typeof a.hue === "number" ? a.hue : undefined} glyph={glyph || undefined} size="xs" />;
+  return <BotAvatar seed={a.seed} hue={typeof a.hue === "number" ? a.hue : undefined} glyph={glyph || undefined} icon={typeof a.icon === "string" ? a.icon : undefined} size="xs" />;
 }
 
 function rowText(it: WidgetItem, detail: boolean) {

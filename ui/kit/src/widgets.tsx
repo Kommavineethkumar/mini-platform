@@ -28,7 +28,7 @@ export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WgOpen { app: string; view?: string; params?: unknown }
 export interface WgAction { id: string; label: string; input?: unknown; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
 export interface WgAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
-export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string }; badge?: string; time?: number; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; private?: boolean }
+export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; badge?: string; time?: number; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
   /** When what it counts down to comes: the time left is then drawn from the clock (widgetCountdown.ts). */
@@ -321,7 +321,7 @@ function RowAvatar({ it }: { it: WgItem }) {
   const a = it.avatar;
   if (!a || !hasFace(it)) return null;
   // xs is 16px against the icon's 15px: the row's height and the text's left edge stay put. The row's title already names the bot, so the face is decoration.
-  return <span class="wv-ic"><BotAvatar seed={a.seed} hue={a.hue} glyph={a.glyph} size="xs" /></span>;
+  return <span class="wv-ic"><BotAvatar seed={a.seed} hue={a.hue} glyph={a.glyph} icon={a.icon} size="xs" /></span>;
 }
 
 function Bullet({ it }: { it: WgItem }) {

@@ -14,7 +14,7 @@ import { type AppMark, reviveMark } from "./appIcon";
 import type { AppHeader } from "./app/format";
 import { MAX_SOURCE_BYTES, reviveHeader, snapshotSha } from "./app/history";
 import { sanitize } from "./app/sanitize";
-import { readIcon } from "./draw/iconArt";
+import { readIcon } from "@mini/draw";
 import { type AskValue, type MakeValue, readAskEntry, type TeamAsks, teamAsks, type WantValue } from "./teamAsks";
 import { readBase, type TeamBase } from "./teamBase";
 import { type HandValue, readHandEntry, type TakeValue, type TeamHands, teamHands } from "./teamHand";

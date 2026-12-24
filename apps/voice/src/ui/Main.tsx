@@ -397,7 +397,7 @@ export function TargetSelector({ bots, target, onTarget, pictures }: { bots: Bot
   // The default Agent is no bot, so its row has no face. A bot row has only its name: it has no tagline or state to show.
   const options: ListboxOption[] = [
     { value: "", label: "Your main agent" },
-    ...bots.map((b) => ({ value: b.id, label: b.title, lead: <BotAvatar seed={b.look?.seed ?? b.id} hue={b.look?.hue} glyph={b.look?.glyph} src={pictures?.[b.id]} size="sm" /> })),
+    ...bots.map((b) => ({ value: b.id, label: b.title, lead: <BotAvatar seed={b.look?.seed ?? b.id} hue={b.look?.hue} glyph={b.look?.glyph} icon={b.look?.icon} drawn={b.look?.drawn} src={pictures?.[b.id]} size="sm" /> })),
   ];
   return <Listbox label="Talk to" value={target} options={options} onChange={onTarget} />;
 }

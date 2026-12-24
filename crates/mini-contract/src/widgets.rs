@@ -26,6 +26,7 @@ pub const MAX_ITEMS: usize = 100;
 /// Row avatar limits. The seed length and the hue count are `BOT_IDENTITY_LIMITS.lookSeed` and `BOT_HUES` in `sdk/types/bot.ts`.
 pub const AVATAR_SEED_MAX: usize = 64;
 pub const AVATAR_GLYPH_MAX: usize = 16;
+pub const AVATAR_ICON_MAX: usize = 24;
 pub const AVATAR_HUES: u64 = 360;
 
 /// Budgets of the lightweight widget runtime (docs/design/app-kinds.md § 7.6). The host enforces them; the numbers are here so
@@ -332,7 +333,8 @@ pub fn catalog_widgets(manifest: &Value) -> Vec<Value> {
 
 // ---------------------------------------------------------------- WidgetData
 
-/// A row's `avatar`: `seed` 1..=64 characters, optional whole `hue` 0..=359, optional `glyph` of at most 16 characters.
+/// A row's `avatar`: `seed` 1..=64 characters, optional whole `hue` 0..=359, optional `glyph` of at most 16 characters,
+/// optional `icon` (a name) of at most 24.
 /// Unknown keys are ignored.
 fn check_avatar(v: &Value, at: &str) -> Result<(), MiniError> {
     let a = v.as_object().ok_or_else(|| inv(format!("{at}.avatar must be an object")))?;
@@ -349,6 +351,11 @@ fn check_avatar(v: &Value, at: &str) -> Result<(), MiniError> {
     if let Some(g) = a.get("glyph").filter(|g| !g.is_null()) {
         if !g.as_str().is_some_and(|s| s.chars().count() <= AVATAR_GLYPH_MAX) {
             return Err(inv(format!("{at}.avatar.glyph must be at most {AVATAR_GLYPH_MAX} characters")));
+        }
+    }
+    if let Some(i) = a.get("icon").filter(|i| !i.is_null()) {
+        if !i.as_str().is_some_and(|s| s.len() <= AVATAR_ICON_MAX) {
+            return Err(inv(format!("{at}.avatar.icon must be a name of at most {AVATAR_ICON_MAX} characters")));
         }
     }
     Ok(())

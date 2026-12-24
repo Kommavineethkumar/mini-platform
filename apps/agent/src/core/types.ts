@@ -1012,8 +1012,12 @@ export interface BotLook {
   hue?: number;
   /** One character or emoji drawn in place of the generated artwork. */
   glyph?: string;
+  /** Which of Mini's bot icons it wears (`botIcons.ts` of `@mini/kit`); absent: the one that goes with its job (`botIconFor`). */
+  icon?: string;
   /** A picture is stored under the bot's picture key (never inline, and never in a pack). */
   picture?: boolean;
+  /** That picture is an icon drawn for this bot (core/bot-icon.ts), shown in its own outline. Goes with `picture` and never without it. */
+  drawn?: boolean;
 }
 
 /**

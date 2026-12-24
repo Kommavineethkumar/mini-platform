@@ -258,11 +258,11 @@ describe("Agent widgets and intent", () => {
       kv.set("conversations", [{ id: "bw", title: "Watcher", updatedAt: NOW, bot: true }, { id: "chat", title: "Chat", updatedAt: NOW }]);
       kv.set("runs", [{ ...sum("r1", "done", NOW - 5), conversationId: "bw" }, { ...sum("r2", "done", NOW - 9), conversationId: "chat" }]);
       const runs = await call("agent.widget.runs.v1", ctx);
-      expect(rows(runs)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W" });
+      expect(rows(runs)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W", icon: "watcher" });
       const plain = rows(runs)[1];
       expect(plain && "avatar" in plain).toBe(false);
       const bots = await call("agent.widget.bots.v1", ctx);
-      expect(rows(bots)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W" });
+      expect(rows(bots)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W", icon: "watcher" });
       expect(checkWidgetData(runs)).toBeNull();
       expect(checkWidgetData(bots)).toBeNull();
     });
