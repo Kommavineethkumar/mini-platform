@@ -21,6 +21,8 @@ import type { ListedToday, Planned } from "./todayPicks";
 import { dueSoonWidget, labelChoices, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { Chosen, TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
+import { FORMS_ROOM, entriesOf, readForms, seenBy } from "./forms";
+import { TEAM_ONLY, answeredTask, formsScreen, keepRequest, listForms, pickForm, placeOf, readAnswers, type FormRooms, type FormsList } from "./formActions";
 import { boardPageLinks } from "./pageLinks";
 import { boardReport, type BoardReport } from "./report";
 import { keepWork, linkedAsked, linkedWork, madeAsked, privateLinks, roomEntries, sharedLinks, tasksOfWork, workAsked, workGiven, type LinkedWork, type LinkStore, type WorkTasks } from "./workTasks";
@@ -79,6 +81,12 @@ export type Actions = {
   "teamboard.import.v1": { input: FileIn & { milestone?: boolean }; output: ImportOut };
   "teamboard.import.undo.v1": { input: { id: string }; output: { removed: number; kept: number; message: string } };
   "teamboard.export.v1": { input: { project?: string } | undefined; output: ExportOut };
+  "teamboard.forms.list.v1": { input: { project?: string } | undefined; output: FormsList };
+  "teamboard.request.send.v1": {
+    input: { form: string; answers: Record<string, unknown>; fields?: Record<string, unknown>; project?: string };
+    output: { task: SlimTask; /** Whether the person follows the task, and finds it under "Your requests". */ follows: boolean; listed: boolean; seenBy: string };
+  };
+  "teamboard.launcher.forms.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean; filter?: string } | undefined; output: LauncherAnswer };
 };
 
@@ -257,10 +265,24 @@ async function workRoom(ctx: WorkerCtx): Promise<(readonly [string, unknown])[]>
   const r = await capClient(ctx).request<{ entries?: Record<string, unknown> }>("GET", workRoomPath(ctx.context as Ctx));
   return Object.entries(r?.entries ?? {});
 }
-function workRoomPath(ctx: Ctx): string {
+const workRoomPath = (ctx: Ctx): string => roomPath(ctx, WORK_ROOM);
+function roomPath(ctx: Ctx, room: string): string {
   const [org, project] = [ctx.org, ctx.project].map((id) => encodeURIComponent(bare(id)));
-  return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${WORK_ROOM}`;
+  return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${room}`;
 }
+
+/** The rooms with a team board's request forms (formActions.ts), of the current board or of a project's. */
+function formRooms(ctx: WorkerCtx, project: string | undefined): FormRooms {
+  const at = (room: string) => roomPath({ ...(ctx.context as Ctx), ...(project === undefined ? {} : { project: project.trim() }) }, room);
+  return {
+    read: async (room) => entriesOf(await capClient(ctx).request("GET", at(room))),
+    async put(room, id, value) {
+      const r = await capClient(ctx).request<{ applied?: unknown[] }>("POST", `${at(room)}/ops`, { ops: [{ op: "set", id, value, ifSeq: 0 }] });
+      if (r?.applied?.length !== 1) throw new Error("The entry was not taken.");
+    },
+  };
+}
+const teamOnly = (ctx: WorkerCtx): void => { if (isPersonal(ctx)) throw Object.assign(new Error(TEAM_ONLY), { code: "conflict" }); };
 
 /** An import by action changes this device's board only: on a shared one, a person adds them in Board and watches it go. */
 function importBoard(ctx: WorkerCtx) {
@@ -480,6 +502,33 @@ export default defineWorker<Actions>({
   },
 
   /** "Search tasks" and "My open tasks" in Mini's launcher. Both sorts of board filter by `q` themselves. */
+  async "teamboard.forms.list.v1"(input, ctx) {
+    teamOnly(ctx);
+    // The board first: it says no to a project of another workspace before anything of it is read.
+    const data = await boardOf(ctx, needIn(ctx, input?.project), input?.project);
+    return listForms(data, formRooms(ctx, input?.project), () => makeMe(ctx)("me"));
+  },
+
+  async "teamboard.request.send.v1"(input, ctx) {
+    teamOnly(ctx);
+    const api = needIn(ctx, input?.project), data = await boardOf(ctx, api, input?.project), rooms = formRooms(ctx, input?.project);
+    if (!data.can.write) throw Object.assign(new Error("You can view this board but not add to it, so you cannot send a request here. In Board, open the form and press “Ask for access…”."), { code: "forbidden" });
+    const form = pickForm(readForms(await rooms.read(FORMS_ROOM)), input?.form), me = await makeMe(ctx)("me");
+    const task = answeredTask(form, readAnswers(form, input?.answers, (v) => dueOf(v) ?? ""), data), fields = fieldsInput(data.board.fields ?? [], input?.fields, data.people, me), viaApp = viaAppOf(ctx.actor);
+    const made = await api.createTask({ ...task, ...(fields ? { fields } : {}), via: viaOf(ctx.actor), ...(viaApp ? { viaApp } : {}) });
+    ctx.log("sent a request", made.id);
+    const kept = await keepRequest(rooms, made.id, bare(me), form);
+    await tell(ctx, eventsOf(null, made, undefined));
+    return { task: slimTask(made, data.board.columns, 600, data.board.fields ?? [], data.people), ...kept, seenBy: seenBy(placeOf(data)) };
+  },
+
+  /** "Make a request" in Mini's launcher: the forms of the board that is open. Mini filters them as the person types. */
+  async "teamboard.launcher.forms.v1"(_input, ctx) {
+    if (isPersonal(ctx)) return formsScreen([], null);
+    const [data, forms] = await Promise.all([need(ctx).board(), formRooms(ctx, undefined).read(FORMS_ROOM)]);
+    return formsScreen(readForms(forms), data);
+  },
+
   async "teamboard.launcher.tasks.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
     const mine = input?.mine === true;

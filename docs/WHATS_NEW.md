@@ -65,7 +65,7 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Keep a team shelf:** Keep the plan, board or file everyone works from on a short shared list, which also shows on Home.
 - **Say how you are:** Set a short status such as "Out today" and until when, and teammates see it where they look for you.
 - **Copy a link to a shared item:** Send a teammate a link that reads as the item's name and opens it in their own Mini.
-- **How the week went:** Put together a short recap from the work your team shared and what was decided in meetings and on the Board, add your own words and share it on Home.
+- **How the week went:** Put together a short recap from the work your team shared and what was decided in meetings, in polls and on the Board, add your own words and share it on Home.
 - **Meet your team:** Read what each teammate does and how to reach them, and write a few words about yourself.
 - **Words we use:** Keep a list of your team's own words, ask about one you do not know, and rest on an underlined word to see what it means.
 - **Questions that close by themselves:** Set a time for a question to close, give it more time later, and see what most people chose.
@@ -563,6 +563,7 @@ In Labs, off until you turn it on:
 - **See page updates where you look:** A watched page that changed gets a mark on its tab, a row in the sidebar and a place in the "Page updates" widget on the Dashboard.
 - **Get one thing from a page:** Ask for a price or an opening time, once or every hour, day or week, and see just the answer with the page's own line under it.
 - **Open pages at a set time:** Give a tab group a time, and its pages wait for you as one group, already loaded.
+- **Have a few saved pages ready:** At the time you set, Mini picks a few from Read later, says why, and keeps their words so you can read offline.
 
 In Labs, off until you turn them on:
 

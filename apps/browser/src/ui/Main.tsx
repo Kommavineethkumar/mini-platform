@@ -49,6 +49,7 @@ import { startCollections } from "../collections";
 import { startHistoryWhere } from "../historyWhere";
 import { noteTrailSaved, startProjectTrail } from "../projectTrail";
 import { startWatchesPages, watchesPages } from "../watchesPages";
+import { laterReadyAsk, startLaterReady } from "../laterReady";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { WATCHED_LABEL, canWatch, openWatched, startWatched, watchAsk, watchLabel, watchTab, watchesAny } from "../watchPages";
 import { signedAsk, startSigned } from "../signedWatch";
@@ -107,7 +108,8 @@ import { teamFound } from "../teamFound";
 import { startTeamGroups, teamGroupAsk } from "../teamGroups";
 import { startTeamTakes, teamTakeAsk } from "../teamTakes";
 import { startTeamWants, teamFindAsk, teamWantAsk } from "../teamWants";
-import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
+import { askTeamPassage, startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
+import { copyPassage } from "../copyPassage";
 import { pickLabel, pickTab } from "../teamPicks";
 import { askTeamLink, teamLinkAsk } from "../teamLinks";
 import { askSiteNote, siteNotesFor, startTeamSites, teamSiteAsk } from "../teamSites";
@@ -161,6 +163,7 @@ const LazyTeamWantDialog = lazyModule(() => import("./TeamWantDialog").then((m) 
 const LazyTeamFindDialog = lazyModule(() => import("./TeamWantDialog").then((m) => m.TeamFindDialog));
 const LazyTeamTakeDialog = lazyModule(() => import("./TeamTakeDialog").then((m) => m.TeamTakeDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
+const LazyLaterReadyDialog = lazyModule(() => import("./LaterReadyDialog").then((m) => m.LaterReadyDialog));
 const LazyPageSetDialog = lazyModule(() => import("./PageSetDialog").then((m) => m.PageSetDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) => m.TeamLinkDialog));
@@ -777,7 +780,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     // Command bar actions (Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site): the menu rows' own code, person only.
     for (const id of PALETTE_ACTION_IDS) stops.push(mini.handle(id, (_input: unknown, ctx?: UiHandlerCtx) => runPaletteAction(id, ctx)));
     stops.push(startReadPages());
-    stops.push(startReadLater());
+    stops.push(startReadLater(), startLaterReady(() => openInternal("readlater")));
     stops.push(startWatched());
     if (!standalone) stops.push(startSigned());
     stops.push(startWatchesPages());
@@ -951,6 +954,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     void zoomTab(current.id, factor).catch(toastErr);
   }
   function runCommand(name: string) {
+    // The tabs in order, 1 to 8; 9 is the last one, as in other browsers.
+    const nth = /^browser\.tab([1-9])$/.exec(name)?.[1];
+    if (nth) {
+      const t = nth === "9" ? switchableTabs().at(-1) : switchableTabs()[Number(nth) - 1];
+      if (t) void activate(t.id);
+      return;
+    }
     switch (name) {
       case "browser.newTab": {
         const current = activeTab.peek();
@@ -1114,9 +1124,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (e.shiftKey && !e.altKey && (e.key.toLowerCase() === "l" || e.code === "KeyL")) return;
     if (!e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
       e.preventDefault();
-      const openTabs = switchableTabs();
-      const t = openTabs[e.key === "9" ? openTabs.length - 1 : Number(e.key) - 1];
-      if (t) void activate(t.id);
+      runCommand(`browser.tab${e.key}`);
       return;
     }
     if (e.metaKey && !e.altKey && e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code)) {
@@ -1743,6 +1751,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:copyLink": if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break;
         case "menu:share": await sharePage(); break;
         case "menu:teamPage": if (tab) askTeamPage(tab); break;
+        case "menu:teamPassage": if (tab) await askTeamPassage(tab.id); break;
+        case "menu:copySource": if (tab) await copyPassage(tab.id, "source"); break;
+        case "menu:copyPassage": if (tab) await copyPassage(tab.id, "link"); break;
         case "menu:pickPage": if (tab) void pickTab(tab); break;
         case "menu:teamLink": if (tab) askTeamLink(tab); break;
         case "menu:teamWatch": if (tab) askTeamWatch(tab); break;
@@ -2206,6 +2217,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {teamTakeAsk.value && <LazyTeamTakeDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {pageSetAsk.value && <LazyPageSetDialog />}
+      {laterReadyAsk.value && <LazyLaterReadyDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}

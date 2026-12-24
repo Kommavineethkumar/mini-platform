@@ -2,11 +2,13 @@
 // Mini offers for it. Pure. goalsStore.ts reads it for Home, weekRecapStore.ts keeps it, frame/WeekDialog.tsx writes and shows it.
 //
 // A recap is one entry of the place's core room `goals`, `week-<its Monday>`: a person's own words and the lines they chose, kept as
-// text. Mini offers lines from the board, the goals and what was decided (comments, meetings, the board), all of it already shared with this place, and a person
+// text. Mini offers lines from the board, the goals and what was decided (comments, meetings, polls, the board), all of it already shared with this place, and a person
 // chooses before anybody reads it. It is about the work: no line says who did a thing or how much anyone did. Any teammate's Mini can
 // write the room, so each part is checked, cut, and drawn as text.
 import type { CoreEntry } from "@mini/types/coreRoom";
 import type { DiscussionEntry } from "@mini/types/discussionIndex";
+import { winnerOf } from "@mini/types/itemQuestion";
+import { pollsOf } from "@mini/types/teamPolls";
 import { farOf, farWords, isLate, type Goal, type Work } from "./goals";
 import { leftProblem, type Outcome } from "../../../../apps/schedule/src/cameOfIt";
 import { eventProblem, type ScheduleEvent } from "../../../../apps/schedule/src/model";
@@ -72,6 +74,7 @@ export interface Offered {
   board: unknown; milestones: unknown; work: Work; goals: { open: readonly Goal[]; reached: readonly Goal[] };
   /** What people talk about here, with what was marked as decided. */ items: readonly Pick<DiscussionEntry, "title" | "decided">[];
   /** Schedule's events here, and what its meetings came to. */ events?: readonly CoreEntry[]; talk?: readonly CoreEntry[];
+  /** The polls here. */ asked?: readonly CoreEntry[];
 }
 interface Said { at: number; text: string }
 /** What was decided in the meetings here, as Schedule keeps it. One of an event that is gone is left out, as Schedule does. */
@@ -83,6 +86,11 @@ function saidInMeetings(events: readonly CoreEntry[], talk: readonly CoreEntry[]
     return title === undefined ? [] : [{ at: v.at, text: title ? `${title}: ${v.text}` : v.text }];
   });
 }
+/** What polls came to, once they closed. One where two answers are level, or nobody answered, decided nothing. */
+const saidInPolls = (asked: readonly CoreEntry[], now: number): Said[] => pollsOf(asked, now).over.flatMap(({ poll, tally, ended }) => {
+  const won = winnerOf(tally);
+  return won === null || ended === undefined ? [] : [{ at: ended, text: `Poll: ${line(poll.question.text, 170)} ${poll.question.answers[won]}` }];
+});
 /**
  * The decisions on the board, by the task's id: a task labelled as one, once it says what was decided. That is when it came from a note
  * ("Decided on Dec 24 in …") or a workshop, or is in the last column. One that is still a question stays an open task.
@@ -106,7 +114,7 @@ export function linesFor(o: Offered, week: string, now: number): Lines {
   const story = storyOf({ board: o.board, milestones: o.milestones, updates: null, notes: [], events: [], sessions: [], shelf: [], started: null, names: new Map() }, now);
   const board = saidOnBoard(o.board), done = (story.weeks.find((w) => w.start === start)?.moments ?? []).filter((m) => m.kind === "milestone" || (m.kind === "task" && !board.has(m.goes?.key ?? ""))).sort((a, b) => Number(b.kind === "milestone") - Number(a.kind === "milestone") || b.at - a.at);
   const talks = o.items.flatMap((i) => (i.decided ?? []).map((d) => ({ at: d.at, text: i.title ? `${line(i.title, 80)}: ${d.text}` : d.text })));
-  const decided = [...talks, ...saidInMeetings(o.events ?? [], o.talk ?? []), ...board.values()].filter((d) => inWeek(d.at)).sort((a, b) => a.at - b.at);
+  const decided = [...talks, ...saidInMeetings(o.events ?? [], o.talk ?? []), ...saidInPolls(o.asked ?? [], now), ...board.values()].filter((d) => inWeek(d.at)).sort((a, b) => a.at - b.at);
 
   const today = dayKey(now), soon = dayKey(now + SOON_DAYS * DAY), due = (x: { title: string; due: string | null }) => `${line(x.title, 180)}, ${(x.due ?? "") < today ? "was due" : "due"} ${on(x.due ?? "")}`;
   const near = <T extends { done: boolean; due: string | null }>(all: Iterable<T>): T[] => [...all].filter((x) => !x.done && x.due !== null && x.due <= soon).sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
