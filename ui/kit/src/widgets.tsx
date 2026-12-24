@@ -353,6 +353,9 @@ function ListView({ d, act, max, now, form, count = true }: { d: WgData; act?: W
   );
 }
 
+/** For a surface that puts something between a widget's rows and its buttons (the menu bar window): the parts of `WidgetBody`, and how many rows there are in all. */
+export { ListView as WidgetRows, Acts as WidgetActs, wholeCount as widgetCount };
+
 function MetricView({ d, big }: { d: WgData; big?: boolean }) {
   return (
     <div class={`wv-metric${big ? " big" : ""}`}>

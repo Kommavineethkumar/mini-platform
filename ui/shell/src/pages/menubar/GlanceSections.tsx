@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ago, Chip, Icon, ListRow } from "@mini/kit";
 import type { GlanceAct, GlanceActivity, GlanceLine, GlanceModel, GlanceRequest, GlanceWidget } from "../../state/glanceModel";
 import type { GlanceBot } from "../../state/glanceChat";
-import { menubarActivities } from "../../state/glanceModel";
+import { menubarActivities, widgetKey } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
 import { CLICK_GUARD_MS, UNDO_GLYPH } from "../../state/trustModel";
 import { StainHint } from "../common/StainHint";
 import { visibleInterval } from "../../state/visibleInterval";
+import { UnfoldMark, Unfolded, unfoldedId } from "./WidgetUnfold";
 
 /**
  * The click-through guard (TRUST-SPEC 5.10, safety rule 11): a button that grants stays disabled for 500 ms after its row
@@ -256,9 +257,12 @@ export function PickUp({ model, onHere, onBot }: { model: GlanceModel; onHere: (
 
 /**
  * A widget's row: its glance, and its one button beside it ("Pause"), which works without opening Mini. A press just after the button
- * became another one (Pause, now Resume) was meant for the one before it, so it is let go.
+ * became another one (Pause, now Resume) was meant for the one before it, so it is let go. A row with more under it (`opens`) opens in
+ * place, and folds when it is pressed again; any other opens its app.
  */
-function WidgetRow({ w, busy, failed, run }: { w: GlanceWidget; busy: boolean; failed?: string; run: (act: GlanceAct) => void }) {
+function WidgetRow({ w, model, opens, busy, failed, run }: { w: GlanceWidget; model: GlanceModel; opens: boolean; busy: boolean; failed?: string; run: (act: GlanceAct) => void }) {
+  const under = opens && model.unfolded && widgetKey(model.unfolded) === widgetKey(w) ? model.unfolded : undefined;
+  const more = opens ? { "aria-expanded": !!under, "aria-controls": under && unfoldedId(w), "data-unfolds": "", trail: <UnfoldMark open={!!under} /> } : {};
   const label = w.button?.label;
   const seen = useRef({ label, at: 0 });
   if (seen.current.label !== label) seen.current = { label, at: Date.now() };
@@ -268,7 +272,9 @@ function WidgetRow({ w, busy, failed, run }: { w: GlanceWidget; busy: boolean; f
     : label ? <button type="button" class="btn sm" aria-label={`${label}: ${w.title}`} disabled={busy} onClick={press}>{label}</button> : undefined;
   return (
     <>
-      <ListRow class="mb-wg" icon={rowIcon(w.appId)} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })} actions={button} />
+      <ListRow class="mb-wg" icon={rowIcon(w.appId)} title={w.title} meta={w.text} actions={button} {...more}
+        onClick={() => { if (opens) run({ kind: "unfold", appId: w.appId, widget: w.widget, on: !under }); else open({ appId: w.appId }); }} />
+      {under && <Unfolded u={under} title={w.title} onRow={w.button} />}
       {failed && <div class="mb-err" role="alert">{failed}</div>}
     </>
   );
@@ -287,8 +293,8 @@ export function StatusRow({ model }: { model: GlanceModel }) {
         </div>
       )}
       {model.widgets.map((w) => {
-        const key = `${w.appId}/${w.widget}`;
-        return <WidgetRow key={key} w={w} busy={busy.has(key)} failed={failed[key]} run={(act) => { void run(key, act); }} />;
+        const key = widgetKey(w);
+        return <WidgetRow key={key} w={w} model={model} opens={!!model.unfolds?.includes(key)} busy={busy.has(key)} failed={failed[key]} run={(act) => { void run(key, act); }} />;
       })}
     </section>
   );
