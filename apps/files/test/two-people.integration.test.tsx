@@ -178,7 +178,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an update with what changed, a saved co
     expect(readFileSync(join(his, "dates.txt"), "utf8")).toBe(V2);
     await until("version 3 with Vic", () => (list.entries()[0]?.value as { version: number } | undefined)?.version === 3);
     // Two versions stay: the first one's bytes went, once version 3 was there.
-    const [now, before, ...more] = await until("two versions", () => { const all = (versions.entries()[0]?.value as { versions: { copy: string; pieces: number }[] } | undefined)?.versions; return all?.length === 2 && all; });
+    const [now, before, ...more] = await until("two versions", () => { const all = (versions.entries()[0]?.value as { versions: { copy: string; pieces: number }[] } | undefined)?.versions; return all?.length === 2 ? all : undefined; });
     expect(more).toEqual([]);
     for (const v of [now, before]) { const copy = await mv.collab.room(`shelf-copy-${v?.copy}`, { presenceMs: 0 }); await until("its bytes", () => copy.entries().length === v?.pieces); copy.close(); }
     await ben.close();
