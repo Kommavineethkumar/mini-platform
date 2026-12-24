@@ -12,6 +12,8 @@ import { useHeld } from "./drafts";
 import { focusFell } from "./focus";
 import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
+import { useSharing } from "./Team";
+import type { Team } from "./useTeam";
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
   return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
@@ -62,7 +64,7 @@ function reportText(run: RunOutput, recipeId: string) {
 
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
 
-export function Detail({ recipe, presetInputs, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, presetInputs, installed, catalogue = "pending", team, onShared, onClose, onEdit, onRoutine, onHeld }: { /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string) => void; recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -117,7 +119,8 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   const closeReview = () => { activeReview.current = null; setReview(null); };
   // Labs, "Practice run": go through the steps without changing anything. A run and a practice never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
-  const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a More menu beside Edit
+  const sharing = useSharing(recipe, team, (key) => onShared?.(key));
+  const file = useRecipeFileMore(recipe, sharing.rows); // a More menu beside Edit: sharing with a team, and in Labs, "Share a recipe as a file"
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
     visible.current = false;
@@ -163,6 +166,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
         setBusy("running");
       }
       const out = confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
+      if (out.status !== "skipped") team?.ran(recipe.id);
       if (!visible.current) return;
       setResult(out);
       // The same project view that started this foreground call must still own the exact result.
@@ -212,6 +216,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
       footer={practice.on || file.on
         ? <div class="rc-foot"><div>{aside}</div><div>{practice.on && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}{main}</div></div>
         : <>{aside}<span style={{ flex: 1 }} />{main}</>}>
+      {sharing.line}
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
           {getApps.map((a) => {
@@ -279,5 +284,6 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
     </Sheet>
     {file.dialog}
+    {sharing.dialog}
   </>);
 }
