@@ -98,9 +98,9 @@
 }
 
 .pal-fill-preview {
-  padding: var(--sp-2);
-  border-radius: var(--r-sm);
-  background: var(--pill);
+  padding: var(--sp-2) var(--sp-25);
+  border-radius: var(--r-md);
+  background: var(--hover);
 }
 
 .pal-fill-text {
@@ -153,7 +153,7 @@
 
 /* Search this workspace (SRC-20): the scope it searches, the way to widen, and each app's heading with its icon and count. */
 .pal-scoped { justify-content: space-between; }
-.pal-scoped-label { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-meta); }
+.pal-scoped-label { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
 .pal-sec-app { display: flex; align-items: center; gap: var(--sp-15); }
 .pal-sec-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }
 
@@ -193,3 +193,20 @@
 .pal-empty-text { overflow-wrap: anywhere; text-wrap: balance; }
 .pal-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .pal-empty-acts:empty { display: none; }
+
+/* What an app says about itself or an action (palette/LongText.tsx): the first lines, the rest on a press. */
+.pal-long { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; }
+.pal-long-text { overflow-wrap: anywhere; }
+.pal-long-text.cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.pal-long-more { appearance: none; border: 0; background: none; margin-inline-start: calc(-1 * var(--sp-1)); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); font: inherit; font-weight: var(--fw-medium); color: var(--accent-text); cursor: default; }
+.pal-long-more:hover { background: var(--hover); }
+.pal-long-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* A copied piece of writing reads in the page's own face; code and links keep the mono one. */
+.mono-box.pal-clip-prose { font-family: inherit; font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; }
+
+/* The floating palette is a window of its own and does not load the main window's native.css, so the row that Return would run
+   was a faint grey there. The same accent row as in the main window. */
+:where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
+:where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] .tl .b { color: var(--on-accent); }
+:where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }

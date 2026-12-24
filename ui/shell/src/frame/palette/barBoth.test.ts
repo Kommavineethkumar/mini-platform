@@ -43,7 +43,7 @@ describe("a number and words in one row", () => {
       also: { key: "minutes", label: "Minutes", text: "25", shown: "25 minutes", said: null, words: "25" },
     });
     expect(wordsSeed(START, "start pricing page for 1 hour")).toMatchObject({ key: "title", text: "pricing page", numberFirst: false, also: { key: "minutes", text: "60", said: "1 hour" } });
-    expect(wordsItems("start 25 on the pricing page", [START], FOCUS).map((i) => [i.title, i.sub])).toEqual([["Session Start: 25 minutes, “pricing page”", "Your words fill Minutes and Title · focus.session.start.v1"]]);
+    expect(wordsItems("start 25 on the pricing page", [START], FOCUS).map((i) => [i.title, i.sub])).toEqual([["Session Start: 25 minutes, “pricing page”", "Your words fill Minutes and Title"]]);
     expect(wordsItems("start pricing for 1 hour", [START], FOCUS).map((i) => i.title)).toEqual(["Session Start: “pricing”, 60 minutes"]);
   });
   it("fills Path and Line over the Editor, and Title and Minutes over Capital", () => {

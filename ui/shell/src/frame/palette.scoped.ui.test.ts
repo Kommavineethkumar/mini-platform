@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Search this workspace (SRC-20): scoped to the workspace in front, results grouped under each app's name with its icon
-// and count, a "Scoped to <workspace>" label and "Search everything" to widen. The Agent's skills as rows (SRC-21):
+// and count, a "Only looking in <workspace>" label and "Search everything" to widen. The Agent's skills as rows (SRC-21):
 // with the Agent's pane focused, its skills are rows, and choosing one asks that pane to start it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -76,7 +76,7 @@ describe("search this workspace (SRC-20)", () => {
   it("is scoped to the workspace in front, says so, and groups what it finds under each app with its icon and count", async () => {
     act(() => { openWorkspaceSearch("", true); });
     await open();
-    expect(root.querySelector(".pal-scoped-label")?.textContent).toContain("Scoped to Design");
+    expect(root.querySelector(".pal-scoped-label")?.textContent).toContain("Only looking in Design");
     expect(field().placeholder).toBe("Search Design");
     expect(root.querySelector(".pal-empty")?.textContent).toBe("Type to search the open tabs, Editor files, Agent chats and more in Design.");
     await type("release"); await flush(240);
