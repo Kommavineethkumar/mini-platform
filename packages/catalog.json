@@ -19044,14 +19044,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.80.0",
-    "sha256": "045f8f6fef5d035286b19ff9e3718b2db18a30051e12091040b50de05dea2827",
-    "size": 1690955,
+    "version": "1.81.0",
+    "sha256": "eddd684647eb01cb530c55bc366c4c0728f237cd480f32b1a43de50e538d8c0f",
+    "size": 1894683,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.80.0",
+      "version": "1.81.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22183,7 +22183,7 @@
         },
         {
           "id": "browser.watch.plan.v1",
-          "title": "Say what a page watch would look for",
+          "title": "Say what Mini would look for on a page",
           "description": "Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. Sets nothing up.",
           "input": {
             "type": "object",
@@ -22224,7 +22224,7 @@
         },
         {
           "id": "browser.watch.try.v1",
-          "title": "Try a page watch",
+          "title": "Try watching a page",
           "description": "Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing.",
           "input": {
             "type": "object",
@@ -22413,7 +22413,7 @@
         },
         {
           "id": "browser.watch.edit.v1",
-          "title": "Change a page watch",
+          "title": "Change how a page is watched",
           "description": "Changes what a watch looks for, how often, or its page. Other words or another page start from a first look again; one that was done goes on.",
           "input": {
             "type": "object",
@@ -22501,14 +22501,14 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Changes a page watch"
+            "template": "Changes how a page is watched"
           },
           "sideEffect": "external",
           "handler": "worker"
         },
         {
           "id": "browser.watch.pause.v1",
-          "title": "Pause a page watch",
+          "title": "Pause a watched page",
           "description": "Stops checking a page until it is asked to go on (paused: false).",
           "input": {
             "type": "object",
@@ -22537,7 +22537,7 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Pauses or goes on with a page watch"
+            "template": "Pauses or resumes a watched page"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -22575,7 +22575,7 @@
         },
         {
           "id": "browser.watch.restore.v1",
-          "title": "Put back a removed page watch",
+          "title": "Put back a removed watched page",
           "description": "Undoes the removal of a page watch, with what was known of it. Only a person can run this, from the list of watched pages.",
           "input": {
             "type": "object",
@@ -22615,7 +22615,7 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Puts a page watch back"
+            "template": "Puts a watched page back"
           },
           "sideEffect": "local",
           "handler": "worker"
