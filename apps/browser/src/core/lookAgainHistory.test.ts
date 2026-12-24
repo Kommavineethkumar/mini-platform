@@ -1,4 +1,5 @@
 // Look again (Labs) on the History page: which rows are looked up, the words, and what a click does.
+import { altName } from "./keyNames";
 import { describe, expect, it } from "vitest";
 import { HISTORY_LOOKUPS, historyForgetLabel, historyForgetQuestion, historyLookups, historyOpensAtChange, historyRowTitle } from "./lookAgainHistory";
 
@@ -46,7 +47,7 @@ describe("a row with a chip", () => {
   });
 
   it("says what a click and an Option-click do; a row without one keeps its address", () => {
-    expect(historyRowTitle("https://a.example/", c, now)).toBe("https://a.example/\n2 changes since yesterday. Click opens the page at the change; Option-click opens it as it is now.");
+    expect(historyRowTitle("https://a.example/", c, now)).toBe(`https://a.example/\n2 changes since yesterday. Click opens the page at the change; ${altName()}-click opens it as it is now.`);
     expect(historyRowTitle("https://a.example/", undefined, now)).toBe("https://a.example/");
   });
 });

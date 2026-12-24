@@ -7,6 +7,7 @@
 // panel says so. Pure: the live half is src/extHole.ts and the piece and its panel are ui/ExtHole.tsx.
 
 /** Which store a listing is on. */
+import { modChord } from "./keyNames";
 export type Store = "chrome" | "firefox";
 
 /** A store listing address, read from the address alone. */

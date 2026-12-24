@@ -1380,7 +1380,7 @@ describe("StartPage", () => {
       it("says what they do in the row's hover text, and only for what this page can do", async () => {
         folderOf(2);
         await mountWays(vi.fn(async (u: string) => u), vi.fn());
-        expect(row().title).toBe("https://p1.fixture.invalid/\nCmd- or Ctrl-click opens it in a new tab behind this one. Option-click opens it beside this tab.");
+        expect(row().title).toMatch(/^https:\/\/p1\.fixture\.invalid\/\n(?:Cmd- or )?Ctrl-click opens it in a new tab behind this one\. (?:Option|Alt)-click opens it beside this tab\.$/);
         await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
         expect(row().title).toBe("https://p1.fixture.invalid/");
       });
