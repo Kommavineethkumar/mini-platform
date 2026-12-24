@@ -13,6 +13,7 @@ import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assig
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskDeletionReview, TaskPatch } from "./portal";
 import { CommentText, NoteLinks } from "./LinkedText";
+import { Steps } from "./TaskSteps";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
@@ -306,6 +307,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     return () => { if (openTaskDraft.current === read) openTaskDraft.current = undefined; };
   }, [openTaskDraft, api, sheet, task.boardId, task.id, data.board.personal, canEdit, reviewDraft, showProposals]);
   const composingComment = useRef(false);
+  const unsentStep = useRef(false);
   const [unfinishedComment, setUnfinishedComment] = useState(false);
   const composeComment = (next: boolean) => { composingComment.current = next; setUnfinishedComment(next); };
   const commentWrites = useRef(0);
@@ -515,7 +517,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   useLayoutEffect(() => {
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
-      !!commentDraft.current.text.trim() || composingComment.current || heldReportEdited() || decisionDraftDirty.current ||
+      !!commentDraft.current.text.trim() || composingComment.current || unsentStep.current || heldReportEdited() || decisionDraftDirty.current ||
       savingTask.current || postingComment.current || decisionInFlight.current || sendingDelete.current ||
       !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere;
     blockFollowing.current = blocked;
@@ -523,7 +525,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   });
   const requestLeave = (then: () => void) => {
     if (!sheet.open || savingTask.current || postingComment.current || reviewDraft || showProposals || currentDiscard.current) return;
-    const unsentComment = composingComment.current || !!commentDraft.current.text.trim();
+    const unsentComment = composingComment.current || !!commentDraft.current.text.trim() || unsentStep.current;
     if (unsentComment || heldReportEdited() || decisionDraftDirty.current || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
   };
   const close = () => requestLeave(retire);
@@ -977,6 +979,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <textarea id="ts-notes" class="inp notes" rows={4} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes(e.currentTarget.value))}
               onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", e.currentTarget.value)} />
             <NoteLinks notes={displayedNotes.notes} />
+            <Steps notes={displayedNotes.notes} canEdit={canEdit} unsent={unsentStep} disabled={saving || composingTaskText.current.has("notes")} onChange={(change) => editDraft(() => setNotes(change))} />
           </div>
 
           {!data.board.personal && (isDecision(task)
