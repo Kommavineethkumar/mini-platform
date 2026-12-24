@@ -14,6 +14,7 @@ import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { findMeeting, startMeeting, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
+import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -491,6 +492,10 @@ const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
 
 /** The most dated to-dos one answer holds. */
 const DATED_MOST = 500;
+/** The most ticked to-dos one answer holds. */
+const TICKED_MOST = 100;
+/** The notes looked into for them, the latest changed first. */
+const TICKED_NOTES = 60;
 
 export default defineWorker<NotesActions>({
   async "notes.create.v1"(input, ctx) {
@@ -562,6 +567,27 @@ export default defineWorker<NotesActions>({
   },
   "notes.meeting.find.v1": (input, ctx) => findMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
+  /** To-dos ticked since a moment, as far as the notes' kept versions prove it (todos/ticked.ts), for Check-ins to offer. Read only. */
+  async "notes.todos.ticked.v1"(input, ctx) {
+    const since = input?.since;
+    if (typeof since !== "number" || !Number.isFinite(since) || since < 0) throw new Error('"since" must be a time in milliseconds');
+    const today = dayOf(new Date()), read = manyReader(ctx);
+    const all: TickedTodo[] = [];
+    // Only the notes that can hold one are kept while the library is read, newest first; then their versions are read.
+    const mine: Pick<Note, "id" | "text" | "updatedAt">[] = [];
+    await eachWindow(read, await opening(ctx), (rows) => {
+      for (const { value: n } of rows) if (isNote(n) && !isTrashed(n) && mayHoldTicked(n, since)) mine.push({ id: n.id, text: n.text, updatedAt: n.updatedAt });
+      mine.sort((a, b) => b.updatedAt - a.updatedAt).splice(TICKED_NOTES);
+    });
+    for (let i = 0; i < mine.length; i += MANY_BATCH) {
+      const window = mine.slice(i, i + MANY_BATCH), kept = await read(window.map((n) => REV_PREFIX + n.id));
+      for (const n of window) {
+        const list = kept.get(REV_PREFIX + n.id), found = Array.isArray(list) ? tickedSince(n, list as Revision[], since, today) : [];
+        all.push(...found);
+      }
+    }
+    return { todos: all.slice(0, TICKED_MOST), more: all.length > TICKED_MOST };
+  },
   async "notes.update.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     const id = requireId(input?.id);
